@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { endOf, importJobs, markdown, markVerifier, readRecords, recordOf, report, taskFile, trialsOf, USAGE_LIMIT, usageLimitReached, verifierBlocked } from '../bench/harbor.mjs'
+import { endOf, importJobs, markdown, markUsageLimit, markVerifier, readRecords, recordOf, report, taskFile, trialsOf, USAGE_LIMIT, usageLimitReached, verifierBlocked } from '../bench/harbor.mjs'
 import { signTest } from '../bench/stats.mjs'
 
 const dir = mkdtempSync(join(tmpdir(), 'widal-code-bench-harbor-test-'))
@@ -227,6 +227,10 @@ test('a task whose verifier could not reach GitHub counts in cost but in no solv
 
 const LIMIT_MESSAGE = 'You have reached your specified API usage limits. You will regain access on 2026-12-01 at 00:00 UTC.'
 const API_ERROR = `API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"${LIMIT_MESSAGE}"}}`
+// An account that pays from a credit balance and has used it up. The stage "haiku-tools" showed on
+// 28 Nov 2026 how Claude Code ends such a session: a result that is an error, with these words and fields.
+const CREDIT_RESULT = 'Credit balance is too low'
+const CREDIT_END = { is_error: true, api_error_status: 400, terminal_reason: 'api_error' }
 /** Lines of Claude Code's output: what the model says, what a tool gives back, and how the session ends. */
 const says = (text) => JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } })
 const tool = (text) => JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', content: text }] } })
@@ -244,7 +248,9 @@ test('the text of the usage limit is matched in any case of letters, and nothing
   assert.ok(USAGE_LIMIT.test('Claude AI usage limit reached'))
   assert.ok(USAGE_LIMIT.test("You've hit your usage limit."))
   assert.ok(USAGE_LIMIT.test('harbor.agents.installed.base.ApiUsageLimitError'))
-  for (const other of ['API Error: 429 rate limit', 'Reached maximum budget ($4)', 'API Error: 500 Internal server error', 'the limit of the context window', '']) assert.ok(!USAGE_LIMIT.test(other), other)
+  assert.ok(USAGE_LIMIT.test(CREDIT_RESULT))
+  assert.ok(USAGE_LIMIT.test('API ERROR 400: YOUR CREDIT BALANCE IS TOO LOW TO USE THE API'))
+  for (const other of ['API Error: 429 rate limit', 'Reached maximum budget ($4)', 'API Error: 500 Internal server error', 'the limit of the context window', 'the balance of the account', '']) assert.ok(!USAGE_LIMIT.test(other), other)
 })
 
 test('only the agent\'s own last words count, not the model\'s text or a tool\'s output', () => {
@@ -283,6 +289,72 @@ test('a trial that ended at the usage limit is an error of the harness, also whe
   const miss = recordOf(result({ task: 't', setup: 'x', cost: 0.07, reward: 0, error: 'NonZeroAgentExitCodeError' }), { output: ends('I could not fix it.') })
   assert.equal(miss.harnessError, null)
   assert.equal(miss.error, 'NonZeroAgentExitCodeError')
+})
+
+test('a trial that the account refused for too little credit is an error of the harness too', () => {
+  // Claude Code ends such a session with a result that is an error and says so, with subtype "success".
+  const refused = ends(CREDIT_RESULT, CREDIT_END)
+  assert.equal(usageLimitReached({}, refused), true)
+  // The session worked for 19 turns and spent $0.02 before the account refused the next call.
+  const spent = recordOf(result({ task: 't', setup: 'x', cost: 0.02, reward: 0, error: 'NonZeroAgentExitCodeError' }), { output: [says('I will read the file.'), refused].join('\n') })
+  assert.equal(spent.harnessError, 'UsageLimitReached')
+  assert.equal(spent.error, 'UsageLimitReached')
+  assert.equal(spent.cost, 0.02, 'the money was spent, so the ledger still counts it')
+  // Refused at the first call: no cost, and Harbor's exception holds the agent's last line.
+  const first = recordOf(result({ task: 't', setup: 'x', cost: null, reward: null, error: 'NonZeroAgentExitCodeError' }), { output: refused })
+  assert.equal(first.harnessError, 'UsageLimitReached')
+  // A model that only writes the words, in a session that ended well, is not refused.
+  assert.equal(usageLimitReached({}, [says(`The API says "${CREDIT_RESULT}"`), tool(`raise BillingError("${CREDIT_RESULT}")`), ends(`Done. The client now shows "${CREDIT_RESULT}".`)].join('\n')), false)
+  // A session that went on: the account refused a request, then a background command of the session
+  // ended and woke it, the account answered again, and the session ended with its answer. It counts as
+  // refused, because it did not run as the other sessions did.
+  const wentOn = [says('I will run the tests in the background.'), refused, says('The tests pass.'), ends('The fix is in place and the tests pass.')].join('\n')
+  assert.equal(usageLimitReached({}, wentOn), true)
+  assert.equal(recordOf(result({ task: 't', setup: 'x', cost: 0.3, reward: 1 }), { output: wentOn }).harnessError, 'UsageLimitReached')
+})
+
+test('mark-usage-limit marks the records of refused trials that were written before, and no other record', () => {
+  const jobs = join(dir, 'jobs-credit')
+  const out = join(dir, 'out-credit')
+  const refused = `${says('I will read the file.')}\n${ends(CREDIT_RESULT, CREDIT_END)}\n`
+  const trials = {
+    spent: result({ task: 'c/t1', setup: 'baseline', cost: 0.02, reward: 0, error: 'NonZeroAgentExitCodeError' }),
+    quiet: result({ task: 'c/t2', setup: 'baseline', cost: 0.03, reward: 0 }),
+    first: result({ task: 'c/t3', setup: 'baseline', cost: null, reward: null, error: 'NonZeroAgentExitCodeError' }),
+    solved: result({ task: 'c/t4', setup: 'baseline', cost: 2, reward: 1 }),
+    missed: result({ task: 'c/t5', setup: 'baseline', cost: 2, reward: 0, error: 'NonZeroAgentExitCodeError' }),
+  }
+  for (const r of Object.values(trials)) writeTrial(jobs, r)
+  for (const name of ['spent', 'quiet', 'first']) writeOutput(jobs, trials[name], refused)
+  writeOutput(jobs, trials.solved, `${ends('Done.')}\n`)
+  writeOutput(jobs, trials.missed, `${ends('I could not fix it.')}\n`)
+  // The records as a stage wrote them before the harness knew the words: what the agent "ended" itself.
+  const old = (r, harnessError) => ({ v: 1, source: 'harbor', task: r.task_name, arm: 'baseline', rep: 1, trial: r.trial_name, cost: r.agent_result?.cost_usd ?? null, reward: 0, closed: false, error: r.exception_info?.exception_type ?? null, harnessError, stage: 'main' })
+  mkdirSync(join(out, 'harbor', 'baseline'), { recursive: true })
+  const fileOf = (r) => join(out, 'harbor', 'baseline', `${taskFile(r.task_name)}-r1.json`)
+  writeFileSync(fileOf(trials.spent), JSON.stringify(old(trials.spent, null)))
+  writeFileSync(fileOf(trials.quiet), JSON.stringify(old(trials.quiet, null)))
+  writeFileSync(fileOf(trials.first), JSON.stringify(old(trials.first, 'NonZeroAgentExitCodeError')))
+  writeFileSync(fileOf(trials.solved), JSON.stringify({ ...old(trials.solved, null), reward: 1, closed: true }))
+  // The record of c/t5 is of a later trial of the same task, which ran again: the old trial must not mark it.
+  writeFileSync(fileOf(trials.missed), JSON.stringify({ ...old(trials.missed, null), trial: 'c/t5__again' }))
+  const before = readRecords(out)
+
+  assert.deepEqual(markUsageLimit(jobs, out, { write: false }), { seen: 4, refused: 3, changed: 3 })
+  assert.deepEqual(readRecords(out), before, 'a dry run writes nothing')
+
+  assert.deepEqual(markUsageLimit(jobs, out), { seen: 4, refused: 3, changed: 3 })
+  const after = new Map(readRecords(out).map((r) => [r.task, r]))
+  for (const task of ['c/t1', 'c/t2', 'c/t3']) {
+    assert.equal(after.get(task).harnessError, 'UsageLimitReached', task)
+    assert.equal(after.get(task).error, 'UsageLimitReached', task)
+  }
+  assert.equal(after.get('c/t1').cost, 0.02, 'no other field changes')
+  assert.equal(after.get('c/t4').harnessError, null)
+  assert.equal(after.get('c/t4').closed, true)
+  assert.equal(after.get('c/t5').harnessError, null)
+  assert.equal(after.get('c/t5').error, 'NonZeroAgentExitCodeError')
+  assert.deepEqual(markUsageLimit(jobs, out), { seen: 4, refused: 3, changed: 0 }, 'a second pass changes nothing')
 })
 
 test('import reads the end of the agent\'s output, and the report counts such a trial in no number', () => {

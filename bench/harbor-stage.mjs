@@ -14,7 +14,8 @@
 // Harbor's results into records (bench/harbor.mjs), adds up the spend per provider and per stage from
 // the cost that Claude Code reports, writes status.md, and stops when:
 //
-// - a trial of the block ended because the model account reached its usage limit;
+// - a trial of the block ended because the model account reached its usage limit or had too little
+//   credit left;
 // - the stage reached `stopAt` (90%) of its cap, or a provider reached it of its cap;
 // - more than `maxHarnessErrors` (10%) of a block's trials ended on an error of the harness;
 // - a setup solved `safetyGap` (20 points) fewer tasks than the reference setup after two blocks.

@@ -4,12 +4,14 @@
 //   node bench/harbor.mjs import --jobs <Harbor's jobs folder> --out <folder> [--arm <id>] [--rep 1]
 //   node bench/harbor.mjs report --out <folder> [--baseline baseline] [--stage <name> | --stages a,b] [--unranked a,b] [--margin 0.03] [--exclude <stage file>]
 //   node bench/harbor.mjs mark-verifier --jobs <Harbor's jobs folder> --out <folder>
+//   node bench/harbor.mjs mark-usage-limit --jobs <Harbor's jobs folder> --out <folder> [--dry-run]
 //
 // "import" reads every trial of Harbor's jobs folder (each one is a folder with a result.json) and
 // writes one record per trial to <folder>/harbor/<arm>/<task>-r<rep>.json. The arm is the setup
 // that the trial ran (Harbor's agent option "setup"), or --arm. A trial that ended on an error of
 // the harness, not of the agent, is kept with that error and counts in no total. A trial that ended
-// because the model account reached its usage limit is such an error, with the name "UsageLimitReached".
+// because the model account reached its usage limit, or had too little credit left, is such an error,
+// with the name "UsageLimitReached".
 //
 // "report" sets each arm against the baseline on the tasks that both finished without such an
 // error: the share of tasks solved, the cost and the time, each with a 95% interval, and a sign
@@ -17,6 +19,11 @@
 //
 // "mark-verifier" sets `verifierBlocked` on the records of the trials of a jobs folder, from each trial's
 // verifier/test-stdout.txt, for records written before import did it (correction of 24 Nov 2026).
+//
+// "mark-usage-limit" sets the error "UsageLimitReached" on the records of the trials of a jobs folder
+// that the model account refused, from each trial's own output, for records written before import knew
+// the words of that refusal (correction of 28 Nov 2026: a credit balance that is too low). With --dry-run
+// it only counts.
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -67,8 +74,13 @@ function verifierLog(folder) {
  * refuses every call with an error 400 ("You have reached your specified API usage limits"), which Claude
  * Code prints as "API Error: 400". A subscription says "usage limit reached" or "You've hit your usage
  * limit". Harbor versions that know the error name it ApiUsageLimitError.
+ *
+ * An account that pays from a credit balance refuses in the same way when the balance is used up: an
+ * error 400, which Claude Code prints as the result "Credit balance is too low". The stage "haiku-tools"
+ * met this on 28 Nov 2026, for about ten minutes until the account had new credit (correction of that
+ * day).
  */
-export const USAGE_LIMIT = /specified API usage limits|usage limits? (is |are |was |were )?reached|hit your usage limit|ApiUsageLimitError/i
+export const USAGE_LIMIT = /specified API usage limits|usage limits? (is |are |was |were )?reached|hit your usage limit|ApiUsageLimitError|credit balance is too low/i
 
 /** The name of the error of the harness for a trial that ended at the usage limit of the model account. */
 export const USAGE_LIMIT_ERROR = 'UsageLimitReached'
@@ -104,9 +116,12 @@ export function endOf(output) {
 }
 
 /**
- * Whether a trial ended because the model account reached its usage limit: Harbor's exception says so,
- * or the agent's own last lines do. Such a trial gets reward 0 whatever the task is, so it is an error
- * of the harness and not a task the agent failed.
+ * Whether the model account refused a trial because it reached its usage limit or had too little credit:
+ * Harbor's exception says so, or the agent's own lines do, in the part of the output that is read. Such a
+ * trial is cut off wherever it is, whatever the task is, so it is an error of the harness and not a task
+ * the agent failed. A session that went on after a refused request (a background command of its own
+ * ended and woke it, and the account answered again) counts as refused too: it did not run as the
+ * others did.
  * @param {object} r The trial's result.json.
  * @param {string} [output] The agent's output, or its last part.
  */
@@ -272,6 +287,48 @@ export function markVerifier(jobs, out) {
     renameSync(`${file}.tmp`, file)
   }
   return { seen, marked }
+}
+
+/**
+ * Sets the error "UsageLimitReached" on the records under <out>/harbor of the trials in a jobs folder that
+ * the model account refused, found by the trial's name. It reads each trial as import does (Harbor's
+ * exception and the agent's own last lines), so a record written before import knew the words of a
+ * refusal gets what import would write today. A record is touched only when it is the record of that
+ * very trial, and no other field changes. With `write` false nothing is written.
+ * Returns how many records it found for the trials, how many of them the account refused, and how many
+ * of those were changed (or would be).
+ */
+export function markUsageLimit(jobs, out, { write = true } = {}) {
+  const root = join(out, 'harbor')
+  const files = new Map()
+  for (const arm of existsSync(root) ? readdirSync(root) : []) {
+    const dir = join(root, arm)
+    if (!statSync(dir).isDirectory()) continue
+    for (const name of readdirSync(dir)) {
+      if (!name.endsWith('.json')) continue
+      const file = join(dir, name)
+      files.set(JSON.parse(readFileSync(file, 'utf8')).trial, file)
+    }
+  }
+  let seen = 0
+  let refused = 0
+  let changed = 0
+  for (const folder of trialFolders(jobs)) {
+    const result = JSON.parse(readFileSync(join(folder, 'result.json'), 'utf8'))
+    const file = files.get(result.trial_name)
+    if (!file) continue
+    seen++
+    if (!usageLimitReached(result, agentOutput(folder))) continue
+    refused++
+    const record = JSON.parse(readFileSync(file, 'utf8'))
+    if (record.harnessError === USAGE_LIMIT_ERROR && record.error === USAGE_LIMIT_ERROR) continue
+    changed++
+    if (!write) continue
+    // Written to a temporary file and renamed over the record, as in markVerifier.
+    writeFileSync(`${file}.tmp`, `${JSON.stringify({ ...record, error: USAGE_LIMIT_ERROR, harnessError: USAGE_LIMIT_ERROR }, null, 2)}\n`)
+    renameSync(`${file}.tmp`, file)
+  }
+  return { seen, refused, changed }
 }
 
 /** Every record under <out>/harbor. */
@@ -449,6 +506,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   } else if (command === 'mark-verifier' && typeof f.jobs === 'string' && typeof f.out === 'string') {
     const { seen, marked } = markVerifier(f.jobs, f.out)
     console.log(`${seen} records found for the trials, ${marked} of them with a verifier that could not reach GitHub.`)
+  } else if (command === 'mark-usage-limit' && typeof f.jobs === 'string' && typeof f.out === 'string') {
+    const dry = f['dry-run'] === true
+    const { seen, refused, changed } = markUsageLimit(f.jobs, f.out, { write: !dry })
+    console.log(`${seen} records found for the trials, ${refused} of them of a trial that the model account refused, ${changed} of those ${dry ? 'would be changed (nothing was written)' : 'changed'}.`)
   } else if (command === 'report' && typeof f.out === 'string') {
     const list = (x) => (typeof x === 'string' ? x.split(',').filter(Boolean) : undefined)
     const exclude = typeof f.exclude === 'string' ? JSON.parse(readFileSync(f.exclude, 'utf8')).tasks.map((t) => t.task ?? t) : []
@@ -463,7 +524,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     writeFileSync(join(f.out, 'harbor-results.json'), `${JSON.stringify(result, null, 2)}\n`)
     console.log(markdown(result))
   } else {
-    console.error('usage:\n  node bench/harbor.mjs import --jobs <folder> --out <folder> [--arm <id>] [--rep 1]\n  node bench/harbor.mjs report --out <folder> [--baseline baseline] [--stage <name> | --stages a,b] [--unranked a,b] [--margin 0.03] [--exclude <stage file>]\n  node bench/harbor.mjs mark-verifier --jobs <folder> --out <folder>')
+    console.error('usage:\n  node bench/harbor.mjs import --jobs <folder> --out <folder> [--arm <id>] [--rep 1]\n  node bench/harbor.mjs report --out <folder> [--baseline baseline] [--stage <name> | --stages a,b] [--unranked a,b] [--margin 0.03] [--exclude <stage file>]\n  node bench/harbor.mjs mark-verifier --jobs <folder> --out <folder>\n  node bench/harbor.mjs mark-usage-limit --jobs <folder> --out <folder> [--dry-run]')
     process.exit(1)
   }
 }
