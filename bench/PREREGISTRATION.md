@@ -899,3 +899,83 @@ What the earlier start means:
   also gives the primary measure without them, as a reported number only.
 - **Nothing else changes.** No session is looked at before a stage has ended, a stopped stage included:
   between the parts only the spend and the health of the run are read.
+
+## Correction, 28 Nov 2026: sessions that the account refused for too little credit, in the stage "haiku-tools"
+
+This changes no measure, setup, task, cap, analysis or decision rule. It was written and merged while the
+stage "haiku-tools" ran, after 2 of its 11 blocks had ended, and before any result of the stage was read.
+
+**What happened.** The stage started at 11:55 PST on 28 Nov 2026 (19:55 UTC, the time zone of the run's
+logs) from the commit of change 8. Block 2 started at 12:42 PST. In its first ten minutes the credit
+balance of the API account was used up, and the API refused requests with an error 400, which Claude Code
+prints as the result "Credit balance is too low". 43 of the 150 sessions of block 2 met this: 22 of the
+setup `ht-base` (6, 8 and 8 in its three runs) and 21 of `ht-tools7` (7, 6 and 8). 41 of them ended there.
+The other 2 went on, because a background command of the session ended and woke it when the account
+answered again, and they ended with their answer. After 12:51 PST no session was refused, so the balance
+had been filled, by the account's automatic reload or by a person (only the provider's console shows
+which). Block 1 had no such session, and block 3 had none when this was written.
+
+**Why the stage did not stop.** Change 8 says that a session that ended on the account's usage limit
+counts in no number, and that the stage runner stops after that block. The harness knows that refusal by
+its words, and it did not know the words of this one. So it filed the sessions that were refused at their
+first request as errors of the harness, because they cost nothing, and it filed the others as sessions of
+the agent, with the cost they had until then and with what the verifier found. The stage runner went on to
+block 3.
+
+**What was seen before this was written.** The status file, which holds the spend and the number of
+errors per setup, and no solved count or cost per setup. The kind of error of each session, and the last
+lines of the agent's output in the sessions with an error. The records of the 43 refused sessions, and for
+the 2 that went on the lines of the agent's program and the start of the last message. A dry run of the
+marking command below, which prints three counts. No result of any other session was read, and nothing
+was compared between the setups but the number of refused sessions.
+
+**What changes.**
+
+- **The words count as the usage limit does.** A session in which the account refused a request for too
+  little credit gets the error `UsageLimitReached`. It counts in no number, and the stage runner stops
+  after a block that holds one. A session counts as refused when a line of the agent's own program says
+  so (an error event, or a result that is an error) in the part of the output that the harness reads,
+  which is the last 256 KB. The model's text and the output of tools do not count, as before. A session
+  that went on after a refused request counts as refused too, because it did not run as the other
+  sessions did.
+- **The records written before are marked.** The stage runs on with the code of its commit, which does
+  not know the words, so a session that is refused in a later block is filed in the same wrong way. When
+  the stage runner has ended, and before any result is read, a copy of the records is kept, and
+  `node bench/harbor.mjs mark-usage-limit --jobs <the stage's jobs folder> --out <its records>` sets the
+  error on the record of every refused session, from the session's own output. It changes the two error
+  fields of those records and nothing else, and it prints how many records it found, how many of them
+  were refused and how many it changed. Run without writing on the records of blocks 1 and 2, it printed
+  300, 43 and 43.
+- **The refused sessions run again, in a second part.** Then the stage's command,
+  `bench/harbor/v1-haiku-tools/run.sh`, runs again. It skips every task a setup finished and runs every
+  session whose record is an error of the harness: the refused ones, and the few that ended on another
+  error of the harness (the network, the container), because the command makes no difference between
+  them. It also runs the blocks that the first part did not reach, if a stop rule ended it. The setups,
+  tasks, seed, blocks and cap are the same. The stage runner adds up the spend from the records, so a
+  session that runs again counts once, with its new record, and the report says what the refused sessions
+  had cost before. If the stage has reached 90% of its cap, no block starts, no session runs again, and
+  the refused sessions stay out of every number.
+- **The second part runs from commit `02ff02a34b511a6d4d3cb2e0a51d1aa35465e12b`** (branch
+  `bench/haiku-tools-part-2`). That is the commit of change 8 with this change to the harness and nothing
+  else: the words, the marking command and their tests, in `bench/harbor.mjs` and
+  `test/bench-harbor.test.mjs`, and one comment in `bench/harbor-stage.mjs`. The stage file, the setups,
+  the agent and the analysis are those of change 8, and the run log must show their checksums as before
+  (stage file `3305675075669ee1`, setups `bd92bf49ce854120`, analysis `046e4ab1e8d347e6`). It does not run
+  from `main`, because `main` has changed the agent's code and the stage runner since (the correction of
+  28 Nov 2026 on Codex keys). If a session of the second part is refused, the stage runner stops after
+  that block, and the same command from the same commit continues later.
+- **Only the last analysis is read.** The stage's command ends with the report and the registered
+  analysis, so the first part writes both with the refused sessions inside. Nobody reads those two files.
+  The second part writes them again with the same analysis script, and those are the registered numbers.
+
+**What the report of the stage says about it.** When each part ran. The refused sessions per setup and
+task, what they had cost, and what the marking command printed. Every pair of a task and a run number
+whose two sessions ran in different parts, and the primary measure without these pairs, as a reported
+number only. Whether any session holds the refusal in a line of the agent's program outside the last
+256 KB, checked on the whole files with separate code.
+
+**What the correction on the start got wrong.** It named the monthly usage limit as the way the account
+could refuse the stages, and it said that by our own records the account reaches that limit after about
+$20 to $40 more. The two stages had spent $46.06 by 13:30 PST on 28 Nov 2026 without reaching it, so that
+figure was wrong. The account also has a second way to refuse, the credit balance, which that correction
+did not name and which is the one the stage met.
