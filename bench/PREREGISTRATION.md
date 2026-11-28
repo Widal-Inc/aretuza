@@ -717,3 +717,126 @@ The plan:
   own records, and a key at its limit stays blocked until 00:00 UTC on 1 Dec 2026. So the stage starts after
   that time. A session that ends on the usage limit is not a result: the stage runner stops after the first
   block with such a session, and those sessions count in no number.
+
+## Change 8, 28 Nov 2026: a stage "haiku-tools" for the seven unused tools on Claude Haiku 5.5, with three runs per task
+
+Widal.Code 0.3.2 leaves seven unused tools out by default, and the setting is the same for every model. The
+saving is proven on Claude Sonnet 5.5 (the stage "confirm", change 5). On Claude Haiku 5.5 the stage "lean"
+(change 6) measured the same setting as a secondary result, on 149 tasks that each setup ran once: the total
+cost was 13.0% lower with a 95% interval from 27.2% lower to 5.9% higher, which is not proven, the typical
+task cost 13.5% less (20.2% to 6.6% less), and the setup solved 83 tasks against 84 (-0.7 points, -7.4 to
++6.0). So Widal.Code applies a default on Haiku 5.5 whose saving in total cost is not proven there, and the
+report of "lean" says for that reason that nothing of it goes on the public page. Nils said on 28 Nov 2026
+that $60 to $100 may be spent on a larger run, so that the results can be published. The question:
+
+On Claude Haiku 5.5, does a session with the seven unused tools left out cost less than a session with
+Claude Code's default settings, and does it solve as many tasks, to the margin of 3 points?
+
+**What was seen before this change was written.**
+
+- The stage "lean" had ended and its full report was read, with the numbers above. In its sessions on Haiku
+  5.5, every session with the default settings was offered the seven tools, and one of the 149 called one of
+  them (WebSearch, once).
+- The records of "lean" on Haiku 5.5 were used to size this stage. In its 149 pairs of sessions the standard
+  deviation of a task's log cost ratio was 0.50, and 25 tasks were solved by one side only (12 against 13).
+  Pairs were drawn from those 149 with replacement to make 200 stages each of 269, 538 and 807 pairs. The
+  saving counted as proven in 50%, 72% and 89% of them, the interval of the ratio of the totals was about 12,
+  9 and 7 points wide to each side, and the interval of the share solved about 4.8, 3.4 and 2.9 points. This
+  takes the saving that "lean" measured as the true one, and counts a second and third run of a task like
+  another task.
+- The analysis script of this change was run on the records of "lean" on Haiku 5.5, whose numbers were
+  known, to see that it reads real records. It gave the numbers of the report of "lean".
+- No session of this stage has run, and the stage "effort" (change 7) has not started.
+
+The plan:
+
+- **Setups, fixed before the stage.** Settings only, with no plugin, no hook and no shell output cap, so the
+  stage measures the tools alone. Both are in `bench/harbor/v1-haiku-tools/setups.json`.
+  - `ht-base`: Claude Code's default settings. It is the setup `lean-h-base` of the stage "lean" under
+    another name.
+  - `ht-tools7`: the same, with Task, Workflow, ScheduleWakeup, ReportFindings, ListAgents, SendMessage and
+    WebSearch denied in the settings (`permissions.deny`), which is what Widal.Code 0.3.2 applies by default.
+    It is the setup `lean-h-tools7` under another name. Nothing else differs.
+
+  Haiku 5.5, Claude Code 2.1.330, and the session budget of the earlier stages on Haiku 5.5 ($2). Each setup
+  runs every task three times (`ht-base`, `ht-base-2`, `ht-base-3`, and the same for `ht-tools7`). The copies
+  for run 2 and run 3 differ from run 1 in their id and name only.
+- **Tasks.** All 269 tasks of `bench/harbor/v1-tasks.json` that passed the oracle and were not in the test:
+  100 of swe-rebench 07-2026, 73 of the swe-rebench leaderboard, 53 of SWE-bench Pro and 43 of Terminal-Bench
+  2.1. The second runner holds no other checked tasks (the extra tasks of the quality stage were checked and
+  run on the first runner), so the stage runs each task three times and does not add tasks.
+  `bench/harbor/v1-haiku-tools/left-out.json` names the 32 tasks that are left out, and
+  `bench/harbor/v1-haiku-tools/make.sh` makes the stage file from the committed lists with
+  `bench/harbor-make-stage.mjs`. The 150 tasks of the stage "lean" and the 125 of the stage "effort", which
+  were drawn on the runner from the oracle check itself, are all among the 269. Most of the tasks ran in
+  earlier stages, which gives neither setup an advantage, because no setup is made from sessions: the seven
+  tools were fixed in change 5, and both setups run the same tasks.
+- **Order and runner.** The second runner, after the stage "effort" has ended, and never at the same time
+  as another stage. The tasks are shuffled with the seed 20261202 and run in blocks of 25. The six setups of
+  a block run side by side, whatever their run number, so that all of them share the load of the machine,
+  with the task sets of a block at the same time and at most 2 trials at a time per task set and setup.
+  That is at most 48 trials at a time, more than the 38 of the main stage. Cost and tasks solved are measured
+  per trial and both setups run under the same load, so the load does not favour one of them. Time is the
+  one measure the load changes. The stage is started by `bench/harbor/v1-haiku-tools/run.sh` from a checkout
+  of this repository at the commit of this change, and the script starts nothing when a file of the checkout
+  differs from that commit. The disk cleanup is on, above 70%. It is the first stage that runs several runs
+  per setup with the stage runner of this repository in real containers. The runner's tests cover that, and
+  the stage stops when more than 10% of a block's trials end on an error of the harness.
+- **Size, and what it can show.** In "lean" a task cost $0.0403 with the default settings and $0.0351 with
+  the tools left out, so 807 pairs of runs are expected to cost about $61. The cap is $72, and the stage
+  runner starts no new block once $64.80 are spent. If a second and third run of a task tell as much as
+  another task, the 95% interval of the ratio of the totals is expected to be about 7 points wide to each
+  side and the share solved is known to about 3 points. If they tell nothing new, the stage is as good as
+  269 pairs: about 12 points and about 5 points. So the stage is expected to prove a saving of the size that
+  "lean" measured in about 9 of 10 cases at best and in 1 of 2 at worst, and it can reach the margin of 3
+  points for the share solved only in the better case.
+- **Primary measure.** The cost ratio of `ht-tools7` against `ht-base`, as the ratio of the totals over all
+  pairs of runs, like in every stage before. A run of `ht-tools7` is paired with the run of `ht-base` that
+  has the same run number. The 95% interval resamples the tasks and then the runs inside each task
+  (`clusteredRatio` in `bench/stats.mjs`), as the plan of 22 Nov 2026 says for several runs per task. The
+  saving counts as proven when the upper end of the interval is below 1.
+- **Named secondary measure.** The cost of a typical task: the geometric mean over the tasks of the ratio
+  of a task's mean cost over its runs, with a 95% interval from resampling the tasks. A saving that only the
+  typical task shows is reported as "a typical task costs less", never as a lower bill.
+- **Check.** The difference in the share solved, `ht-tools7` minus `ht-base`, as the mean over the tasks of
+  each task's mean over its runs, with a 95% interval from resampling the tasks and then the runs
+  (`clusteredSolvedDifference`). The margin is the 3 points of change 1. The report says whether the lower
+  end of the interval is above -3 points, states the margin the tasks reached, and names the tasks that one
+  side solved in more runs. The safety rule of 20 points stands.
+- **Control.** Which tools each session was offered and which it called, read from Claude Code's own output
+  of every trial. Every session of `ht-tools7` must have been offered none of the seven tools and must have
+  called none, and every session of `ht-base` must have been offered all seven. The calls of the seven tools
+  by `ht-base` are counted and reported.
+- **Secondary, reported, not used for the decision.** The results per run number and per task set. The
+  input tokens, the output tokens, the prompt tokens of the first request, the requests per session, the
+  session time and the cost per solved run, per setup. The sessions that ended on a limit, per setup. A
+  pooled number that counts the sessions of "lean" on Haiku 5.5 as one more run of their 149 tasks. Those
+  sessions were seen before this plan was written, so the pooled number decides nothing.
+- **Analysis.** `bench/harbor/v1-haiku-tools/analyze.mjs`, committed with this change, prints every number
+  named here. On the records of "lean" on Haiku 5.5 it gave -13.0% (-27.2% to +5.9%) for the ratio of the
+  totals, -13.5% (-20.2% to -6.6%) for the typical task, and 83 against 84 solved with -0.7 points (-7.4 to
+  +6.0), as the report of "lean" has them. `run.sh` runs it when the stage has ended. While the stage runs,
+  only the status file is looked at, which holds spend and health and no comparison.
+- **What the stage cannot show.** It runs one model and one version of Claude Code. It runs the settings
+  alone, so it does not measure Widal.Code as a whole on Haiku 5.5. No task of this benchmark needs one of
+  the seven tools, so the stage measures nothing of what a person loses whose work uses subagents or web
+  search. The tasks are short and have hidden tests. Three runs of 269 tasks are not 807 tasks: the result
+  holds for these tasks, and how far it carries to other work is not measured. The API organization of this
+  benchmark needs Claude Code's experimental betas turned off, which changes the saving in percent that a
+  person would see.
+- **Decision rule, set before the stage.**
+  - The saving on Haiku 5.5 may be stated as measured, with its interval, in the README, in the advice and
+    on the public page, when the primary measure holds, the share solved is not lower with an interval that
+    excludes no change, and the control holds.
+  - That the setup solves as many tasks within 3 points may be stated only when the lower end of the
+    interval of the share solved is above -3 points. Otherwise the report states the margin the tasks
+    reached.
+  - When the setup costs more with an interval that excludes no change, or solves fewer tasks with an
+    interval that excludes no change, Widal.Code stops applying the setting by default, because the setting
+    is the same for every model, and proposes it in the advice with both results.
+  - Otherwise the default stays as it is, and the saving on Haiku 5.5 is called not proven.
+
+  Nothing is published and no default changes before Nils has read the report.
+- **The usage limit.** As in change 7: the stage starts after 00:00 UTC on 1 Dec 2026, and after the stage
+  "effort" has ended. A session that ends on the usage limit is not a result: the stage runner stops after
+  the first block with such a session, and those sessions count in no number.

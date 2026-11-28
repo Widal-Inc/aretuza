@@ -1,0 +1,151 @@
+{
+ "setups": [
+  {
+   "id": "ht-base",
+   "name": "Claude Code's default settings",
+   "settings": {
+    "autoMemoryEnabled": false,
+    "env": {
+     "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+     "DISABLE_AUTOUPDATER": "1",
+     "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1"
+    }
+   },
+   "budget": 2,
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ]
+  },
+  {
+   "id": "ht-tools7",
+   "name": "Claude Code's default settings with seven unused tools left out",
+   "settings": {
+    "autoMemoryEnabled": false,
+    "env": {
+     "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+     "DISABLE_AUTOUPDATER": "1",
+     "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1"
+    },
+    "permissions": {
+     "deny": [
+      "Task",
+      "Workflow",
+      "ScheduleWakeup",
+      "ReportFindings",
+      "ListAgents",
+      "SendMessage",
+      "WebSearch"
+     ]
+    }
+   },
+   "budget": 2,
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ]
+  },
+  {
+   "id": "ht-base-2",
+   "name": "Claude Code's default settings (run 2)",
+   "settings": {
+    "autoMemoryEnabled": false,
+    "env": {
+     "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+     "DISABLE_AUTOUPDATER": "1",
+     "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1"
+    }
+   },
+   "budget": 2,
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ]
+  },
+  {
+   "id": "ht-base-3",
+   "name": "Claude Code's default settings (run 3)",
+   "settings": {
+    "autoMemoryEnabled": false,
+    "env": {
+     "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+     "DISABLE_AUTOUPDATER": "1",
+     "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1"
+    }
+   },
+   "budget": 2,
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ]
+  },
+  {
+   "id": "ht-tools7-2",
+   "name": "Claude Code's default settings with seven unused tools left out (run 2)",
+   "settings": {
+    "autoMemoryEnabled": false,
+    "env": {
+     "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+     "DISABLE_AUTOUPDATER": "1",
+     "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1"
+    },
+    "permissions": {
+     "deny": [
+      "Task",
+      "Workflow",
+      "ScheduleWakeup",
+      "ReportFindings",
+      "ListAgents",
+      "SendMessage",
+      "WebSearch"
+     ]
+    }
+   },
+   "budget": 2,
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ]
+  },
+  {
+   "id": "ht-tools7-3",
+   "name": "Claude Code's default settings with seven unused tools left out (run 3)",
+   "settings": {
+    "autoMemoryEnabled": false,
+    "env": {
+     "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+     "DISABLE_AUTOUPDATER": "1",
+     "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1"
+    },
+    "permissions": {
+     "deny": [
+      "Task",
+      "Workflow",
+      "ScheduleWakeup",
+      "ReportFindings",
+      "ListAgents",
+      "SendMessage",
+      "WebSearch"
+     ]
+    }
+   },
+   "budget": 2,
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ]
+  }
+ ]
+}

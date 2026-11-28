@@ -355,6 +355,11 @@ tasks (`stage.json`), the script that runs it (`run.sh`) and the analysis of its
 checkout in which no file differs from its commit, then writes the report and the analysis beside the
 records.
 
+The stage "haiku-tools" (change 8) has its files in `bench/harbor/v1-haiku-tools/` in the same way. It
+runs every task three times per setup, so its analysis pairs the runs by their run number and resamples
+the tasks and then the runs of each task. Its `make.sh` makes the stage file again from the committed
+task list and from `left-out.json`, which names the tasks that the stage leaves out.
+
 In version 0.1 Widal.Code proposed its changes from the baseline's own sessions. For a new task
 set, run the baseline first, point `widal advise` at the sessions Harbor kept for it (in each
 trial's `agent/sessions` folder), and put what it proposes into the setup.
