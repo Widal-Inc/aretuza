@@ -870,3 +870,32 @@ The stages "effort" (change 7) and "haiku-tools" (change 8) do not run with this
 the commit of its own change, which is before this one, so both run the key file code for Claude Code that
 ran in real containers on 26 Nov 2026. The first stage that runs with this change, and any stage of Codex,
 tries it in real containers first, as the run of 26 Nov 2026 did.
+
+## Correction, 28 Nov 2026: the stages "effort" and "haiku-tools" start on 28 Nov 2026, before the usage limit resets
+
+This changes no measure, setup, task, cap, analysis or decision rule, and it was merged before any session
+of either stage.
+
+Changes 7 and 8 say that the two stages start after 00:00 UTC on 1 Dec 2026, when the monthly usage limit
+of the API account resets. Nils asked on 28 Nov 2026 to start them at once. A request with the stage's key
+answered at 17:28 UTC on 28 Nov 2026, so the account is not at its limit. By our own records it reaches
+the limit after about $20 to $40 more, and the exact figure is only in the provider's console. That is less
+than the two stages are expected to cost (about $33 and about $61), so unless the limit is changed while
+they run, a stage reaches it.
+
+What the earlier start means:
+
+- **The order stays.** The stage "effort" runs first, and the stage "haiku-tools" starts when "effort" has
+  ended in a normal way (all blocks done, its cap, or its safety rule). Each starts from the commit of its
+  own change.
+- **A stage may run in two parts.** When a session ends on the usage limit, the stage runner stops after
+  that block, as changes 7 and 8 say, and those sessions count in no number. The same command, from the
+  same commit, continues the stage when the limit was changed or has reset. It skips every task a setup
+  already finished and runs the rest, with the same setups, tasks, seed, blocks and caps.
+- **What a break can do to the comparison.** The setups of a block run side by side, so a break between two
+  blocks meets every setup in the same way. A break inside a block can leave a task that one setup
+  finished before the break and the other setup runs after it, on another day. The report of a stage says
+  when each part ran and lists every such pair. The registered numbers include these pairs, and the report
+  also gives the primary measure without them, as a reported number only.
+- **Nothing else changes.** No session is looked at before a stage has ended, a stopped stage included:
+  between the parts only the spend and the health of the run are read.
