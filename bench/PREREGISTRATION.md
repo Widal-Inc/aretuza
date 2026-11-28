@@ -720,8 +720,9 @@ The plan:
 
 ## Change 8, 28 Nov 2026: a stage "haiku-tools" for the seven unused tools on Claude Haiku 5.5, with three runs per task
 
-Widal.Code 0.3.2 leaves seven unused tools out by default, and the setting is the same for every model. The
-saving is proven on Claude Sonnet 5.5 (the stage "confirm", change 5). On Claude Haiku 5.5 the stage "lean"
+Widal.Code 0.3.2 leaves out by default the built-in tools that none of a person's sessions called. For the
+sessions of this benchmark those are seven tools. The setting is written to Claude Code's settings, so it is
+the same for every model. The saving is proven on Claude Sonnet 5.5 (the stage "confirm", change 5). On Claude Haiku 5.5 the stage "lean"
 (change 6) measured the same setting as a secondary result, on 149 tasks that each setup ran once: the total
 cost was 13.0% lower with a 95% interval from 27.2% lower to 5.9% higher, which is not proven, the typical
 task cost 13.5% less (20.2% to 6.6% less), and the setup solved 83 tasks against 84 (-0.7 points, -7.4 to
@@ -818,9 +819,11 @@ The plan:
   +6.0), as the report of "lean" has them. `run.sh` runs it when the stage has ended. While the stage runs,
   only the status file is looked at, which holds spend and health and no comparison.
 - **What the stage cannot show.** It runs one model and one version of Claude Code. It runs the settings
-  alone, so it does not measure Widal.Code as a whole on Haiku 5.5. No task of this benchmark needs one of
-  the seven tools, so the stage measures nothing of what a person loses whose work uses subagents or web
-  search. The tasks are short and have hidden tests. Three runs of 269 tasks are not 807 tasks: the result
+  alone, so it does not measure Widal.Code as a whole on Haiku 5.5. It measures the seven tools that the
+  sessions of this benchmark do not call. Widal.Code leaves out the tools that a person's own sessions did
+  not call in 30 days, which can be other tools, so a person can see another saving. The stage does not
+  measure what is lost when later work needs a tool that was left out. The tasks are short and have hidden
+  tests. Three runs of 269 tasks are not 807 tasks: the result
   holds for these tasks, and how far it carries to other work is not measured. The API organization of this
   benchmark needs Claude Code's experimental betas turned off, which changes the saving in percent that a
   person would see.
