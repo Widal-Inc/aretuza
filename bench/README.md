@@ -275,9 +275,12 @@ node bench/harbor.mjs report --out <folder>
 The report sets each setup against the baseline on the tasks that both ran: the share of tasks
 solved, the cost per task and per solved task, and the time, each with a 95% interval, and a sign
 test on the cost. A trial that ended on an error of the harness before the agent spent anything
-counts in no number and is listed apart. So does a trial that ended because the model account
-reached its usage limit, also when the session had spent something: its record has the error
-"UsageLimitReached", found in the last lines of the agent's output or in Harbor's error.
+counts in no number and is listed apart. So does a trial that the model account refused, because it
+reached its usage limit or had too little credit left, also when the session had spent something: its
+record has the error "UsageLimitReached", found in the agent's own lines at the end of its output or in
+Harbor's error. `node bench/harbor.mjs mark-usage-limit --jobs <folder>/jobs --out <folder>` sets that
+error on records that were written before the harness knew the words of a refusal (`--dry-run` only
+counts them).
 
 Both example setups block GitHub inside the container (`rootInstall`), because some task sets
 allow the internet and a session could otherwise fetch the real fix. Give every setup of a run the
@@ -327,9 +330,9 @@ of the same run number still run at the same time, and a stage with two runs has
 on the machine at once. (`"runNumbersTogether": true` in the stage file starts every setup of a block
 at once.) After each block the runner reads the results, adds up the spend per provider and per stage
 from the cost that Claude Code reports, and writes `status-<stage>.md` and `ledger.json`. It stops
-when a trial of the block ended at the usage limit of the model account, at 90% of the stage's cap or
-of a provider's cap, when more than 10% of a block's trials fail in the harness, or when a setup
-solves 20 points fewer tasks than the reference setup after two blocks. The status file shows spend
+when the model account refused a trial of the block (its usage limit, or too little credit), at 90% of
+the stage's cap or of a provider's cap, when more than 10% of a block's trials fail in the harness, or
+when a setup solves 20 points fewer tasks than the reference setup after two blocks. The status file shows spend
 and errors, never the solved tasks or the cost per setup, so that nobody reads the result before the
 stage ends. All setups of a stage use one provider. Run it again after a stop and it skips what is
 done, and runs again the trials that ended on an error of the harness
