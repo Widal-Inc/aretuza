@@ -843,3 +843,30 @@ The plan:
 - **The usage limit.** As in change 7: the stage starts after 00:00 UTC on 1 Dec 2026, and after the stage
   "effort" has ended. A session that ends on the usage limit is not a result: the stage runner stops after
   the first block with such a session, and those sessions count in no number.
+
+## Correction, 28 Nov 2026: Codex sessions keep the key off the command line, and a stage's `env` takes no key
+
+This changes no measure, setup, task or cap, and no number of a stage that has ended. It was merged after
+change 8 and before any session of the stages "effort" and "haiku-tools".
+
+The correction of 25 Nov 2026 and the record of 26 Nov 2026 above say that a key which a stage gives with
+Harbor's `--ae`, as the Codex stages did, is still on a command line. That was the state then.
+`bench/harbor/codex_setup_agent.py` now writes the variables that hold a key to a file in the container, as
+`bench/harbor/setup_agent.py` does for Claude Code, and removes the file when the session ends, also when the
+session fails. The key is given in the environment of the Harbor command and no longer with `--ae`. The
+stage runner (`bench/harbor-stage.mjs`) refuses a stage file whose `env` names a variable that holds a key,
+and `bench/harbor-make-stage.mjs` refuses to write one.
+
+How it was checked: with tests on Harbor's own classes and a made-up container. In that check 3 of 26
+command lines held the key before the change and 0 of 29 after it. The command lines and the uploads of
+the Claude Code agent were the same before and after in four cases. No real container and no session ran
+with this change.
+
+What stays possible: a key that somebody gives with `--ae` by hand on a `harbor run` is on a command line
+as before, and a task whose verifier settings ask for a key of the machine gets it on a command line from
+Harbor. `bench/README.md` names both.
+
+The stages "effort" (change 7) and "haiku-tools" (change 8) do not run with this change. Each starts from
+the commit of its own change, which is before this one, so both run the key file code for Claude Code that
+ran in real containers on 26 Nov 2026. The first stage that runs with this change, and any stage of Codex,
+tries it in real containers first, as the run of 26 Nov 2026 did.
