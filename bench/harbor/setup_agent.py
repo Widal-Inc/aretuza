@@ -38,7 +38,8 @@ Fields of a setup, all optional except "id":
 
 The agent also keeps API keys off the command line. Harbor passes the variables of a command to
 `docker compose exec` as `-e NAME=value`, where the runner's process list shows them. The variables
-that hold a key reach the container in a file instead (see KEYS_FILE).
+that hold a key reach the container in a file instead (see KEYS_FILE). The class KeysInFile does this,
+for this agent and for the Codex agent of codex_setup_agent.py.
 """
 
 from __future__ import annotations
@@ -171,56 +172,16 @@ def keys_text(keys: dict[str, str]) -> str:
     return "".join(f"export {name}={shlex.quote(value)}\n" for name, value in sorted(keys.items()))
 
 
-class SetupAgentOptions(ClaudeCodeOptions):
-    """Harbor checks every agent option against this schema before it starts a trial."""
+class KeysInFile:
+    """For a Harbor agent: the keys among a command's variables reach the container in the file of keys.
 
-    setups: str | None = Field(default=None, description="The file of setups.")
-    setup: str | None = Field(default=None, description="The id of the setup in that file.")
+    Both agents of the benchmark use it: SetupAgent for Claude Code, and CodexSetupAgent for Codex. It
+    stands before Harbor's agent in the list of base classes, so every command that Harbor's agent
+    starts with exec_as_agent or exec_as_root passes through here first. The agent calls remove_keys
+    when its session has ended.
+    """
 
-
-class SetupAgent(ClaudeCode):
-    """Harbor's Claude Code agent with one setup of the benchmark on top."""
-
-    options_model = SetupAgentOptions
-
-    def __init__(self, logs_dir: Path, *args: Any, **kwargs: Any):
-        setups, setup = kwargs.get("setups"), kwargs.get("setup")
-        if not setups or not setup:
-            raise ValueError("SetupAgent needs --ak setups=<file of setups> and --ak setup=<id>.")
-        self._spec = load_setup(setups, setup)
-        for key, value in options_of(self._spec).items():
-            kwargs.setdefault(key, value)
-        super().__init__(logs_dir, *args, **kwargs)
-        self._resolved_env_vars.update(self._spec.get("env", {}))
-        self._keys_in_file: dict[str, str] | None = None
-
-    async def install(self, environment) -> None:
-        await super().install(environment)
-        for item in self._spec.get("uploads", []):
-            await environment.upload_dir(item["from"], item["to"])
-        await self.exec_as_root(environment, command=SAVE_HOSTS)
-        for command in self._spec.get("rootInstall", []):
-            await self.exec_as_root(environment, command=command)
-        for command in self._spec.get("agentInstall", []):
-            await self.exec_as_agent(environment, command=command)
-
-    async def run(self, instruction: str, environment, context) -> None:
-        """Runs the session, then puts back the task's /etc/hosts (see HOSTS_OF_TASK), also when it fails or times out.
-
-        The file of keys (see KEYS_FILE) is removed then too, so the verifier's container does not hold it.
-        """
-        try:
-            await super().run(instruction=instruction, environment=environment, context=context)
-        finally:
-            try:
-                await self.exec_as_root(environment, command=RESTORE_HOSTS, timeout_sec=60)
-            except Exception as error:  # the verifier then runs with the block, as before
-                print(f"Could not put back the task's /etc/hosts: {error}")
-            self._keys_in_file = None
-            try:
-                await self.exec_as_root(environment, command=REMOVE_KEYS, timeout_sec=60)
-            except Exception as error:  # the container is deleted after the verifier anyway
-                print(f"Could not remove the file of keys: {error}")
+    _keys_in_file: dict[str, str] | None = None
 
     async def _keys_to_file(self, environment, command: str, env: dict[str, str] | None) -> tuple[str, dict[str, str] | None]:
         """Takes the keys out of a command's variables and makes the command read them from the file of keys.
@@ -254,6 +215,61 @@ class SetupAgent(ClaudeCode):
         """Harbor's command as root, with the keys in a file and not on the command line."""
         command, env = await self._keys_to_file(environment, command, env)
         return await super().exec_as_root(environment, command, env=env, cwd=cwd, timeout_sec=timeout_sec)
+
+    async def remove_keys(self, environment) -> None:
+        """Removes the file of keys when the session has ended. A failure here never becomes the trial's error."""
+        self._keys_in_file = None
+        try:
+            await self.exec_as_root(environment, command=REMOVE_KEYS, timeout_sec=60)
+        except Exception as error:  # the container is deleted after the verifier anyway
+            print(f"Could not remove the file of keys: {error}")
+
+
+class SetupAgentOptions(ClaudeCodeOptions):
+    """Harbor checks every agent option against this schema before it starts a trial."""
+
+    setups: str | None = Field(default=None, description="The file of setups.")
+    setup: str | None = Field(default=None, description="The id of the setup in that file.")
+
+
+class SetupAgent(KeysInFile, ClaudeCode):
+    """Harbor's Claude Code agent with one setup of the benchmark on top."""
+
+    options_model = SetupAgentOptions
+
+    def __init__(self, logs_dir: Path, *args: Any, **kwargs: Any):
+        setups, setup = kwargs.get("setups"), kwargs.get("setup")
+        if not setups or not setup:
+            raise ValueError("SetupAgent needs --ak setups=<file of setups> and --ak setup=<id>.")
+        self._spec = load_setup(setups, setup)
+        for key, value in options_of(self._spec).items():
+            kwargs.setdefault(key, value)
+        super().__init__(logs_dir, *args, **kwargs)
+        self._resolved_env_vars.update(self._spec.get("env", {}))
+
+    async def install(self, environment) -> None:
+        await super().install(environment)
+        for item in self._spec.get("uploads", []):
+            await environment.upload_dir(item["from"], item["to"])
+        await self.exec_as_root(environment, command=SAVE_HOSTS)
+        for command in self._spec.get("rootInstall", []):
+            await self.exec_as_root(environment, command=command)
+        for command in self._spec.get("agentInstall", []):
+            await self.exec_as_agent(environment, command=command)
+
+    async def run(self, instruction: str, environment, context) -> None:
+        """Runs the session, then puts back the task's /etc/hosts (see HOSTS_OF_TASK), also when it fails or times out.
+
+        The file of keys (see KEYS_FILE) is removed then too, so the verifier's container does not hold it.
+        """
+        try:
+            await super().run(instruction=instruction, environment=environment, context=context)
+        finally:
+            try:
+                await self.exec_as_root(environment, command=RESTORE_HOSTS, timeout_sec=60)
+            except Exception as error:  # the verifier then runs with the block, as before
+                print(f"Could not put back the task's /etc/hosts: {error}")
+            await self.remove_keys(environment)
 
     def build_cli_flags(self) -> str:
         flags = super().build_cli_flags()

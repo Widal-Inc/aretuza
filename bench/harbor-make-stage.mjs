@@ -40,14 +40,18 @@
 //   --effort        the effort level of those copies (low, medium, high, xhigh, max)
 //   --fast          those copies run in fast mode (Claude Opus 5.5 and Claude Fable 5.2, at twice the price)
 //   --settings      a JSON object merged into the Claude Code settings of those copies, for example {"effortLevel": "xhigh"}
-//   --env           a JSON object of variables for the agent, for example {"OPENAI_API_KEY": "${env:OPENAI_API_KEY}"}
-//   --command       the command that starts Harbor for this provider (comma), default by provider
+//   --env           a JSON object of variables for the agent (Harbor's --ae), for example
+//                   {"CLAUDE_CODE_USE_BEDROCK": "1"}. They are on Harbor's command line, so they are never
+//                   for a key: a variable that holds a key by its name is refused, and nothing is written.
+//   --command       the command that starts Harbor for this provider (comma). The default by provider is
+//                   a script that exports the provider's API key, then the script that starts Harbor. The
+//                   key reaches Harbor in the environment of this command only.
 //   --codex         the version of Codex to install for setups with --agent codex
 //   --base          the folder of records, jobs and setups on the runner (default /opt/bench)
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { shuffled, stageOf } from './harbor-stage.mjs'
+import { checkEnv, shuffled, stageOf } from './harbor-stage.mjs'
 
 const SEED = 20261122
 
@@ -175,6 +179,8 @@ function main() {
   const reference = referenceOf(setups, typeof f.reference === 'string' ? f.reference : null)
   // Checked before anything is written, so a refused stage leaves no stage file and no copy of a setup.
   checkStage({ name: f.name, reference, setups }, { compareModels: f['compare-models'] === true })
+  const env = f.env ? { [f.provider]: JSON.parse(f.env) } : {}
+  checkEnv(env)
   const setupsFile = f['setups-file'] ?? join(base, 'setups', 'setups-v1.json')
   if (existsSync(setupsFile)) {
     const added = addCopies(setupsFile, setups, { budget: f.budget ? Number(f.budget) : null, settings: f.settings ? JSON.parse(f.settings) : null, effort: typeof f.effort === 'string' ? f.effort : null, fast: f.fast === true })
@@ -193,7 +199,7 @@ function main() {
     claudeCode: f['claude-code'] ?? '2.1.330',
     ...(f.codex ? { codex: f.codex } : {}),
     commands: { [f.provider]: f.command ? f.command.split(',') : commands[f.provider] },
-    env: f.env ? { [f.provider]: JSON.parse(f.env) } : {},
+    env,
     setups: setups.map(({ spec, ...s }) => s),
     reference,
     tasks,

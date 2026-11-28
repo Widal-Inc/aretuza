@@ -161,3 +161,36 @@ test('the command writes no stage file and no copy of a setup for a stage it ref
   assert.match(bad.stderr, /"diskCleanup" needs "above"/)
   assert.equal(readFileSync(out, 'utf8'), kept, 'the stage file of before stays')
 })
+
+test('the command refuses --env with a key and writes nothing, and without one the key comes from the command', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'widal-make-stage-'))
+  const tasks = join(folder, 'tasks.json')
+  const setupsFile = join(folder, 'setups.json')
+  const out = join(folder, 'stage.json')
+  writeFileSync(tasks, JSON.stringify(list(4)))
+  writeFileSync(setupsFile, JSON.stringify({ setups: [{ id: 'openai-baseline', name: 'B', rootInstall: ['echo 0.0.0.0 github.com >> /etc/hosts'] }] }))
+  const before = readFileSync(setupsFile, 'utf8')
+  const make = (...more) =>
+    spawnSync(process.execPath, [fileURLToPath(new URL('../bench/harbor-make-stage.mjs', import.meta.url)), '--name', 'codex', '--tasks', tasks, '--model', 'openai/gpt-6.2-sol', '--provider', 'openai', '--agent', 'codex', '--cap', '50', '--out', out, '--setups-file', setupsFile, '--base', folder, '--setups', 'openai-baseline,openai-sol=openai-baseline', ...more], { encoding: 'utf8' })
+
+  // A key among the variables would be on Harbor's command line: no stage file and no copy of a setup.
+  const withKey = make('--env', '{"OPENAI_API_KEY": "${env:OPENAI_API_KEY}"}')
+  assert.notEqual(withKey.status, 0)
+  assert.match(withKey.stderr, /The stage's "env" for the provider "openai" has the variable OPENAI_API_KEY, which holds a key by its name\./)
+  assert.match(withKey.stderr, /Give the key in the environment of the command instead/)
+  assert.ok(!existsSync(out), 'no stage file')
+  assert.equal(readFileSync(setupsFile, 'utf8'), before, 'no copy of a setup')
+
+  // Without --env the stage has no variables, and its command starts with the script that exports the key.
+  const fine = make()
+  assert.equal(fine.status, 0, fine.stderr)
+  const stage = JSON.parse(readFileSync(out, 'utf8'))
+  assert.deepEqual(stage.env, {})
+  assert.deepEqual(stage.commands, { openai: [join(folder, 'with-openai.sh'), join(folder, 'harbor.sh')] })
+  assert.deepEqual(stage.setups.map((x) => [x.id, x.agent]), [['openai-baseline', 'codex'], ['openai-sol', 'codex']])
+
+  // Variables that hold no key are written into the stage file as before.
+  const setting = make('--env', '{"BENCH_SETTING": "1"}')
+  assert.equal(setting.status, 0, setting.stderr)
+  assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')).env, { openai: { BENCH_SETTING: '1' } })
+})

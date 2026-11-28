@@ -2,11 +2,11 @@
 // rules, the status file, the Harbor commands and the order they run in. Nothing here starts Harbor or
 // Docker: the loop of the stage runs on a made-up Harbor that writes made-up trial folders.
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { blocksOf, cleanDisk, commandsOf, DISK_CLEANUP, diskUsed, DockerNotReady, dockerReady, groupsOf, ledgerOf, perSet, planOf, runStage, runWithRetry, shuffled, stageOf, statusOf, stopRule, togetherOf } from '../bench/harbor-stage.mjs'
+import { blocksOf, checkEnv, cleanDisk, commandsOf, DISK_CLEANUP, diskUsed, DockerNotReady, dockerReady, groupsOf, KEY_NAME, ledgerOf, perSet, planOf, runStage, runWithRetry, shuffled, stageOf, statusOf, stopRule, togetherOf } from '../bench/harbor-stage.mjs'
 import { readRecords } from '../bench/harbor.mjs'
 
 const dir = mkdtempSync(join(tmpdir(), 'widal-code-bench-stage-test-'))
@@ -136,6 +136,87 @@ test('a value ${env:NAME} is read from the environment and masked in logs', asyn
   assert.throws(() => expand('${env:BENCH_TEST_MISSING}'), /BENCH_TEST_MISSING/)
   assert.equal(mask('a very-secret-value-123 b sk-proj-abcdefghijklmnop1234 c'), 'a [key] b [key] c')
   delete process.env.BENCH_TEST_SECRET
+})
+
+// A key is never among the variables of a stage's "env": they are on Harbor's command line.
+
+/** A stage that Codex runs, with the command of its provider. */
+const codexStage = { ...base, commands: { openai: ['/x/with-openai.sh', '/x/harbor.sh'] }, env: {}, setups: [{ id: 'openai-sol', model: 'openai/gpt-6.2-sol', provider: 'openai', agent: 'codex' }] }
+/** The --ae options of a Harbor command, with their values. */
+const variablesOf = (args) => args.filter((a, i) => a === '--ae' || args[i - 1] === '--ae')
+
+test('a stage whose env has a key is refused, and the error says to give the key in the environment of the command', () => {
+  const refused = (env) => {
+    try {
+      stageOf({ ...codexStage, env })
+    } catch (error) {
+      return error.message
+    }
+    return null
+  }
+  assert.equal(
+    refused({ openai: { OPENAI_API_KEY: '${env:OPENAI_API_KEY}' } }),
+    'The stage\'s "env" for the provider "openai" has the variable OPENAI_API_KEY, which holds a key by its name. ' +
+      'The variables of "env" are put on Harbor\'s command line (--ae), where the process list of the machine shows them. ' +
+      'Give the key in the environment of the command instead: the first program of "commands" for this provider can be a script that exports the key and then starts Harbor, as /opt/bench/with-key.sh does for the Anthropic key. ' +
+      'The agent reads the key from that environment and gives it to the container in a file.',
+  )
+  // Every name that says key, in any case of letters, and also when the key itself is written into the file.
+  for (const name of ['CODEX_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'client_secret', 'DB_PASSWORD', 'SERVICE_CREDENTIALS']) assert.match(refused({ openai: { [name]: 'made-up-value' } }), new RegExp(`has the variable ${name}, which holds a key by its name`))
+  // A value that is read from a variable with such a name, under a name that does not say key.
+  assert.match(refused({ openai: { SIGN_IN: '${env:OPENAI_API_KEY}' } }), /has the variable SIGN_IN with the value of OPENAI_API_KEY, which holds a key by its name/)
+  // The variables of a provider that no setup of the stage uses are checked too.
+  assert.match(refused({ bedrock: { CLAUDE_CODE_USE_BEDROCK: '1' }, other: { A_TOKEN: 'made-up-value' } }), /for the provider "other" has the variable A_TOKEN/)
+  assert.throws(() => checkEnv({ api: { ANTHROPIC_API_KEY: 'made-up-value' } }), /provider "api" has the variable ANTHROPIC_API_KEY/)
+})
+
+test('a stage whose env has no key runs as before', () => {
+  // The variables go to Harbor with --ae, in the order of the stage file. (An earlier test wrote a record
+  // of the first setup, so these commands are those of the second.)
+  const bedrock = stageOf({ ...base, env: { bedrock: { CLAUDE_CODE_USE_BEDROCK: '1', AWS_REGION: 'us-west-2' } }, setups: base.setups.map((x) => ({ ...x, provider: 'bedrock' })) })
+  assert.deepEqual(variablesOf(commandsOf(bedrock, bedrock.setups[1], [tasks[2]], 1)[0].args), ['--ae', 'CLAUDE_CODE_USE_BEDROCK=1', '--ae', 'AWS_REGION=us-west-2'])
+  // A stage with an empty env, with none, or with variables of another provider only gives Harbor none.
+  const { env, ...noEnv } = base
+  for (const stage of [stageOf(base), stageOf(noEnv), stageOf({ ...base, env: {} })]) assert.deepEqual(variablesOf(commandsOf(stage, stage.setups[1], [tasks[2]], 1)[0].args), [])
+  assert.deepEqual(stageOf(noEnv).env, {})
+  assert.deepEqual(stageOf(base).env, env)
+  // A value ${env:NAME} of a variable that holds no key is still read from the runner's environment.
+  process.env.BENCH_TEST_REGION = 'made-up-region'
+  const read = stageOf({ ...base, env: { api: { BENCH_REGION: '${env:BENCH_TEST_REGION}' } } })
+  assert.deepEqual(variablesOf(commandsOf(read, read.setups[1], [tasks[2]], 1)[0].args), ['--ae', 'BENCH_REGION=made-up-region'])
+  delete process.env.BENCH_TEST_REGION
+  checkEnv({})
+  checkEnv(undefined)
+})
+
+test('the stage runner and the agents find a key by the same names', () => {
+  const agent = readFileSync(join(import.meta.dirname, '..', 'bench', 'harbor', 'setup_agent.py'), 'utf8')
+  const names = /^KEY_NAME = re\.compile\(r"([^"]+)", re\.IGNORECASE\)$/m.exec(agent)
+  assert.ok(names, 'KEY_NAME of bench/harbor/setup_agent.py')
+  assert.equal(KEY_NAME.source, names[1])
+  assert.equal(KEY_NAME.flags, 'i')
+})
+
+test('the key of a Codex stage reaches Harbor in the environment of its command, and is on no command line', async () => {
+  const folder = mkdtempSync(join(dir, 'codex-stage-'))
+  const key = 'made-up-key-of-the-script-0123456789'
+  // The first program of the command is a script that exports the key and runs the rest. The made-up
+  // Harbor behind it notes its own command line and the key it finds in its environment.
+  writeFileSync(join(folder, 'with-openai.sh'), `#!/bin/sh\nexport OPENAI_API_KEY='${key}'\nexec "$@"\n`)
+  writeFileSync(join(folder, 'harbor.sh'), `#!/bin/sh\nprintf '%s\\n' "$0" "$@" > '${join(folder, 'command-line')}'\nprintf '%s' "$OPENAI_API_KEY" > '${join(folder, 'key-in-environment')}'\n`)
+  for (const script of ['with-openai.sh', 'harbor.sh']) chmodSync(join(folder, script), 0o755)
+  const stage = stageOf({ ...codexStage, out: join(folder, 'out'), jobs: join(folder, 'jobs'), dockerWait: 0, commands: { openai: [join(folder, 'with-openai.sh'), join(folder, 'harbor.sh')] }, tasks: [tasks[0]] })
+  const [c] = commandsOf(stage, stage.setups[0], stage.tasks, 1)
+  assert.equal(c.program, join(folder, 'with-openai.sh'))
+  assert.deepEqual(variablesOf(c.args), [], 'the stage runner gives Harbor no variable on the command line')
+
+  const end = await runStage(stage)
+  assert.deepEqual(end, { blocks: 1, blocksDone: 1, stopped: null })
+  const line = readFileSync(join(folder, 'command-line'), 'utf8').split('\n')
+  assert.equal(line[0], join(folder, 'harbor.sh'))
+  assert.ok(line.includes('bench.harbor.codex_setup_agent:CodexSetupAgent') && line.includes('setup=openai-sol'))
+  assert.ok(!line.includes('--ae') && !line.join(' ').includes(key), 'the command line of Harbor has no variable and no key')
+  assert.equal(readFileSync(join(folder, 'key-in-environment'), 'utf8'), key, 'Harbor finds the key in its environment')
 })
 
 test('Codex runs its setup with codex_setup_agent.py, and another Harbor agent gets no setup', async () => {

@@ -291,14 +291,33 @@ Harbor starts each task with `docker compose`. On a Linux machine whose Docker h
 plugin (Amazon Linux, for example), install the plugin first.
 
 Claude Code signs in inside the container with `ANTHROPIC_API_KEY`, or with a token of a
-subscription from `claude setup-token` in `CLAUDE_CODE_OAUTH_TOKEN`. Harbor passes the variables of a
-command to `docker compose exec` on its command line, where the process list of the machine shows
-them. The setup agent writes the variables that hold a key to a file in the container instead, and
-removes the file when the session ends. This covers Claude Code's sessions only: a key that a stage
-gives with Harbor's `--ae`, as the Codex stages do, is still on a command line. A run starts real
-sessions and costs what they cost. Most task images are built for Intel processors, so on a Mac with Apple
-silicon they run under emulation and slowly, and a few hundred images need much disk. A cloud
-machine, or one of Harbor's cloud sandboxes (`--env`), suits a full run better.
+subscription from `claude setup-token` in `CLAUDE_CODE_OAUTH_TOKEN`. Codex, which
+`bench/harbor/codex_setup_agent.py` runs with a setup in the same way, signs in with `OPENAI_API_KEY`
+or `CODEX_API_KEY`. Export the key in the environment of the Harbor command, where Harbor's agents
+read it.
+
+Harbor passes the variables of a command to `docker compose exec` on its command line, where the
+process list of the machine shows them. Both setup agents write the variables that hold a key to a
+file in the container instead, which each command reads first, and remove the file when the session
+ends. A variable holds a key when its name has KEY, TOKEN, SECRET, PASSWORD or CREDENTIAL in it.
+
+Do not give a key with Harbor's `--ae`. It would be on Harbor's own command line, and Harbor adds the
+variables of `--ae` to the command line of every command in the container after the agent has seen
+the command, so the file of keys cannot hold them. The stage runner (below) refuses a stage file whose
+`env` has a variable that holds a key by its name, or that reads one with `${env:NAME}`. Its error
+says to give the key in the environment of the command instead: the first program of the stage
+file's `commands` can be a script that exports the key and then starts Harbor. The check goes by the
+name alone, so it also refuses a setting whose name only looks like a key (a limit of tokens, for
+example). For a Claude Code setup, such a setting goes into the setup's `env` in the file of setups.
+
+Two things stay as Harbor does them. Its Codex agent also writes the key to Codex's sign-in file in
+the container (`/tmp/codex-secrets/auth.json`) and removes that file when the session ends. And when
+a task's own verifier settings ask for a key of the machine, Harbor passes it to the verifier on a
+command line.
+
+A run starts real sessions and costs what they cost. Most task images are built for Intel processors,
+so on a Mac with Apple silicon they run under emulation and slowly, and a few hundred images need much
+disk. A cloud machine, or one of Harbor's cloud sandboxes (`--env`), suits a full run better.
 
 `bench/harbor-stage.mjs` runs a whole stage: every setup on every task, in blocks shuffled with a
 fixed seed, so that a stop at any point leaves complete pairs. Inside a block the setups do not all

@@ -32,10 +32,14 @@
 //   out           the folder of the records, ledger.json and status.md (shared by all stages)
 //   jobs          the folder of Harbor's job folders
 //   commands      per provider, the command that starts Harbor, for example
-//                 {"api": ["/opt/bench/with-key.sh", "/opt/bench/harbor.sh"], "bedrock": ["/opt/bench/harbor.sh"]}
+//                 {"api": ["/opt/bench/with-key.sh", "/opt/bench/harbor.sh"], "bedrock": ["/opt/bench/harbor.sh"]}.
+//                 The provider's API key belongs in the environment of this command: its first program can
+//                 be a script that exports the key and then runs the rest. The agents read the key there.
 //   env           per provider, variables for the agent (Harbor's --ae), for example {"bedrock": {"CLAUDE_CODE_USE_BEDROCK": "1"}}.
-//                 A value "${env:NAME}" is read from the runner's environment when the command is made, so
-//                 a key is never written into the stage file; every such value is masked in the logs.
+//                 They are on Harbor's command line, where the process list of the machine shows them, so
+//                 they are for settings and never for a key: a stage is refused when a variable here holds
+//                 a key by its name (see checkEnv). A value "${env:NAME}" is read from the runner's
+//                 environment when the command is made, and every such value is masked in the logs.
 //   setupsFile    the file of setups for bench/harbor/setup_agent.py
 //   claudeCode    the version of Claude Code to install
 //   setups        [{"id", "model", "provider", "arm" (default: id), "rep" (default: 1), "agent"}]. "agent" is
@@ -99,6 +103,34 @@ export const blocksOf = (tasks, size, seed) => {
   return blocks
 }
 
+/** The names that say a variable holds a key: the same as KEY_NAME in bench/harbor/setup_agent.py. */
+export const KEY_NAME = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL/i
+
+/**
+ * Refuses the "env" of a stage when it would put a key on a command line. Its variables are given to
+ * Harbor with --ae. They are then on Harbor's own command line, and Harbor adds them to the command line
+ * of every command in the container after the agent has seen the command, so the agent's file of keys
+ * cannot hold them. A variable is refused when its name says key, or when its value "${env:NAME}" reads
+ * a variable whose name says key. The check goes by the name alone, so a setting whose name only looks
+ * like a key (a limit of tokens, for example) is refused too.
+ * @param {Record<string, Record<string, string>>} env Per provider, the variables.
+ */
+export function checkEnv(env) {
+  for (const [provider, variables] of Object.entries(env ?? {})) {
+    for (const [name, value] of Object.entries(variables ?? {})) {
+      const read = /^\$\{env:([A-Z0-9_]+)\}$/.exec(String(value))?.[1]
+      const named = KEY_NAME.test(name)
+      if (!named && !(read && KEY_NAME.test(read))) continue
+      const what = named ? `the variable ${name}, which holds a key by its name` : `the variable ${name} with the value of ${read}, which holds a key by its name`
+      throw new Error(
+        `The stage's "env" for the provider "${provider}" has ${what}. The variables of "env" are put on Harbor's command line (--ae), where the process list of the machine shows them. ` +
+          `Give the key in the environment of the command instead: the first program of "commands" for this provider can be a script that exports the key and then starts Harbor, as /opt/bench/with-key.sh does for the Anthropic key. ` +
+          'The agent reads the key from that environment and gives it to the container in a file.',
+      )
+    }
+  }
+}
+
 /** The defaults of a stage file, filled in and checked. */
 export function stageOf(config) {
   const c = { blockSize: 25, concurrency: 2, setupTimeoutMultiplier: 5, dockerWait: 300, downloadRetries: 2, stopAt: 0.9, maxHarnessErrors: 0.1, safetyGap: 0.2, env: {}, ...config }
@@ -106,6 +138,7 @@ export function stageOf(config) {
   if (!(c.cap > 0)) throw new Error('The stage needs a "cap" in dollars.')
   if (!Array.isArray(c.setups) || !c.setups.length) throw new Error('The stage needs "setups".')
   if (!Array.isArray(c.tasks) || !c.tasks.length) throw new Error('The stage needs "tasks".')
+  checkEnv(c.env)
   c.setups = c.setups.map((s) => {
     if (!s.id || !s.model || !s.provider) throw new Error('Each setup of the stage needs "id", "model" and "provider".')
     if (!Array.isArray(c.commands?.[s.provider])) throw new Error(`The stage needs a command for the provider "${s.provider}".`)

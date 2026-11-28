@@ -19,6 +19,15 @@ file of setups says. Codex has no limit on the spend of one session, so the stag
 
     harbor run -d <set> -m openai/gpt-6.2-sol \\
       -a bench.harbor.codex_setup_agent:CodexSetupAgent --ak setups=<file> --ak setup=openai-sol
+
+The agent also keeps the API key off the command line, as setup_agent.py does and with the same code
+(KeysInFile there). Harbor's Codex agent finds OPENAI_API_KEY, or else CODEX_API_KEY, in the environment
+of the Harbor process, and gives it to its commands as a variable. This agent writes that variable to a
+file in the container instead, and removes the file when the session ends.
+
+So give the key in the environment of the Harbor command, and never with Harbor's --ae. Harbor adds the
+variables of --ae to the command line of every command in the container, after this agent has seen the
+command, so a key given that way stays on the command lines.
 """
 
 from __future__ import annotations
@@ -29,7 +38,7 @@ from typing import Any
 from harbor.agents.installed.codex import Codex, CodexOptions
 from pydantic import Field
 
-from bench.harbor.setup_agent import load_setup
+from bench.harbor.setup_agent import KeysInFile, load_setup
 
 CLAUDE_ONLY = ("settings", "allowedTools", "appendSystemPrompt", "pluginDirs", "budget", "fastMode")
 
@@ -85,7 +94,7 @@ SAVE_HOSTS = f"cp /etc/hosts {HOSTS_BEFORE_SETUP}"
 RESTORE_HOSTS = f"if [ -f {HOSTS_BEFORE_SETUP} ]; then cat {HOSTS_BEFORE_SETUP} > /etc/hosts && rm -f {HOSTS_BEFORE_SETUP}; fi"
 
 
-class CodexSetupAgent(Codex):
+class CodexSetupAgent(KeysInFile, Codex):
     """Harbor's Codex agent with one setup of the benchmark on top."""
 
     options_model = CodexSetupAgentOptions
@@ -121,8 +130,9 @@ class CodexSetupAgent(Codex):
     async def run(self, instruction: str, environment, context) -> None:
         """Runs the session, then puts back /etc/hosts as it was before the setup's block of GitHub.
 
-        This runs also when the session fails or runs out of time, and a failure here never becomes the
-        trial's error.
+        The file of keys (KEYS_FILE in setup_agent.py) is removed then too, so the verifier's container
+        does not hold it. Both run also when the session fails or runs out of time, and a failure here
+        never becomes the trial's error.
         """
         try:
             await super().run(instruction=instruction, environment=environment, context=context)
@@ -131,3 +141,4 @@ class CodexSetupAgent(Codex):
                 await self.exec_as_root(environment, command=RESTORE_HOSTS, timeout_sec=60)
             except Exception as error:  # the verifier then reports the failed download, as before
                 print(f"Could not put back /etc/hosts: {error}")
+            await self.remove_keys(environment)
