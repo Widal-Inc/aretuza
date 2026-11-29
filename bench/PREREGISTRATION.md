@@ -979,3 +979,132 @@ could refuse the stages, and it said that by our own records the account reaches
 $20 to $40 more. The two stages had spent $46.06 by 13:30 PST on 28 Nov 2026 without reaching it, so that
 figure was wrong. The account also has a second way to refuse, the credit balance, which that correction
 did not name and which is the one the stage met.
+
+## Correction, 29 Nov 2026: the cost of a session is the one in its last result line
+
+This correction was found after the results of every stage it names were known. It changes how the harness
+records the cost of a session, and it recomputes the ended stages from their saved session files. No session
+ran again.
+
+**What happened.** The plan says that cost is what Claude Code reports (Measures). The harness took the cost
+that Harbor hands over for a trial, and in two cases that is not Claude Code's cost of the whole session.
+
+- **A session with more than one result line.** Claude Code writes a result line when a session ends, with
+  the cost of the session up to then. When the session goes on after that line, it writes another one, and
+  the last one holds the cost of the whole session. Harbor reads the first. The record of such a session
+  was too low.
+- **A session with no result line.** A session that ended at its time limit, or whose program was killed,
+  wrote none. Harbor then estimates the cost from the session's tokens at the standard list prices. The API
+  account of the runs keeps inference in the US (`inference_geo: "us"` in the usage of every request), and
+  Anthropic prices that at 1.1 times the standard list price. Claude Code's own cost includes that factor:
+  in the stage "haiku-tools", in every one of the 1,527 sessions with one result line, the estimate from the
+  tokens was 0.909 of the cost that Claude Code reported. So the record of a session with an estimated cost
+  was lower than the records around it by that factor.
+
+**What was seen before this was written.** Everything. The gap was found on 28 and 29 Nov 2026 in the checks
+of the stage "haiku-tools", by separate code that read the session files after the stage's registered
+analysis had been read: 59 of its sessions had several result lines and 16 had none. The reports of all
+stages before it had been read days earlier. The rule below was written with that knowledge, so it is kept
+to what the plan already said: the cost that Claude Code reports for the session.
+
+**What changes.**
+
+- **The rule.** The cost of a session is the `total_cost_usd` of the last result line of Claude Code's
+  output of that session (`agent/claude-code.txt` of the trial; `costSource: "reported"`). A session with no
+  result line keeps Harbor's estimate, times 1.1 when every request of the session was US-only
+  (`costSource: "estimated"`). A trial with no output of Claude Code keeps what Harbor hands over, as
+  before; that is every Codex trial, whose cost is its tokens at OpenAI's list prices. A record now also
+  holds the number of result lines (`resultLines`) and what Harbor handed over (`costFramework`), so the
+  two can be compared later. `bench/harbor.mjs` does this at import.
+- **The records written before are marked on copies.**
+  `node bench/harbor.mjs mark-cost --jobs <a jobs folder> --out <records>` sets those four fields on the
+  record of every trial of the jobs folder, from the session's own output, and changes nothing else. It
+  prints what it found. The records and reports that the stages wrote stay as they are, on the runner and
+  in our copies. The marking ran on a copy of each records folder.
+- **Each report was made again twice.** On each copy, the report command of the stage ran first with the
+  records untouched, and its output was compared with the stage's registered report. All 11 reports and the
+  two registered analyses of the stages "effort" and "haiku-tools" came out the same, byte for byte, and so
+  did the analysis of the stage "lean" on our copy of its records. Then the copy was marked, and the same
+  command ran again. For "effort" and "haiku-tools" the analysis script is the one of the stage's own
+  commit (checksums `4d86384300a5854c` and `046e4ab1e8d347e6`, as in their run logs).
+- **The code of the recompute** is commit `ec67533e5b19b4112209fbda5bf8fab1896efa73` of the branch
+  `bench/session-cost-last-line`. Its `bench/harbor.mjs` (checksum `61065872dcb16be1`) and `bench/stats.mjs`
+  (`0ae77edea4d5c9e0`) are the files of the commit that adds this text.
+
+**What the marking found.** One line per records folder, as the command printed it (for the Codex records
+it ran without writing). A folder can hold the records of several stages, and the folders of the main,
+quality and attribution reports share records.
+
+| Records of | Records | Several result lines | No result line | No output of Claude Code | Cost before | Cost after |
+| --- | --- | --- | --- | --- | --- | --- |
+| Main report | 2,490 | 163 | 9 | 32 | $406.17 | $417.99 |
+| Quality report (main and quality) | 5,022 | 272 | 11 | 75 | $679.65 | $698.20 |
+| Attribution report | 2,890 | 190 | 11 | 36 | $469.84 | $483.28 |
+| "current" and "confirm" together | 800 | 46 | 3 | 7 | $126.36 | $130.40 |
+| All stages until 25 Nov 2026 on the second runner | 6,709 | 360 | 21 | 79 | $1,271.95 | $1,304.57 |
+| Codex, two models | 400 | 0 | 0 | 400 | $157.19 | $157.19 |
+| "lean", Haiku 5.5 | 450 | 13 | 3 | 4 | $16.10 | $16.44 |
+| "lean", Sonnet 5.5 | 130 | 10 | 1 | 2 | $17.51 | $17.99 |
+| "effort" | 250 | 12 | 0 | 0 | $34.67 | $35.44 |
+| "haiku-tools" | 1,614 | 59 | 16 | 12 | $60.64 | $61.82 |
+
+**The numbers, as registered and recomputed.** The cost of a setup against its baseline, as the ratio of the
+totals with its 95% interval. The registered numbers stay the registered numbers of each stage. The share
+solved, the time and the tokens of no stage change, because the correction changes cost only.
+
+| Stage | Setup against its baseline | Registered | Recomputed |
+| --- | --- | --- | --- |
+| Main, 246 tasks | Widal.Code 0.3.1 | -0.7% (-7.1% to +5.6%) | -1.6% (-7.7% to +4.7%) |
+| Main | The ranked other tool with the lower cost | -4.3% (-11.1% to +2.8%) | -3.0% (-9.6% to +3.6%) |
+| Main | The ranked other tool with the higher cost | +20.7% (+14.5% to +27.5%) | +18.1% (+12.1% to +24.7%) |
+| Main | The proxy tool, unranked | +9.6% (+0.7% to +19.6%) | +8.5% (-0.0% to +17.8%) |
+| Main and quality, 870 tasks | Widal.Code 0.3.1 | -0.0% (-3.0% to +2.8%) | -0.4% (-3.4% to +2.5%) |
+| Attribution, 99 tasks | The hooks alone | -1.2% (-8.8% to +7.9%) | -4.5% (-13.1% to +5.2%) |
+| Attribution | The cap on shell output alone | +4.1% (-5.9% to +15.8%) | +0.7% (-8.1% to +11.0%) |
+| "current", 99 tasks | The current Widal.Code | -11.0% (-22.0% to +1.9%) | -14.3% (-25.6% to -0.3%) |
+| "confirm", 100 tasks | The current Widal.Code | -10.8% (-20.4% to -1.3%) | -11.3% (-22.0% to -1.0%) |
+| "current" and "confirm", 199 tasks | The current Widal.Code | -10.9% (-18.1% to -2.9%) | -12.9% (-20.8% to -4.1%) |
+| Fable, partial, 25 tasks | Effort high | -54.0% (-63.2% to -43.5%) | -54.7% (-63.2% to -45.5%) |
+| Fable, partial | Widal.Code at effort high | -56.9% (-64.0% to -50.2%) | -55.0% (-62.7% to -47.8%) |
+| "lean", Sonnet 5.5, 63 tasks | `skill` against `base` | -24.8% (-36.0% to -13.6%) | -25.7% (-36.9% to -14.5%) |
+| "lean", Haiku 5.5, 148 tasks | `skill` against `base` | -16.4% (-28.7% to +0.1%) | -18.1% (-30.3% to -1.4%) |
+| "lean", Haiku 5.5, 149 tasks | `tools7` against `base` | -13.0% (-27.2% to +5.9%) | -14.7% (-28.5% to +4.6%) |
+| "effort", 125 tasks | Effort low | -9.2% (-19.6% to +3.9%) | -6.9% (-16.8% to +5.6%) |
+| "haiku-tools", 267 tasks, three runs | `ht-tools7` against `ht-base` | -0.1% (-13.2% to +15.0%) | -0.9% (-14.2% to +14.7%) |
+
+**What the recomputed numbers change, and what they do not.**
+
+- **The proven default stands.** The stage "confirm" proved the saving of the unused tools by its own rule,
+  and it does so with either cost: the upper end of its interval is below 1 in both columns, and the share
+  solved did not change.
+- **Three intervals now end on the other side of no change.** The stage "current" alone (its upper end was
+  +1.9% and is -0.3%). The proxy tool in the main stage (its lower end was +0.7% and is -0.0%, so its higher
+  cost is no longer clear). And `skill` against `base` on Haiku 5.5 in the stage "lean" (its upper end was
+  +0.1% and is -1.4%).
+- **The decision of the stage "lean" stands.** With the recomputed cost, the analysis of that stage prints
+  "yes" for every condition of its decision rule, where the registered analysis printed "no" for the primary
+  measure on Haiku 5.5. The skill tool is still not added to the tools that Widal.Code leaves out. The rule
+  was set for the stage's own report, and this change comes from a correction found after every result was
+  known, which moved one end of one interval by 1.5 points. The larger stage "haiku-tools", with three runs
+  per task, also did not find again the saving of `tools7` that "lean" had seen on Haiku 5.5, so one run
+  per task of "lean" on that model is weak evidence in either direction. A new default needs a stage that
+  is registered before it runs, as "confirm" was for the unused tools.
+- **The decisions of "effort" and "haiku-tools" stand.** Both analyses print "no" for the primary measure
+  with either cost.
+
+**What is not recomputed.**
+
+- **The stage "haiku" of 24 Nov 2026** (Widal.Code 0.3.1 against the baseline on Haiku 5.5, 149 tasks, two
+  runs). The session files of 400 of its 600 records are on the first runner, which is switched off. Its
+  registered numbers stay, with their cost by the first rule. The same holds for the 40 records of the
+  pilot on Opus 5.5.
+- **The Codex stages.** Their trials have no output of Claude Code, and their cost is their tokens at
+  OpenAI's list prices, so the correction changes none of their records.
+- **The round of 13 tasks** of 20 and 21 Nov 2026. `bench/run.mjs` reads the last result line already.
+
+**What the plan got wrong.** "Cost is what Claude Code reports at list prices" was not true of every record.
+For 4% to 9% of the records of a records folder the harness had recorded a lower cost than Claude Code
+reported for the session. The words "list prices" also need one more fact: on this API account, the list price is the
+one for US-only inference, 1.1 times the standard price, and every cost of a Claude Code session in every
+report includes it. The cost of a Codex session is at OpenAI's standard list prices, with no factor of that
+kind, so a comparison of the two agents carries that difference.

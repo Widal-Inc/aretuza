@@ -981,7 +981,7 @@ Widal.Code makes a few changes on its own, without `widal advise` and `widal app
 
 | Default | What it does | The stage that proved it |
 |---|---|---|
-| `tools-unused` | Leaves out the built-in tools of Claude Code that none of your sessions called, as `widal apply tools-unused` does | Stages "current" and "confirm", 24 and 25 Nov 2026: on 199 tasks with Claude Sonnet 5.5, two runs each, 11% less cost (95% interval 18% to 3% less), and solved tasks +1.3 points (-3.5 to +5.8) |
+| `tools-unused` | Leaves out the built-in tools of Claude Code that none of your sessions called, as `widal apply tools-unused` does | Stages "current" and "confirm", 24 and 25 Nov 2026: on 199 tasks with Claude Sonnet 5.5, two runs each, 13% less cost (95% interval 21% to 4% less), and solved tasks +1.3 points (-3.5 to +5.8). The cost is recomputed from the saved sessions (correction of 29 Nov 2026 in `bench/PREREGISTRATION.md`); the stages' own reports said 11% (18% to 3%) |
 
 How it works:
 

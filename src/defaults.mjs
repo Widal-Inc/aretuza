@@ -35,7 +35,7 @@ import { home } from './paths.mjs'
 export const DEFAULTS = {
   'tools-unused': {
     what: 'Leaves out the built-in tools of Claude Code that none of your sessions called',
-    proof: 'Benchmark stages "current" and "confirm" (24 and 25 Nov 2026): on 199 tasks with Sonnet 5.5, 11% less cost (95% interval 18% to 3% less), and solved tasks within the margin (+1.3 points).',
+    proof: 'Benchmark stages "current" and "confirm" (24 and 25 Nov 2026): on 199 tasks with Sonnet 5.5, 13% less cost (95% interval 21% to 4% less), and solved tasks within the margin (+1.3 points).',
   },
 }
 

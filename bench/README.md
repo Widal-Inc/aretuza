@@ -282,6 +282,17 @@ Harbor's error. `node bench/harbor.mjs mark-usage-limit --jobs <folder>/jobs --o
 error on records that were written before the harness knew the words of a refusal (`--dry-run` only
 counts them).
 
+The cost of a record is the cost that Claude Code reports for the whole session: the `total_cost_usd`
+of the last result line of the session's output (`costSource: "reported"`). A session that goes on
+after its first result line writes another one, and only the last holds the whole cost. A session
+with no result line (it ended at its time limit, or its program was killed) has the cost that Harbor
+estimates from its tokens, times 1.1 when every request of the session was US-only, which is how the
+API prices such requests (`costSource: "estimated"`). The record also keeps the number of result
+lines and what Harbor handed over. `node bench/harbor.mjs mark-cost --jobs <folder>/jobs --out <folder>`
+sets these fields on records that were written before 29 Nov 2026 (`--dry-run` only counts them).
+Run it on a copy of the records when a report of them is already registered
+(`bench/PREREGISTRATION.md`, correction of 29 Nov 2026).
+
 Both example setups block GitHub inside the container (`rootInstall`), because some task sets
 allow the internet and a session could otherwise fetch the real fix. Give every setup of a run the
 same block. The setup agent saves the task's `/etc/hosts` before these steps and puts it back when the
