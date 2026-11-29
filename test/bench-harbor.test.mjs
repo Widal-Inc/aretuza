@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { endOf, importJobs, markdown, markUsageLimit, markVerifier, readRecords, recordOf, report, taskFile, trialsOf, USAGE_LIMIT, usageLimitReached, verifierBlocked } from '../bench/harbor.mjs'
+import { costOf, endOf, importJobs, markCost, markdown, markUsageLimit, markVerifier, readRecords, recordOf, report, sessionCost, taskFile, trialsOf, USAGE_LIMIT, usageLimitReached, verifierBlocked } from '../bench/harbor.mjs'
 import { signTest } from '../bench/stats.mjs'
 
 const dir = mkdtempSync(join(tmpdir(), 'widal-code-bench-harbor-test-'))
@@ -355,6 +355,108 @@ test('mark-usage-limit marks the records of refused trials that were written bef
   assert.equal(after.get('c/t5').harnessError, null)
   assert.equal(after.get('c/t5').error, 'NonZeroAgentExitCodeError')
   assert.deepEqual(markUsageLimit(jobs, out), { seen: 4, refused: 3, changed: 0 }, 'a second pass changes nothing')
+})
+
+// A request of the session as Claude Code writes it, with where it ran, and a result line with the cost of
+// the session until then.
+const request = (geo = 'us') => JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 10, output_tokens: 5, inference_geo: geo } } })
+const costs = (total) => ends('Done.', { total_cost_usd: total })
+
+test('the cost of a session is in its last result line, and the model\'s text is not read as one', () => {
+  const jobs = join(dir, 'jobs-lines')
+  const woken = result({ task: 'l/t1', setup: 'baseline', cost: 0.3025 })
+  writeTrial(jobs, woken)
+  // The session ended its work, and a background command woke it twice. A tool printed a line that looks
+  // like a result line, and the model wrote one: both sit inside JSON strings.
+  const fake = JSON.stringify({ type: 'result', total_cost_usd: 99 })
+  writeOutput(jobs, woken, [request(), costs(0.3025), tool(fake), says(fake), request(), costs(0.3107), request(), costs(0.3186), ''].join('\n'))
+  const file = join(jobs, 'job-1', woken.trial_name, 'agent', 'claude-code.txt')
+  assert.deepEqual(sessionCost(file), { lines: 3, cost: 0.3186, usOnly: true })
+  assert.equal(sessionCost(join(jobs, 'job-1', 'no-such-trial', 'agent', 'claude-code.txt')), null)
+
+  const record = recordOf(woken, { session: sessionCost(file) })
+  assert.equal(record.cost, 0.3186)
+  assert.equal(record.costSource, 'reported')
+  assert.equal(record.resultLines, 3)
+  assert.equal(record.costFramework, 0.3025, 'what Harbor handed over stays in the record')
+
+  // A long output is read in parts: a result line after more than one part is still found.
+  const long = result({ task: 'l/t2', setup: 'baseline', cost: 0.5 })
+  writeTrial(jobs, long)
+  writeOutput(jobs, long, [request('global'), costs(0.5), tool('é'.repeat(900_000)), tool('x'.repeat(700_000)), request('global'), costs(0.75), ''].join('\n'))
+  assert.deepEqual(sessionCost(join(jobs, 'job-1', long.trial_name, 'agent', 'claude-code.txt')), { lines: 2, cost: 0.75, usOnly: false })
+})
+
+test('a session without a result line has an estimated cost, on the scale of the reported ones', () => {
+  const agent = { cost_usd: 0.4, n_input_tokens: 1000, n_cache_tokens: 800, n_output_tokens: 50 }
+  // Cut off at the time limit: no result line. Harbor's estimate is at list prices.
+  const us = costOf(agent, 'claude-haiku-5-5', { lines: 0, cost: null, usOnly: true })
+  assert.equal(us.costSource, 'estimated')
+  assert.ok(Math.abs(us.cost - 0.44) < 1e-12)
+  assert.deepEqual(costOf(agent, 'claude-haiku-5-5', { lines: 0, cost: null, usOnly: false }), { cost: 0.4, costSource: 'estimated' })
+  // One result line: the session's own cost. Result lines without a cost, or no output: what Harbor hands over.
+  assert.deepEqual(costOf(agent, 'claude-haiku-5-5', { lines: 1, cost: 0.41, usOnly: true }), { cost: 0.41, costSource: 'reported' })
+  assert.deepEqual(costOf(agent, 'claude-haiku-5-5', { lines: 1, cost: null, usOnly: true }), { cost: 0.4, costSource: 'reported' })
+  assert.deepEqual(costOf(agent, 'claude-haiku-5-5', null), { cost: 0.4, costSource: 'reported' })
+  // A session that never made a request has no estimate, and stays an error of the harness.
+  const none = recordOf(result({ task: 'l/t3', setup: 'baseline', cost: null, reward: null, error: 'AgentSetupTimeoutError' }), { session: { lines: 0, cost: null, usOnly: false } })
+  assert.equal(none.cost, null)
+  assert.equal(none.harnessError, 'AgentSetupTimeoutError')
+  assert.equal(none.resultLines, 0)
+  // A session that was cut off after it spent money is the agent's, with its estimate.
+  const cut = recordOf(result({ task: 'l/t4', setup: 'baseline', cost: 0.4, reward: 0, error: 'AgentTimeoutError' }), { session: { lines: 0, cost: null, usOnly: true } })
+  assert.equal(cut.costSource, 'estimated')
+  assert.equal(cut.harnessError, null)
+})
+
+test('import takes the cost from the session\'s output, and mark-cost does the same for records written before', () => {
+  const jobs = join(dir, 'jobs-cost')
+  const out = join(dir, 'out-cost')
+  const trials = {
+    once: result({ task: 'm/t1', setup: 'baseline', cost: 1.5 }),
+    woken: result({ task: 'm/t2', setup: 'baseline', cost: 0.2 }),
+    cut: result({ task: 'm/t3', setup: 'baseline', cost: 1, reward: 0, error: 'AgentTimeoutError' }),
+    gone: result({ task: 'm/t4', setup: 'baseline', cost: 0.7 }),
+    again: result({ task: 'm/t5', setup: 'baseline', cost: 0.2 }),
+  }
+  for (const r of Object.values(trials)) writeTrial(jobs, r)
+  writeOutput(jobs, trials.once, [request(), costs(1.5), ''].join('\n'))
+  writeOutput(jobs, trials.woken, [request(), costs(0.2), request(), costs(0.26), ''].join('\n'))
+  writeOutput(jobs, trials.cut, [request(), request(), ''].join('\n'))
+  writeOutput(jobs, trials.again, [request(), costs(0.2), request(), costs(0.9), ''].join('\n'))
+  // The records as a stage wrote them before: the cost that Harbor handed over, called reported.
+  const old = (r) => ({ v: 1, source: 'harbor', task: r.task_name, arm: 'baseline', rep: 1, trial: r.trial_name, model: 'claude-fable-5-2', cost: r.agent_result.cost_usd, costSource: 'reported', reward: 1, closed: true, error: null, harnessError: null })
+  mkdirSync(join(out, 'harbor', 'baseline'), { recursive: true })
+  const fileOf = (r) => join(out, 'harbor', 'baseline', `${taskFile(r.task_name)}-r1.json`)
+  for (const name of ['once', 'woken', 'cut', 'gone']) writeFileSync(fileOf(trials[name]), JSON.stringify(old(trials[name])))
+  // The record of m/t5 is of a later trial of the same task: the old trial must not change it.
+  writeFileSync(fileOf(trials.again), JSON.stringify({ ...old(trials.again), trial: 'm/t5__again' }))
+  const before = readRecords(out)
+
+  const dry = markCost(jobs, out, { write: false })
+  assert.deepEqual({ ...dry, before: Math.round(dry.before * 100), after: Math.round(dry.after * 100) }, { seen: 4, several: 1, estimated: 1, noOutput: 1, changed: 3, before: 340, after: 356 })
+  assert.deepEqual(readRecords(out), before, 'a dry run writes nothing')
+
+  assert.equal(markCost(jobs, out).changed, 3)
+  const after = new Map(readRecords(out).map((r) => [r.task, r]))
+  assert.deepEqual([after.get('m/t1').cost, after.get('m/t1').costSource, after.get('m/t1').resultLines], [1.5, 'reported', 1])
+  assert.deepEqual([after.get('m/t2').cost, after.get('m/t2').costSource, after.get('m/t2').resultLines, after.get('m/t2').costFramework], [0.26, 'reported', 2, 0.2])
+  assert.equal(after.get('m/t3').costSource, 'estimated')
+  assert.ok(Math.abs(after.get('m/t3').cost - 1.1) < 1e-12)
+  assert.equal(after.get('m/t3').costFramework, 1)
+  assert.equal(after.get('m/t2').closed, true, 'no other field changes')
+  assert.deepEqual(after.get('m/t4'), before.find((r) => r.task === 'm/t4'), 'a trial without a session output keeps its record')
+  assert.deepEqual(after.get('m/t5'), before.find((r) => r.task === 'm/t5'), 'the record of another trial is not touched')
+  assert.equal(markCost(jobs, out).changed, 0, 'a second pass changes nothing')
+
+  // Import writes the same as the marking command.
+  const fresh = join(dir, 'out-cost-fresh')
+  const imported = new Map(importJobs(jobs, fresh).map((r) => [r.task, r]))
+  for (const task of ['m/t1', 'm/t2', 'm/t3']) {
+    for (const key of ['cost', 'costSource', 'resultLines', 'costFramework']) assert.equal(imported.get(task)[key], after.get(task)[key], `${task} ${key}`)
+  }
+  assert.deepEqual([imported.get('m/t4').cost, imported.get('m/t4').costSource, imported.get('m/t4').resultLines], [0.7, 'reported', null])
+  assert.equal(imported.get('m/t5').cost, 0.9)
 })
 
 test('import reads the end of the agent\'s output, and the report counts such a trial in no number', () => {

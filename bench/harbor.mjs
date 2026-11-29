@@ -5,6 +5,7 @@
 //   node bench/harbor.mjs report --out <folder> [--baseline baseline] [--stage <name> | --stages a,b] [--unranked a,b] [--margin 0.03] [--exclude <stage file>]
 //   node bench/harbor.mjs mark-verifier --jobs <Harbor's jobs folder> --out <folder>
 //   node bench/harbor.mjs mark-usage-limit --jobs <Harbor's jobs folder> --out <folder> [--dry-run]
+//   node bench/harbor.mjs mark-cost --jobs <Harbor's jobs folder> --out <folder> [--dry-run]
 //
 // "import" reads every trial of Harbor's jobs folder (each one is a folder with a result.json) and
 // writes one record per trial to <folder>/harbor/<arm>/<task>-r<rep>.json. The arm is the setup
@@ -24,6 +25,10 @@
 // that the model account refused, from each trial's own output, for records written before import knew
 // the words of that refusal (correction of 28 Nov 2026: a credit balance that is too low). With --dry-run
 // it only counts.
+//
+// "mark-cost" sets the cost on the records of the trials of a jobs folder from each session's own output,
+// as import does since the correction of 29 Nov 2026 (the last result line of Claude Code, see
+// sessionCost), for records written before. With --dry-run it only counts.
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -158,16 +163,17 @@ export const taskFile = (task) => task.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0
 /**
  * The record of one trial of Harbor.
  * @param {object} r The trial's result.json.
- * @param {{arm?: string, rep?: number, extra?: object, log?: string, output?: string}} [options]
- *   `log` is the verifier's output, and `output` the agent's output or its last part.
+ * @param {{arm?: string, rep?: number, extra?: object, log?: string, output?: string, session?: object|null}} [options]
+ *   `log` is the verifier's output, `output` the agent's output or its last part, and `session` what
+ *   sessionCost read from the whole output of a Claude Code session.
  */
-export function recordOf(r, { arm, rep = 1, extra = {}, log = '', output = '' } = {}) {
+export function recordOf(r, { arm, rep = 1, extra = {}, log = '', output = '', session = null } = {}) {
   const agent = r.agent_result ?? {}
   const rewards = r.verifier_result?.rewards ?? null
   const reward = rewards ? (rewards.reward ?? Object.values(rewards)[0] ?? null) : null
   const setup = r.config?.agent?.kwargs?.setup
   const model = r.agent_info?.model_info?.name ?? r.config?.agent?.model_name ?? null
-  const spend = costOf(agent, model)
+  const spend = costOf(agent, model, session)
   // An error before the agent ran, or one of the harness, is not the agent's miss. A trial that spent
   // money ran the agent, also when the cost comes from its tokens (Codex reports none). A trial that
   // ended at the usage limit of the model account is an error of the harness whatever it spent.
@@ -188,6 +194,7 @@ export function recordOf(r, { arm, rep = 1, extra = {}, log = '', output = '' } 
     reward,
     closed: reward !== null && reward >= 1,
     ...spend,
+    ...costTrail(agent, session),
     tokens: { input: agent.n_input_tokens ?? null, cache: agent.n_cache_tokens ?? null, output: agent.n_output_tokens ?? null },
     error: limited ? USAGE_LIMIT_ERROR : (r.exception_info?.exception_type ?? null),
     harnessError,
@@ -197,13 +204,100 @@ export function recordOf(r, { arm, rep = 1, extra = {}, log = '', output = '' } 
 }
 
 /**
- * The cost of a trial: what the agent reported, or, when it reported none but counted its tokens (Harbor's
- * Codex agent leaves the cost empty for a model its price list does not know), the cost worked out from
- * the tokens at Widal.Code's list prices. Input that is not read from the cache is priced as uncached
- * input, because Harbor does not count cache writes apart, and at the price of prompts under the
- * long-prompt limit, because the sizes of single calls are not known; `costSource` says which one it is.
+ * The price of a request that had to run in the United States, as a multiple of the list price. The API
+ * prices such a request (`inference_geo: "us"` in its usage) at 1.1 times the list price, and Claude Code
+ * counts that in the cost it reports. Harbor's own estimate of a session is at list prices.
  */
-export function costOf(agent, model) {
+export const US_ONLY_FACTOR = 1.1
+
+/**
+ * Calls `each` with every line of a file. A session's output can be many megabytes, so it is read in
+ * parts. Each byte becomes one character (latin1), so that a part never ends inside a character: a line
+ * is still the same JSON, and only text outside ASCII inside its strings reads differently, which nothing
+ * here looks at.
+ */
+function eachLine(file, each) {
+  const fd = openSync(file, 'r')
+  try {
+    const buffer = Buffer.alloc(1024 * 1024)
+    let rest = ''
+    let read
+    while ((read = readSync(fd, buffer, 0, buffer.length, null)) > 0) {
+      const lines = (rest + buffer.toString('latin1', 0, read)).split('\n')
+      rest = lines.pop()
+      for (const line of lines) each(line)
+    }
+    if (rest) each(rest)
+  } finally {
+    closeSync(fd)
+  }
+}
+
+/**
+ * What Claude Code's own output says a session cost. Claude Code writes a result line when the session
+ * ends its work, with the cost of the whole session until then (`total_cost_usd`). A session that is
+ * woken again afterwards, for example by a background command of its own that ends, works on and writes
+ * another result line. So the cost of the session is in the last result line. Harbor hands over the
+ * first one, which leaves out the work after it (correction of 29 Nov 2026).
+ *
+ * Returns the number of result lines, the cost in the last one that names a cost, and whether the
+ * session's requests had to run in the United States (every request that names its `inference_geo` says
+ * "us"). Returns null when the file is not there: the agent is not Claude Code, or its output is gone.
+ * @param {string} file The session's output, <trial folder>/agent/claude-code.txt.
+ */
+export function sessionCost(file) {
+  if (!existsSync(file)) return null
+  let lines = 0
+  let cost = null
+  let us = 0
+  let elsewhere = 0
+  eachLine(file, (line) => {
+    // Only the lines of Claude Code's own program are read, and of those only the two kinds that are
+    // needed. The model's text and the output of tools sit inside JSON strings, where a quote is written
+    // with a backslash, so they cannot match these two patterns.
+    const result = /"type"\s*:\s*"result"/.test(line)
+    const geo = /"inference_geo"\s*:\s*"/.test(line)
+    if (!line.startsWith('{') || (!result && !geo)) return
+    let event
+    try {
+      event = JSON.parse(line)
+    } catch {
+      return
+    }
+    if (event.type === 'result') {
+      lines++
+      if (typeof event.total_cost_usd === 'number') cost = event.total_cost_usd
+    } else if (event.type === 'assistant') {
+      const where = event.message?.usage?.inference_geo
+      if (where === 'us') us++
+      else if (typeof where === 'string') elsewhere++
+    }
+  })
+  return { lines, cost, usOnly: us > 0 && elsewhere === 0 }
+}
+
+/**
+ * The cost of a trial, and where it comes from (`costSource`):
+ *
+ * - "reported": what the agent reported. For Claude Code that is the cost in the last result line of the
+ *   session's own output (`session`, see sessionCost). Without that output it is the cost that Harbor
+ *   hands over.
+ * - "estimated": Claude Code wrote no result line, because the session was cut off (the time limit of the
+ *   task, a crash). The cost is then Harbor's estimate from the tokens of the session's requests at list
+ *   prices, times 1.1 when the requests had to run in the United States, which puts it on the scale of
+ *   the reported costs.
+ * - "tokens": the agent reported no cost but counted its tokens (Harbor's Codex agent leaves the cost
+ *   empty for a model its price list does not know). The cost is worked out from the tokens at
+ *   Widal.Code's list prices. Input that is not read from the cache is priced as uncached input, because
+ *   Harbor does not count cache writes apart, and at the price of prompts under the long-prompt limit,
+ *   because the sizes of single calls are not known.
+ * @param {object} agent The trial's agent_result.
+ * @param {string|null} model
+ * @param {{lines: number, cost: number|null, usOnly: boolean}|null} [session] What sessionCost read.
+ */
+export function costOf(agent, model, session = null) {
+  if (session && session.lines > 0 && typeof session.cost === 'number') return { cost: session.cost, costSource: 'reported' }
+  if (session && session.lines === 0 && agent.cost_usd > 0) return { cost: agent.cost_usd * (session.usOnly ? US_ONLY_FACTOR : 1), costSource: 'estimated' }
   if (typeof agent.cost_usd === 'number') return { cost: agent.cost_usd, costSource: 'reported' }
   const input = agent.n_input_tokens
   const cache = agent.n_cache_tokens ?? 0
@@ -214,6 +308,16 @@ export function costOf(agent, model) {
   const c = callCost({ m: model.replace(/^[a-z-]+\//, ''), in: Math.max(0, input - cache), w5: 0, w1: 0, cr: cache, out: output, sum: true })
   return c.known ? { cost: c.total, costSource: 'tokens' } : { cost: null, costSource: null }
 }
+
+/**
+ * What a record keeps next to its cost, so that the cost can be checked: the number of result lines of
+ * the Claude Code session (null for another agent), and the cost that Harbor handed over (the first
+ * result line, or its estimate).
+ */
+const costTrail = (agent, session) => ({ resultLines: session ? session.lines : null, costFramework: typeof agent.cost_usd === 'number' ? agent.cost_usd : null })
+
+/** The whole output of a Claude Code session in a trial's folder. */
+const sessionFile = (folder) => join(folder, 'agent', 'claude-code.txt')
 
 /**
  * Reads every trial of a jobs folder and writes its record. Returns the records it wrote.
@@ -228,7 +332,7 @@ export function importJobs(jobs, out, { arm, rep = 1, setup = null, extra = {} }
     const result = JSON.parse(readFileSync(join(folder, 'result.json'), 'utf8'))
     const own = result.config?.agent?.kwargs?.setup
     if (setup && own && own !== setup) continue
-    const record = recordOf(result, { arm, rep, extra, log: verifierLog(folder), output: agentOutput(folder) })
+    const record = recordOf(result, { arm, rep, extra, log: verifierLog(folder), output: agentOutput(folder), session: sessionCost(sessionFile(folder)) })
     const dir = join(out, 'harbor', record.arm)
     const file = join(dir, `${taskFile(record.task)}-r${rep}.json`)
     if (record.harnessError && existsSync(file) && !JSON.parse(readFileSync(file, 'utf8')).harnessError) continue
@@ -329,6 +433,58 @@ export function markUsageLimit(jobs, out, { write = true } = {}) {
     renameSync(`${file}.tmp`, file)
   }
   return { seen, refused, changed }
+}
+
+/**
+ * Sets the cost on the records under <out>/harbor of the trials in a jobs folder, found by the trial's
+ * name, from each session's own output, as import does since the correction of 29 Nov 2026. A record is
+ * touched only when it is the record of that very trial and its cost fields differ from what import
+ * would write today. Only `cost`, `costSource`, `resultLines` and `costFramework` change. A trial without
+ * a Claude Code output (another agent, or a file that is gone) keeps its record. With `write` false
+ * nothing is written.
+ * Returns how many records it found for the trials, how many of them have several result lines, how many
+ * have none and so an estimated cost, how many have no session output, how many were changed (or would
+ * be), and the sum of the cost of the found records before and after.
+ */
+export function markCost(jobs, out, { write = true } = {}) {
+  const root = join(out, 'harbor')
+  const files = new Map()
+  for (const arm of existsSync(root) ? readdirSync(root) : []) {
+    const dir = join(root, arm)
+    if (!statSync(dir).isDirectory()) continue
+    for (const name of readdirSync(dir)) {
+      if (!name.endsWith('.json')) continue
+      const file = join(dir, name)
+      files.set(JSON.parse(readFileSync(file, 'utf8')).trial, file)
+    }
+  }
+  const count = { seen: 0, several: 0, estimated: 0, noOutput: 0, changed: 0, before: 0, after: 0 }
+  for (const folder of trialFolders(jobs)) {
+    const result = JSON.parse(readFileSync(join(folder, 'result.json'), 'utf8'))
+    const file = files.get(result.trial_name)
+    if (!file) continue
+    count.seen++
+    const record = JSON.parse(readFileSync(file, 'utf8'))
+    count.before += record.cost ?? 0
+    const session = sessionCost(sessionFile(folder))
+    if (!session) {
+      count.noOutput++
+      count.after += record.cost ?? 0
+      continue
+    }
+    const agent = result.agent_result ?? {}
+    const next = { ...costOf(agent, record.model, session), ...costTrail(agent, session) }
+    if (session.lines > 1) count.several++
+    if (next.costSource === 'estimated') count.estimated++
+    count.after += next.cost ?? 0
+    if (Object.keys(next).every((key) => record[key] === next[key])) continue
+    count.changed++
+    if (!write) continue
+    // Written to a temporary file and renamed over the record, as in markVerifier.
+    writeFileSync(`${file}.tmp`, `${JSON.stringify({ ...record, ...next }, null, 2)}\n`)
+    renameSync(`${file}.tmp`, file)
+  }
+  return count
 }
 
 /** Every record under <out>/harbor. */
@@ -510,6 +666,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const dry = f['dry-run'] === true
     const { seen, refused, changed } = markUsageLimit(f.jobs, f.out, { write: !dry })
     console.log(`${seen} records found for the trials, ${refused} of them of a trial that the model account refused, ${changed} of those ${dry ? 'would be changed (nothing was written)' : 'changed'}.`)
+  } else if (command === 'mark-cost' && typeof f.jobs === 'string' && typeof f.out === 'string') {
+    const dry = f['dry-run'] === true
+    const c = markCost(f.jobs, f.out, { write: !dry })
+    console.log(`${c.seen} records found for the trials: ${c.several} of a session with several result lines, ${c.estimated} of a session with none (cost estimated), ${c.noOutput} without a session output. ${c.changed} ${dry ? 'would be changed (nothing was written)' : 'changed'}. Cost of the found records: $${c.before.toFixed(2)} before, $${c.after.toFixed(2)} after.`)
   } else if (command === 'report' && typeof f.out === 'string') {
     const list = (x) => (typeof x === 'string' ? x.split(',').filter(Boolean) : undefined)
     const exclude = typeof f.exclude === 'string' ? JSON.parse(readFileSync(f.exclude, 'utf8')).tasks.map((t) => t.task ?? t) : []
@@ -524,7 +684,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     writeFileSync(join(f.out, 'harbor-results.json'), `${JSON.stringify(result, null, 2)}\n`)
     console.log(markdown(result))
   } else {
-    console.error('usage:\n  node bench/harbor.mjs import --jobs <folder> --out <folder> [--arm <id>] [--rep 1]\n  node bench/harbor.mjs report --out <folder> [--baseline baseline] [--stage <name> | --stages a,b] [--unranked a,b] [--margin 0.03] [--exclude <stage file>]\n  node bench/harbor.mjs mark-verifier --jobs <folder> --out <folder>\n  node bench/harbor.mjs mark-usage-limit --jobs <folder> --out <folder> [--dry-run]')
+    console.error('usage:\n  node bench/harbor.mjs import --jobs <folder> --out <folder> [--arm <id>] [--rep 1]\n  node bench/harbor.mjs report --out <folder> [--baseline baseline] [--stage <name> | --stages a,b] [--unranked a,b] [--margin 0.03] [--exclude <stage file>]\n  node bench/harbor.mjs mark-verifier --jobs <folder> --out <folder>\n  node bench/harbor.mjs mark-usage-limit --jobs <folder> --out <folder> [--dry-run]\n  node bench/harbor.mjs mark-cost --jobs <folder> --out <folder> [--dry-run]')
     process.exit(1)
   }
 }
