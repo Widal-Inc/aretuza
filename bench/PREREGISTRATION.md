@@ -1550,3 +1550,36 @@ Its fourth block has as many trials as each block before it, so that is the rule
 then covers the 75 tasks of the first three blocks, in both runs, and says so in its first lines. If Nils
 decides before the end of the third block that the stage finishes its 100 tasks, that is written down
 here as a correction before its fourth block starts.
+
+## Correction, 30 Nov 2026: "gemini-neon" and "gemini-hydrogen" run once on all 100 tasks
+
+This correction was written while "gemini-neon" ran the first run of its first block, before anyone read
+a result of it. Only its spend, its errors and the notes of its hooks had been read.
+
+**What was seen.** By 04:46 PST ten trials of "gemini-neon" had ended. By the benchmark's own count from
+their tokens they cost $1.46 a trial on average: 29,630,164 input tokens with the cache read, of which
+27,666,252 were read from the cache, and 303,984 output tokens. Change 9 expected about $0.32 a trial,
+and change 10 about $0.84 from the first four trials. At $1.46, the two runs of the 100 tasks would cost
+about $292. The stop rules would then end "gemini-neon" after its second block, with both runs of 50
+tasks, and "gemini-hydrogen", at half the price per token, would also end after its second block.
+
+**What changes.** For the same money, one run on all 100 tasks gives a result on the same tasks as the
+stages it is set next to, with every task set complete. Two runs on half of the tasks would show better
+how much a model varies between runs, but on other tasks than the stages it is compared with. So:
+
+- "gemini-neon" runs the setup "neon" only. When the first run of its first block has ended and the
+  second run ("neon-2") starts, a script on the runner stops the stage and starts it again with "neon-2"
+  taken out of the stage file and on the code of this correction, which has the stop rule of change 10.
+  The stage runner skips the trials that are done. The trials of "neon-2" that had started are stopped
+  before their sessions do any work, and count in no number. The rule for its third block that change 10
+  applied from outside is no longer needed, and its script ends.
+- "gemini-hydrogen" runs the setup "hydrogen" only.
+- The caps stay as they are. By the rate above, "gemini-neon" costs about $146 for its 100 trials and
+  "gemini-hydrogen" about $73. Both are estimates, and the stop rule of change 10 ends a stage before a
+  block that would take it over its cap.
+- "gemini-carbon" does not start without a change of its own. One run at Carbon's price from 1 Dec 2026,
+  which is 4/3 of Neon's per token, would cost about $195 by the same rate, over its cap of $130 and over
+  the cap of $300 for Google together with the two other stages.
+
+A report of either stage says in its first lines that it has one run per task, so that a task's result is
+one trial and not a mean over runs, and its intervals come from drawing the tasks again only.
