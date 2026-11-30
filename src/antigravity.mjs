@@ -320,20 +320,20 @@ export function disconnectAgy({ env = process.env } = {}) {
   const s = objectFile(settingsFile(env))
   if (s && ours(s.statusLine?.command)) {
     // What was there before: from Widal.Code's settings, else from the copy next to agy's settings.
-    // With neither, the line stays: nothing says what to put back.
+    // With neither, nothing says what to put back, and the line is this tool's own: it goes, so
+    // that agy does not keep running a command that is gone.
     const c = config()
     const saved = c.antigravity && Object.hasOwn(c.antigravity, 'statusLineBefore') ? { statusLine: c.antigravity.statusLineBefore } : objectFile(backupFile(env))
-    if (saved && Object.hasOwn(saved, 'statusLine')) {
-      if (saved.statusLine) s.statusLine = saved.statusLine
-      else delete s.statusLine
-      writeKeep(settingsFile(env), s)
-      if (c.antigravity) {
-        delete c.antigravity.statusLineBefore
-        saveConfig(c)
-      }
-      rmSync(backupFile(env), { force: true })
-      changed = true
+    const before = saved && Object.hasOwn(saved, 'statusLine') ? saved.statusLine : null
+    if (before) s.statusLine = before
+    else delete s.statusLine
+    writeKeep(settingsFile(env), s)
+    if (c.antigravity) {
+      delete c.antigravity.statusLineBefore
+      saveConfig(c)
     }
+    rmSync(backupFile(env), { force: true })
+    changed = true
   }
   const h = objectFile(hooksFile(env))
   if (h && Object.hasOwn(h, HOOK_NAME)) {

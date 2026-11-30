@@ -513,9 +513,9 @@ const sessionOf = (r) => idText(r.agent ? `${r.ses}:${r.agent}` : r.ses)
 
 /**
  * The agents whose calls the board takes. The board refuses a whole request with a call of any
- * other agent. Antigravity CLI ("antigravity") is added here once the board takes it.
+ * other agent. It takes Antigravity CLI ("antigravity") since Widal-Inc/kestrel-board pull request 2.
  */
-export const BOARD_SOURCES = ['claude', 'codex', 'cowork']
+export const BOARD_SOURCES = ['claude', 'codex', 'cowork', 'antigravity']
 
 /** One call as the board takes it. Undefined for a call the board could not take. */
 function callOf(r, where) {
