@@ -2,12 +2,13 @@
 // the stages it refuses to write.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { addCopies, checkStage, pickTasks, referenceOf, setupOf, tasksSum } from '../bench/harbor-make-stage.mjs'
+import { CODEX_EFFORTS, addCopies, checkStage, pickTasks, providerCommand, referenceOf, setupOf, tasksSum } from '../bench/harbor-make-stage.mjs'
+import { CODEX_CAP_TOKENS } from '../src/actions.mjs'
 import { stageOf } from '../bench/harbor-stage.mjs'
 
 const list = (n, dataset = 'd') => ({ tasks: Array.from({ length: n }, (_, i) => ({ dataset, task: `${dataset}/t${i}` })) })
@@ -366,4 +367,148 @@ test('the committed stage files of change 15: eleven stages, each a model and le
     caps += stage.cap
   }
   assert.equal(caps, 11250, 'the cap for Google is the sum of the stage caps')
+})
+
+// Codex with Widal.Code (pre-registration, change 16).
+
+const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
+const codex = (entry, model = 'openai/gpt-6.2-sol') => setupOf(entry, { model, provider: 'openai', agent: 'codex' })
+
+test('a copy for Codex keeps "beforeSession" and the upload of Widal.Code, and takes the effort level "ultra"; Claude Code does not', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'widal-make-stage-')), 'setups.json')
+  const widal = { id: 'cw-widal', name: 'The model with Widal.Code', rootInstall: ['block'], uploads: [{ from: '${setups}/../../..', to: '/opt/widal-code' }], beforeSession: ['node /opt/widal-code/cli/widal.mjs connect'] }
+  writeFileSync(file, JSON.stringify({ setups: [{ id: 'cw-baseline', name: 'The model alone', rootInstall: ['block'] }, widal] }))
+  assert.deepEqual(addCopies(file, [codex('cw-sol-ultra-baseline=cw-baseline'), codex('cw-sol-ultra-widal=cw-widal')], { effort: 'ultra' }), ['cw-sol-ultra-baseline', 'cw-sol-ultra-widal'])
+  const doc = JSON.parse(readFileSync(file, 'utf8')).setups
+  assert.deepEqual(doc.find((s) => s.id === 'cw-sol-ultra-widal'), { ...widal, id: 'cw-sol-ultra-widal', name: 'The model with Widal.Code, run by Codex', effort: 'ultra' })
+  assert.deepEqual(doc.find((s) => s.id === 'cw-sol-ultra-baseline'), { id: 'cw-sol-ultra-baseline', name: 'The model alone, run by Codex', rootInstall: ['block'], effort: 'ultra' })
+  const before = readFileSync(file, 'utf8')
+  assert.throws(() => addCopies(file, [codex('x=cw-baseline')], { effort: 'turbo' }), /The setup "x" is run by Codex, whose effort levels are low, medium, high, xhigh, max, ultra\. --effort is "turbo"\./)
+  assert.throws(() => addCopies(file, [setupOf('y=cw-baseline', { model: SONNET, provider: 'api' })], { effort: 'ultra' }), /The setup "y" is run by Claude Code, whose effort levels are low, medium, high, xhigh, max\. --effort is "ultra"\./)
+  assert.equal(readFileSync(file, 'utf8'), before, 'nothing was written')
+  assert.deepEqual(CODEX_EFFORTS, ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
+})
+
+test('--key-name puts the name of the provider\'s key into the stage file, and the command is then Harbor\'s script alone', () => {
+  assert.deepEqual(providerCommand('openai', { base: '/b', keyName: '/widal-bench/openai-api-key-2026-11-30' }), { command: ['/b/harbor.sh'], keyNames: { openai: '/widal-bench/openai-api-key-2026-11-30' } })
+  assert.deepEqual(providerCommand('openai', { base: '/b', command: '/opt/bench/harbor.sh', keyName: '/k' }), { command: ['/opt/bench/harbor.sh'], keyNames: { openai: '/k' } })
+  // Without it, the runner's own script for the provider, as before.
+  assert.deepEqual(providerCommand('openai', { base: '/b' }), { command: ['/b/with-openai.sh', '/b/harbor.sh'], keyNames: {} })
+  assert.deepEqual(providerCommand('google', { base: '/b', command: '/x.sh,/y.sh' }), { command: ['/x.sh', '/y.sh'], keyNames: {} })
+  assert.throws(() => providerCommand('subscription', { base: '/b', keyName: '/k' }), /--key-name is for the providers api, openai, google\. The provider "subscription" starts Harbor with a script of its own\./)
+
+  const folder = mkdtempSync(join(tmpdir(), 'widal-make-stage-'))
+  const tasks = join(folder, 'tasks.json')
+  const out = join(folder, 'stage.json')
+  writeFileSync(tasks, JSON.stringify(list(4)))
+  const make = (name) => spawnSync(process.execPath, [fileURLToPath(new URL('../bench/harbor-make-stage.mjs', import.meta.url)), '--name', 'codex-x', '--tasks', tasks, '--model', 'openai/gpt-6.2-sol', '--provider', 'openai', '--agent', 'codex', '--cap', '10', '--out', out, '--base', folder, '--setups', 'baseline', '--key-name', name], { encoding: 'utf8' })
+  // A name that is not one of the key store: the stage runner would refuse it, so nothing is written.
+  const wrong = make('sk-made-up')
+  assert.notEqual(wrong.status, 0)
+  assert.match(wrong.stderr, /is not the name of a key in the store/)
+  assert.ok(!existsSync(out))
+  assert.equal(make('/widal-bench/openai-api-key-2026-11-30').status, 0)
+  const stage = JSON.parse(readFileSync(out, 'utf8'))
+  assert.deepEqual(stage.commands, { openai: [join(folder, 'harbor.sh')] })
+  assert.deepEqual(stage.keyNames, { openai: '/widal-bench/openai-api-key-2026-11-30' })
+})
+
+test('bench/with-stored-key.sh gives the command the stored key in its environment, never on a command line', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'widal-stored-key-'))
+  const bin = join(folder, 'bin')
+  mkdirSync(bin)
+  const KEY = 'sk-made-up key with a space and $HOME'
+  // A made-up "aws" that notes its arguments and answers for two names only, as Parameter Store would.
+  writeFileSync(join(bin, 'aws'), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${join(folder, 'aws-args')}"\ncase "$*" in *"--name /widal-bench/openai-api-key-2026-11-30 "*) printf '%s\\n' '${KEY}' ;; *"--name /widal-bench/empty "*) echo None ;; *) echo 'An error occurred (ParameterNotFound)' >&2; exit 254 ;; esac\n`)
+  chmodSync(join(bin, 'aws'), 0o755)
+  const script = join(ROOT, 'bench', 'with-stored-key.sh')
+  const env = { PATH: `${bin}:${process.env.PATH}`, HOME: folder }
+  const run = (...args) => spawnSync(script, args, { encoding: 'utf8', env })
+  const ok = run('OPENAI_API_KEY', '/widal-bench/openai-api-key-2026-11-30', 'sh', '-c', 'printf %s "$OPENAI_API_KEY"')
+  assert.equal(ok.status, 0, ok.stderr)
+  assert.equal(ok.stdout, KEY)
+  const args = readFileSync(join(folder, 'aws-args'), 'utf8')
+  assert.equal(args, 'ssm get-parameter --region us-east-1 --name /widal-bench/openai-api-key-2026-11-30 --with-decryption --query Parameter.Value --output text\n')
+  assert.ok(!args.includes('made-up'), 'the AWS command gets the name, not the key')
+  // The region can be set.
+  assert.equal(spawnSync(script, ['OPENAI_API_KEY', '/widal-bench/openai-api-key-2026-11-30', 'true'], { env: { ...env, AWS_REGION: 'us-west-2' } }).status, 0)
+  assert.match(readFileSync(join(folder, 'aws-args'), 'utf8'), /--region us-west-2 /)
+  // A key that is not there, or is empty, stops before the command runs, and says which name.
+  const missing = run('OPENAI_API_KEY', '/widal-bench/other', 'sh', '-c', 'echo ran')
+  assert.equal(missing.status, 1)
+  assert.equal(missing.stdout, '')
+  assert.match(missing.stderr, /no key could be read from \/widal-bench\/other in us-east-1/)
+  const empty = run('OPENAI_API_KEY', '/widal-bench/empty', 'sh', '-c', 'echo ran')
+  assert.equal(empty.status, 1)
+  assert.match(empty.stderr, /the key stored in \/widal-bench\/empty is empty/)
+  // A wrong variable or name, or no command, is refused at once.
+  assert.equal(run('openai key', '/k', 'true').status, 2)
+  assert.equal(run('OPENAI_API_KEY', 'k', 'true').status, 2)
+  assert.equal(run('OPENAI_API_KEY', '/k').status, 2)
+})
+
+test('the committed stage files of change 16: twelve stages, each an OpenAI model and effort level in Codex with its baseline and Widal.Code on the 100 tasks', () => {
+  const folder = fileURLToPath(new URL('../bench/harbor/v1-codex-widal/', import.meta.url))
+  const setups = JSON.parse(readFileSync(join(folder, 'setups.json'), 'utf8')).setups
+  const tasks = JSON.parse(readFileSync(join(folder, 'tasks.json'), 'utf8')).tasks
+  assert.equal(tasks.length, 100)
+  assert.equal(tasksSum(tasks), 'ea8ab6638d4f9538')
+  const levels = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra']
+  const caps = { sol: [70, 140, 370, 800, 2250, 2250], astra: [180, 370, 1050, 2200, 6250, 6250] }
+  const files = readdirSync(join(folder, 'stages')).sort()
+  assert.deepEqual(files, ['sol', 'astra'].flatMap((model) => levels.map((level) => `codex-widal-${model}-${level}.json`)).sort())
+  let total = 0
+  for (const file of files) {
+    const stage = stageOf(JSON.parse(readFileSync(join(folder, 'stages', file), 'utf8')))
+    const [, model, level] = /^codex-widal-(\w+)-(\w+)\.json$/.exec(file)
+    const id = `cw-${model}-${level}`
+    assert.equal(stage.name, file.replace(/\.json$/, ''))
+    assert.deepEqual(stage.tasks, tasks, 'the same tasks in the same order, so the same blocks')
+    assert.deepEqual([stage.seed, stage.blockSize, stage.concurrency], [20261122, 25, 4])
+    assert.equal(stage.codex, '0.171.0')
+    assert.equal(stage.out, '/opt/bench/codex-widal/v1', 'one records folder, so that the cap for OpenAI counts the twelve stages together')
+    assert.equal(stage.setupsFile, '/opt/bench/widal-code-codex-widal/bench/harbor/v1-codex-widal/setups.json')
+    assert.deepEqual(stage.commands, { openai: ['/opt/bench/harbor.sh'] })
+    assert.deepEqual(stage.keyNames, { openai: '/widal-bench/openai-api-key-2026-11-30' })
+    assert.deepEqual(stage.env, {})
+    assert.deepEqual(stage.setups.map((x) => [x.id, x.model, x.agent, x.rep]), [
+      [`${id}-baseline`, `openai/gpt-6.2-${model}`, 'codex', 1],
+      [`${id}-widal`, `openai/gpt-6.2-${model}`, 'codex', 1],
+    ])
+    assert.equal(stage.reference, `${id}-baseline`)
+    assert.equal(stage.cap, caps[model][levels.indexOf(level)], file)
+    assert.equal(stage.providerCaps.openai, 18000)
+    const [baseline, widal] = stage.setups.map((x) => setups.find((y) => y.id === x.id))
+    assert.deepEqual(Object.keys(baseline).sort(), ['agentInstall', 'effort', 'id', 'name', 'rootInstall'], 'the baseline is Codex alone, as on 24 Nov 2026, with its level named')
+    assert.equal(baseline.effort, level)
+    assert.equal(widal.effort, level)
+    assert.deepEqual(widal.uploads, [{ from: '${setups}/../../..', to: '/opt/widal-code' }])
+    assert.deepEqual(widal.beforeSession, setups.find((s) => s.id === 'cw-widal').beforeSession)
+    assert.deepEqual([baseline.rootInstall, baseline.agentInstall], [widal.rootInstall, widal.agentInstall], 'the same block of GitHub and its check')
+    total += stage.cap
+  }
+  assert.equal(total, 22180)
+})
+
+test('the steps of the Widal.Code setup before a Codex session: the check fails on Harbor\'s settings, and passes after widal connect', () => {
+  const steps = JSON.parse(readFileSync(fileURLToPath(new URL('../bench/harbor/v1-codex-widal/setups.json', import.meta.url)), 'utf8')).setups.find((s) => s.id === 'cw-widal').beforeSession
+  assert.equal(steps.length, 2)
+  assert.equal(steps[0], 'node /opt/widal-code/cli/widal.mjs connect')
+  // The steps as the container runs them, with this checkout in the place of /opt/widal-code, in a home
+  // folder with Codex's folder and no folder of Claude Code, and Harbor's settings file for Codex.
+  const home = mkdtempSync(join(tmpdir(), 'widal-codex-steps-'))
+  const codexHome = join(home, 'codex-home')
+  mkdirSync(codexHome)
+  writeFileSync(join(codexHome, 'config.toml'), 'web_search = "disabled"\n')
+  const step = (text) => spawnSync('sh', ['-c', text.replaceAll('/opt/widal-code', ROOT)], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home, CODEX_HOME: codexHome } })
+  const before = step(steps[1])
+  assert.equal(before.status, 1, 'the check fails without the cap')
+  assert.equal(before.stdout, 'tool_output_token_limit: not set\n')
+  const connect = step(steps[0])
+  assert.equal(connect.status, 0, connect.stderr || connect.stdout)
+  assert.match(connect.stdout, /^Codex: set tool_output_token_limit to 2500 in /m)
+  const after = step(steps[1])
+  assert.equal(after.status, 0, after.stderr)
+  assert.equal(after.stdout, `tool_output_token_limit: ${CODEX_CAP_TOKENS}\n`, 'the check looks for the cap that widal connect sets')
+  assert.match(readFileSync(join(codexHome, 'config.toml'), 'utf8'), /^web_search = "disabled"\ntool_output_token_limit = 2500 {2}# Set by Widal\.Code/)
 })

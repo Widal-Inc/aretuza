@@ -444,6 +444,38 @@ runs every task three times per setup, so its analysis pairs the runs by their r
 the tasks and then the runs of each task. Its `make.sh` makes the stage file again from the committed
 task list and from `left-out.json`, which names the tasks that the stage leaves out.
 
+A setup for Codex can also run Widal.Code, set up as a person sets it up. Harbor writes Codex's settings
+file (`$CODEX_HOME/config.toml`) anew at the start of each session, so a change made at the install would
+be lost. So the field `beforeSession` of a setup holds shell commands that the Codex agent runs as the
+session's user right after Harbor wrote that file, with `CODEX_HOME` set and no key, and before Codex is
+signed in. The Widal.Code setup uploads this repository into the container and runs `widal connect` there,
+then a check that the file holds Widal.Code's cap on tool output (`tool_output_token_limit = 2500`). A
+command that fails ends the trial before the session, as an error of the harness that spends nothing. The
+stage runner runs the same steps once on its own machine before the first block, with a settings file as
+Harbor writes it, and refuses to start when one fails. Each
+Codex trial, the baseline's too, keeps two notes next to its output: `before-session.txt`, with each
+command of `beforeSession` and what it printed, and `codex-config-at-start.toml`, a copy of Codex's
+settings file as the session started.
+
+A Codex setup also takes the effort level `ultra`, which Codex 0.171.0 lists for GPT-6.2 Sol and GPT-6.2
+Astra next to low, medium, high, xhigh and max. It is a level of Codex: the API gets the level xhigh, and
+Codex tells the model that it may hand parts of the task to subagents of its own. Harbor's Codex agent
+does not know the level, so the setup agent writes `model_reasoning_effort = "ultra"` into Codex's
+settings file instead of passing it on Codex's command line.
+
+A stage file can name a provider's key by its name in the benchmark's key store (AWS Systems Manager
+Parameter Store): `"keyNames": {"openai": "/widal-bench/openai-api-key-2026-11-30"}`, written by
+`bench/harbor-make-stage.mjs --key-name`. The stage runner then starts the provider's command through
+`bench/with-stored-key.sh`, which reads the key into the provider's variable (`OPENAI_API_KEY`,
+`GEMINI_API_KEY` or `ANTHROPIC_API_KEY`) and starts Harbor with it. So a new key needs a new name in the
+stage file and no change of code. The key is on no command line: the AWS command gets only its name.
+
+The Codex stages with Widal.Code (`bench/PREREGISTRATION.md`, change 16) keep their files in
+`bench/harbor/v1-codex-widal/`: the 100 tasks of the Opus 5.5 stage, the file of setups, and the twelve
+stage files that `make.sh` there writes (GPT-6.2 Sol and GPT-6.2 Astra at six effort levels each, the
+plain baseline and Widal.Code in each stage). To run the Codex agent's tests on Harbor's own Codex agent as
+well: `HARBOR_PYTHON=<its python> node --test test/bench-harbor-codex-setup-agent.test.mjs`.
+
 In version 0.1 Widal.Code proposed its changes from the baseline's own sessions. For a new task
 set, run the baseline first, point `widal advise` at the sessions Harbor kept for it (in each
 trial's `agent/sessions` folder), and put what it proposes into the setup.

@@ -41,8 +41,9 @@ The thinking level is part of the model's name, as the CLI lists its models (`ag
 `gemini-4-neon-medium` is Gemini 4 Neon at the level medium. So a setup for this agent carries no
 "effort", and none of the fields that only Claude Code reads ("settings", "allowedTools",
 "appendSystemPrompt", "pluginDirs", "budget", "fastMode"). It carries no "env" either, because Harbor's
-agent gives a session only the variables it names itself. The run would differ from what the file of
-setups says. The CLI has no limit on the spend of one session, so the stage's cap is the limit.
+agent gives a session only the variables it names itself, and no "beforeSession", a step that only the
+agent for Codex runs. The run would differ from what the file of setups says. The CLI has no limit on the
+spend of one session, so the stage's cap is the limit.
 
 The version of the CLI must be named. Without one Harbor installs the newest release, and the CLI then
 updates itself while a stage runs.
@@ -131,7 +132,7 @@ from pydantic import Field
 from bench.harbor.setup_agent import KeysInFile, load_setup
 
 # The fields of a setup that a session of the Antigravity CLI does not read.
-NOT_READ = ("settings", "allowedTools", "appendSystemPrompt", "pluginDirs", "budget", "fastMode", "effort", "env")
+NOT_READ = ("settings", "allowedTools", "appendSystemPrompt", "pluginDirs", "budget", "fastMode", "effort", "env", "beforeSession")
 
 # The two actions of the CLI that reach the web, denied for every domain.
 WEB_DENIED = ("read_url(*)", "execute_url(*)")

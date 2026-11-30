@@ -37,6 +37,8 @@ Fields of a setup, all optional except "id":
   `widal connect` in a session of the Antigravity CLI. Only antigravity_setup_agent.py reads it, and this
   agent and the Codex agent refuse a setup that has it. A Claude Code setup loads Widal.Code as a plugin
   ("pluginDirs").
+- "beforeSession": shell commands that codex_setup_agent.py runs just before a Codex session, after Harbor
+  wrote Codex's settings. Claude Code has no such step, so this agent refuses the field.
 
 "${setups}" in a text stands for the folder of the file of setups.
 
@@ -73,13 +75,20 @@ FIELDS = {
     "budget",
     "fastMode",
     "widalCode",
+    "beforeSession",
 }
 EFFORTS = {"low", "medium", "high", "xhigh", "max"}
+
+# The fields of a setup that only the agent for Codex reads (bench/harbor/codex_setup_agent.py).
+CODEX_ONLY = ("beforeSession",)
 DEFAULT_TOOLS = ["Bash", "Read", "Edit", "Write", "Glob", "Grep", "Task", "TodoWrite"]
 
 
-def load_setup(setups: str | Path, setup: str) -> dict[str, Any]:
-    """The setup with the given id from a file of setups, checked, with "${setups}" filled in."""
+def load_setup(setups: str | Path, setup: str, efforts: set[str] = EFFORTS) -> dict[str, Any]:
+    """The setup with the given id from a file of setups, checked, with "${setups}" filled in.
+
+    `efforts` are the effort levels the agent that runs the setup knows: Claude Code's by default.
+    """
     path = Path(setups)
     try:
         data = json.loads(path.read_text())
@@ -94,9 +103,9 @@ def load_setup(setups: str | Path, setup: str) -> dict[str, Any]:
     unknown = sorted(set(spec) - FIELDS)
     if unknown:
         raise ValueError(f"The setup {setup!r} has fields that are not known: {', '.join(unknown)}.")
-    if "effort" in spec and spec["effort"] not in EFFORTS:
-        raise ValueError(f"The setup {setup!r} needs an effort level of {', '.join(sorted(EFFORTS))}.")
-    for key in ("allowedTools", "pluginDirs", "rootInstall", "agentInstall"):
+    if "effort" in spec and spec["effort"] not in efforts:
+        raise ValueError(f"The setup {setup!r} needs an effort level of {', '.join(sorted(efforts))}.")
+    for key in ("allowedTools", "pluginDirs", "rootInstall", "agentInstall", "beforeSession"):
         if key in spec and not (isinstance(spec[key], list) and all(isinstance(x, str) and x for x in spec[key])):
             raise ValueError(f"The setup {setup!r} needs a list of texts as {key!r}.")
     if "env" in spec and not (isinstance(spec["env"], dict) and all(isinstance(v, str) for v in spec["env"].values())):
@@ -265,6 +274,9 @@ class SetupAgent(KeysInFile, ClaudeCode):
         self._spec = load_setup(setups, setup)
         if "widalCode" in self._spec:
             raise ValueError(f"The setup {setup!r} has \"widalCode\", which only the Antigravity agent reads. A Claude Code setup loads Widal.Code as a plugin (\"pluginDirs\").")
+        extra = [key for key in CODEX_ONLY if key in self._spec]
+        if extra:
+            raise ValueError(f"The setup {setup!r} is run by Claude Code, which does not read {', '.join(extra)}.")
         for key, value in options_of(self._spec).items():
             kwargs.setdefault(key, value)
         super().__init__(logs_dir, *args, **kwargs)

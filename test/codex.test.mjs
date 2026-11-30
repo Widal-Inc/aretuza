@@ -248,3 +248,21 @@ test('"widal connect" and "widal disconnect" set the cap in Codex and take it ou
   assert.match(disconnect.stdout, /^codex-output-cap is taken back\. Codex's config\.toml is as it was before it\.$/m)
   assert.equal(readFileSync(file, 'utf8'), 'model = "gpt-6.2-sol"\n')
 })
+
+test('"widal connect" on a computer with Codex and no Claude Code sets the cap in Codex', () => {
+  // A container of the benchmark's Codex stages has Codex's folder and no folder of Claude Code
+  // (bench/harbor/v1-codex-widal). Connect makes the folder for Claude Code's settings, and goes on to Codex.
+  const own = realpathSync(mkdtempSync(join(tmpdir(), 'widal-code-codex-alone-')))
+  const env = { PATH: process.env.PATH, HOME: join(own, 'person'), CODEX_HOME: join(own, 'codex') }
+  for (const d of [env.HOME, env.CODEX_HOME]) mkdirSync(d, { recursive: true })
+  const file = join(env.CODEX_HOME, 'config.toml')
+  writeFileSync(file, 'web_search = "disabled"\n')
+  const run = (...args) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env })
+  const connect = run('connect')
+  assert.equal(connect.status, 0, connect.stderr)
+  assert.match(connect.stdout, /^Codex: set tool_output_token_limit to 2500 in /m)
+  assert.equal(readFileSync(file, 'utf8'), `web_search = "disabled"\n${KEY} = 2500  # ${NOTE}\n`)
+  const disconnect = run('disconnect')
+  assert.equal(disconnect.status, 0, disconnect.stderr)
+  assert.equal(readFileSync(file, 'utf8'), 'web_search = "disabled"\n')
+})

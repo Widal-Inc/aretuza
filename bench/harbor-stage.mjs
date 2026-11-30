@@ -39,6 +39,11 @@
 //                 {"api": ["/opt/bench/with-key.sh", "/opt/bench/harbor.sh"], "bedrock": ["/opt/bench/harbor.sh"]}.
 //                 The provider's API key belongs in the environment of this command: its first program can
 //                 be a script that exports the key and then runs the rest. The agents read the key there.
+//   keyNames      per provider, the name of its key in the benchmark's key store (AWS Systems Manager
+//                 Parameter Store), for example {"openai": "/widal-bench/openai-api-key-2026-11-30"}. The
+//                 runner then starts the provider's command through bench/with-stored-key.sh of this
+//                 checkout, which reads that key into the provider's variable (KEY_VARIABLE), so a new key
+//                 needs a new name here and no change of code. The key is on no command line.
 //   env           per provider, variables for the agent (Harbor's --ae), for example {"bedrock": {"CLAUDE_CODE_USE_BEDROCK": "1"}}.
 //                 They are on Harbor's command line, where the process list of the machine shows them, so
 //                 they are for settings and never for a key: a stage is refused when a variable here holds
@@ -50,6 +55,10 @@
 //                 Widal.Code that the setup uploads, in a home folder of its own, and refuses to start when
 //                 an entry or the status line is missing (checkWidalCode), so that no trial runs a
 //                 Widal.Code from before the change that the stage measures.
+//                 A Codex setup there with "beforeSession" (Widal.Code in a Codex session, run just before
+//                 the session) has its steps run once on this machine before the first block, as the
+//                 container would run them, and the runner refuses to start when one fails
+//                 (checkBeforeSession).
 //   claudeCode    the version of Claude Code to install
 //   setups        [{"id", "model", "provider", "arm" (default: id), "rep" (default: 1), "agent"}]. "agent" is
 //                 another Harbor agent. "codex" runs the setup "id" of the file of setups with
@@ -122,6 +131,15 @@ export const blocksOf = (tasks, size, seed) => {
 export const KEY_NAME = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL/i
 
 /**
+ * The variable in which each provider's agent finds its key, for "keyNames". A Claude subscription is not
+ * here: its script also unsets the API key and sets CLAUDE_FORCE_OAUTH, and Bedrock signs in with AWS.
+ */
+export const KEY_VARIABLE = { api: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY', google: 'GEMINI_API_KEY' }
+
+/** The script that reads a key of the key store by its name and runs a command with it (see "keyNames"). */
+export const WITH_STORED_KEY = join(ROOT, 'bench', 'with-stored-key.sh')
+
+/**
  * Refuses the "env" of a stage when it would put a key on a command line. Its variables are given to
  * Harbor with --ae. They are then on Harbor's own command line, and Harbor adds them to the command line
  * of every command in the container after the agent has seen the command, so the agent's file of keys
@@ -154,6 +172,10 @@ export function stageOf(config) {
   if (!Array.isArray(c.setups) || !c.setups.length) throw new Error('The stage needs "setups".')
   if (!Array.isArray(c.tasks) || !c.tasks.length) throw new Error('The stage needs "tasks".')
   checkEnv(c.env)
+  for (const [provider, name] of Object.entries(c.keyNames ?? {})) {
+    if (!KEY_VARIABLE[provider]) throw new Error(`The stage's "keyNames" names a key for the provider "${provider}". It is for the providers ${Object.keys(KEY_VARIABLE).join(', ')}.`)
+    if (typeof name !== 'string' || !/^\/[A-Za-z0-9_.\/-]+$/.test(name)) throw new Error(`The stage's "keyNames" for the provider "${provider}" is ${JSON.stringify(name)}, which is not the name of a key in the store. Such a name starts with /, for example /widal-bench/openai-api-key-2026-11-30.`)
+  }
   c.setups = c.setups.map((s) => {
     if (!s.id || !s.model || !s.provider) throw new Error('Each setup of the stage needs "id", "model" and "provider".')
     if (!Array.isArray(c.commands?.[s.provider])) throw new Error(`The stage needs a command for the provider "${s.provider}".`)
@@ -327,6 +349,61 @@ export function widalConnects(folder, { node = process.execPath } = {}) {
 }
 
 /**
+ * Runs the steps of a Codex setup's "beforeSession" in order, on this machine, as the container runs them
+ * just before a session: in a home folder of its own, with a Codex folder that holds the settings file as
+ * Harbor writes it (web search off), in CODEX_HOME. The folder is removed after.
+ * @param {string[]} steps The commands, with each folder of the setup's uploads in the place of its target.
+ * @returns {{failed: string | null, said: string}} The first step that failed, and the last line printed.
+ */
+export function runBeforeSession(steps) {
+  const home = mkdtempSync(join(tmpdir(), 'widal-code-before-session-'))
+  try {
+    const codexHome = join(home, 'codex-home')
+    mkdirSync(codexHome)
+    writeFileSync(join(codexHome, 'config.toml'), 'web_search = "disabled"\n')
+    let said = ''
+    for (const step of steps) {
+      const r = spawnSync('sh', ['-c', step], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '', HOME: home, CODEX_HOME: codexHome }, timeout: 60_000 })
+      said = `${r.stdout || ''}${r.stderr || ''}${r.error?.message || ''}`.trim().split('\n').at(-1) ?? ''
+      if (r.status !== 0) return { failed: step, said }
+    }
+    return { failed: null, said }
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+}
+
+/**
+ * Refuses a stage, before its first block, when a Codex setup's "beforeSession" fails on this machine: for
+ * the Widal.Code setup, when the Widal.Code it uploads does not set its cap on tool output in Codex's
+ * settings. Each step runs with the setup's uploads in the place of their targets in the container, with
+ * "${setups}" filled in as bench/harbor/setup_agent.py fills it. The same steps are run once.
+ * @param {object} stage The stage, from stageOf.
+ * @param {{runs?: Function}} [options] `runs` stands in for runBeforeSession in a test.
+ * @returns {string[]} One line per setup that was checked, for the log.
+ */
+export function checkBeforeSession(stage, { runs = runBeforeSession } = {}) {
+  const setups = stage.setups.filter((s) => s.agent === 'codex')
+  if (!setups.length) return []
+  const doc = JSON.parse(readFileSync(stage.setupsFile, 'utf8'))
+  const base = dirname(resolve(stage.setupsFile))
+  const seen = new Map()
+  const lines = []
+  for (const s of setups) {
+    const spec = doc.setups.find((x) => x.id === s.id)
+    if (!spec?.beforeSession?.length) continue
+    const uploads = (spec.uploads ?? []).map((u) => ({ from: resolve(String(u.from).replaceAll('${setups}', base)), to: String(u.to) }))
+    const steps = spec.beforeSession.map((step) => uploads.reduce((text, u) => text.replaceAll(u.to, u.from), step))
+    const key = JSON.stringify(steps)
+    if (!seen.has(key)) seen.set(key, runs(steps))
+    const found = seen.get(key)
+    if (found.failed) throw new Error(`The setup "${s.id}" runs "${found.failed}" before its session, and it failed on this machine (${found.said}). Start the stage from a checkout whose Widal.Code passes it.`)
+    lines.push(`The setup "${s.id}": its steps before the session ran here (${found.said}).`)
+  }
+  return lines
+}
+
+/**
  * Refuses a stage, before its first block, when a setup with Widal.Code ("widalCode") uploads a Widal.Code
  * whose `widal connect` does not write each entry that the setup names, or no status line of the CLI. The
  * folder is the one of the setup's uploads that goes to "widalCode.folder", with "${setups}" filled in as
@@ -396,8 +473,11 @@ export function commandsOf(stage, setup, block, n) {
     // One folder per setup, not per arm: two runs of one arm that start a task set in the same second
     // would otherwise get the same job folder from Harbor, and one would overwrite the other's trials.
     const folder = join(stage.jobs, stage.name, setup.id, `block-${n}`)
+    // With a name of the provider's key, the command starts through the script that reads the key.
+    const name = stage.keyNames?.[setup.provider]
+    const command = name ? [WITH_STORED_KEY, KEY_VARIABLE[setup.provider], name, ...stage.commands[setup.provider]] : stage.commands[setup.provider]
     const args = [
-      ...stage.commands[setup.provider].slice(1),
+      ...command.slice(1),
       'run', '-d', dataset,
       ...list.flatMap((t) => ['-i', `*${t.task.split('/').pop()}`]),
       '-m', setup.model,
@@ -406,7 +486,7 @@ export function commandsOf(stage, setup, block, n) {
       '-o', folder, '-n', String(stage.concurrency), '--delete',
       ...(stage.setupTimeoutMultiplier ? ['--agent-setup-timeout-multiplier', String(stage.setupTimeoutMultiplier)] : []),
     ]
-    return { program: stage.commands[setup.provider][0], args, folder, tasks: list.map((t) => t.task) }
+    return { program: command[0], args, folder, tasks: list.map((t) => t.task) }
   })
 }
 
@@ -711,6 +791,7 @@ async function main() {
     return
   }
   for (const line of checkWidalCode(stage)) console.log(line)
+  for (const line of checkBeforeSession(stage)) console.log(line)
   const { blocks, blocksDone, stopped } = await runStage(stage).catch((error) => {
     // Docker that is not up is the state of the machine, so the message is printed without a stack.
     if (!(error instanceof DockerNotReady)) throw error

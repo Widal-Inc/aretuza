@@ -1,0 +1,418 @@
+{
+ "setups": [
+  {
+   "id": "cw-baseline",
+   "name": "The model alone",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ]
+  },
+  {
+   "id": "cw-widal",
+   "name": "The model with Widal.Code, set up with widal connect",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ],
+   "uploads": [
+    {
+     "from": "${setups}/../../..",
+     "to": "/opt/widal-code"
+    }
+   ],
+   "beforeSession": [
+    "node /opt/widal-code/cli/widal.mjs connect",
+    "node --input-type=module -e \"const { codexValue } = await import('/opt/widal-code/src/codex-toml.mjs'); const v = codexValue('tool_output_token_limit'); console.log('tool_output_token_limit:', v.found ? v.text : 'not set'); process.exit(v.value === 2500 ? 0 : 1)\""
+   ]
+  },
+  {
+   "id": "cw-sol-low-baseline",
+   "name": "The model alone, run by Codex",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ],
+   "effort": "low"
+  },
+  {
+   "id": "cw-sol-low-widal",
+   "name": "The model with Widal.Code, set up with widal connect, run by Codex",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ],
+   "uploads": [
+    {
+     "from": "${setups}/../../..",
+     "to": "/opt/widal-code"
+    }
+   ],
+   "beforeSession": [
+    "node /opt/widal-code/cli/widal.mjs connect",
+    "node --input-type=module -e \"const { codexValue } = await import('/opt/widal-code/src/codex-toml.mjs'); const v = codexValue('tool_output_token_limit'); console.log('tool_output_token_limit:', v.found ? v.text : 'not set'); process.exit(v.value === 2500 ? 0 : 1)\""
+   ],
+   "effort": "low"
+  },
+  {
+   "id": "cw-sol-medium-baseline",
+   "name": "The model alone, run by Codex",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ],
+   "effort": "medium"
+  },
+  {
+   "id": "cw-sol-medium-widal",
+   "name": "The model with Widal.Code, set up with widal connect, run by Codex",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ],
+   "uploads": [
+    {
+     "from": "${setups}/../../..",
+     "to": "/opt/widal-code"
+    }
+   ],
+   "beforeSession": [
+    "node /opt/widal-code/cli/widal.mjs connect",
+    "node --input-type=module -e \"const { codexValue } = await import('/opt/widal-code/src/codex-toml.mjs'); const v = codexValue('tool_output_token_limit'); console.log('tool_output_token_limit:', v.found ? v.text : 'not set'); process.exit(v.value === 2500 ? 0 : 1)\""
+   ],
+   "effort": "medium"
+  },
+  {
+   "id": "cw-astra-low-baseline",
+   "name": "The model alone, run by Codex",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ],
+   "effort": "low"
+  },
+  {
+   "id": "cw-astra-low-widal",
+   "name": "The model with Widal.Code, set up with widal connect, run by Codex",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ],
+   "uploads": [
+    {
+     "from": "${setups}/../../..",
+     "to": "/opt/widal-code"
+    }
+   ],
+   "beforeSession": [
+    "node /opt/widal-code/cli/widal.mjs connect",
+    "node --input-type=module -e \"const { codexValue } = await import('/opt/widal-code/src/codex-toml.mjs'); const v = codexValue('tool_output_token_limit'); console.log('tool_output_token_limit:', v.found ? v.text : 'not set'); process.exit(v.value === 2500 ? 0 : 1)\""
+   ],
+   "effort": "low"
+  },
+  {
+   "id": "cw-sol-high-baseline",
+   "name": "The model alone, run by Codex",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ],
+   "effort": "high"
+  },
+  {
+   "id": "cw-sol-high-widal",
+   "name": "The model with Widal.Code, set up with widal connect, run by Codex",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ],
+   "uploads": [
+    {
+     "from": "${setups}/../../..",
+     "to": "/opt/widal-code"
+    }
+   ],
+   "beforeSession": [
+    "node /opt/widal-code/cli/widal.mjs connect",
+    "node --input-type=module -e \"const { codexValue } = await import('/opt/widal-code/src/codex-toml.mjs'); const v = codexValue('tool_output_token_limit'); console.log('tool_output_token_limit:', v.found ? v.text : 'not set'); process.exit(v.value === 2500 ? 0 : 1)\""
+   ],
+   "effort": "high"
+  },
+  {
+   "id": "cw-astra-medium-baseline",
+   "name": "The model alone, run by Codex",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ],
+   "effort": "medium"
+  },
+  {
+   "id": "cw-astra-medium-widal",
+   "name": "The model with Widal.Code, set up with widal connect, run by Codex",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ],
+   "uploads": [
+    {
+     "from": "${setups}/../../..",
+     "to": "/opt/widal-code"
+    }
+   ],
+   "beforeSession": [
+    "node /opt/widal-code/cli/widal.mjs connect",
+    "node --input-type=module -e \"const { codexValue } = await import('/opt/widal-code/src/codex-toml.mjs'); const v = codexValue('tool_output_token_limit'); console.log('tool_output_token_limit:', v.found ? v.text : 'not set'); process.exit(v.value === 2500 ? 0 : 1)\""
+   ],
+   "effort": "medium"
+  },
+  {
+   "id": "cw-sol-xhigh-baseline",
+   "name": "The model alone, run by Codex",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ],
+   "effort": "xhigh"
+  },
+  {
+   "id": "cw-sol-xhigh-widal",
+   "name": "The model with Widal.Code, set up with widal connect, run by Codex",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ],
+   "uploads": [
+    {
+     "from": "${setups}/../../..",
+     "to": "/opt/widal-code"
+    }
+   ],
+   "beforeSession": [
+    "node /opt/widal-code/cli/widal.mjs connect",
+    "node --input-type=module -e \"const { codexValue } = await import('/opt/widal-code/src/codex-toml.mjs'); const v = codexValue('tool_output_token_limit'); console.log('tool_output_token_limit:', v.found ? v.text : 'not set'); process.exit(v.value === 2500 ? 0 : 1)\""
+   ],
+   "effort": "xhigh"
+  },
+  {
+   "id": "cw-astra-high-baseline",
+   "name": "The model alone, run by Codex",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ],
+   "effort": "high"
+  },
+  {
+   "id": "cw-astra-high-widal",
+   "name": "The model with Widal.Code, set up with widal connect, run by Codex",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ],
+   "uploads": [
+    {
+     "from": "${setups}/../../..",
+     "to": "/opt/widal-code"
+    }
+   ],
+   "beforeSession": [
+    "node /opt/widal-code/cli/widal.mjs connect",
+    "node --input-type=module -e \"const { codexValue } = await import('/opt/widal-code/src/codex-toml.mjs'); const v = codexValue('tool_output_token_limit'); console.log('tool_output_token_limit:', v.found ? v.text : 'not set'); process.exit(v.value === 2500 ? 0 : 1)\""
+   ],
+   "effort": "high"
+  },
+  {
+   "id": "cw-astra-xhigh-baseline",
+   "name": "The model alone, run by Codex",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ],
+   "effort": "xhigh"
+  },
+  {
+   "id": "cw-astra-xhigh-widal",
+   "name": "The model with Widal.Code, set up with widal connect, run by Codex",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ],
+   "uploads": [
+    {
+     "from": "${setups}/../../..",
+     "to": "/opt/widal-code"
+    }
+   ],
+   "beforeSession": [
+    "node /opt/widal-code/cli/widal.mjs connect",
+    "node --input-type=module -e \"const { codexValue } = await import('/opt/widal-code/src/codex-toml.mjs'); const v = codexValue('tool_output_token_limit'); console.log('tool_output_token_limit:', v.found ? v.text : 'not set'); process.exit(v.value === 2500 ? 0 : 1)\""
+   ],
+   "effort": "xhigh"
+  },
+  {
+   "id": "cw-sol-max-baseline",
+   "name": "The model alone, run by Codex",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ],
+   "effort": "max"
+  },
+  {
+   "id": "cw-sol-max-widal",
+   "name": "The model with Widal.Code, set up with widal connect, run by Codex",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ],
+   "uploads": [
+    {
+     "from": "${setups}/../../..",
+     "to": "/opt/widal-code"
+    }
+   ],
+   "beforeSession": [
+    "node /opt/widal-code/cli/widal.mjs connect",
+    "node --input-type=module -e \"const { codexValue } = await import('/opt/widal-code/src/codex-toml.mjs'); const v = codexValue('tool_output_token_limit'); console.log('tool_output_token_limit:', v.found ? v.text : 'not set'); process.exit(v.value === 2500 ? 0 : 1)\""
+   ],
+   "effort": "max"
+  },
+  {
+   "id": "cw-sol-ultra-baseline",
+   "name": "The model alone, run by Codex",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ],
+   "effort": "ultra"
+  },
+  {
+   "id": "cw-sol-ultra-widal",
+   "name": "The model with Widal.Code, set up with widal connect, run by Codex",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ],
+   "uploads": [
+    {
+     "from": "${setups}/../../..",
+     "to": "/opt/widal-code"
+    }
+   ],
+   "beforeSession": [
+    "node /opt/widal-code/cli/widal.mjs connect",
+    "node --input-type=module -e \"const { codexValue } = await import('/opt/widal-code/src/codex-toml.mjs'); const v = codexValue('tool_output_token_limit'); console.log('tool_output_token_limit:', v.found ? v.text : 'not set'); process.exit(v.value === 2500 ? 0 : 1)\""
+   ],
+   "effort": "ultra"
+  },
+  {
+   "id": "cw-astra-max-baseline",
+   "name": "The model alone, run by Codex",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ],
+   "effort": "max"
+  },
+  {
+   "id": "cw-astra-max-widal",
+   "name": "The model with Widal.Code, set up with widal connect, run by Codex",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ],
+   "uploads": [
+    {
+     "from": "${setups}/../../..",
+     "to": "/opt/widal-code"
+    }
+   ],
+   "beforeSession": [
+    "node /opt/widal-code/cli/widal.mjs connect",
+    "node --input-type=module -e \"const { codexValue } = await import('/opt/widal-code/src/codex-toml.mjs'); const v = codexValue('tool_output_token_limit'); console.log('tool_output_token_limit:', v.found ? v.text : 'not set'); process.exit(v.value === 2500 ? 0 : 1)\""
+   ],
+   "effort": "max"
+  },
+  {
+   "id": "cw-astra-ultra-baseline",
+   "name": "The model alone, run by Codex",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ],
+   "effort": "ultra"
+  },
+  {
+   "id": "cw-astra-ultra-widal",
+   "name": "The model with Widal.Code, set up with widal connect, run by Codex",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ],
+   "uploads": [
+    {
+     "from": "${setups}/../../..",
+     "to": "/opt/widal-code"
+    }
+   ],
+   "beforeSession": [
+    "node /opt/widal-code/cli/widal.mjs connect",
+    "node --input-type=module -e \"const { codexValue } = await import('/opt/widal-code/src/codex-toml.mjs'); const v = codexValue('tool_output_token_limit'); console.log('tool_output_token_limit:', v.found ? v.text : 'not set'); process.exit(v.value === 2500 ? 0 : 1)\""
+   ],
+   "effort": "ultra"
+  }
+ ]
+}
