@@ -253,6 +253,7 @@ test('the text of the usage limit is matched in any case of letters, and nothing
   assert.ok(USAGE_LIMIT.test("You've hit your limit · resets 2am (America/Los_Angeles)"))
   assert.ok(USAGE_LIMIT.test('Opus limit reached, now using Sonnet'))
   assert.ok(USAGE_LIMIT.test('harbor.agents.installed.base.ApiUsageLimitError'))
+  assert.ok(USAGE_LIMIT.test('ApiRateLimitError'), 'how Harbor ends a session that the plan of a subscription stopped')
   assert.ok(USAGE_LIMIT.test(CREDIT_RESULT))
   assert.ok(USAGE_LIMIT.test('API ERROR 400: YOUR CREDIT BALANCE IS TOO LOW TO USE THE API'))
   for (const other of ['API Error: 429 rate limit', 'Reached maximum budget ($4)', 'Reached max turns (40)', 'the time limit of the task was reached', 'the output limit was hit', 'API Error: 500 Internal server error', 'the limit of the context window', 'the balance of the account', '']) assert.ok(!USAGE_LIMIT.test(other), other)
