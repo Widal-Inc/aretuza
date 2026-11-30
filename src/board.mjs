@@ -511,9 +511,15 @@ function repoReader() {
 /** The session of a call. A subagent's log is a session of its own, named after its parent session. */
 const sessionOf = (r) => idText(r.agent ? `${r.ses}:${r.agent}` : r.ses)
 
+/**
+ * The agents whose calls the board takes. The board refuses a whole request with a call of any
+ * other agent. Antigravity CLI ("antigravity") is added here once the board takes it.
+ */
+export const BOARD_SOURCES = ['claude', 'codex', 'cowork']
+
 /** One call as the board takes it. Undefined for a call the board could not take. */
 function callOf(r, where) {
-  if (typeof r?.id !== 'string' || !r.id || typeof r.ses !== 'string' || !r.ses || !isTime(r.ts) || !['claude', 'codex', 'cowork'].includes(r.s)) return undefined
+  if (typeof r?.id !== 'string' || !r.id || typeof r.ses !== 'string' || !r.ses || !isTime(r.ts) || !BOARD_SOURCES.includes(r.s)) return undefined
   let added = Array.isArray(r.add) ? r.add.filter((a) => Array.isArray(a) && typeof a[0] === 'string').map(([what, size]) => [what.slice(0, 200), whole(size)]) : []
   // The board takes 500 entries. More are added up by what they are.
   if (added.length > 500) {

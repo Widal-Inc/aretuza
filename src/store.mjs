@@ -12,6 +12,8 @@ import { config } from './config.mjs'
 import { ClaudeParser, metaFile } from './parse-claude.mjs'
 import { CodexParser } from './parse-codex.mjs'
 import { CoworkParser } from './parse-cowork.mjs'
+import { AntigravityParser } from './parse-antigravity.mjs'
+import { recordDir } from './antigravity.mjs'
 import { claudeDirs, codexDir, coworkDir, home, realPath } from './paths.mjs'
 
 // Raise this when a parser changes what it writes: older cache files are then parsed again.
@@ -86,17 +88,19 @@ function claudeLogs() {
  * Every session log of the agents this tool reads, with the agent it belongs to. `sources` names
  * the agents to look for, when not all of them: a folder that is not wanted is not listed at all.
  */
-export function logFiles(sources = ['claude', 'codex', 'cowork']) {
+export function logFiles(sources = ['claude', 'codex', 'cowork', 'antigravity']) {
   const wanted = (source, list) => (sources.includes(source) ? list().map((file) => ({ file, source })) : [])
   return [
     ...wanted('claude', claudeLogs),
     ...wanted('codex', () => logsBelow(join(codexDir(), 'sessions'))),
     ...wanted('cowork', () => coworkLogs(coworkDir())),
+    // Antigravity CLI: what this tool's status line command in agy recorded (see antigravity.mjs).
+    ...wanted('antigravity', () => logsBelow(recordDir())),
   ]
 }
 
 export async function parseFile(file, source) {
-  const parser = source === 'codex' ? new CodexParser(file) : source === 'cowork' ? new CoworkParser(file) : new ClaudeParser(file)
+  const parser = source === 'codex' ? new CodexParser(file) : source === 'cowork' ? new CoworkParser(file) : source === 'antigravity' ? new AntigravityParser(file) : new ClaudeParser(file)
   const lines = createInterface({ input: createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity })
   for await (const line of lines) parser.feed(line)
   return parser.result()

@@ -31,7 +31,7 @@ export const UNKNOWN = 'unknown'
  * "claude:<id>", "cowork:<folder>", "codex:<plan type>", "api", "cloud" or "unknown". A key of
  * the file's old shape is not one.
  */
-export const isKey = (key) => typeof key === 'string' && /^(?:(?:claude|cowork|codex):[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}|api|cloud|unknown)$/.test(key)
+export const isKey = (key) => typeof key === 'string' && /^(?:(?:claude|cowork|codex|antigravity):[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}|api|cloud|unknown)$/.test(key)
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 /** The two windows of a plan: the name in limits.json, the field Claude Code uses, and the length in milliseconds. */
