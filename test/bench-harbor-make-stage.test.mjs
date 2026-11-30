@@ -217,6 +217,24 @@ test('a copy for the Antigravity CLI keeps only what the CLI reads, and an effor
   }
 })
 
+test('a stage on a Claude subscription starts Harbor through the script with the token, with a cap of its own', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'widal-make-stage-'))
+  const tasks = join(folder, 'tasks.json')
+  const out = join(folder, 'stage.json')
+  writeFileSync(tasks, JSON.stringify(list(4)))
+  const make = (...more) =>
+    spawnSync(process.execPath, [fileURLToPath(new URL('../bench/harbor-make-stage.mjs', import.meta.url)), '--name', 'sub-check', '--tasks', tasks, '--model', 'anthropic/claude-sonnet-5-5', '--provider', 'subscription', '--cap', '100', '--out', out, '--base', folder, '--setups', 'baseline', ...more], { encoding: 'utf8' })
+  const plain = make()
+  assert.equal(plain.status, 0, plain.stderr)
+  const stage = JSON.parse(readFileSync(out, 'utf8'))
+  assert.deepEqual(stage.commands, { subscription: [join(folder, 'with-subscription.sh'), join(folder, 'harbor.sh')] })
+  assert.equal(stage.setups[0].provider, 'subscription')
+  assert.equal(stage.providerCaps.subscription, 3000)
+  assert.equal(stage.providerCaps.api, 1500, 'the other caps are as before')
+  assert.equal(make('--subscription-cap', '800').status, 0)
+  assert.equal(JSON.parse(readFileSync(out, 'utf8')).providerCaps.subscription, 800)
+})
+
 test('the stage file of a stage for the Antigravity CLI names the version of the CLI and the command with the Google key', () => {
   const folder = mkdtempSync(join(tmpdir(), 'widal-make-stage-'))
   const tasks = join(folder, 'tasks.json')

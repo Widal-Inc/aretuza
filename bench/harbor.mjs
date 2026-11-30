@@ -88,8 +88,12 @@ function verifierLog(folder) {
  * The Gemini API refuses with the status RESOURCE_EXHAUSTED, for a quota that is used up and for too
  * many requests or too much spend in a short time. The Antigravity CLI then ends with one line on its
  * error output that starts with "AGY_ERROR:" and names that status (change 9).
+ *
+ * A Claude subscription (a token from `claude setup-token`) has a 5-hour limit and a weekly limit, and
+ * Claude Code says which one was reached ("5-hour limit reached", "weekly limit reached", "You've hit
+ * your limit").
  */
-export const USAGE_LIMIT = /specified API usage limits|usage limits? (is |are |was |were )?reached|hit your usage limit|ApiUsageLimitError|credit balance is too low|AGY_ERROR:.*RESOURCE_EXHAUSTED/i
+export const USAGE_LIMIT = /specified API usage limits|usage limits? (is |are |was |were )?reached|hit your (usage )?limit|(5-hour|five-hour|weekly|session|opus|sonnet) limit (is |was )?reached|ApiUsageLimitError|credit balance is too low|AGY_ERROR:.*RESOURCE_EXHAUSTED/i
 
 /** The name of the error of the harness for a trial that ended at the usage limit of the model account. */
 export const USAGE_LIMIT_ERROR = 'UsageLimitReached'
