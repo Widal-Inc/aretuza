@@ -492,6 +492,7 @@ const MEASURED = {
   'effort-default': ['Main session calls', (e) => claudeCode(e) && !e.r.agent],
   'autocompact-window': ['Main session calls', (e) => claudeCode(e) && !e.r.agent],
   'bash-output-cap': ['Calls of Claude Code', claudeCode],
+  'codex-output-cap': ['Calls of Codex', (e) => e.r.s === 'codex'],
   'tools-unused': ['Main session calls', (e) => claudeCode(e) && !e.r.agent],
 }
 

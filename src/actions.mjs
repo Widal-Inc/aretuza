@@ -1,7 +1,8 @@
-// Changes this tool can make to Claude Code, each with a way back.
+// Changes this tool can make to Claude Code, and one to Codex, each with a way back.
 //
 // An action changes one thing in ~/.claude/settings.json, or one line in the file of one of the
-// person's own subagents. The file is copied to this tool's backup folder first. What the action
+// person's own subagents, or one line of Codex's config.toml (codex-output-cap, see codex-toml.mjs).
+// The file is copied to this tool's backup folder first. What the action
 // found before it changed anything is kept in ~/.widal/actions.json, so that "undo" puts
 // back exactly that. One action, keep-warm, also turns a setting of this tool on, and off again.
 //
@@ -12,6 +13,7 @@ import { join } from 'node:path'
 import { config, saveConfig } from './config.mjs'
 import { day } from './format.mjs'
 import { agentFile, agentLine, hasFrontMatter, hookSet, read, setAgentLine, setEnvSetting, setEventHook, setSetting, settingsFile, write } from './install.mjs'
+import { codexValue, setCodexValue } from './codex-toml.mjs'
 import { hours, keepWarmConfig } from './keep-warm.mjs'
 import { claudeDir, home } from './paths.mjs'
 
@@ -110,6 +112,43 @@ function compactTokens({ tokens = '300000' }) {
 function capChars({ chars = '10000' }) {
   if (!/^\d+$/.test(chars) || Number(chars) < 4000 || Number(chars) > 128_000) throw new Error('--chars is a whole number from 4000 to 128000.')
   return Number(chars)
+}
+
+/**
+ * The key of Codex's config.toml that caps what Codex keeps of a tool's output in the context, and
+ * the size that "apply codex-output-cap" sets unless --tokens names another. Codex counts 4 bytes as
+ * one token here (approx_bytes_for_tokens in its codex-rs/utils/string), so 2,500 tokens are 10,000
+ * characters of plain text: the size that "apply bash-output-cap" sets in Claude Code.
+ */
+export const CODEX_CAP_KEY = 'tool_output_token_limit'
+export const CODEX_CAP_TOKENS = 2500
+/** The comment on the line that "apply codex-output-cap" adds to Codex's config.toml. */
+const CODEX_CAP_NOTE = 'Set by Widal.Code. Take it back with: widal undo codex-output-cap'
+
+/** The size that "apply codex-output-cap" was asked to set, in tokens: 1000 to 32000 (4,000 to 128,000 characters). */
+function codexTokens({ tokens = String(CODEX_CAP_TOKENS) }) {
+  if (!/^\d+$/.test(tokens) || Number(tokens) < 1000 || Number(tokens) > 32_000) throw new Error('--tokens is a whole number from 1000 to 32000.')
+  return Number(tokens)
+}
+
+/** The cap in Codex's config.toml as it is now: a number, the text of another value, or undefined. It never fails. */
+function codexCapNow() {
+  try {
+    const v = codexValue(CODEX_CAP_KEY)
+    return v.found ? (v.value ?? v.text) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Keeps in this tool's settings whether the person took the cap in Codex back, so that "widal connect" does not set it again. */
+function codexCapOff(off) {
+  const cfg = config()
+  if (off) saveConfig({ ...cfg, codexOutputCap: { on: false } })
+  else if (cfg.codexOutputCap) {
+    delete cfg.codexOutputCap
+    saveConfig(cfg)
+  }
 }
 
 const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b)
@@ -340,6 +379,32 @@ export const ACTIONS = {
       const shown = (v) => (/^\d{1,9}$/.test(String(v)) ? ` to ${v}` : '')
       if (env !== undefined) lines.push(`BASH_MAX_OUTPUT_LENGTH is set${shown(env)} in the "env" of Claude Code's settings. Claude Code ignores it while "bashOutputMaxChars" is set.`)
       else if (process.env.BASH_MAX_OUTPUT_LENGTH) lines.push(`BASH_MAX_OUTPUT_LENGTH is set${shown(process.env.BASH_MAX_OUTPUT_LENGTH)} in your environment. Claude Code ignores it while "bashOutputMaxChars" is set.`)
+      return lines.join('\n')
+    },
+  },
+  'codex-output-cap': {
+    what: `Sets "${CODEX_CAP_KEY}" in Codex's config.toml: how many tokens of each tool's output, a shell command's too, Codex keeps in the context. The size is ${CODEX_CAP_TOKENS} tokens (about 10,000 characters), or the one that --tokens names (1000 to 32000). Without the setting it is the limit of the model: 10,000 tokens (about 40,000 characters) for every model of Codex 0.171.0. Of a longer output Codex keeps the start and the end, and cuts out the middle.`,
+    note: 'New Codex sessions use it. Codex reads files with shell commands too, so a long file is cut in the same way. The model then runs a command again for the part it needs, for example with grep, head, tail or sed, and each such run is a tool call. A value in a Codex profile file, in a project\'s .codex/config.toml or after -c on the command line wins over this one. Check the effect with: widal measure codex-output-cap',
+    options: ['--tokens'],
+    apply: (bin, args, earlier) => {
+      const tokens = codexTokens(args)
+      const value = setCodexValue(CODEX_CAP_KEY, tokens, { note: CODEX_CAP_NOTE })
+      codexCapOff(false)
+      // Applied before with another size: keep the first value, so that undo still goes all the way back.
+      return earlier ? { ...earlier, tokens } : { value, tokens }
+    },
+    undo: (before, bin, notPutBack = []) => {
+      putBack({ what: `"${CODEX_CAP_KEY}" in Codex's config.toml`, now: codexCapNow(), set: before?.tokens, old: before?.value, write: () => setCodexValue(CODEX_CAP_KEY, before?.value), notPutBack })
+      // "widal connect" leaves the cap off from now on. "widal disconnect" forgets this again.
+      codexCapOff(true)
+    },
+    inPlace: (args, before) => codexCapNow() === (args ? codexTokens(args) : before?.tokens),
+    back: "Codex's config.toml is as it was before it. widal connect leaves the cap off until you apply it again.",
+    done: (args, before) => {
+      const tokens = codexTokens(args)
+      const lines = [`Set "${CODEX_CAP_KEY}" to ${tokens} in Codex's config.toml. Codex keeps at most that many tokens (about ${(tokens * 4).toLocaleString('en-US')} characters) of each tool's output in the context: the start and the end.`]
+      // A value the person had set: say what it was, and how to get it back.
+      if (before?.value !== undefined) lines.push(`It was ${before.value} before. widal undo codex-output-cap puts that back.`)
       return lines.join('\n')
     },
   },
