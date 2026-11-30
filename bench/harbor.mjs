@@ -84,14 +84,27 @@ function verifierLog(folder) {
  * error 400, which Claude Code prints as the result "Credit balance is too low". The stage "haiku-tools"
  * met this on 28 Nov 2026, for about ten minutes until the account had new credit (correction of that
  * day).
+ *
+ * The Gemini API refuses with the status RESOURCE_EXHAUSTED, for a quota that is used up and for too
+ * many requests or too much spend in a short time. The Antigravity CLI then ends with one line on its
+ * error output that starts with "AGY_ERROR:" and names that status (change 9).
  */
-export const USAGE_LIMIT = /specified API usage limits|usage limits? (is |are |was |were )?reached|hit your usage limit|ApiUsageLimitError|credit balance is too low/i
+export const USAGE_LIMIT = /specified API usage limits|usage limits? (is |are |was |were )?reached|hit your usage limit|ApiUsageLimitError|credit balance is too low|AGY_ERROR:.*RESOURCE_EXHAUSTED/i
 
 /** The name of the error of the harness for a trial that ended at the usage limit of the model account. */
 export const USAGE_LIMIT_ERROR = 'UsageLimitReached'
 
-/** The files in a trial's folder "agent" that hold the agent's output: Claude Code's and Codex's. */
-const AGENT_OUTPUT = ['claude-code.txt', 'codex.txt']
+/**
+ * The files in a trial's folder "agent" that hold the agent's output: Claude Code's, Codex's, and the
+ * error output of the Antigravity CLI. The CLI writes its own log there, many lines per session, so of
+ * that file only the lines are read in which the CLI says that it ended on an error ("AGY_ERROR:").
+ */
+const AGENT_OUTPUT = [{ name: 'claude-code.txt' }, { name: 'codex.txt' }, { name: 'antigravity-cli.err', keep: (line) => line.startsWith('AGY_ERROR:') }]
+
+/** The lines of an agent's output file that are read: all of them, or those the file's entry keeps. */
+export function linesRead(text, keep = null) {
+  return keep ? String(text ?? '').split('\n').filter((line) => keep(line.trim())).join('\n') : text
+}
 
 /**
  * The lines of an agent's output in which the agent's program itself says how it ended: of the JSON
@@ -152,7 +165,7 @@ function tailOf(file, bytes = 256 * 1024) {
 
 /** The last part of the agent's output in a trial's folder, where the agent says how it ended. */
 function agentOutput(folder) {
-  return AGENT_OUTPUT.map((name) => join(folder, 'agent', name)).filter((file) => existsSync(file)).map((file) => tailOf(file)).join('\n')
+  return AGENT_OUTPUT.map((o) => ({ ...o, file: join(folder, 'agent', o.name) })).filter((o) => existsSync(o.file)).map((o) => linesRead(tailOf(o.file), o.keep)).join('\n')
 }
 
 const seconds = (timing) => (timing?.started_at && timing?.finished_at ? (Date.parse(timing.finished_at) - Date.parse(timing.started_at)) / 1000 : null)
@@ -287,10 +300,11 @@ export function sessionCost(file) {
  *   prices, times 1.1 when the requests had to run in the United States, which puts it on the scale of
  *   the reported costs.
  * - "tokens": the agent reported no cost but counted its tokens (Harbor's Codex agent leaves the cost
- *   empty for a model its price list does not know). The cost is worked out from the tokens at
- *   Widal.Code's list prices. Input that is not read from the cache is priced as uncached input, because
- *   Harbor does not count cache writes apart, and at the price of prompts under the long-prompt limit,
- *   because the sizes of single calls are not known.
+ *   empty for a model its price list does not know, and the benchmark's agent for the Antigravity CLI
+ *   always leaves it empty). The cost is worked out from the tokens at Widal.Code's list prices. Input
+ *   that is not read from the cache is priced as uncached input, because Harbor does not count cache
+ *   writes apart, and at the price of prompts under the long-prompt limit, because the sizes of single
+ *   calls are not known.
  * @param {object} agent The trial's agent_result.
  * @param {string|null} model
  * @param {{lines: number, cost: number|null, usOnly: boolean}|null} [session] What sessionCost read.

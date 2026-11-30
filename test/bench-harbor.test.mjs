@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { costOf, endOf, importJobs, markCost, markdown, markUsageLimit, markVerifier, readRecords, recordOf, report, sessionCost, taskFile, trialsOf, USAGE_LIMIT, usageLimitReached, verifierBlocked } from '../bench/harbor.mjs'
+import { costOf, endOf, importJobs, linesRead, markCost, markdown, markUsageLimit, markVerifier, readRecords, recordOf, report, sessionCost, taskFile, trialsOf, USAGE_LIMIT, usageLimitReached, verifierBlocked } from '../bench/harbor.mjs'
 import { signTest } from '../bench/stats.mjs'
 
 const dir = mkdtempSync(join(tmpdir(), 'widal-code-bench-harbor-test-'))
@@ -501,4 +501,71 @@ test('the trials of given tasks in a jobs folder are counted', () => {
   writeTrial(jobs, result({ task: 'a/t2', setup: 'baseline' }))
   assert.equal(trialsOf(jobs, ['a/t1', 'a/t9']), 1)
   assert.equal(trialsOf(jobs, ['a/t1', 'a/t2']), 2)
+})
+
+// The Antigravity CLI (Google's CLI for the Gemini 4 models). Its trials are priced from their tokens,
+// and a session that the Gemini API refused is found by the one line the CLI writes when it ends on an
+// error.
+
+/** The line the CLI writes on its error output when it ends on an error, as Harbor's agent reads it. */
+const agyError = (status, retryable = true) => `AGY_ERROR: {"short_error":"the API refused the request","status":"${status}","retryable":${retryable}}`
+
+test('a trial of the Antigravity CLI is priced from its tokens at the list price of Gemini 4 Neon', () => {
+  // Harbor's count: the input holds the input read from the cache. 1 million tokens of new input at $3,
+  // 4 million read from the cache at $0.15 a million, and 100,000 of output (thinking is in it) at $15.
+  const c = costOf({ cost_usd: null, n_input_tokens: 5_000_000, n_cache_tokens: 4_000_000, n_output_tokens: 100_000 }, 'gemini-4-neon-medium')
+  assert.equal(c.costSource, 'tokens')
+  assert.ok(Math.abs(c.cost - (3 + 0.6 + 1.5)) < 1e-9, String(c.cost))
+  // Every thinking level of the model has the same price, with and without Harbor's "gemini/".
+  for (const model of ['gemini-4-neon-low', 'gemini-4-neon-high', 'gemini-4-neon-xhigh', 'gemini/gemini-4-neon-medium']) {
+    assert.ok(Math.abs(costOf({ n_input_tokens: 5_000_000, n_cache_tokens: 4_000_000, n_output_tokens: 100_000 }, model).cost - 5.1) < 1e-9, model)
+  }
+  // Another Gemini model has no price here, so its trial has no cost and no wrong one.
+  assert.deepEqual(costOf({ n_input_tokens: 5, n_output_tokens: 5 }, 'gemini-4-argon-medium'), { cost: null, costSource: null })
+  const r = recordOf({
+    task_name: 't1', trial_name: 't1__neon', config: { agent: { model_name: 'gemini/gemini-4-neon-medium', kwargs: { setup: 'neon' } } },
+    agent_info: { name: 'antigravity-cli', version: '1.5.20', model_info: { name: 'gemini-4-neon-medium', provider: 'gemini' } },
+    agent_result: { cost_usd: null, n_input_tokens: 60_876, n_cache_tokens: 30_214, n_output_tokens: 8 },
+    verifier_result: { rewards: { reward: 1 } },
+  })
+  assert.equal(r.costSource, 'tokens')
+  assert.ok(Math.abs(r.cost - (30_662 * 3 + 30_214 * 0.15 + 8 * 15) / 1e6) < 1e-12, String(r.cost))
+  assert.equal(r.harnessError, null)
+})
+
+test('a session that the Gemini API refused is a usage limit, by the error line of the Antigravity CLI', () => {
+  const refused = agyError('RESOURCE_EXHAUSTED')
+  assert.ok(USAGE_LIMIT.test(refused))
+  assert.ok(USAGE_LIMIT.test(agyError('RESOURCE_EXHAUSTED', false)))
+  assert.equal(usageLimitReached({}, refused), true)
+  // Harbor names the refused session by the same line, in the message of its error.
+  assert.equal(usageLimitReached({ exception_info: { exception_type: 'ApiRateLimitError', exception_message: `Command failed (exit 1)\nstderr: ${refused}` } }), true)
+  // Another error of the CLI is not a usage limit, and neither are the words without the CLI's line.
+  for (const other of [agyError('UNAUTHENTICATED', false), agyError('UNAVAILABLE'), agyError('INTERNAL'), 'RESOURCE_EXHAUSTED', 'the status RESOURCE_EXHAUSTED means a quota is used up']) assert.ok(!USAGE_LIMIT.test(other), other)
+})
+
+test('of the error output of the Antigravity CLI only its own error lines are read', () => {
+  // The CLI logs many lines per session there. A log line can hold any words, also those of a usage limit.
+  const log = ['I1129 10:00:01 planner: the task says "usage limit reached" in its README', 'W1129 10:00:02 retry after RESOURCE_EXHAUSTED, attempt 2 of 5', 'I1129 10:00:09 done'].join('\n')
+  const keep = (line) => line.startsWith('AGY_ERROR:')
+  assert.equal(linesRead(log, keep), '')
+  assert.equal(linesRead(`${log}\n  ${agyError('RESOURCE_EXHAUSTED')}\n`, keep), `  ${agyError('RESOURCE_EXHAUSTED')}`)
+  assert.equal(linesRead(log), log, "another agent's output is read as it is")
+
+  const jobs = join(dir, 'jobs-agy')
+  const out = join(dir, 'out-agy')
+  const trial = (task, error = null) => ({ ...result({ task, setup: 'neon', cost: null, reward: 0, error }), agent_result: { cost_usd: null, n_input_tokens: 60_876, n_cache_tokens: 30_214, n_output_tokens: 8 } })
+  const trials = { worked: trial('g/t1'), refused: trial('g/t2', 'NonZeroAgentExitCodeError'), failed: trial('g/t3', 'NonZeroAgentExitCodeError') }
+  for (const r of Object.values(trials)) writeTrial(jobs, r)
+  // The session that worked retried a refused request and went on: its log holds the words, and no error line.
+  writeOutput(jobs, trials.worked, `${log}\n`, 'antigravity-cli.err')
+  writeOutput(jobs, trials.refused, `${log}\n${agyError('RESOURCE_EXHAUSTED')}\n`, 'antigravity-cli.err')
+  writeOutput(jobs, trials.failed, `${log}\n${agyError('INTERNAL')}\n`, 'antigravity-cli.err')
+  importJobs(jobs, out, { arm: 'neon', rep: 1, setup: 'neon' })
+  const by = Object.fromEntries(readRecords(out).map((r) => [r.task, r]))
+  assert.equal(by['g/t1'].harnessError, null)
+  assert.equal(by['g/t2'].harnessError, 'UsageLimitReached')
+  assert.equal(by['g/t2'].closed, false)
+  assert.equal(by['g/t3'].harnessError, null, 'another error of the CLI after it spent tokens stays the agent\'s')
+  assert.equal(by['g/t3'].error, 'NonZeroAgentExitCodeError')
 })

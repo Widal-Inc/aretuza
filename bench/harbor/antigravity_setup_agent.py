@@ -1,0 +1,191 @@
+"""Google's Antigravity CLI with one setup of the Widal.Code benchmark, as an agent for Harbor.
+
+The Antigravity CLI (the command `agy`) is Google's coding agent for the Gemini 4 models. Google's older
+Gemini CLI says in its README that it is not tuned for Gemini 4 and is not to be used to benchmark
+Gemini models (read on 29 Nov 2026), so the benchmark runs Gemini 4 in the Antigravity CLI.
+
+Harbor's own Antigravity agent installs the CLI in the task's container and runs one session. This agent
+reads a setup from the same file of setups as setup_agent.py and adds what a session of the Antigravity
+CLI can take from it, so that its trial runs under the same rules as a Claude Code trial and a Codex
+trial:
+
+- "rootInstall" and "agentInstall": shell commands run once before the session. The benchmark's
+  setups use them to block GitHub in the container (the task's repository is public there, and its
+  fix with it) and to write a check that the block holds to /logs/agent/network-check.txt;
+- "uploads": folders uploaded into the container.
+
+Web access is off, as in the Claude Code setups, whose list of tools has no web tool. The CLI asks its
+permission rules before it reads a web page (the action "read_url") or opens one in its browser (the
+action "execute_url"). Harbor starts the CLI with every action allowed, and the CLI's documentation says
+that a rule in the list "deny" of its settings file comes before that. This agent adds both actions to
+that list, for every domain.
+
+The thinking level is part of the model's name, as the CLI lists its models (`agy models`):
+`gemini-4-neon-medium` is Gemini 4 Neon at the level medium. So a setup for this agent carries no
+"effort", and none of the fields that only Claude Code reads ("settings", "allowedTools",
+"appendSystemPrompt", "pluginDirs", "budget", "fastMode"). It carries no "env" either, because Harbor's
+agent gives a session only the variables it names itself. The run would differ from what the file of
+setups says. The CLI has no limit on the spend of one session, so the stage's cap is the limit.
+
+The version of the CLI must be named. Without one Harbor installs the newest release, and the CLI then
+updates itself while a stage runs.
+
+The model is named as Harbor names a model of the Gemini API: "gemini/" and then the name the CLI
+lists. Harbor takes the part after "gemini/" as the CLI's model. With any other start (for example
+"google/") Harbor gives the CLI the whole text as the model's name and registers it as a model of the
+user's own, which is another request path than the CLI's own models take. So this agent refuses it.
+
+    harbor run -d <set> -m gemini/gemini-4-neon-medium \\
+      -a bench.harbor.antigravity_setup_agent:AntigravitySetupAgent \\
+      --ak setups=<file> --ak setup=neon --ak version=1.5.20
+
+The cost of a trial is worked out by the benchmark from the trial's tokens, at Widal.Code's list prices
+(costOf in bench/harbor.mjs). The tokens are the ones the CLI reports itself, in the output of the
+session (/logs/agent/antigravity-stream.jsonl): Harbor's agent totals them, with the input read from
+the cache counted inside the input, as the benchmark's records count it. Harbor's agent can also count
+tokens from a session file of the older Gemini CLI, and it prices tokens with another price list when
+that list knows the model. This agent takes neither: a trial has the tokens of the CLI's own output or
+none, and no cost from Harbor, so that every trial of a stage is counted and priced in the same way.
+
+The agent also keeps the API key off the command line, as setup_agent.py does and with the same code
+(KeysInFile there). Harbor's Antigravity agent finds GEMINI_API_KEY, or else GOOGLE_API_KEY, in the
+environment of the Harbor process, and gives it to its commands as the variable GEMINI_API_KEY. This
+agent writes that variable to a file in the container instead, and removes the file when the session
+ends.
+
+So give the key in the environment of the Harbor command, and never with Harbor's --ae. Harbor adds the
+variables of --ae to the command line of every command in the container, after this agent has seen the
+command, so a key given that way stays on the command lines.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from harbor.agents.installed.antigravity_cli import AntigravityCli, AntigravityCliOptions
+from pydantic import Field
+
+from bench.harbor.setup_agent import KeysInFile, load_setup
+
+# The fields of a setup that a session of the Antigravity CLI does not read.
+NOT_READ = ("settings", "allowedTools", "appendSystemPrompt", "pluginDirs", "budget", "fastMode", "effort", "env")
+
+# The two actions of the CLI that reach the web, denied for every domain.
+WEB_DENIED = ("read_url(*)", "execute_url(*)")
+
+
+def antigravity_setup(setups: str | Path, setup: str) -> dict[str, Any]:
+    """The setup for a session of the Antigravity CLI, checked: no field that the session does not read."""
+    spec = load_setup(setups, setup)
+    extra = [key for key in NOT_READ if key in spec]
+    if extra:
+        raise ValueError(f"The setup {setup!r} is run by the Antigravity CLI, which does not read {', '.join(extra)}.")
+    return spec
+
+
+def model_of(name: str | None) -> str | None:
+    """The CLI's model in a model name "gemini/<model>", or None when the name is not written that way."""
+    start, _, model = str(name or "").partition("/")
+    return model if start == "gemini" and model and "/" not in model else None
+
+
+def deny_web(config: dict[str, Any]) -> dict[str, Any]:
+    """The CLI's settings with the web actions in the list "deny", next to what that list holds already."""
+    permissions = dict(config.get("permissions") or {})
+    denied = list(permissions.get("deny") or [])
+    permissions["deny"] = denied + [rule for rule in WEB_DENIED if rule not in denied]
+    return {**config, "permissions": permissions}
+
+
+class AntigravitySetupAgentOptions(AntigravityCliOptions):
+    """Harbor checks every agent option against this schema before it starts a trial."""
+
+    setups: str | None = Field(default=None, description="The file of setups.")
+    setup: str | None = Field(default=None, description="The id of the setup in that file.")
+
+
+# Some task images (SWE-bench Pro) block GitHub in /etc/hosts when the container starts, so that the
+# agent cannot fetch the task's fix. Harbor's install fetches the CLI from its releases on GitHub, so
+# it fails there. The block is taken out for the install only and put back right after it, before the
+# session starts (and the setup's own block of GitHub runs after that). The same steps as in
+# codex_setup_agent.py, which stays as it ran in the stages of Codex.
+HOSTS_SAVED = "/var/tmp/.hosts-of-task"
+GITHUB_UNBLOCK = (
+    "if grep -qE '^0\\.0\\.0\\.0[[:space:]]+([a-z.]+\\.)?github(usercontent)?\\.com' /etc/hosts; then"
+    f" cp /etc/hosts {HOSTS_SAVED} &&"
+    f" grep -vE '^0\\.0\\.0\\.0[[:space:]]+([a-z.]+\\.)?github(usercontent)?\\.com' {HOSTS_SAVED} > /etc/hosts || true; fi"
+)
+GITHUB_REBLOCK = f"if [ -f {HOSTS_SAVED} ]; then cat {HOSTS_SAVED} > /etc/hosts && rm -f {HOSTS_SAVED}; fi"
+
+# The setups block GitHub (a rootInstall step) for the session only. /etc/hosts as it was before that
+# block is saved, and put back after the session, before Harbor's verifier runs in the same container:
+# some verifiers download their tools from GitHub (Terminal-Bench's tests/test.sh installs uv from it).
+# The file is written in place, because Docker mounts it into the container.
+HOSTS_BEFORE_SETUP = "/var/tmp/.hosts-before-setup"
+SAVE_HOSTS = f"cp /etc/hosts {HOSTS_BEFORE_SETUP}"
+RESTORE_HOSTS = f"if [ -f {HOSTS_BEFORE_SETUP} ]; then cat {HOSTS_BEFORE_SETUP} > /etc/hosts && rm -f {HOSTS_BEFORE_SETUP}; fi"
+
+
+class AntigravitySetupAgent(KeysInFile, AntigravityCli):
+    """Harbor's Antigravity agent with one setup of the benchmark on top."""
+
+    options_model = AntigravitySetupAgentOptions
+
+    def __init__(self, *args: Any, **kwargs: Any):
+        setups, setup = kwargs.get("setups"), kwargs.get("setup")
+        if not setups or not setup:
+            raise ValueError("AntigravitySetupAgent needs --ak setups=<file of setups> and --ak setup=<id>.")
+        if not kwargs.get("version"):
+            raise ValueError("AntigravitySetupAgent needs --ak version=<version of the Antigravity CLI>: without one the newest release is installed, and it updates itself.")
+        self._spec = antigravity_setup(setups, setup)
+        super().__init__(*args, **kwargs)
+        if not model_of(self.model_name):
+            raise ValueError(f"AntigravitySetupAgent needs the model as gemini/<name the CLI lists>, for example gemini/gemini-4-neon-medium, and got {self.model_name!r}.")
+
+    def _build_settings_config(self, model: str | None = None, register_model: bool = True) -> dict[str, Any]:
+        """Harbor's settings file for the session, with web access denied."""
+        return deny_web(super()._build_settings_config(model, register_model=register_model))
+
+    async def install(self, environment) -> None:
+        await self.exec_as_root(environment, command=GITHUB_UNBLOCK)
+        try:
+            await super().install(environment)
+        finally:
+            await self.exec_as_root(environment, command=GITHUB_REBLOCK)
+        await self.exec_as_root(environment, command=SAVE_HOSTS)
+        for item in self._spec.get("uploads", []):
+            await environment.upload_dir(item["from"], item["to"])
+        for command in self._spec.get("rootInstall", []):
+            await self.exec_as_root(environment, command=command)
+        for command in self._spec.get("agentInstall", []):
+            await self.exec_as_agent(environment, command=command)
+
+    async def run(self, instruction: str, environment, context) -> None:
+        """Runs the session, then puts back /etc/hosts as it was before the setup's block of GitHub.
+
+        The file of keys (KEYS_FILE in setup_agent.py) is removed then too, so the verifier's container
+        does not hold it. Both run also when the session fails or runs out of time, and a failure here
+        never becomes the trial's error.
+        """
+        try:
+            await super().run(instruction=instruction, environment=environment, context=context)
+        finally:
+            try:
+                await self.exec_as_root(environment, command=RESTORE_HOSTS, timeout_sec=60)
+            except Exception as error:  # the verifier then reports the failed download, as before
+                print(f"Could not put back /etc/hosts: {error}")
+            await self.remove_keys(environment)
+
+    def _compute_cost_from_pricing(self, prompt_tokens, completion_tokens, cached_tokens) -> None:
+        """No cost from Harbor's price list: the benchmark prices the tokens itself."""
+        return None
+
+    def populate_context_post_run(self, context) -> None:
+        """The session's tokens as the CLI's own output reports them, or none, and no cost."""
+        super().populate_context_post_run(context)
+        prompt, completion, cached = self._stream_usage_totals() or (None, None, None)
+        context.n_input_tokens = prompt
+        context.n_output_tokens = completion
+        context.n_cache_tokens = cached
+        context.cost_usd = None

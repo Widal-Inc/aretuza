@@ -47,16 +47,27 @@
 //                   a script that exports the provider's API key, then the script that starts Harbor. The
 //                   key reaches Harbor in the environment of this command only.
 //   --codex         the version of Codex to install for setups with --agent codex
+//   --antigravity   the version of the Antigravity CLI to install for setups with --agent antigravity
+//                   (Google's CLI for the Gemini 4 models). Such a stage needs it. The thinking level
+//                   is part of the model's name (gemini/gemini-4-neon-medium), so --effort is refused.
+//   --openai-cap, --google-cap   the most the provider may spend over all stages (defaults 500 and 300)
 //   --base          the folder of records, jobs and setups on the runner (default /opt/bench)
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { checkEnv, shuffled, stageOf } from './harbor-stage.mjs'
+import { checkEnv, runsSetup, shuffled, stageOf } from './harbor-stage.mjs'
 
 const SEED = 20261122
 
 /** The fields of a setup that only Claude Code reads (bench/harbor/codex_setup_agent.py refuses them). */
 const CLAUDE_ONLY = ['settings', 'allowedTools', 'appendSystemPrompt', 'pluginDirs', 'budget', 'fastMode']
+
+/**
+ * The fields of a setup that a session of the Antigravity CLI does not read
+ * (bench/harbor/antigravity_setup_agent.py refuses them): Claude Code's, the effort level, which is part
+ * of the model's name there, and the variables, which Harbor's agent does not pass on.
+ */
+const NOT_READ_BY_ANTIGRAVITY = [...CLAUDE_ONLY, 'effort', 'env']
 
 /** The tasks of the task lists that passed the oracle and are in no excluded stage. */
 export function pickTasks({ lists, passed = null, excluded = [], perSet = null, sample = null, seed = SEED }) {
@@ -87,15 +98,15 @@ export function setupOf(entry, { model, provider, agent }) {
 
 /**
  * Makes sure every setup id of the stage has an entry in the file of setups: a run 2 copies its arm's
- * entry, and "id=spec" copies the entry "spec". A copy for Codex keeps only what Codex reads. Returns the
- * ids it added.
+ * entry, and "id=spec" copies the entry "spec". A copy for Codex keeps only what Codex reads, and a copy
+ * for the Antigravity CLI only what that CLI reads. Returns the ids it added.
  */
 export function addCopies(file, setups, { budget = null, settings = null, effort = null, fast = false } = {}) {
   const doc = JSON.parse(readFileSync(file, 'utf8'))
   const byId = new Map(doc.setups.map((s) => [s.id, s]))
   const added = []
   for (const s of setups) {
-    if ((s.agent && s.agent !== 'codex') || byId.has(s.id)) continue
+    if (!runsSetup(s.agent) || byId.has(s.id)) continue
     const from = byId.get(s.spec ?? s.arm)
     if (!from) throw new Error(`The file of setups has no setup "${s.spec ?? s.arm}" to copy for "${s.id}".`)
     const copy = { ...structuredClone(from), id: s.id, name: `${from.name}${s.rep > 1 ? ` (run ${s.rep})` : ''}` }
@@ -105,6 +116,13 @@ export function addCopies(file, setups, { budget = null, settings = null, effort
       // comes with the commands, and a field that only Claude Code reads is left out.
       for (const key of CLAUDE_ONLY) delete copy[key]
       copy.name = `${copy.name}, run by Codex`
+    } else if (s.agent === 'antigravity') {
+      // The Antigravity CLI reads only the commands and uploads of a setup: the block of GitHub comes
+      // with the commands. Its thinking level is part of the model's name, so an effort level that was
+      // asked for here would not be the one that runs.
+      if (effort !== null) throw new Error(`The setup "${s.id}" is run by the Antigravity CLI, where the thinking level is part of the model's name (gemini/gemini-4-neon-medium, for example). Leave out --effort and name the level with --model.`)
+      for (const key of NOT_READ_BY_ANTIGRAVITY) delete copy[key]
+      copy.name = `${copy.name}, run by the Antigravity CLI`
     } else {
       if (budget !== null) copy.budget = budget
       if (fast) copy.fastMode = true
@@ -190,6 +208,7 @@ function main() {
     api: [join(base, 'with-key.sh'), join(base, 'harbor.sh')],
     bedrock: [join(base, 'with-bedrock.sh'), join(base, 'harbor.sh')],
     openai: [join(base, 'with-openai.sh'), join(base, 'harbor.sh')],
+    google: [join(base, 'with-google.sh'), join(base, 'harbor.sh')],
   }
   const stage = {
     name: f.name,
@@ -198,6 +217,7 @@ function main() {
     setupsFile,
     claudeCode: f['claude-code'] ?? '2.1.330',
     ...(f.codex ? { codex: f.codex } : {}),
+    ...(typeof f.antigravity === 'string' ? { antigravity: f.antigravity } : {}),
     commands: { [f.provider]: f.command ? f.command.split(',') : commands[f.provider] },
     env,
     setups: setups.map(({ spec, ...s }) => s),
@@ -207,7 +227,7 @@ function main() {
     seed: Number(f.seed ?? SEED),
     concurrency: Number(f.concurrency ?? 4),
     cap: Number(f.cap),
-    providerCaps: { api: 1500, bedrock: 1500, openai: Number(f['openai-cap'] ?? 500) },
+    providerCaps: { api: 1500, bedrock: 1500, openai: Number(f['openai-cap'] ?? 500), google: Number(f['google-cap'] ?? 300) },
     ...(f['task-sets-together'] === true ? { taskSetsTogether: true } : {}),
     ...(f['disk-cleanup'] ? { diskCleanup: { above: Number(f['disk-cleanup']) } } : {}),
   }

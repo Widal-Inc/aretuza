@@ -1108,3 +1108,120 @@ reported for the session. The words "list prices" also need one more fact: on th
 one for US-only inference, 1.1 times the standard price, and every cost of a Claude Code session in every
 report includes it. The cost of a Codex session is at OpenAI's standard list prices, with no factor of that
 kind, so a comparison of the two agents carries that difference.
+
+## Change 9, 29 Nov 2026: a stage "gemini-neon" for Gemini 4 Neon in Google's Antigravity CLI
+
+This change was written before any session of Gemini 4 Neon ran for this benchmark, so no result of it had
+been seen. It changes no measure, setup, task or cap of another stage, and no number of a stage that has
+ended.
+
+Google released Gemini 4 Neon on 18 Nov 2026. The stage adds it to the models that run alone, next to the
+Claude baselines and the two Codex stages of change 2.
+
+| Stage | Model | Agent | Setups | Tasks | Runs | Cap |
+| --- | --- | --- | --- | --- | --- | --- |
+| gemini-neon | Gemini 4 Neon at the thinking level medium (`gemini-4-neon-medium`) | Antigravity CLI 1.5.20, signed in with a Gemini API key | the model alone | the Opus stage's 100 | 2 | $150, and $300 for Google in all |
+
+The 100 tasks are the same sample as in the Opus 5.5 stage and in the Codex stages, picked with the same
+seed, so that the stage can be set next to them. The two runs are the setups "neon" and "neon-2", one after
+the other, with 4 trials at a time.
+
+**The Antigravity CLI and not the Gemini CLI.** Google has two command line agents. The README of the older
+Gemini CLI has two notes, as read on 29 Nov 2026. One is headed "Not optimized for Gemini 4+". The other is
+headed "Not for model benchmarks" and says of the Gemini CLI that "its harness isn't tuned for Gemini 4+
+and produces unrepresentative scores". The same README names the Antigravity CLI (the command `agy`) as
+the tool for the Gemini 4 models. Release 1.5.12 of the Antigravity CLI (published on 19 Nov 2026, by
+the UTC date of its release page) added Gemini 4 Neon for a sign-in with an API key. The stage installs
+release 1.5.20 (published on 29 Nov 2026 UTC), the newest when this was written, by its version, and the
+CLI's own update is turned off for the session.
+
+**The thinking level.** The model runs at the level the tool uses when none is chosen, as every baseline of
+this benchmark runs at its tool's default. The models page of the Antigravity documentation gives that
+level for Gemini 4 Neon as medium ("Thinking levels: Low, Medium (default), High, and Extra"). Google's
+post about the release of the model speaks of its "default High thinking level", which is the default of
+the Gemini API and not of this tool. The stage is registered at medium, and a report of the stage says so
+in its first lines. The check in real containers below looks at which level the CLI runs when none is
+chosen. If that is not medium, the stage runs the level the CLI chose, and a correction here says so
+before the first trial. The stage names the level in the model's name (`gemini-4-neon-medium`), as the CLI
+lists its models, and passes no effort level next to it. A second setup at another level is not part of
+this stage. If one is added, a change of its own registers it before its first trial.
+
+**The same rules as for Claude Code and Codex.** `bench/harbor/antigravity_setup_agent.py` runs a setup of
+the file of setups in the Antigravity CLI, on top of Harbor's own agent for that CLI.
+
+- It runs the setup's commands, so GitHub is blocked in the container and the block is checked into
+  `network-check.txt`. The image's own block of GitHub is taken out for the install of the CLI only, which
+  comes from the CLI's releases on GitHub, and put back before the session.
+- The CLI's own web actions are off, as the Claude Code setups have no web tool and the Codex setups have
+  web search off. The CLI asks its permission rules before it reads a web page (`read_url`) or opens one in
+  its browser (`execute_url`). Harbor starts the CLI with every action allowed
+  (`--dangerously-skip-permissions`), and the CLI's documentation says that the rules of the settings file
+  come before that ("Your fine-grained allow, ask, and deny rules always take precedence"). The agent puts
+  both actions in the list `deny`, for every domain. The pages of the documentation that were read name no
+  web search tool. A shell command in the container can still reach hosts other than GitHub, as in a
+  session of the other two agents.
+- The API key reaches the container in a file that each command reads first, and is in no command line, with
+  the same code as for the other two agents. The file is removed when the session ends.
+- The setups are copies of the baseline with only what the CLI reads: the commands and the uploads. A field
+  that only Claude Code reads, an effort level, or variables for the session are refused, because the
+  session would not run them as written.
+- The CLI has no limit on the spend of one session, as Codex has none, so only the stage's cap limits it.
+
+**Cost.** The CLI reports no cost. The cost of a trial is worked out from the tokens that the CLI reports
+itself in the output of the session (the usage of its last `result` event, or the sum over its steps when
+the session ended before that event), at Google's standard list price for Gemini 4 Neon, read on its
+pricing page on 29 Nov 2026: $3.00 per million input tokens, $15.00 per million output tokens, which
+include the model's thinking, and $0.15 per million input tokens read from the cache. Google caches by
+itself and has no price for writing to the cache, and the page names no higher price for long prompts. A
+trial has these tokens or none: the agent takes no tokens from another file and no cost from Harbor's price
+list. The Claude Code sessions of this benchmark are priced at 1.1 times Anthropic's standard list price,
+because the API account keeps inference in the US (correction of 29 Nov 2026). The Gemini sessions have no
+factor of that kind, as the Codex sessions have none, so a comparison of cost between the agents carries
+that difference.
+
+**What a report of the stage may say.** Widal.Code changes nothing in a session of the Antigravity CLI
+today, so the model has no Widal.Code setup. Its two runs are reported next to the Claude baselines and
+the Codex stages and are not ranked: the share of tasks solved, the cost per task and the time per task,
+with the difference between its two runs as the noise. A different agent runs each model, so a difference
+between two of them is one of the model and its agent together.
+
+**A session that the Gemini API refused.** The API refuses with the status RESOURCE_EXHAUSTED when a quota
+is used up, and when a project sends too many requests or spends too much in a short time. The CLI then
+ends with a line on its error output that starts with `AGY_ERROR:` and names that status. A trial with that
+line counts as refused, as a trial at Anthropic's usage limit does: it counts in no number, the stage stops
+after its block, and the trial runs again when the stage is started again. Of the CLI's error output only
+those lines are read, because the CLI also writes its log there. A new paid project of the Gemini API may
+spend $10 in any 10 minutes (its first tier, as the pricing page says). With 4 trials at a time the stage
+is expected to stay under that.
+
+**Expected cost.** The Codex stage of GPT-6.2 Sol cost $41.91 for the same 100 tasks with 2 runs. Gemini 4
+Neon costs 1.5 times as much per token of each kind. If it uses about as many tokens, the stage costs
+about $63. This is an estimate and no measure. The stage stops at 90% of its cap, at $135.
+
+**Checked in real containers before the first trial of the stage** (the rule of the correction of 28 Nov
+2026 for a new agent). One to three tasks run with this agent, outside the stage, and a record here says
+what they showed before the stage starts:
+
+1. A request of the session to read a web page is refused with the two `deny` rules in place, also with
+   every action allowed at the start. The list of tools in the session's `init` event names no web search.
+2. GitHub is blocked in the session (`GITHUB_BLOCKED` in `network-check.txt`), and the verifier reaches it
+   afterwards.
+3. No command line of the machine holds the key during a session, and the file of keys is gone after it.
+4. The model runs under the name `gemini-4-neon-medium` with a sign-in by API key, and the CLI is version
+   1.5.20 at the end of the session.
+5. In the usage of the `result` event, the total is the input plus the output, the thinking is inside the
+   output, and the tokens read from the cache are counted apart from the input, as in the examples of the
+   CLI's documentation. The usage of steps that a subagent ran, and of the CLI's own checkpoint steps, is
+   inside the usage of the `result` event.
+6. The level the CLI runs for Gemini 4 Neon when none is chosen is medium, as the models page says. The
+   stage runs the level found here (see "The thinking level" above).
+
+If one of these does not hold, the stage does not start, and a correction here says what changes.
+
+How the code was checked so far: with tests on a stand-in for Harbor's Antigravity agent, and with the
+same cases on Harbor's own agent of Harbor 0.27.0, both with a made-up container. No real container and no
+session ran. The Harbor of the runner must be a version that ships this agent; the same tests run there
+first (`HARBOR_PYTHON=<its python> node --test test/bench-harbor-antigravity-setup-agent.test.mjs`).
+
+The stage runs only when a Gemini API key of a paid project is stored for the runner. Its command starts
+with a script that exports the key and then starts Harbor, as for the other providers.

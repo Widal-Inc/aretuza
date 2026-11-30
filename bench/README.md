@@ -307,11 +307,30 @@ plugin (Amazon Linux, for example), install the plugin first.
 Claude Code signs in inside the container with `ANTHROPIC_API_KEY`, or with a token of a
 subscription from `claude setup-token` in `CLAUDE_CODE_OAUTH_TOKEN`. Codex, which
 `bench/harbor/codex_setup_agent.py` runs with a setup in the same way, signs in with `OPENAI_API_KEY`
-or `CODEX_API_KEY`. Export the key in the environment of the Harbor command, where Harbor's agents
-read it.
+or `CODEX_API_KEY`. Google's Antigravity CLI, which `bench/harbor/antigravity_setup_agent.py` runs
+with a setup, signs in with `GEMINI_API_KEY`. Export the key in the environment of the Harbor
+command, where Harbor's agents read it.
+
+The Antigravity CLI is Google's agent for the Gemini 4 models. Google's older Gemini CLI says in its
+README that it is not tuned for Gemini 4 and is not for benchmarks of Gemini models, so the
+benchmark does not use it. A setup for the Antigravity CLI differs from one for Codex in four ways:
+
+- The model is written `gemini/` and then the name the CLI lists, for example
+  `gemini/gemini-4-neon-medium`. The thinking level is part of that name, so the setup has no
+  `effort`.
+- The version of the CLI must be named (`"antigravity"` in the stage file, `--ak version=` on a
+  Harbor command). Without one the newest release is installed, and it updates itself.
+- Web access is turned off in the CLI's settings: the agent denies the CLI's two web actions for
+  every domain.
+- The CLI reports tokens and no cost. A trial is priced from the tokens of the CLI's own output at
+  Widal.Code's list price for the model (`src/prices.mjs`).
+
+To run the agent's tests on Harbor's own Antigravity agent as well, name the Python of an environment
+that has Harbor:
+`HARBOR_PYTHON=<its python> node --test test/bench-harbor-antigravity-setup-agent.test.mjs`.
 
 Harbor passes the variables of a command to `docker compose exec` on its command line, where the
-process list of the machine shows them. Both setup agents write the variables that hold a key to a
+process list of the machine shows them. The setup agents write the variables that hold a key to a
 file in the container instead, which each command reads first, and remove the file when the session
 ends. A variable holds a key when its name has KEY, TOKEN, SECRET, PASSWORD or CREDENTIAL in it.
 

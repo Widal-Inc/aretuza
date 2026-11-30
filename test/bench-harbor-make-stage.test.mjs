@@ -194,3 +194,67 @@ test('the command refuses --env with a key and writes nothing, and without one t
   assert.equal(setting.status, 0, setting.stderr)
   assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')).env, { openai: { BENCH_SETTING: '1' } })
 })
+
+// The Antigravity CLI (Google's CLI for the Gemini 4 models).
+
+test('a copy for the Antigravity CLI keeps only what the CLI reads, and an effort level is refused', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'widal-make-stage-')), 'setups.json')
+  const block = ['echo 0.0.0.0 github.com >> /etc/hosts']
+  const check = ['echo GITHUB_BLOCKED > /logs/agent/network-check.txt']
+  writeFileSync(file, JSON.stringify({ setups: [{ id: 'baseline', name: 'B', budget: 4, effort: 'high', env: { A: '1' }, settings: { env: { A: '1' } }, allowedTools: ['Read'], rootInstall: block, agentInstall: check, uploads: [{ from: '/a', to: '/b' }] }] }))
+  const neon = () => [setupOf('neon=baseline', { model: 'gemini/gemini-4-neon-medium', provider: 'google', agent: 'antigravity' }), setupOf('neon-2', { model: 'gemini/gemini-4-neon-medium', provider: 'google', agent: 'antigravity' })]
+  // The thinking level is part of the model's name there: an effort level would not be the one that runs.
+  assert.throws(() => addCopies(file, neon(), { effort: 'high' }), /The setup "neon" is run by the Antigravity CLI, where the thinking level is part of the model's name.*Leave out --effort and name the level with --model\./)
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).setups.length, 1, 'nothing was written')
+
+  assert.deepEqual(addCopies(file, neon(), { budget: 8, fast: true, settings: { effortLevel: 'xhigh' } }), ['neon', 'neon-2'])
+  const doc = JSON.parse(readFileSync(file, 'utf8')).setups
+  for (const [id, name] of [['neon', 'B, run by the Antigravity CLI'], ['neon-2', 'B, run by the Antigravity CLI (run 2), run by the Antigravity CLI']]) {
+    const copy = doc.find((s) => s.id === id)
+    assert.deepEqual(Object.keys(copy).sort(), ['agentInstall', 'id', 'name', 'rootInstall', 'uploads'], id)
+    assert.deepEqual([copy.rootInstall, copy.agentInstall], [block, check], 'the block of GitHub and its check stay')
+    assert.equal(copy.name, name)
+  }
+})
+
+test('the stage file of a stage for the Antigravity CLI names the version of the CLI and the command with the Google key', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'widal-make-stage-'))
+  const tasks = join(folder, 'tasks.json')
+  const setupsFile = join(folder, 'setups.json')
+  const out = join(folder, 'stage.json')
+  writeFileSync(tasks, JSON.stringify(list(4)))
+  writeFileSync(setupsFile, JSON.stringify({ setups: [{ id: 'baseline', name: 'B', budget: 4, settings: {}, rootInstall: ['echo 0.0.0.0 github.com >> /etc/hosts'] }] }))
+  const make = (model, ...more) =>
+    spawnSync(process.execPath, [fileURLToPath(new URL('../bench/harbor-make-stage.mjs', import.meta.url)), '--name', 'gemini-neon', '--tasks', tasks, '--model', model, '--provider', 'google', '--agent', 'antigravity', '--cap', '150', '--out', out, '--setups-file', setupsFile, '--base', folder, '--setups', 'neon=baseline,neon-2', '--reference', 'neon', ...more], { encoding: 'utf8' })
+
+  // Without the version of the CLI no stage file is written.
+  const unpinned = make('gemini/gemini-4-neon-medium')
+  assert.notEqual(unpinned.status, 0)
+  assert.match(unpinned.stderr, /needs "antigravity": the version of the CLI to install/)
+  assert.ok(!existsSync(out), 'no stage file')
+  // Nor with a model that Harbor would give the CLI under a wrong name.
+  const misnamed = make('google/gemini-4-neon-medium', '--antigravity', '1.5.20')
+  assert.notEqual(misnamed.status, 0)
+  assert.match(misnamed.stderr, /its model is written "gemini\/" and then the name the CLI lists/)
+  assert.ok(!existsSync(out), 'no stage file')
+
+  const fine = make('gemini/gemini-4-neon-medium', '--antigravity', '1.5.20')
+  assert.equal(fine.status, 0, fine.stderr)
+  const stage = JSON.parse(readFileSync(out, 'utf8'))
+  assert.equal(stage.antigravity, '1.5.20')
+  assert.deepEqual(stage.commands, { google: [join(folder, 'with-google.sh'), join(folder, 'harbor.sh')] })
+  assert.deepEqual(stage.env, {})
+  assert.deepEqual(stage.setups, [
+    { id: 'neon', arm: 'neon', rep: 1, model: 'gemini/gemini-4-neon-medium', provider: 'google', agent: 'antigravity' },
+    { id: 'neon-2', arm: 'neon', rep: 2, model: 'gemini/gemini-4-neon-medium', provider: 'google', agent: 'antigravity' },
+  ])
+  assert.equal(stage.reference, 'neon')
+  assert.equal(stage.cap, 150)
+  assert.equal(stage.providerCaps.google, 300)
+  assert.equal(JSON.parse(readFileSync(out, 'utf8')).providerCaps.openai, 500, 'the other caps are as before')
+  const copies = JSON.parse(readFileSync(setupsFile, 'utf8')).setups.filter((s) => s.id.startsWith('neon'))
+  assert.deepEqual(copies.map((s) => Object.keys(s).sort()), [['id', 'name', 'rootInstall'], ['id', 'name', 'rootInstall']])
+  // The cap of the provider can be set.
+  assert.equal(make('gemini/gemini-4-neon-medium', '--antigravity', '1.5.20', '--google-cap', '150').status, 0)
+  assert.equal(JSON.parse(readFileSync(out, 'utf8')).providerCaps.google, 150)
+})

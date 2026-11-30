@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileS
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { blocksOf, checkEnv, cleanDisk, commandsOf, DISK_CLEANUP, diskUsed, DockerNotReady, dockerReady, groupsOf, KEY_NAME, ledgerOf, perSet, planOf, runStage, runWithRetry, shuffled, stageOf, statusOf, stopRule, togetherOf } from '../bench/harbor-stage.mjs'
+import { blocksOf, checkEnv, cleanDisk, commandsOf, DISK_CLEANUP, diskUsed, DockerNotReady, dockerReady, groupsOf, KEY_NAME, ledgerOf, perSet, planOf, runStage, runsSetup, runWithRetry, shuffled, stageOf, statusOf, stopRule, togetherOf } from '../bench/harbor-stage.mjs'
 import { readRecords } from '../bench/harbor.mjs'
 
 const dir = mkdtempSync(join(tmpdir(), 'widal-code-bench-stage-test-'))
@@ -135,6 +135,8 @@ test('a value ${env:NAME} is read from the environment and masked in logs', asyn
   assert.equal(expand('plain'), 'plain')
   assert.throws(() => expand('${env:BENCH_TEST_MISSING}'), /BENCH_TEST_MISSING/)
   assert.equal(mask('a very-secret-value-123 b sk-proj-abcdefghijklmnop1234 c'), 'a [key] b [key] c')
+  // A key of the Gemini API by its shape, and nothing shorter that only starts like one.
+  assert.equal(mask('GEMINI_API_KEY=AIzaMadeUpKeyOfATest_0123456789abcdefghi d AIzaShort'), 'GEMINI_API_KEY=[key] d AIzaShort')
   delete process.env.BENCH_TEST_SECRET
 })
 
@@ -591,4 +593,48 @@ test('a stage with the disk cleanup looks at the disk at its start and on a time
   timers.length = 0
   await runStage(fresh('no-disk', { setups: [two[0]] }), { run: madeUpHarbor([]), program, timer, used: () => 99 })
   assert.deepEqual([calls, timers], [[], []])
+})
+
+// The Antigravity CLI (Google's CLI for the Gemini 4 models) runs a setup with antigravity_setup_agent.py.
+
+/** A stage that the Antigravity CLI runs, with the command of its provider. */
+const neonStage = { ...base, commands: { google: ['/x/with-google.sh', '/x/harbor.sh'] }, env: {}, antigravity: '1.5.20', setups: [{ id: 'neon', model: 'gemini/gemini-4-neon-medium', provider: 'google', agent: 'antigravity' }] }
+
+test('the Antigravity CLI runs its setup with antigravity_setup_agent.py, at the version the stage names', () => {
+  const stage = stageOf(neonStage)
+  const [c] = commandsOf(stage, stage.setups[0], [tasks[0]], 1)
+  assert.equal(c.program, '/x/with-google.sh')
+  assert.equal(c.args[c.args.indexOf('-a') + 1], 'bench.harbor.antigravity_setup_agent:AntigravitySetupAgent')
+  assert.equal(c.args[c.args.indexOf('-m') + 1], 'gemini/gemini-4-neon-medium')
+  for (const option of [`setups=${base.setupsFile}`, 'setup=neon', 'version=1.5.20']) assert.ok(c.args.includes(option), option)
+  assert.ok(!c.args.includes(`version=${base.claudeCode}`), "not the version of Claude Code")
+  assert.deepEqual(variablesOf(c.args), [], 'no variable on the command line, so no key')
+  assert.deepEqual([runsSetup(undefined), runsSetup('codex'), runsSetup('antigravity'), runsSetup('aider')], [true, true, true, false])
+})
+
+test('a stage for the Antigravity CLI is refused without a version of the CLI, and with a model that is not written gemini/<name>', () => {
+  const { antigravity, ...unpinned } = neonStage
+  assert.throws(() => stageOf(unpinned), /needs "antigravity": the version of the CLI to install\. Without one the newest release is installed, and it updates itself/)
+  assert.throws(() => stageOf({ ...neonStage, antigravity: '' }), /needs "antigravity"/)
+  for (const model of ['google/gemini-4-neon-medium', 'gemini-4-neon-medium', 'gemini/models/gemini-4-neon-medium']) {
+    assert.throws(() => stageOf({ ...neonStage, setups: [{ ...neonStage.setups[0], model }] }), new RegExp(`The setup "neon" is run by the Antigravity CLI, so its model is written "gemini/" and then the name the CLI lists.*It has "${model}"\\.`), model)
+  }
+  // A stage of another agent needs neither.
+  assert.doesNotThrow(() => stageOf(codexStage))
+  assert.doesNotThrow(() => stageOf(base))
+})
+
+test('the key of a stage for the Antigravity CLI reaches Harbor in the environment of its command, and its records keep the setup', async () => {
+  const folder = mkdtempSync(join(dir, 'neon-stage-'))
+  const key = 'AIzaMadeUpKeyOfTheScript_0123456789abcdef'
+  writeFileSync(join(folder, 'with-google.sh'), `#!/bin/sh\nexport GEMINI_API_KEY='${key}'\nexec "$@"\n`)
+  writeFileSync(join(folder, 'harbor.sh'), `#!/bin/sh\nprintf '%s\\n' "$0" "$@" > '${join(folder, 'command-line')}'\nprintf '%s' "$GEMINI_API_KEY" > '${join(folder, 'key-in-environment')}'\n`)
+  for (const script of ['with-google.sh', 'harbor.sh']) chmodSync(join(folder, script), 0o755)
+  const stage = stageOf({ ...neonStage, out: join(folder, 'out'), jobs: join(folder, 'jobs'), dockerWait: 0, commands: { google: [join(folder, 'with-google.sh'), join(folder, 'harbor.sh')] }, tasks: [tasks[0]] })
+  const end = await runStage(stage)
+  assert.deepEqual(end, { blocks: 1, blocksDone: 1, stopped: null })
+  const line = readFileSync(join(folder, 'command-line'), 'utf8').split('\n')
+  assert.ok(line.includes('bench.harbor.antigravity_setup_agent:AntigravitySetupAgent') && line.includes('setup=neon') && line.includes('version=1.5.20'))
+  assert.ok(!line.includes('--ae') && !line.join(' ').includes(key), 'the command line of Harbor has no variable and no key')
+  assert.equal(readFileSync(join(folder, 'key-in-environment'), 'utf8'), key, 'Harbor finds the key in its environment')
 })
