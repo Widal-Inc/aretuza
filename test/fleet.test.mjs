@@ -546,6 +546,8 @@ async function server(env) {
       child.stdin.end()
       return { code: await exited, lines: all }
     },
+    // For a test that failed before it closed the server: the test file ends only when the server has.
+    stop: () => child.kill(),
   }
 }
 
@@ -556,38 +558,46 @@ test('the tools whats_running and spend_by_ticket answer over the server, check 
   writeSessions(m, now)
   writeJson(join(m.widal, 'config.json'), { hud: { names: true } })
   const s = await server(m.env)
+  try {
+    const running = await s.call('whats_running')
+    assert.equal(running.isError, false)
+    const text = running.content[0].text
+    assert.match(text, /^Widal.Code · 4 sessions on this computer · 5 hour limit 33% used/)
+    assert.match(text, /\nSESSION +TOOL +TICKET +STATE +CONTEXT +CACHE +TODAY +AGENTS\n/)
+    // The tokens of today depend on the time of day the test runs at: the calls are some hours old.
+    // The one call of work/web is 30 minutes old, and the file of its session names no ticket: the
+    // view takes the ticket from today's numbers. In the first half hour of a day that call was
+    // yesterday, so the row has no ticket then, and work/app is alone on its ticket.
+    const webToday = now - 30 * MIN >= new Date(now).setHours(0, 0, 0, 0)
+    const alsoIn = (project) => (webToday ? ` also in work\\/${project}` : '')
+    assert.match(text, new RegExp(`\\nwork\\/app +Claude +ABC-322${alsoIn('web')} +working +313k +warm, 50 min left +(?:\\S+ +)?1\\n`))
+    assert.match(text, new RegExp(`\\nwork\\/web +Claude +${webToday ? `ABC-322${alsoIn('app')} +` : ''}waits for you \\(12 min\\)`))
+    assert.match(text, /\nsessions\/calm-river +Cowork +idle \(10 min\)/)
+    assert.match(text, /\nNext: work\/web waits for you, and its cache ends at \d\d:\d\d\. Answer before then, or \/compact first\.$/)
+    // The numbers of today were worked out for the answer.
+    assert.match(text, /\nWaste today: /)
+    assert.ok(!text.includes('TASK') && !text.includes(MARKER) && !text.includes('\x1b'), text)
 
-  const running = await s.call('whats_running')
-  assert.equal(running.isError, false)
-  const text = running.content[0].text
-  assert.match(text, /^Widal.Code · 4 sessions on this computer · 5 hour limit 33% used/)
-  assert.match(text, /\nSESSION +TOOL +TICKET +STATE +CONTEXT +CACHE +TODAY +AGENTS\n/)
-  // The tokens of today depend on the time of day the test runs at: the calls are some hours old.
-  assert.match(text, /\nwork\/app +Claude +ABC-322 also in work\/web +working +313k +warm, 50 min left +(?:\S+ +)?1\n/)
-  assert.match(text, /\nwork\/web +Claude +ABC-322 also in work\/app +waits for you \(12 min\)/)
-  assert.match(text, /\nsessions\/calm-river +Cowork +idle \(10 min\)/)
-  assert.match(text, /\nNext: work\/web waits for you, and its cache ends at \d\d:\d\d\. Answer before then, or \/compact first\.$/)
-  // The numbers of today were worked out for the answer.
-  assert.match(text, /\nWaste today: /)
-  assert.ok(!text.includes('TASK') && !text.includes(MARKER) && !text.includes('\x1b'), text)
+    const byTicket = await s.call('spend_by_ticket')
+    assert.equal(byTicket.isError, false)
+    assert.match(byTicket.content[0].text, /^Spend per ticket, last 7 days, list prices\./)
+    assert.match(byTicket.content[0].text, /\n {2}ABC-322 +981k +\$5\.32 +2 sessions\n/)
+    assert.match(byTicket.content[0].text, /\nWithout a ticket: 101k tokens, \$0\.21, 1 session\.$/)
+    assert.match((await s.call('spend_by_ticket', { days: 90 })).content[0].text, /last 90 days/)
+    for (const days of [0, 91, 2.5, '7']) {
+      const result = await s.call('spend_by_ticket', { days })
+      assert.equal(result.isError, true)
+      assert.deepEqual(result.content, [{ type: 'text', text: '"days" is a whole number from 1 to 90.' }])
+    }
+    assert.equal((await s.call('whats_running', { days: 7 })).content[0].text, 'whats_running takes no arguments.')
 
-  const byTicket = await s.call('spend_by_ticket')
-  assert.equal(byTicket.isError, false)
-  assert.match(byTicket.content[0].text, /^Spend per ticket, last 7 days, list prices\./)
-  assert.match(byTicket.content[0].text, /\n {2}ABC-322 +981k +\$5\.32 +2 sessions\n/)
-  assert.match(byTicket.content[0].text, /\nWithout a ticket: 101k tokens, \$0\.21, 1 session\.$/)
-  assert.match((await s.call('spend_by_ticket', { days: 90 })).content[0].text, /last 90 days/)
-  for (const days of [0, 91, 2.5, '7']) {
-    const result = await s.call('spend_by_ticket', { days })
-    assert.equal(result.isError, true)
-    assert.deepEqual(result.content, [{ type: 'text', text: '"days" is a whole number from 1 to 90.' }])
+    const end = await s.close()
+    assert.equal(end.code, 0)
+    for (const line of end.lines) assert.ok(!line.includes(MARKER), line)
+    noMarkerIn(m.widal)
+  } finally {
+    s.stop()
   }
-  assert.equal((await s.call('whats_running', { days: 7 })).content[0].text, 'whats_running takes no arguments.')
-
-  const end = await s.close()
-  assert.equal(end.code, 0)
-  for (const line of end.lines) assert.ok(!line.includes(MARKER), line)
-  noMarkerIn(m.widal)
 })
 
 test('privacy: after refresh-today and top as commands, no file of the tool holds text of a session', () => {
