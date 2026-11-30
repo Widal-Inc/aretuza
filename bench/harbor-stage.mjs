@@ -45,8 +45,13 @@
 //   claudeCode    the version of Claude Code to install
 //   setups        [{"id", "model", "provider", "arm" (default: id), "rep" (default: 1), "agent"}]. "agent" is
 //                 another Harbor agent. "codex" runs the setup "id" of the file of setups with
-//                 bench/harbor/codex_setup_agent.py; any other agent gets no setup.
+//                 bench/harbor/codex_setup_agent.py, and "antigravity" (Google's Antigravity CLI, for the
+//                 Gemini 4 models) with bench/harbor/antigravity_setup_agent.py; any other agent gets no
+//                 setup.
 //   codex         the version of Codex to install (default: Harbor's)
+//   antigravity   the version of the Antigravity CLI to install. A stage with an "antigravity" setup
+//                 needs it: without a named version the newest release is installed, and it updates
+//                 itself while the stage runs.
 //   reference     the setup the safety rule compares with (default: the first)
 //   tasks         [{"dataset", "task"}]
 //   blockSize     tasks per block (default 25)
@@ -148,6 +153,15 @@ export function stageOf(config) {
   // One provider per stage: every setup then runs under the same conditions, and the spend per
   // provider in the status file does not give away the cost of one setup.
   if (new Set(c.setups.map((s) => s.provider)).size > 1) throw new Error('All setups of a stage use the same provider.')
+  const byAntigravity = c.setups.filter((s) => s.agent === 'antigravity')
+  if (byAntigravity.length && (typeof c.antigravity !== 'string' || !c.antigravity)) {
+    throw new Error('A stage with a setup that the Antigravity CLI runs needs "antigravity": the version of the CLI to install. Without one the newest release is installed, and it updates itself while the stage runs.')
+  }
+  // Harbor takes the part after "gemini/" as the CLI's model. With another start it gives the CLI the
+  // whole text and registers it as a model of the user's own, which takes another request path.
+  for (const s of byAntigravity) {
+    if (!/^gemini\/[^/]+$/.test(s.model)) throw new Error(`The setup "${s.id}" is run by the Antigravity CLI, so its model is written "gemini/" and then the name the CLI lists, for example gemini/gemini-4-neon-medium. It has "${s.model}".`)
+  }
   c.reference ??= c.setups[0].id
   c.providerCaps ??= {}
   if (c.diskCleanup != null) {
@@ -256,15 +270,20 @@ function done(stage, setup, task) {
   return !JSON.parse(readFileSync(file, 'utf8')).harnessError
 }
 
+/** The agents that run a setup of the file of setups: Claude Code (no "agent"), Codex and the Antigravity CLI. */
+export const runsSetup = (agent) => !agent || agent === 'codex' || agent === 'antigravity'
+
 /**
  * Harbor's agent options for one setup. Claude Code runs the setup with bench/harbor/setup_agent.py,
- * Codex ("agent": "codex") with bench/harbor/codex_setup_agent.py, both from the file of setups. Any
- * other agent runs as Harbor ships it, with no setup.
+ * Codex ("agent": "codex") with bench/harbor/codex_setup_agent.py, and the Antigravity CLI ("agent":
+ * "antigravity") with bench/harbor/antigravity_setup_agent.py, all from the file of setups. Any other
+ * agent runs as Harbor ships it, with no setup.
  */
 export function agentOf(stage, setup) {
   const of = ['--ak', `setups=${stage.setupsFile}`, '--ak', `setup=${setup.id}`]
   if (!setup.agent) return ['-a', 'bench.harbor.setup_agent:SetupAgent', ...of, '--ak', `version=${stage.claudeCode}`]
   if (setup.agent === 'codex') return ['-a', 'bench.harbor.codex_setup_agent:CodexSetupAgent', ...of, ...(stage.codex ? ['--ak', `version=${stage.codex}`] : [])]
+  if (setup.agent === 'antigravity') return ['-a', 'bench.harbor.antigravity_setup_agent:AntigravitySetupAgent', ...of, '--ak', `version=${stage.antigravity}`]
   return ['-a', setup.agent]
 }
 
@@ -331,9 +350,9 @@ export function expand(value) {
   return found
 }
 
-/** Masks keys in a log: Anthropic and OpenAI keys by their shape, and every value read with ${env:...}. */
+/** Masks keys in a log: Anthropic, OpenAI and Google keys by their shape, and every value read with ${env:...}. */
 export function mask(text) {
-  let out = text.replace(/sk-(ant-|proj-)?[A-Za-z0-9_-]{16,}/g, '[key]')
+  let out = text.replace(/sk-(ant-|proj-)?[A-Za-z0-9_-]{16,}|AIza[A-Za-z0-9_-]{30,}/g, '[key]')
   for (const s of secrets) if (s.length >= 8) out = out.split(s).join('[key]')
   return out
 }
@@ -493,7 +512,7 @@ export async function runWithRetry(command, { run, trials, wait = sleep, retries
 
 /** Runs one setup on one block: its Harbor commands, then the import of their trials. */
 async function runSetup(stage, setup, block, n, { run, wait }) {
-  const into = { arm: setup.arm, rep: setup.rep, setup: setup.agent && setup.agent !== 'codex' ? null : setup.id, extra: { stage: stage.name, provider: setup.provider, setup: setup.id } }
+  const into = { arm: setup.arm, rep: setup.rep, setup: runsSetup(setup.agent) ? setup.id : null, extra: { stage: stage.name, provider: setup.provider, setup: setup.id } }
   const start = async (c, log) => {
     mkdirSync(c.folder, { recursive: true })
     const r = await runWithRetry(c, { run, wait, trials: (x) => trialsOf(x.folder, x.tasks), retries: stage.downloadRetries })

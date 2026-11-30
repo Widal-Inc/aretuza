@@ -1,0 +1,409 @@
+// The agent of a setup that Google's Antigravity CLI runs (bench/harbor/antigravity_setup_agent.py):
+// the API key reaches the container in a file and is in no command line, web access is denied in the
+// CLI's settings, the setup's block of GitHub runs, and a trial gets the tokens of the CLI's own output
+// and no cost from Harbor.
+//
+// Harbor is not installed here: the test runs the agent with Python on a small stand-in for Harbor's
+// Antigravity agent, which passes a command and its variables on as Harbor does, and on a made-up
+// container that notes each command line. No container and no session is started.
+//
+// With HARBOR_PYTHON=<the python of an environment that has Harbor>, the same cases also run on
+// Harbor's own agent, so that a change in Harbor that this agent does not follow is seen:
+//   HARBOR_PYTHON=/opt/bench/harbor-venv/bin/python node --test test/bench-harbor-antigravity-setup-agent.test.mjs
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
+const python = spawnSync('python3', ['--version']).status === 0
+const harborPython = process.env.HARBOR_PYTHON || null
+const dir = mkdtempSync(join(tmpdir(), 'widal-code-bench-antigravity-agent-test-'))
+
+// A made-up key in the shape of a key of the Gemini API.
+const KEY = 'AIzaMadeUpKeyOfATest_0123456789abcdefghi'
+
+/**
+ * The stand-in for Harbor's Antigravity agent. As Harbor's agent does, it reads the key from the
+ * environment of the Harbor process and gives it to two commands of a session among their variables:
+ * the list of the CLI's models and the session itself. It writes the CLI's settings file from
+ * _build_settings_config, and after the session it fills in tokens and a cost of its own.
+ */
+const HARBOR = `
+import json
+import os
+import shlex
+from pathlib import Path
+from types import SimpleNamespace
+
+
+class AntigravityCliOptions:
+    pass
+
+
+class AntigravityCli:
+    _STREAM_LOG_FILENAME = "antigravity-stream.jsonl"
+
+    def __init__(self, logs_dir, model_name=None, version=None, **kwargs):
+        self.logs_dir = Path(logs_dir)
+        self.model_name = model_name
+        self.options = SimpleNamespace(version=version)
+
+    def _build_settings_config(self, model=None, register_model=True):
+        config = {}
+        if model and register_model:
+            config["customModelsConfig"] = {"customModels": {model: {"modelName": model}}}
+        config["modelProvider"] = "gemini"
+        config["allowNonWorkspaceAccess"] = True
+        return config
+
+    def _settings_command(self, model, register_model):
+        text = shlex.quote(json.dumps(self._build_settings_config(model, register_model=register_model), indent=2))
+        return f"mkdir -p ~/.gemini/antigravity-cli && printf %s {text} > ~/.gemini/antigravity-cli/settings.json"
+
+    async def _exec(self, environment, command, user=None, env=None, cwd=None, timeout_sec=None):
+        return await environment.exec(command=command, env=env, user=user, cwd=cwd, timeout_sec=timeout_sec)
+
+    async def exec_as_root(self, environment, command, env=None, cwd=None, timeout_sec=None):
+        return await self._exec(environment, command, user="root", env=env, cwd=cwd, timeout_sec=timeout_sec)
+
+    async def exec_as_agent(self, environment, command, env=None, cwd=None, timeout_sec=None):
+        return await self._exec(environment, command, env=env, cwd=cwd, timeout_sec=timeout_sec)
+
+    async def install(self, environment):
+        release = f"https://github.com/google-antigravity/antigravity-cli/releases/download/{self.options.version}/agy_cli_linux_x64.tar.gz"
+        await self.exec_as_agent(environment, command=f"curl -fsSL {release} | tar -xz -C $HOME/.local/bin")
+
+    async def run(self, instruction, environment, context):
+        start, _, model = self.model_name.partition("/")
+        model = model if start == "gemini" else self.model_name
+        env = {"GEMINI_CLI_TRUST_WORKSPACE": "true", "GEMINI_API_KEY": os.environ["GEMINI_API_KEY"], "AGY_CLI_DISABLE_AUTO_UPDATE": "true"}
+        await self.exec_as_agent(environment, command=self._settings_command(model, False))
+        listing = await self.exec_as_agent(environment, command="$HOME/.local/bin/agy models </dev/null", env=env)
+        known = model in (listing.stdout or "")
+        await self.exec_as_agent(environment, command=self._settings_command(model, not known))
+        try:
+            await self.exec_as_agent(
+                environment,
+                command=f"$HOME/.local/bin/agy --dangerously-skip-permissions --output-format stream-json --model {shlex.quote(model)} --prompt={shlex.quote(instruction)} | tee /logs/agent/antigravity-stream.jsonl",
+                env=env,
+            )
+        finally:
+            await self.exec_as_agent(environment, command="cp transcript_full.jsonl /logs/agent/antigravity-cli.trajectory.jsonl")
+
+    def _stream_usage_totals(self):
+        path = self.logs_dir / self._STREAM_LOG_FILENAME
+        if not path.exists():
+            return None
+        for line in path.read_text().splitlines():
+            event = json.loads(line)
+            if event.get("event") == "result":
+                usage = event["result"]["usage"]
+                return usage["input_tokens"] + usage["cache_read_tokens"], usage["output_tokens"], usage["cache_read_tokens"]
+        return None
+
+    def _compute_cost_from_pricing(self, prompt_tokens, completion_tokens, cached_tokens):
+        return 99.0
+
+    def populate_context_post_run(self, context):
+        # Tokens counted another way, as from a session file of the older CLI, and a cost from a price list.
+        context.n_input_tokens, context.n_output_tokens, context.n_cache_tokens = 7, 7, 7
+        context.cost_usd = self._compute_cost_from_pricing(7, 7, 7)
+`
+
+/** The agent for Claude Code is loaded too, because both agents share the code of the file of keys. */
+const CLAUDE_CODE = `
+class ClaudeCodeOptions:
+    pass
+
+
+class ClaudeCode:
+    pass
+`
+
+/** The run of one case: a made-up container, the agent's install and session, and what was noted, as JSON. */
+const DRIVER = `
+import asyncio
+import contextlib
+import io
+import json
+import sys
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+
+from bench.harbor.antigravity_setup_agent import AntigravitySetupAgent
+from bench.harbor.setup_agent import KEYS_FILE, READ_KEYS, KeysInFile, SetupAgent
+
+# Harbor's own agent starts each command with this, so that a failed part of a pipe fails the command.
+PIPEFAIL = "(set -o pipefail) 2>/dev/null && set -o pipefail; "
+MODELS = "Fetching models...\\ngemini-4-neon-high\\tGemini 4 Neon (High)\\ngemini-4-neon-medium\\tGemini 4 Neon (Medium)\\n"
+
+
+class Container:
+    """Notes each command line as Harbor's Docker environment starts it: variables as -e NAME=value."""
+
+    def __init__(self, default_user, fail):
+        self.default_user = default_user
+        self.fail = fail
+        self.lines = []
+        self.uploads = []
+
+    async def exec(self, command, env=None, user=None, cwd=None, timeout_sec=None):
+        command = command.removeprefix(PIPEFAIL)
+        line = ["docker", "compose", "exec"]
+        for name, value in (env or {}).items():
+            line += ["-e", f"{name}={value}"]
+        if user is not None:
+            line += ["-u", str(user)]
+        self.lines.append(line + ["main", "bash", "-c", command])
+        for text in self.fail:
+            if text in command:
+                raise RuntimeError(f"this command failed: {text}")
+        out = MODELS if "agy models" in command else "1.5.20\\n" if "agy --version" in command else ""
+        return SimpleNamespace(return_code=0, stdout=out, stderr="")
+
+    async def upload_file(self, source, target):
+        self.lines.append(["docker", "compose", "cp", str(source), f"main:{target}"])
+        self.uploads.append({"to": str(target), "text": Path(source).read_text(), "mode": oct(Path(source).stat().st_mode & 0o777)})
+
+    async def upload_dir(self, source, target):
+        self.lines.append(["docker", "compose", "cp", str(source), f"main:{target}"])
+
+
+def refusal(case):
+    """The error of an agent that cannot be made, or None."""
+    try:
+        AntigravitySetupAgent(Path(tempfile.mkdtemp()), **case["agent"])
+    except ValueError as error:
+        return str(error)
+    return None
+
+
+async def main(case):
+    if case.get("refusals"):
+        print("RESULT " + json.dumps([refusal({"agent": agent}) for agent in case["refusals"]]))
+        return
+    logs = Path(tempfile.mkdtemp())
+    if case.get("stream"):
+        (logs / "antigravity-stream.jsonl").write_text(case["stream"])
+    container = Container(case.get("user"), case.get("fail", []))
+    agent = AntigravitySetupAgent(logs, **case["agent"])
+    context = SimpleNamespace(cost_usd=None, n_input_tokens=None, n_output_tokens=None, n_cache_tokens=None, metadata=None)
+    error = None
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):
+        await agent.install(container)
+        try:
+            await agent.run("task", container, context)
+        except RuntimeError as exc:
+            error = str(exc)
+        agent.populate_context_post_run(context)
+    print("RESULT " + json.dumps({
+        "lines": container.lines,
+        "uploads": container.uploads,
+        "error": error,
+        "printed": printed.getvalue(),
+        "keysFile": KEYS_FILE,
+        "readKeys": READ_KEYS,
+        "tokens": [context.n_input_tokens, context.n_output_tokens, context.n_cache_tokens],
+        "cost": context.cost_usd,
+        "shared": [
+            issubclass(AntigravitySetupAgent, KeysInFile) and issubclass(SetupAgent, KeysInFile),
+            AntigravitySetupAgent.exec_as_agent is SetupAgent.exec_as_agent,
+            AntigravitySetupAgent.exec_as_root is SetupAgent.exec_as_root,
+            AntigravitySetupAgent.remove_keys is SetupAgent.remove_keys,
+        ],
+    }))
+
+
+asyncio.run(main(json.loads(sys.argv[1])))
+`
+
+const standIn = join(dir, 'stand-in')
+mkdirSync(join(standIn, 'harbor', 'agents', 'installed'), { recursive: true })
+writeFileSync(join(standIn, 'harbor', 'agents', 'installed', 'antigravity_cli.py'), HARBOR)
+writeFileSync(join(standIn, 'harbor', 'agents', 'installed', 'claude_code.py'), CLAUDE_CODE)
+writeFileSync(join(standIn, 'pydantic.py'), 'def Field(default=None, **kwargs):\n    return default\n')
+writeFileSync(join(dir, 'driver.py'), DRIVER)
+
+const BLOCK = 'echo 0.0.0.0 github.com >> /etc/hosts'
+const CHECK = 'echo GITHUB_BLOCKED > /logs/agent/network-check.txt'
+const setups = join(dir, 'setups.json')
+writeFileSync(
+  setups,
+  JSON.stringify({
+    setups: [
+      { id: 'neon', name: 'Gemini 4 Neon', rootInstall: [BLOCK], agentInstall: [CHECK] },
+      { id: 'with-effort', name: 'E', effort: 'high' },
+      { id: 'with-settings', name: 'S', settings: { effortLevel: 'high' }, budget: 4 },
+      { id: 'with-env', name: 'V', env: { A: '1' } },
+    ],
+  }),
+)
+const NEON = { setups, setup: 'neon', version: '1.5.20', model_name: 'gemini/gemini-4-neon-medium' }
+
+// The CLI's output of a session with two requests, in the shape of its documentation: the second
+// request read 30,214 tokens from the cache, which the CLI counts apart from the input.
+const usage = (input, output, cache) => ({ input_tokens: input, output_tokens: output, thinking_tokens: 0, cache_read_tokens: cache, total_tokens: input + output })
+const STREAM = [
+  { event: 'init', conversation_id: 'c1', init: { cwd: '/app', tools: ['run_command', 'write_to_file'], permission_mode: 'always-proceed' } },
+  { event: 'step_update', step_update: { conversation_id: 'c1', step_index: 2, state: 'DONE', step_type: 'agent_response', usage: usage(30384, 4, 0) } },
+  { event: 'step_update', step_update: { conversation_id: 'c1', step_index: 4, state: 'DONE', step_type: 'agent_response', usage: usage(278, 4, 30214) } },
+  { event: 'result', result: { conversation_id: 'c1', status: 'SUCCESS', response: 'done', usage: usage(30662, 8, 30214) } },
+]
+  .map((e) => JSON.stringify(e))
+  .join('\n')
+
+/** Runs one case, on the stand-in or on Harbor's own agent, and gives what the made-up container noted. */
+function run(more = {}, { real = false } = {}) {
+  const r = spawnSync(real ? harborPython : 'python3', [join(dir, 'driver.py'), JSON.stringify({ agent: NEON, ...more })], {
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, PYTHONPATH: real ? ROOT : `${standIn}:${ROOT}`, PYTHONDONTWRITEBYTECODE: '1', GEMINI_API_KEY: KEY },
+  })
+  assert.equal(r.status, 0, r.stderr)
+  return JSON.parse(r.stdout.split('\n').find((l) => l.startsWith('RESULT ')).slice('RESULT '.length))
+}
+
+/** The command lines that hold the text, each as one line. */
+const holding = (lines, text) => lines.map((l) => l.join(' ')).filter((l) => l.includes(text))
+/** The shell command of a command line, and the variables it got with -e. */
+const commandOf = (line) => line.at(-1)
+const variablesOf = (line) => line.flatMap((part, i) => (line[i - 1] === '-e' ? [part.split('=')[0]] : []))
+/** The settings files of the CLI that the commands write, in their order. */
+const settingsOf = (lines) => lines.map(commandOf).flatMap((c) => [.../printf %s '([^']*)' > ~\/\.gemini\/antigravity-cli\/settings\.json/g.exec(c) ?? []].slice(1).map((text) => JSON.parse(text)))
+
+const KEYS_FILE = '/var/tmp/.keys-of-session'
+const REMOVE_KEYS = `rm -f ${KEYS_FILE}`
+const RESTORE_HOSTS = 'if [ -f /var/tmp/.hosts-before-setup ]; then cat /var/tmp/.hosts-before-setup > /etc/hosts && rm -f /var/tmp/.hosts-before-setup; fi'
+
+/** What holds for a session on the stand-in and on Harbor's own agent alike. */
+function checkSession(r) {
+  assert.equal(r.error, null)
+  assert.deepEqual(holding(r.lines, KEY), [], 'no command line holds the key')
+
+  // The file: uploaded once, with the key only, readable by its owner only.
+  assert.equal(r.uploads.length, 1)
+  assert.equal(r.uploads[0].to, KEYS_FILE)
+  assert.equal(r.uploads[0].mode, '0o600')
+  assert.equal(r.uploads[0].text, `export GEMINI_API_KEY=${KEY}\n`, 'the settings of the session stay out of the file')
+
+  // The two commands with the key read the file first: the list of models and the session.
+  assert.equal(r.readKeys, `. ${KEYS_FILE} || exit 1; `, 'a command that cannot read the keys stops')
+  const withKey = r.lines.filter((l) => commandOf(l).startsWith(r.readKeys)).map((l) => commandOf(l).slice(r.readKeys.length))
+  assert.equal(withKey.length, 2)
+  assert.equal(withKey[0], '$HOME/.local/bin/agy models </dev/null')
+  assert.match(withKey[1], /^\$HOME\/\.local\/bin\/agy --dangerously-skip-permissions /)
+  for (const line of r.lines.filter((l) => commandOf(l).startsWith(r.readKeys))) assert.ok(!variablesOf(line).includes('GEMINI_API_KEY'), 'the key is not among the variables')
+
+  // The session: the model as the CLI lists it, with no effort level next to it, and the CLI's own
+  // output as the stream that holds the tokens.
+  assert.match(withKey[1], / --model gemini-4-neon-medium /)
+  assert.ok(!withKey[1].includes('--effort'), 'the thinking level is part of the model name')
+  assert.match(withKey[1], / --output-format stream-json /)
+  assert.match(withKey[1], /antigravity-stream\.jsonl/)
+
+  // Every settings file the session gets denies both web actions, and registers no model of the
+  // user's own: the model is one the CLI lists.
+  const settings = settingsOf(r.lines)
+  assert.ok(settings.length >= 2, 'the settings are written before the list of models and before the session')
+  for (const s of settings) {
+    assert.deepEqual(s.permissions, { deny: ['read_url(*)', 'execute_url(*)'] })
+    assert.equal(s.modelProvider, 'gemini', 'the CLI signs in with the API key')
+    assert.ok(!('customModelsConfig' in s))
+  }
+
+  // The order: the image's block of GitHub is taken out for the install and put back, the setup's
+  // block and its check run before the session, and /etc/hosts and the file of keys are handled last.
+  const commands = r.lines.map(commandOf)
+  const at = (text) => commands.findIndex((c) => c.includes(text))
+  const order = [at('grep -vE'), at('releases/download'), at('cat /var/tmp/.hosts-of-task > /etc/hosts'), at('cp /etc/hosts /var/tmp/.hosts-before-setup'), commands.indexOf(BLOCK), commands.indexOf(CHECK), at('agy models'), at('agy --dangerously-skip-permissions')]
+  assert.ok(order.every((n) => n >= 0), JSON.stringify(order))
+  assert.deepEqual(order, [...order].sort((a, b) => a - b), 'each step after the one before')
+  assert.ok(commands[at('releases/download')].includes('1.5.20'), 'the install fetches the version that the stage names')
+  assert.ok(r.lines[commands.indexOf(BLOCK)].includes('root'), 'the block of GitHub is written as root')
+  assert.deepEqual(commands.slice(-2), [RESTORE_HOSTS, REMOVE_KEYS])
+  assert.ok(r.lines.at(-1).includes('root'))
+}
+
+test('a session of the Antigravity CLI: the key in a file, web access denied, the block of GitHub, the model by its own name', { skip: !python }, () => {
+  checkSession(run({ user: 'agent' }))
+})
+
+test("the same session on Harbor's own agent (set HARBOR_PYTHON to run it)", { skip: !harborPython }, () => {
+  checkSession(run({ user: 'agent' }, { real: true }))
+  const counted = run({ user: 'agent', stream: STREAM }, { real: true })
+  assert.deepEqual(counted.tokens, [60876, 8, 30214])
+  assert.equal(counted.cost, null)
+  const refused = run({ refusals: [{ ...NEON, model_name: 'google/gemini-4-neon-medium' }, { ...NEON, version: undefined }, { ...NEON, setup: 'with-effort' }] }, { real: true })
+  assert.ok(refused.every((text) => typeof text === 'string'), JSON.stringify(refused))
+})
+
+test('a trial has the tokens of the CLI\'s own output or none, and no cost from Harbor', { skip: !python }, () => {
+  // The stand-in fills in other tokens and a cost of $99, as Harbor's agent can from another source.
+  const counted = run({ user: 'agent', stream: STREAM })
+  // Input 30,662 and 30,214 read from the cache: Harbor counts the cache reads inside the input.
+  assert.deepEqual(counted.tokens, [30662 + 30214, 8, 30214])
+  assert.equal(counted.cost, null, 'the benchmark prices the tokens itself')
+  // A session that left no output: no tokens, so the benchmark works out no cost, and no wrong one.
+  const none = run({ user: 'agent' })
+  assert.deepEqual(none.tokens, [null, null, null])
+  assert.equal(none.cost, null)
+})
+
+test('an agent is refused for a setup the CLI would not run as written, without a version, and for a model under a wrong name', { skip: !python }, () => {
+  const [effort, settings, env, noVersion, google, bare, twoParts, noSetup, fine] = run({
+    refusals: [
+      { ...NEON, setup: 'with-effort' },
+      { ...NEON, setup: 'with-settings' },
+      { ...NEON, setup: 'with-env' },
+      { ...NEON, version: undefined },
+      { ...NEON, model_name: 'google/gemini-4-neon-medium' },
+      { ...NEON, model_name: 'gemini-4-neon-medium' },
+      { ...NEON, model_name: 'gemini/models/gemini-4-neon-medium' },
+      { ...NEON, setup: undefined },
+      NEON,
+    ],
+  })
+  assert.equal(effort, "The setup 'with-effort' is run by the Antigravity CLI, which does not read effort.")
+  assert.equal(settings, "The setup 'with-settings' is run by the Antigravity CLI, which does not read settings, budget.")
+  assert.equal(env, "The setup 'with-env' is run by the Antigravity CLI, which does not read env.")
+  assert.match(noVersion, /needs --ak version=<version of the Antigravity CLI>: without one the newest release is installed, and it updates itself\./)
+  for (const [text, name] of [[google, 'google/gemini-4-neon-medium'], [bare, 'gemini-4-neon-medium'], [twoParts, 'gemini/models/gemini-4-neon-medium']]) {
+    assert.equal(text, `AntigravitySetupAgent needs the model as gemini/<name the CLI lists>, for example gemini/gemini-4-neon-medium, and got '${name}'.`)
+  }
+  assert.match(noSetup, /needs --ak setups=<file of setups> and --ak setup=<id>\./)
+  assert.equal(fine, null)
+})
+
+test('the Antigravity agent keeps the keys in the file with the same code as the other agents', { skip: !python }, () => {
+  assert.deepEqual(run({ user: 'agent' }).shared, [true, true, true, true])
+})
+
+test('a failed session still puts /etc/hosts back and removes the file of keys, and neither becomes the error of the trial', { skip: !python }, () => {
+  const failed = run({ fail: ['agy --dangerously-skip-permissions'] })
+  assert.equal(failed.error, 'this command failed: agy --dangerously-skip-permissions')
+  assert.deepEqual(holding(failed.lines, KEY), [])
+  const commands = failed.lines.map(commandOf)
+  // Without a user named by Harbor the file is readable in the container.
+  assert.ok(commands.includes(`chmod 644 ${KEYS_FILE}`))
+  assert.ok(!commands.some((c) => c.startsWith('chown')))
+  assert.deepEqual(commands.slice(-2), [RESTORE_HOSTS, REMOVE_KEYS])
+
+  const both = run({ user: 'agent', fail: ['agy --dangerously-skip-permissions', 'cat /var/tmp/.hosts-before-setup', REMOVE_KEYS] })
+  assert.equal(both.error, 'this command failed: agy --dangerously-skip-permissions')
+  assert.match(both.printed, /Could not put back \/etc\/hosts/)
+  assert.match(both.printed, /Could not remove the file of keys/)
+  assert.deepEqual(both.lines.map(commandOf).slice(-2), [RESTORE_HOSTS, REMOVE_KEYS], 'the removal is tried also when /etc/hosts could not be put back')
+
+  // A failed install puts the image's block of GitHub back before the error goes on.
+  const install = spawnSync('python3', [join(dir, 'driver.py'), JSON.stringify({ agent: NEON, fail: ['releases/download'] })], {
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH, PYTHONPATH: `${standIn}:${ROOT}`, PYTHONDONTWRITEBYTECODE: '1', GEMINI_API_KEY: KEY },
+  })
+  assert.notEqual(install.status, 0)
+  assert.match(install.stderr, /this command failed: releases\/download/)
+})
