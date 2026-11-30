@@ -313,8 +313,9 @@ command, where Harbor's agents read it.
 
 A stage can run on a Claude subscription instead of an API key: make it with `--provider
 subscription`, and its command starts with `with-subscription.sh` in the runner's base folder, a script
-of the runner that exports `CLAUDE_CODE_OAUTH_TOKEN` and unsets `ANTHROPIC_API_KEY` (Claude Code would
-use the key when both are set). The subscription bills no tokens. A session's cost is still the one that
+of the runner that exports `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_FORCE_OAUTH=1` and unsets
+`ANTHROPIC_API_KEY` (Claude Code would use the key when both are set; with `CLAUDE_FORCE_OAUTH` Harbor's
+agent passes no key into the container). The subscription bills no tokens. A session's cost is still the one that
 Claude Code reports at list prices, so setups compare as before, but with no factor for inference kept
 in the US. The plan's 5-hour and weekly limits stop sessions first: such a session counts as the usage
 limit, and the stage stops after its block and goes on when started again. `--subscription-cap` (default
