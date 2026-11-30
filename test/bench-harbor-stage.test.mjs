@@ -4,9 +4,10 @@
 import assert from 'node:assert/strict'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { test } from 'node:test'
-import { blocksOf, checkEnv, cleanDisk, commandsOf, DISK_CLEANUP, diskUsed, DockerNotReady, dockerReady, groupsOf, KEY_NAME, ledgerOf, openTrials, perSet, planOf, runStage, runsSetup, runWithRetry, shuffled, stageOf, statusOf, stopRule, togetherOf } from '../bench/harbor-stage.mjs'
+import { fileURLToPath } from 'node:url'
+import { blocksOf, checkEnv, checkWidalCode, cleanDisk, commandsOf, DISK_CLEANUP, diskUsed, DockerNotReady, dockerReady, groupsOf, KEY_NAME, ledgerOf, openTrials, perSet, planOf, runStage, runsSetup, runWithRetry, shuffled, stageOf, statusOf, stopRule, togetherOf, widalConnects } from '../bench/harbor-stage.mjs'
 import { readRecords } from '../bench/harbor.mjs'
 
 const dir = mkdtempSync(join(tmpdir(), 'widal-code-bench-stage-test-'))
@@ -671,4 +672,44 @@ test('the key of a stage for the Antigravity CLI reaches Harbor in the environme
   assert.ok(line.includes('bench.harbor.antigravity_setup_agent:AntigravitySetupAgent') && line.includes('setup=neon') && line.includes('version=1.5.20'))
   assert.ok(!line.includes('--ae') && !line.join(' ').includes(key), 'the command line of Harbor has no variable and no key')
   assert.equal(readFileSync(join(folder, 'key-in-environment'), 'utf8'), key, 'Harbor finds the key in its environment')
+})
+
+// A stage whose setup runs Widal.Code in the Antigravity CLI ("widalCode"): before its first block the runner
+// checks that the Widal.Code it uploads writes the entries that the setup names.
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
+
+test('a stage with Widal.Code starts only when its Widal.Code writes every entry the setup names and the status line', () => {
+  const folder = mkdtempSync(join(dir, 'widal-stage-'))
+  const setupsFile = join(folder, 'bench', 'harbor', 'stage', 'setups.json')
+  mkdirSync(join(folder, 'bench', 'harbor', 'stage'), { recursive: true })
+  const widal = (id, hooks) => ({ id, name: 'W', uploads: [{ from: '${setups}/../../..', to: '/opt/widal-code' }], widalCode: { folder: '/opt/widal-code', hooks } })
+  writeFileSync(setupsFile, JSON.stringify({ setups: [{ id: 'gw-baseline', name: 'B' }, widal('gw-widal', ['widal-push-gate', 'widal-output-cap'])] }))
+  const stage = stageOf({ ...neonStage, setupsFile, setups: [{ id: 'gw-baseline', model: 'gemini/gemini-4-neon-low', provider: 'google', agent: 'antigravity' }, { id: 'gw-widal', model: 'gemini/gemini-4-neon-low', provider: 'google', agent: 'antigravity' }] })
+  const asked = []
+  const connects = (hooks, more = {}) => (path) => {
+    asked.push(path)
+    return { status: 0, hooks, statusLine: true, said: 'Widal.Code 0.3.2', ...more }
+  }
+
+  // The folder is the upload's, with ${setups} filled in: the checkout that holds the file of setups.
+  assert.throws(() => checkWidalCode(stage, { connects: connects(['widal-push-gate']) }), new RegExp(`The setup "gw-widal" runs the Widal.Code of ${resolve(folder)}, whose \`widal connect\` wrote no entry widal-output-cap for the Antigravity CLI \\(its entries: widal-push-gate\\)\\. Start the stage from a checkout that has them\\.`))
+  assert.deepEqual(asked, [resolve(folder)])
+  assert.throws(() => checkWidalCode(stage, { connects: connects(['widal-push-gate', 'widal-output-cap'], { statusLine: false }) }), /whose `widal connect` set no status line for the Antigravity CLI/)
+  assert.throws(() => checkWidalCode(stage, { connects: connects([], { status: 1, said: "ENOENT: no such file or directory, open '/root/.claude/settings.json.1.tmp'" }) }), /whose `widal connect` ended with 1 \(ENOENT: no such file or directory/)
+  assert.deepEqual(checkWidalCode(stage, { connects: connects(['widal-push-gate', 'widal-output-cap']) }), [`Widal.Code of ${resolve(folder)}: \`widal connect\` writes widal-push-gate, widal-output-cap and the status line.`])
+
+  // A stage with no setup of the Antigravity CLI reads no file of setups.
+  assert.deepEqual(checkWidalCode(stageOf(base), { connects: () => assert.fail('not asked') }), [])
+})
+
+test('widal connect of this checkout writes the gate before a push, the cap on shell output and the status line, in a home folder of its own', () => {
+  const found = widalConnects(ROOT)
+  assert.equal(found.status, 0, found.said)
+  assert.deepEqual(found.hooks, ['widal-push-gate', 'widal-output-cap'])
+  assert.equal(found.statusLine, true)
+  // A folder that holds no Widal.Code: the command fails, and nothing is found.
+  const none = widalConnects(mkdtempSync(join(dir, 'no-widal-')))
+  assert.notEqual(none.status, 0)
+  assert.deepEqual([none.hooks, none.statusLine], [[], false])
 })

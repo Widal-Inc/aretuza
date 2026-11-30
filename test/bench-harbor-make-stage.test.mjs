@@ -2,12 +2,13 @@
 // the stages it refuses to write.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { addCopies, checkStage, pickTasks, referenceOf, setupOf } from '../bench/harbor-make-stage.mjs'
+import { addCopies, checkStage, pickTasks, referenceOf, setupOf, tasksSum } from '../bench/harbor-make-stage.mjs'
+import { stageOf } from '../bench/harbor-stage.mjs'
 
 const list = (n, dataset = 'd') => ({ tasks: Array.from({ length: n }, (_, i) => ({ dataset, task: `${dataset}/t${i}` })) })
 
@@ -275,4 +276,94 @@ test('the stage file of a stage for the Antigravity CLI names the version of the
   // The cap of the provider can be set.
   assert.equal(make('gemini/gemini-4-neon-medium', '--antigravity', '1.5.20', '--google-cap', '150').status, 0)
   assert.equal(JSON.parse(readFileSync(out, 'utf8')).providerCaps.google, 150)
+})
+
+// The Gemini stages with Widal.Code (bench/harbor/v1-gemini-widal, change 15 of bench/PREREGISTRATION.md).
+
+test('the checksum of a task list is the one the runner computes, whatever the order', () => {
+  const tasks = [{ dataset: 'b', task: 'b/t1' }, { dataset: 'a', task: 'a/t2' }, { dataset: 'a', task: 'a/t1' }]
+  // printf 'a a/t1\na a/t2\nb b/t1\n' | sha256sum | cut -c1-16
+  const lines = 'a a/t1\na a/t2\nb b/t1\n'
+  const expected = spawnSync('sh', ['-c', 'sha256sum | cut -c1-16'], { input: lines, encoding: 'utf8' }).stdout.trim()
+  assert.match(expected, /^[0-9a-f]{16}$/)
+  assert.equal(tasksSum(tasks), expected)
+  assert.equal(tasksSum([...tasks].reverse()), expected)
+  // The committed list of the stages is the Opus stage's 100 tasks.
+  const committed = JSON.parse(readFileSync(fileURLToPath(new URL('../bench/harbor/v1-gemini-widal/tasks.json', import.meta.url)), 'utf8')).tasks
+  assert.equal(committed.length, 100)
+  assert.equal(tasksSum(committed), 'ea8ab6638d4f9538')
+})
+
+test('a setup with Widal.Code is copied for the Antigravity CLI with its upload and "widalCode", and for no other agent', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'widal-make-stage-')), 'setups.json')
+  const widal = { id: 'gw-widal', name: 'the model with Widal.Code', rootInstall: ['block'], uploads: [{ from: '${setups}/../../..', to: '/opt/widal-code' }], widalCode: { folder: '/opt/widal-code', hooks: ['widal-push-gate', 'widal-output-cap'] } }
+  writeFileSync(file, JSON.stringify({ setups: [{ id: 'gw-baseline', name: 'the model alone', rootInstall: ['block'] }, widal] }))
+  const gemini = { model: 'gemini/gemini-4-neon-low', provider: 'google', agent: 'antigravity' }
+  assert.deepEqual(addCopies(file, [setupOf('gw-neon-low-baseline=gw-baseline', gemini), setupOf('gw-neon-low-widal=gw-widal', gemini)]), ['gw-neon-low-baseline', 'gw-neon-low-widal'])
+  const copy = JSON.parse(readFileSync(file, 'utf8')).setups.find((s) => s.id === 'gw-neon-low-widal')
+  assert.deepEqual(copy, { ...widal, id: 'gw-neon-low-widal', name: 'the model with Widal.Code, run by the Antigravity CLI' })
+  const before = readFileSync(file, 'utf8')
+  assert.throws(() => addCopies(file, [setupOf('sonnet-widal=gw-widal', { model: SONNET, provider: 'api' })]), /The setup "gw-widal" sets up Widal.Code with "widalCode", which only the Antigravity CLI runs, so it cannot be copied for "sonnet-widal", run by Claude Code\./)
+  assert.throws(() => addCopies(file, [setupOf('sol-widal=gw-widal', { model: 'openai/gpt-6.2-sol', provider: 'openai', agent: 'codex' })]), /cannot be copied for "sol-widal", run by codex\./)
+  assert.equal(readFileSync(file, 'utf8'), before, 'nothing was written')
+})
+
+test('the stage file can name the file of setups where the runner reads it, and a stage with other tasks than the checksum says is refused', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'widal-make-stage-'))
+  const tasks = join(folder, 'tasks.json')
+  const setupsFile = join(folder, 'setups.json')
+  const out = join(folder, 'stage.json')
+  writeFileSync(tasks, JSON.stringify(list(4)))
+  writeFileSync(setupsFile, JSON.stringify({ setups: [{ id: 'gw-baseline', name: 'B', rootInstall: ['block'] }] }))
+  const before = readFileSync(setupsFile, 'utf8')
+  const make = (...more) =>
+    spawnSync(process.execPath, [fileURLToPath(new URL('../bench/harbor-make-stage.mjs', import.meta.url)), '--name', 'gemini-widal-neon-low', '--tasks', tasks, '--model', 'gemini/gemini-4-neon-low', '--provider', 'google', '--agent', 'antigravity', '--antigravity', '1.5.20', '--cap', '250', '--out', out, '--setups-file', setupsFile, '--base', folder, '--setups', 'gw-neon-low-baseline=gw-baseline', ...more], { encoding: 'utf8' })
+
+  const other = make('--tasks-sum', 'ea8ab6638d4f9538')
+  assert.notEqual(other.status, 0)
+  assert.match(other.stderr, new RegExp(`The 4 tasks of the stage "gemini-widal-neon-low" have the checksum ${tasksSum(list(4).tasks)}, and --tasks-sum asks for ea8ab6638d4f9538`))
+  assert.ok(!existsSync(out), 'no stage file')
+  assert.equal(readFileSync(setupsFile, 'utf8'), before, 'no copy of a setup')
+
+  const fine = make('--tasks-sum', tasksSum(list(4).tasks), '--setups-at', '/opt/bench/widal-code-gemini-widal/bench/harbor/v1-gemini-widal/setups.json')
+  assert.equal(fine.status, 0, fine.stderr)
+  const stage = JSON.parse(readFileSync(out, 'utf8'))
+  assert.equal(stage.setupsFile, '/opt/bench/widal-code-gemini-widal/bench/harbor/v1-gemini-widal/setups.json')
+  assert.ok(JSON.parse(readFileSync(setupsFile, 'utf8')).setups.some((s) => s.id === 'gw-neon-low-baseline'), 'the copy is written to --setups-file')
+  assert.equal(make().status, 0)
+  assert.equal(JSON.parse(readFileSync(out, 'utf8')).setupsFile, setupsFile, 'without --setups-at the stage file names --setups-file')
+})
+
+test('the committed stage files of change 15: eleven stages, each a model and level with its baseline and Widal.Code on the 100 tasks', () => {
+  const folder = fileURLToPath(new URL('../bench/harbor/v1-gemini-widal/', import.meta.url))
+  const setups = JSON.parse(readFileSync(join(folder, 'setups.json'), 'utf8')).setups
+  const files = readdirSync(join(folder, 'stages')).sort()
+  const levels = { hydrogen: ['low', 'medium', 'high', 'xhigh'], neon: ['low', 'medium', 'high', 'xhigh'], carbon: ['low', 'medium', 'high'] }
+  const expected = Object.entries(levels).flatMap(([model, list]) => list.map((level) => `gemini-widal-${model}-${level}.json`)).sort()
+  assert.deepEqual(files, expected)
+  let caps = 0
+  for (const file of files) {
+    const stage = stageOf(JSON.parse(readFileSync(join(folder, 'stages', file), 'utf8')))
+    const [, model, level] = /^gemini-widal-(\w+)-(\w+)\.json$/.exec(file)
+    assert.equal(stage.name, file.replace(/\.json$/, ''))
+    assert.equal(tasksSum(stage.tasks), 'ea8ab6638d4f9538', file)
+    assert.equal(stage.antigravity, '1.5.20')
+    assert.equal(stage.seed, 20261122)
+    assert.equal(stage.out, '/opt/bench/gemini-widal/v1')
+    assert.equal(stage.setupsFile, '/opt/bench/widal-code-gemini-widal/bench/harbor/v1-gemini-widal/setups.json')
+    assert.deepEqual(stage.commands, { google: ['/opt/bench/with-google.sh', '/opt/bench/harbor.sh'] })
+    assert.deepEqual(stage.setups.map((x) => [x.id, x.model, x.agent, x.rep]), [
+      [`gw-${model}-${level}-baseline`, `gemini/gemini-4-${model}-${level}`, 'antigravity', 1],
+      [`gw-${model}-${level}-widal`, `gemini/gemini-4-${model}-${level}`, 'antigravity', 1],
+    ])
+    assert.equal(stage.reference, `gw-${model}-${level}-baseline`)
+    assert.equal(stage.providerCaps.google, 11250)
+    const [baseline, widal] = stage.setups.map((x) => setups.find((y) => y.id === x.id))
+    assert.ok(!('widalCode' in baseline) && !('uploads' in baseline), 'the baseline has no Widal.Code')
+    assert.deepEqual(widal.widalCode, { folder: '/opt/widal-code', hooks: ['widal-push-gate', 'widal-output-cap'] })
+    assert.deepEqual(widal.uploads, [{ from: '${setups}/../../..', to: '/opt/widal-code' }])
+    assert.deepEqual(baseline.rootInstall, widal.rootInstall, 'the same block of GitHub')
+    caps += stage.cap
+  }
+  assert.equal(caps, 11250, 'the cap for Google is the sum of the stage caps')
 })

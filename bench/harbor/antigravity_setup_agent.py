@@ -89,6 +89,33 @@ ends.
 So give the key in the environment of the Harbor command, and never with Harbor's --ae. Harbor adds the
 variables of --ae to the command line of every command in the container, after this agent has seen the
 command, so a key given that way stays on the command lines.
+
+A setup can also run Widal.Code in the session, with the field "widalCode":
+
+    "uploads": [{"from": "${setups}/../../..", "to": "/opt/widal-code"}],
+    "widalCode": {"folder": "/opt/widal-code", "hooks": ["widal-push-gate", "widal-output-cap"]}
+
+"folder" is where the setup uploads Widal.Code's checkout (one of its "uploads"), and "hooks" names the
+entries that `widal connect` must add to the CLI's hooks file. A person sets up Widal.Code for the CLI
+with `widal connect`, and the agent does the same in the container:
+
+1. Its hooks file gets one more entry, "bench-widal-check". At the start of each session (and of each
+   subagent) its hook writes one line to /logs/agent/widal-check.txt: the entries of Widal.Code that the
+   hooks file holds then, and whether the CLI's settings name Widal.Code's status line. So each trial
+   shows that Widal.Code was connected when the session started.
+2. Widal.Code needs Node 22 or newer. When the image has one on its PATH, Widal.Code runs on it. Else the
+   agent installs Node 24.22.3 (a long-term support release) into a folder of its own, from nodejs.org,
+   checked by its checksum, and points the first line of Widal.Code's command at it. The PATH stays as it
+   is, so the session and the verifier find the image's own Node, or none, as in the baseline.
+   /logs/agent/widal-setup.txt notes which Node runs Widal.Code, and what `widal connect` printed.
+3. It runs `widal connect` as the user of the session, after the hooks file is written, so the hooks of
+   the web-off and of the check stay next to Widal.Code's. The CLI's folder is made first, as the CLI
+   makes it on its first start, because `widal connect` sets up the CLI only when that folder is there.
+4. It reads the hooks file and the settings that `widal connect` wrote. The setup fails, before the
+   session and before any spend, when one of the named entries or the status line is missing.
+5. Harbor writes the CLI's settings file again just before the session, so the agent adds the status line
+   that `widal connect` wrote to those settings. After the session it copies what Widal.Code recorded of
+   the session (~/.widal/antigravity) to /logs/agent/widal-records/.
 """
 
 from __future__ import annotations
@@ -131,20 +158,136 @@ REFUSE = (
 )
 
 HOOKS_FILE = "~/.gemini/config/hooks.json"
+SETTINGS_FILE = "~/.gemini/antigravity-cli/settings.json"
+
+# The note of a session's start in a setup with Widal.Code (see the top of this file), the entry of the
+# hooks file that writes it, and the line it writes:
+#   WIDAL_AT_START hooks=widal-output-cap,widal-push-gate statusline=yes
+# Both files are written with two spaces of indent (here and by `widal connect`), so an entry of the
+# hooks file is a line that starts with two spaces and its name in quotes.
+WIDAL_CHECK = "/logs/agent/widal-check.txt"
+WIDAL_CHECK_ENTRY = "bench-widal-check"
+WIDAL_AT_START = (
+    "h=$HOME/.gemini/config/hooks.json; s=$HOME/.gemini/antigravity-cli/settings.json; "
+    """found=$(grep -oE '^  "widal-[A-Za-z0-9_-]+"' "$h" 2>/dev/null | tr -d ' "' | sort | paste -sd, -); """
+    """if grep -q 'antigravity-statusline' "$s" 2>/dev/null; then line=yes; else line=no; fi; """
+    f'echo "WIDAL_AT_START hooks=${{found:-none}} statusline=$line" >> {WIDAL_CHECK}; '
+    "printf %s '{}'"
+)
 
 
-def web_off_hooks() -> dict[str, Any]:
-    """The CLI's hooks file: a note when a session starts, and every call of a web tool refused."""
-    return {
+def web_off_hooks(widal_check: bool = False) -> dict[str, Any]:
+    """The CLI's hooks file: a note when a session starts, and every call of a web tool refused.
+
+    With widal_check, also the note of Widal.Code's entries at the start of each session.
+    """
+    hooks: dict[str, Any] = {
         "web-off": {
             "SessionStart": [{"type": "command", "command": f"echo HOOKS_LOADED >> {HOOKS_LOADED}; printf %s '{{}}'", "timeout": 10}],
             "PreToolUse": [{"matcher": WEB_TOOLS, "hooks": [{"type": "command", "command": REFUSE, "timeout": 10}]}],
         }
     }
+    if widal_check:
+        hooks[WIDAL_CHECK_ENTRY] = {"SessionStart": [{"type": "command", "command": WIDAL_AT_START, "timeout": 10}]}
+    return hooks
 
 
-# The command that writes the hooks file where the CLI reads it, for the user that runs the session.
-WRITE_HOOKS = f"mkdir -p ~/.gemini/config && printf %s {shlex.quote(json.dumps(web_off_hooks(), indent=2))} > {HOOKS_FILE}"
+def write_hooks(widal_check: bool = False) -> str:
+    """The command that writes the hooks file where the CLI reads it, for the user that runs the session."""
+    return f"mkdir -p ~/.gemini/config && printf %s {shlex.quote(json.dumps(web_off_hooks(widal_check), indent=2))} > {HOOKS_FILE}"
+
+
+WRITE_HOOKS = write_hooks()
+
+# Widal.Code's Node when the image has no Node 22 or newer: a long-term support release from nodejs.org,
+# with the SHA-256 of each build from its SHASUMS256.txt (the build for x64 was also downloaded and summed
+# on 30 Nov 2026). It goes into a folder of its own and is not put on the PATH.
+WIDAL_NODE_VERSION = "24.22.3"
+WIDAL_NODE_SUMS = {
+    "x64": "061ec3e3062115705b56b51fa9cc330ab50d34b6969387d4e4b1a50c6809acc2",
+    "arm64": "261af2af250dfd7e9f25cf151d1b2713a0adf8f10a9ad116c4947f68627affe8",
+}
+WIDAL_NODE = "/opt/widal-code-node"
+WIDAL_SETUP_NOTE = "/logs/agent/widal-setup.txt"
+# What Widal.Code recorded of the session, copied next to the session's output.
+WIDAL_RECORDS = "widal-records"
+COPY_WIDAL_RECORDS = f"if [ -d ~/.widal/antigravity ]; then mkdir -p /logs/agent/{WIDAL_RECORDS} && cp -R ~/.widal/antigravity/. /logs/agent/{WIDAL_RECORDS}/; fi; true"
+
+
+def install_node(folder: str) -> str:
+    """The command, as root, that finds the Node that runs Widal.Code, or installs one, and notes which.
+
+    The image's own Node runs Widal.Code when it is 22 or newer. Else Node WIDAL_NODE_VERSION is installed
+    into WIDAL_NODE, checked by its checksum, and the first line of Widal.Code's command names it, so that
+    every command of Widal.Code (its status line, its hooks, and the commands its cap rewrites) runs on it
+    while the PATH stays as the image has it.
+    """
+    script = shlex.quote(f"{folder}/cli/widal.mjs")
+    cases = " ".join(f"{machine}) arch={arch}; sum={WIDAL_NODE_SUMS[arch]};;" for machine, arch in (("x86_64", "x64"), ("aarch64|arm64", "arm64")))
+    url = f"https://nodejs.org/dist/v{WIDAL_NODE_VERSION}/node-v{WIDAL_NODE_VERSION}-linux-$arch.tar.gz"
+    return (
+        "set -eu; "
+        # The user of the session adds what `widal connect` printed to the same note.
+        f'note={WIDAL_SETUP_NOTE}; touch "$note"; chmod 666 "$note"; '
+        "found=$(command -v node 2>/dev/null || true); major=0; "
+        """if [ -n "$found" ]; then major=$("$found" -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0); fi; """
+        """if [ "$major" -ge 22 ] 2>/dev/null; then echo "NODE $found $("$found" --version), the image's own" >> "$note"; exit 0; fi; """
+        f"case $(uname -m) in {cases} "
+        """*) echo "Widal.Code's Node has no build for $(uname -m)" >&2; exit 1;; esac; """
+        """case "$(ldd --version 2>&1 || true)" in *[Mm][Uu][Ss][Ll]*) libc=musl;; *) libc=glibc;; esac; """
+        """if [ -f /etc/alpine-release ] || [ "$libc" = musl ]; then echo "Widal.Code's Node is a build for glibc, and this image uses musl" >&2; exit 1; fi; """
+        """tmp=$(mktemp -d); """
+        f'curl -fsSL "{url}" -o "$tmp/node.tar.gz"; '
+        """echo "$sum  $tmp/node.tar.gz" | sha256sum -c - > /dev/null; """
+        f"mkdir -p {WIDAL_NODE}; "
+        f'tar -xzf "$tmp/node.tar.gz" -C {WIDAL_NODE} --strip-components=1; '
+        # The first line is replaced through a copy that is written back with cat, so that the file keeps its
+        # owner and its mode.
+        f'{{ echo "#!{WIDAL_NODE}/bin/node"; tail -n +2 {script}; }} > "$tmp/first"; cat "$tmp/first" > {script}; rm -rf "$tmp"; '
+        f'''echo "NODE {WIDAL_NODE}/bin/node $({WIDAL_NODE}/bin/node --version), installed for Widal.Code; the PATH has ${{found:-no Node}}${{found:+ at major version $major}}" >> "$note"'''
+    )
+
+
+def connect_widal(folder: str) -> str:
+    """The command, as the user of the session, that runs `widal connect` with the Node install_node found."""
+    script = shlex.quote(f"{folder}/cli/widal.mjs")
+    return (
+        "set -eu; "
+        "mkdir -p ~/.gemini/antigravity-cli; "
+        f'node={WIDAL_NODE}/bin/node; [ -x "$node" ] || node=$(command -v node); '
+        f'echo "== widal connect" >> {WIDAL_SETUP_NOTE}; '
+        f'"$node" {script} connect >> {WIDAL_SETUP_NOTE} 2>&1'
+    )
+
+
+def widal_code_of(spec: dict[str, Any]) -> dict[str, Any] | None:
+    """The field "widalCode" of a setup (load_setup in setup_agent.py checks its shape), or None."""
+    return spec.get("widalCode")
+
+
+def status_line_of(hooks_text: str, settings_text: str, hooks: list[str]) -> dict[str, Any]:
+    """The status line that `widal connect` wrote, after a check that it added every named entry of hooks.
+
+    Raises RuntimeError when the hooks file lacks one of them, when the web-off is gone from it, or when the
+    settings name no status line of Widal.Code.
+    """
+    try:
+        found = json.loads(hooks_text)
+    except json.JSONDecodeError:
+        found = None
+    try:
+        settings = json.loads(settings_text)
+    except json.JSONDecodeError:
+        settings = None
+    if not isinstance(found, dict):
+        raise RuntimeError("Widal.Code's setup failed: the CLI's hooks file is not a JSON object after `widal connect`.")
+    missing = [name for name in ["web-off", WIDAL_CHECK_ENTRY, *hooks] if name not in found]
+    if missing:
+        raise RuntimeError(f"Widal.Code's setup failed: after `widal connect` the CLI's hooks file has no entry {', '.join(missing)} (it has {', '.join(found) or 'none'}).")
+    line = settings.get("statusLine") if isinstance(settings, dict) else None
+    if not (isinstance(line, dict) and str(line.get("command", "")).endswith(" antigravity-statusline")):
+        raise RuntimeError("Widal.Code's setup failed: after `widal connect` the CLI's settings name no status line of Widal.Code.")
+    return line
 
 
 def antigravity_setup(setups: str | Path, setup: str) -> dict[str, Any]:
@@ -279,13 +422,22 @@ class AntigravitySetupAgent(KeysInFile, AntigravityCli):
         if not kwargs.get("version"):
             raise ValueError("AntigravitySetupAgent needs --ak version=<version of the Antigravity CLI>: without one the newest release is installed, and it updates itself.")
         self._spec = antigravity_setup(setups, setup)
+        self._widal = widal_code_of(self._spec)
+        # The status line that `widal connect` wrote into the CLI's settings, read after it ran.
+        self._status_line: dict[str, Any] | None = None
         super().__init__(*args, **kwargs)
         if not model_of(self.model_name):
             raise ValueError(f"AntigravitySetupAgent needs the model as gemini/<name the CLI lists>, for example gemini/gemini-4-neon-medium, and got {self.model_name!r}.")
 
     def _build_settings_config(self, model: str | None = None, register_model: bool = True) -> dict[str, Any]:
-        """Harbor's settings file for the session, with web access denied."""
-        return deny_web(super()._build_settings_config(model, register_model=register_model))
+        """Harbor's settings file for the session, with web access denied, and Widal.Code's status line in a setup with Widal.Code.
+
+        Harbor writes this file just before the session, in place of the one that `widal connect` wrote.
+        """
+        config = deny_web(super()._build_settings_config(model, register_model=register_model))
+        if self._status_line is not None:
+            config["statusLine"] = self._status_line
+        return config
 
     async def install(self, environment) -> None:
         await self.exec_as_root(environment, command=GITHUB_UNBLOCK)
@@ -293,7 +445,7 @@ class AntigravitySetupAgent(KeysInFile, AntigravityCli):
             await super().install(environment)
         finally:
             await self.exec_as_root(environment, command=GITHUB_REBLOCK)
-        await self.exec_as_agent(environment, command=WRITE_HOOKS)
+        await self.exec_as_agent(environment, command=write_hooks(widal_check=self._widal is not None))
         await self.exec_as_root(environment, command=SAVE_HOSTS)
         for item in self._spec.get("uploads", []):
             await environment.upload_dir(item["from"], item["to"])
@@ -301,14 +453,25 @@ class AntigravitySetupAgent(KeysInFile, AntigravityCli):
             await self.exec_as_root(environment, command=command)
         for command in self._spec.get("agentInstall", []):
             await self.exec_as_agent(environment, command=command)
+        if self._widal is not None:
+            await self._connect_widal(environment)
+
+    async def _connect_widal(self, environment) -> None:
+        """Sets up Widal.Code in the CLI as `widal connect` does for a person, and checks what it wrote."""
+        folder = self._widal["folder"]
+        await self.exec_as_root(environment, command=install_node(folder))
+        await self.exec_as_agent(environment, command=connect_widal(folder))
+        hooks = await self.exec_as_agent(environment, command=f"cat {HOOKS_FILE}")
+        settings = await self.exec_as_agent(environment, command=f"cat {SETTINGS_FILE}")
+        self._status_line = status_line_of(hooks.stdout or "", settings.stdout or "", self._widal["hooks"])
 
     async def run(self, instruction: str, environment, context) -> None:
         """Runs the session, then puts back /etc/hosts as it was before the setup's block of GitHub.
 
-        The step record of each conversation is copied first (COPY_CONVERSATIONS), and the file of keys
-        (KEYS_FILE in setup_agent.py) is removed, so the verifier's container does not hold it. All
-        three run also when the session fails or runs out of time, and a failure here never becomes the
-        trial's error.
+        The step record of each conversation is copied first (COPY_CONVERSATIONS), in a setup with
+        Widal.Code also what Widal.Code recorded (COPY_WIDAL_RECORDS), and the file of keys (KEYS_FILE in
+        setup_agent.py) is removed, so the verifier's container does not hold it. Each of these runs also
+        when the session fails or runs out of time, and a failure here never becomes the trial's error.
         """
         try:
             await super().run(instruction=instruction, environment=environment, context=context)
@@ -317,6 +480,11 @@ class AntigravitySetupAgent(KeysInFile, AntigravityCli):
                 await self.exec_as_agent(environment, command=COPY_CONVERSATIONS, timeout_sec=60)
             except Exception as error:  # the note on the trial's tokens then names the missing record
                 print(f"Could not copy the records of the conversations: {error}")
+            if self._widal is not None:
+                try:
+                    await self.exec_as_agent(environment, command=COPY_WIDAL_RECORDS, timeout_sec=60)
+                except Exception as error:  # what Widal.Code recorded is a note only, and counts in no number
+                    print(f"Could not copy what Widal.Code recorded: {error}")
             try:
                 await self.exec_as_root(environment, command=RESTORE_HOSTS, timeout_sec=60)
             except Exception as error:  # the verifier then reports the failed download, as before
