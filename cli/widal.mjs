@@ -28,7 +28,7 @@ import { nudgeConfig, nudgeSettingsText } from '../src/nudge.mjs'
 import { ClaudeParser } from '../src/parse-claude.mjs'
 import { PLUGIN_HOOKS, hookPlace, inSettings, pluginHookRuns, setPluginHook } from '../src/plugin.mjs'
 import { accountsData, accountsText } from '../src/accounts-report.mjs'
-import { agyThere, connectAgy, disconnectAgy, outputCapConfig } from '../src/antigravity.mjs'
+import { MAX_LINES, MIN_LINES, agyThere, connectAgy, disconnectAgy, outputCapConfig, readCapConfig } from '../src/antigravity.mjs'
 import { connectCodex, disconnectCodex } from '../src/codex.mjs'
 import { CALL_HEAD, CALL_RIGHT, COWORK_NOTE, branch, branches, callLine, callsReport, compactions, findings, models, session, summary, summaryData, tickets } from '../src/report.mjs'
 import { KESTREL_NAME, NAME, OLD_NAME, home } from '../src/paths.mjs'
@@ -104,10 +104,14 @@ const USAGE = `widal: what your AI coding agents spend, and what the money pays 
   widal output-cap on [--chars 10000]
                                  turn it on, with a size from 4000 to 128000 characters
   widal output-cap off           turn it off: agy's model gets a command's whole output again
+  widal read-cap                 the cap on file reads in Antigravity CLI: on or off, and its lines
+  widal read-cap on [--lines 200]
+                                 turn it on, with a size from 100 to 2000 lines per read
+  widal read-cap off             turn it off: agy's model gets every line it asks for again
   widal hooks                    the hooks that the plugin carries: whether each runs, and from where
   widal hooks off|on <name>      turn one of them off or on
   widal connect [--force]        put the command on your PATH and set Claude Code's status line
-                                 (and Antigravity CLI's status line, push gate and cap on shell output, when agy is on this computer)
+                                 (and Antigravity CLI's status line, push gate and caps on shell output and file reads, when agy is on this computer)
                                  (and Codex's cap on tool output, when Codex is on this computer: widal undo codex-output-cap)
   widal connect --refresh 30     the seconds between two runs of the status line (0: only after an answer)
   widal disconnect               take both out of Claude Code again
@@ -313,6 +317,13 @@ async function main() {
         process.stdout.write(JSON.stringify(agyOutputCapHook(stdin()) ?? { decision: 'allow' }))
         return
       }
+      // The cap on file reads in Antigravity CLI: "allow", with a long read shortened to its first
+      // lines, or with nothing changed.
+      if (argv[0] === 'antigravity-read-cap') {
+        const { agyReadCapHook } = await import('../src/antigravity.mjs')
+        process.stdout.write(JSON.stringify(agyReadCapHook(stdin()) ?? { decision: 'allow' }))
+        return
+      }
       if (plugin && !pluginHookRuns(argv[0])) return
       // The hooks of the security checks. The two at the start of a session and at the end of a
       // turn start the checks in the background and print nothing. The gate before a shell command
@@ -361,7 +372,7 @@ async function main() {
       // tool's config is broken: the plugin carries the hook for every person who installs it,
       // also one who never set a text, and the default is what they asked for.
       if (plugin && argv[0] === 'compact-keep') process.stdout.write(DEFAULT_KEEP)
-      if (argv[0] === 'antigravity-push-gate' || argv[0] === 'antigravity-output-cap') process.stdout.write(JSON.stringify({ decision: 'allow' }))
+      if (['antigravity-push-gate', 'antigravity-output-cap', 'antigravity-read-cap'].includes(argv[0])) process.stdout.write(JSON.stringify({ decision: 'allow' }))
     }
     return
   }
@@ -516,6 +527,7 @@ async function main() {
   if (cmd === 'hooks') return hooks()
   if (cmd === 'load') return loadCommand()
   if (cmd === 'output-cap') return outputCap()
+  if (cmd === 'read-cap') return readCap()
   if (cmd === 'connect') return connect()
   if (cmd === 'migrate') {
     // Each thing the move does is printed as it is done, so that a later step that fails hides nothing.
@@ -564,7 +576,7 @@ function connect() {
   // is on this computer. See src/codex.mjs.
   for (const line of connectCodex(ownLink())) console.log(line)
   // Antigravity CLI, when it is on this computer: the status line command that records its tokens,
-  // the gate before a push and the cap on shell output. See src/antigravity.mjs.
+  // the gate before a push, and the caps on shell output and on file reads. See src/antigravity.mjs.
   const agy = connectAgy(ownLink())
   for (const line of agy) console.log(line)
   if (!agyThere()) console.log('Antigravity CLI is not on this computer. Run widal connect again after its first start to count its sessions.')
@@ -580,7 +592,7 @@ function connect() {
  * Anything of another program on the PATH stays, and one sentence says so.
  */
 function disconnect() {
-  if (disconnectAgy()) console.log('Removed the status line command, the gate before a push and the cap on shell output from Antigravity CLI.')
+  if (disconnectAgy()) console.log('Removed the status line command, the gate before a push and the caps on shell output and file reads from Antigravity CLI.')
   for (const line of disconnectCodex(ownLink())) console.log(line)
   const changed = uninstall()
   // The links are looked at before the copy goes: a link to the copy is this tool's own only while the copy is there.
@@ -730,6 +742,35 @@ function outputCap() {
   saveConfig({ ...config(), agyOutputCap: c })
   console.log(`The cap on shell output in Antigravity CLI: ${outputCapText(c)}. It counts from agy's next command.`)
   // The hook is what rewrites agy's commands. Without it the setting does nothing.
+  if (c.on && !agyThere()) console.log('Note: Antigravity CLI is not on this computer. Run widal connect after its first start.')
+}
+
+/** The words for the cap on file reads in Antigravity CLI as it is set. */
+const readCapText = (c) => (c.on ? `on, at ${c.lines.toLocaleString('en-US')} lines per read` : 'off')
+
+/**
+ * "widal read-cap": shows the cap on file reads in Antigravity CLI, or turns it on (with a number of
+ * lines) or off. It is kept in Widal.Code's settings, and the hook reads it at every read, so a
+ * change counts from agy's next read. See src/antigravity.mjs.
+ */
+function readCap() {
+  const lines = flag('--lines')
+  const to = argv[0]
+  const c = readCapConfig()
+  if (to === undefined && lines === undefined) {
+    console.log(`The cap on file reads in Antigravity CLI: ${readCapText(c)}.`)
+    console.log('A read of more lines, or of a whole file, brings agy\'s model that many lines from where the read starts. agy shows the model a notice that the range was changed, so it can ask for the next lines.')
+    return console.log(`Change the size with "widal read-cap on --lines <${MIN_LINES} to ${MAX_LINES}>", and turn it off with "widal read-cap off".`)
+  }
+  if ((to !== 'on' && to !== 'off') || argv.length > 1) throw new Error('Use "widal read-cap on [--lines 200]" or "widal read-cap off".')
+  // A number is taken only when it is written in digits alone, and it is checked before anything is saved.
+  if (lines !== undefined) {
+    if (lines === true || !/^\d+$/.test(lines) || Number(lines) < MIN_LINES || Number(lines) > MAX_LINES) throw new Error(`--lines is a whole number of lines from ${MIN_LINES} to ${MAX_LINES}.`)
+    c.lines = Number(lines)
+  }
+  c.on = to === 'on'
+  saveConfig({ ...config(), agyReadCap: c })
+  console.log(`The cap on file reads in Antigravity CLI: ${readCapText(c)}. It counts from agy's next read.`)
   if (c.on && !agyThere()) console.log('Note: Antigravity CLI is not on this computer. Run widal connect after its first start.')
 }
 

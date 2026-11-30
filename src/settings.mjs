@@ -9,7 +9,8 @@
 // The settings live where the older commands keep them, so "widal hud", "widal hint" and
 // "widal nudge" change the same ones: `hud`, `hint`, `compactHint` and `nudge` in this tool's
 // config. The security frameworks and checks are new: `security` in the config, for the person.
-// The cap on shell output in Antigravity CLI is `agyOutputCap`, where "widal output-cap" keeps it.
+// The caps on shell output and on file reads in Antigravity CLI are `agyOutputCap` and `agyReadCap`,
+// where "widal output-cap" and "widal read-cap" keep them.
 // The frameworks can be set for one repository instead, in <folder>/.claude/loobster-frameworks.json,
 // the file the owner's other plugin already uses. When that file names frameworks, it wins over
 // the person's setting for that repository.
@@ -21,7 +22,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { outputCapConfig } from './antigravity.mjs'
+import { outputCapConfig, readCapConfig } from './antigravity.mjs'
 import { compactHintConfig } from './compact.mjs'
 import { config, readJson, saveConfig, writeJson } from './config.mjs'
 import { plain, table } from './format.mjs'
@@ -159,6 +160,7 @@ function settingsList(cfg, fw) {
     }))),
     ...CHECKS.map(([id, label, on]) => ({ key: `security.checks.${id}`, group: 'Checks', label, values: ON_OFF, value: onOff(sec.checks[id]), default: onOff(on) })),
     { key: 'antigravity.output-cap', group: 'Antigravity CLI', label: 'The cap on shell output (its size: widal output-cap)', values: ON_OFF, value: onOff(outputCapConfig(cfg).on), default: 'on' },
+    { key: 'antigravity.read-cap', group: 'Antigravity CLI', label: 'The cap on file reads (its lines: widal read-cap)', values: ON_OFF, value: onOff(readCapConfig(cfg).on), default: 'on' },
   ]
   return list.map((s) => ({ ...s, kind: s.values === ON_OFF ? 'on-off' : 'choice' }))
 }
@@ -266,9 +268,10 @@ export function setSetting(key, value, { project } = {}) {
     saveKey('hud', next, what)
     return [`Saved: ${what}.`, undoLine].join('\n')
   }
-  // The cap on shell output in agy keeps its size.
-  if (key === 'antigravity.output-cap') {
-    saveKey('agyOutputCap', { ...(isObject(cfg.agyOutputCap) ? cfg.agyOutputCap : {}), on }, what)
+  // The caps on shell output and on file reads in agy keep their sizes.
+  const capKey = { 'antigravity.output-cap': 'agyOutputCap', 'antigravity.read-cap': 'agyReadCap' }[key]
+  if (capKey) {
+    saveKey(capKey, { ...(isObject(cfg[capKey]) ? cfg[capKey] : {}), on }, what)
     return [`Saved: ${what}.`, undoLine].join('\n')
   }
   // The hints: each keeps its other settings as they are.

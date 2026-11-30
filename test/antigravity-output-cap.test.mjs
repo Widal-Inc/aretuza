@@ -300,17 +300,19 @@ test('connect adds the cap as its own entry next to the gate and the person\'s h
   }
   writeFileSync(hooks, JSON.stringify(theirs))
   const said = agy.connectAgy('/opt/widal/bin/widal')
-  assert.ok(said.includes('Antigravity CLI: added the gate before a push and the cap on shell output to its hooks.'), said.join('\n'))
+  assert.ok(said.includes('Antigravity CLI: added the gate before a push, the cap on shell output and the cap on file reads to its hooks.'), said.join('\n'))
   const h = JSON.parse(readFileSync(hooks, 'utf8'))
-  assert.deepEqual(Object.keys(h), ['my-linter', 'my-guard', 'widal-push-gate', 'widal-output-cap'])
+  assert.deepEqual(Object.keys(h), ['my-linter', 'my-guard', 'widal-push-gate', 'widal-output-cap', 'widal-read-cap'])
   assert.deepEqual(h['widal-output-cap'], { PreToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: '/opt/widal/bin/widal hook antigravity-output-cap', timeout: 5 }] }] })
+  assert.deepEqual(h['widal-read-cap'], { PreToolUse: [{ matcher: 'read_file', hooks: [{ type: 'command', command: '/opt/widal/bin/widal hook antigravity-read-cap', timeout: 5 }] }] })
   assert.deepEqual({ 'my-linter': h['my-linter'], 'my-guard': h['my-guard'] }, theirs)
   assert.deepEqual(agy.connectAgy('/opt/widal/bin/widal'), ['Antigravity CLI: its status line command was already set.'])
-  // An install from before the cap, with the gate only: connect adds the cap.
+  // An install from before the caps, with the gate only: connect adds the caps.
   const cap = h['widal-output-cap']
   delete h['widal-output-cap']
+  delete h['widal-read-cap']
   writeFileSync(hooks, JSON.stringify(h))
-  assert.ok(agy.connectAgy('/opt/widal/bin/widal').includes('Antigravity CLI: added the cap on shell output to its hooks.'))
+  assert.ok(agy.connectAgy('/opt/widal/bin/widal').includes('Antigravity CLI: added the cap on shell output and the cap on file reads to its hooks.'))
   assert.equal(agy.disconnectAgy(), true)
   assert.deepEqual(JSON.parse(readFileSync(hooks, 'utf8')), theirs)
   // The cap alone (the gate taken out by hand) still counts for disconnect.
@@ -319,6 +321,6 @@ test('connect adds the cap as its own entry next to the gate and the person\'s h
   assert.deepEqual(JSON.parse(readFileSync(hooks, 'utf8')), theirs)
   // A hooks.json that is not plain JSON is left as it is, and connect says what is missing.
   writeFileSync(hooks, '{ // a comment\n }')
-  assert.ok(agy.connectAgy('/opt/widal/bin/widal').some((l) => /not plain JSON, so the gate before a push and the cap on shell output were not added/.test(l)))
+  assert.ok(agy.connectAgy('/opt/widal/bin/widal').some((l) => /not plain JSON, so the gate before a push, the cap on shell output and the cap on file reads were not added/.test(l)))
   assert.equal(readFileSync(hooks, 'utf8'), '{ // a comment\n }')
 })

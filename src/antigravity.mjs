@@ -1,5 +1,6 @@
 // Antigravity CLI (agy), Google's coding agent that replaced Gemini CLI on 18 Jun 2026: what
-// Widal.Code records of its sessions, the gate before a push, and the cap on shell output.
+// Widal.Code records of its sessions, the gate before a push, and the caps on shell output and on
+// file reads.
 //
 // Where the numbers come from. Google documents three places that hold a session's tokens
 // (antigravity.google/docs, read on 30 Nov 2026):
@@ -35,10 +36,18 @@
 // output one line with the place of a file that holds all of it, and its last 2,000 characters.
 // agy has no setting for the size of a tool result, and a PostToolUse hook cannot change what the
 // model sees (the page "Hooks"), so the command itself is wrapped.
+//
+// The cap on file reads. A PreToolUse hook on "read_file" ("antigravity-read-cap") shortens a read
+// of more than 200 lines to its first 200, through "overwrite" of EndLine (and StartLine). agy puts
+// a notice that names the changed keys before the result, so the model knows that it got fewer
+// lines, and can ask for the next ones. In the benchmark's saved Gemini sessions of 30 Nov 2026,
+// read_file brought 68% to 77% of the tool output that the context carried, and run_command 23% to
+// 28%.
 import { spawnSync } from 'node:child_process'
 import { appendFileSync, chmodSync, closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, isAbsolute, join } from 'node:path'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { config, readJson, saveConfig } from './config.mjs'
 import { isReset } from './parse-antigravity.mjs'
 import { agyConfigDir, agyDir, home } from './paths.mjs'
@@ -308,11 +317,132 @@ export function agyOutputCapHook(input, { cfg = config(), node = process.execPat
 }
 
 // ---------------------------------------------------------------------------------------------
+// The cap on file reads: the hook "antigravity-read-cap".
+
+/** The size of the cap on file reads, in lines: the default, and the smallest and largest a person may pick. */
+export const DEFAULT_LINES = 200
+export const MIN_LINES = 100
+export const MAX_LINES = 2000
+// How much of a file the hook reads at most to count its lines (32 MB).
+const COUNT_BYTES = 32 * 1024 * 1024
+
+/**
+ * The cap on file reads in agy, from Widal.Code's settings ("agyReadCap" in config.json):
+ * `{ on, lines }`. It is on, at 200 lines, until the person changes it with "widal read-cap" or
+ * "widal settings".
+ */
+export function readCapConfig(cfg = config()) {
+  const c = cfg?.agyReadCap && typeof cfg.agyReadCap === 'object' ? cfg.agyReadCap : {}
+  const lines = Number.isInteger(c.lines) && c.lines >= MIN_LINES && c.lines <= MAX_LINES ? c.lines : DEFAULT_LINES
+  return { on: c.on !== false, lines }
+}
+
+/** A line number as agy's model may write it: a whole number from 1, also in digits as text. Undefined for anything else. */
+function lineNumber(v) {
+  const n = typeof v === 'string' && /^\d{1,9}$/.test(v) ? Number(v) : v
+  return Number.isInteger(n) && n >= 1 ? n : undefined
+}
+
+/**
+ * How a file stands to `n` lines: "more" when it has more than `n` lines, "within" when it has `n`
+ * or fewer, "binary" when its first 8 KB hold a zero byte (an image, a PDF). Undefined when it
+ * cannot be read, is not a plain file, or is so long that 32 MB of it hold fewer than `n` lines.
+ * Only as much of the file is read as the answer needs.
+ */
+export function linesOf(file, n) {
+  let fd
+  try {
+    fd = openSync(file, 'r')
+    if (!fstatSync(fd).isFile()) return undefined
+    const buf = Buffer.alloc(65536)
+    let lines = 0
+    let read = 0
+    for (;;) {
+      const got = readSync(fd, buf, 0, buf.length, null)
+      if (!got) return 'within'
+      const part = buf.subarray(0, got)
+      if (read === 0 && part.subarray(0, 8192).includes(0)) return 'binary'
+      read += got
+      for (let at = part.indexOf(10); at !== -1; at = part.indexOf(10, at + 1)) {
+        if (++lines < n) continue
+        // The n-th line ends here: there is more when any byte comes after it.
+        return at + 1 < got || readSync(fd, Buffer.alloc(1), 0, 1, null) > 0 ? 'more' : 'within'
+      }
+      if (read >= COUNT_BYTES) return undefined
+    }
+  } catch {
+    return undefined
+  } finally {
+    if (fd !== undefined) closeSync(fd)
+  }
+}
+
+/** The file that a read names, as an absolute path: Path as it is, or from the folder of the session. Undefined when there is none. */
+function fileOf(input, path) {
+  if (typeof path !== 'string' || !path) return undefined
+  let p = path
+  if (p.startsWith('file://')) {
+    try {
+      p = fileURLToPath(p)
+    } catch {
+      return undefined
+    }
+  }
+  if (isAbsolute(p)) return p
+  const base = [input.cwd, Array.isArray(input.workspacePaths) ? input.workspacePaths[0] : undefined].find((d) => typeof d === 'string' && isAbsolute(d))
+  return base ? resolve(base, p) : undefined
+}
+
+/**
+ * The cap before a file read of agy (the hook "antigravity-read-cap"). Returns the JSON to print,
+ * or undefined to leave the read as it is ("allow" with no change). A read of "read_file" that asks
+ * for more lines than the cap, or gives no EndLine, gets EndLine set to StartLine plus the cap less
+ * one (and StartLine 1 when it gave none). A read that the file itself keeps within the cap (the
+ * file ends before), a binary file, and input it cannot read are left as they are. A file that the
+ * hook cannot read is judged by the range alone. It never refuses.
+ */
+export function agyReadCapHook(input, { cfg = config() } = {}) {
+  try {
+    const cap = readCapConfig(cfg)
+    if (!cap.on) return undefined
+    const call = input?.toolCall
+    if (call?.name !== 'read_file') return undefined
+    const args = call.args
+    if (!args || typeof args !== 'object' || Array.isArray(args) || typeof args.Path !== 'string' || !args.Path) return undefined
+    const hasStart = args.StartLine !== undefined && args.StartLine !== null
+    const hasEnd = args.EndLine !== undefined && args.EndLine !== null
+    const start = hasStart ? lineNumber(args.StartLine) : 1
+    const end = hasEnd ? lineNumber(args.EndLine) : undefined
+    // A StartLine or EndLine that is not a line number, or a range that ends before it starts: agy decides.
+    if (start === undefined || (hasEnd && (end === undefined || end < start))) return undefined
+    if (end !== undefined && end - start + 1 <= cap.lines) return undefined
+    const last = start + cap.lines - 1
+    // When the file ends within the cap, the read brings no more lines than the cap anyway. An
+    // image or another binary file is agy's to show as it does.
+    const file = fileOf(input, args.Path)
+    const seen = file ? linesOf(file, last) : undefined
+    if (seen === 'within' || seen === 'binary') return undefined
+    return { decision: 'allow', overwrite: { StartLine: start, EndLine: last } }
+  } catch {
+    return undefined
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
 // The setup in agy: "widal connect" and "widal disconnect".
 
-/** The names of this tool's entries in agy's hooks.json: the gate before a push, and the cap on shell output. */
+/** The names of this tool's entries in agy's hooks.json: the gate before a push, the cap on shell output, and the cap on file reads. */
 export const HOOK_NAME = 'widal-push-gate'
 export const CAP_HOOK_NAME = 'widal-output-cap'
+export const READ_HOOK_NAME = 'widal-read-cap'
+/** Each entry: its name, the hook it runs, the tool it acts on, and what it is in words. */
+const ENTRIES = [
+  [HOOK_NAME, 'antigravity-push-gate', 'run_command', 'the gate before a push'],
+  [CAP_HOOK_NAME, 'antigravity-output-cap', 'run_command', 'the cap on shell output'],
+  [READ_HOOK_NAME, 'antigravity-read-cap', 'read_file', 'the cap on file reads'],
+]
+/** A list of names in words: "a", "a and b", "a, b and c". */
+const inWords = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0])
 
 const settingsFile = (env) => join(agyDir(env), 'settings.json')
 const hooksFile = (env) => join(agyConfigDir(env), 'hooks.json')
@@ -356,8 +486,8 @@ function objectFile(file) {
 export const agyThere = (env = process.env) => existsSync(agyDir(env))
 
 /**
- * Sets this tool up in agy: its status line command, the gate before a push and the cap on shell
- * output. Returns the sentences to print. Nothing is done when agy's folder is not there, and a
+ * Sets this tool up in agy: its status line command, the gate before a push, and the caps on shell
+ * output and on file reads. Returns the sentences to print. Nothing is done when agy's folder is not there, and a
  * file that is not plain JSON is left as it is.
  */
 export function connectAgy(bin, { env = process.env } = {}) {
@@ -386,25 +516,25 @@ export function connectAgy(bin, { env = process.env } = {}) {
     } else out.push('Antigravity CLI: its status line command was already set.')
   }
   const h = objectFile(hooksFile(env))
-  if (!h) out.push(`Antigravity CLI: ${hooksFile(env)} is not plain JSON, so the gate before a push and the cap on shell output were not added: agy does not ask before a push, and its model gets a command's whole output.`)
+  if (!h) out.push(`Antigravity CLI: ${hooksFile(env)} is not plain JSON, so ${inWords(ENTRIES.map(([, , , what]) => what))} were not added: agy does not ask before a push, and its model gets a command's whole output and every line of a file it reads.`)
   else {
     // Each is an entry of its own, next to the person's hooks, with a short time limit (seconds).
-    const entry = (hook) => ({ PreToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: `${quoted(bin)} hook ${hook}`, timeout: 5 }] }] })
+    const entry = (hook, tool) => ({ PreToolUse: [{ matcher: tool, hooks: [{ type: 'command', command: `${quoted(bin)} hook ${hook}`, timeout: 5 }] }] })
     const added = []
-    for (const [name, hook, what] of [[HOOK_NAME, 'antigravity-push-gate', 'the gate before a push'], [CAP_HOOK_NAME, 'antigravity-output-cap', 'the cap on shell output']]) {
-      if (JSON.stringify(h[name]) === JSON.stringify(entry(hook))) continue
-      h[name] = entry(hook)
+    for (const [name, hook, tool, what] of ENTRIES) {
+      if (JSON.stringify(h[name]) === JSON.stringify(entry(hook, tool))) continue
+      h[name] = entry(hook, tool)
       added.push(what)
     }
     if (added.length) {
       writeKeep(hooksFile(env), h)
-      out.push(`Antigravity CLI: added ${added.join(' and ')} to its hooks.`)
+      out.push(`Antigravity CLI: added ${inWords(added)} to its hooks.`)
     }
   }
   return out
 }
 
-/** Takes this tool out of agy again (its status line command and both hooks), and puts back the status line command the person had. Returns whether anything changed. */
+/** Takes this tool out of agy again (its status line command and its three hooks), and puts back the status line command the person had. Returns whether anything changed. */
 export function disconnectAgy({ env = process.env } = {}) {
   let changed = false
   const s = objectFile(settingsFile(env))
@@ -426,9 +556,8 @@ export function disconnectAgy({ env = process.env } = {}) {
     changed = true
   }
   const h = objectFile(hooksFile(env))
-  if (h && (Object.hasOwn(h, HOOK_NAME) || Object.hasOwn(h, CAP_HOOK_NAME))) {
-    delete h[HOOK_NAME]
-    delete h[CAP_HOOK_NAME]
+  if (h && ENTRIES.some(([name]) => Object.hasOwn(h, name))) {
+    for (const [name] of ENTRIES) delete h[name]
     writeKeep(hooksFile(env), h)
     changed = true
   }
