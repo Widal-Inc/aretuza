@@ -1225,3 +1225,87 @@ first (`HARBOR_PYTHON=<its python> node --test test/bench-harbor-antigravity-set
 
 The stage runs only when a Gemini API key of a paid project is stored for the runner. Its command starts
 with a script that exports the key and then starts Harbor, as for the other providers.
+
+## Correction, 29 Nov 2026: the Antigravity CLI has a web search and a browser, and a hook refuses them
+
+This correction was written before a session of Gemini 4 Neon got an answer of the model, so no result of
+the model had been seen. It changes no measure, task, cap or number of a stage. It changes how the stage
+"gemini-neon" of change 9 keeps web access off, and what the check in real containers has to show.
+
+**What ran.** On 29 Nov 2026, after change 9 was merged, the agent ran on four tasks in real containers on
+the benchmark runner, one task of each of the four task sets, with a made-up key. The aim was to see that
+the CLI installs and starts in the task images while no key is stored. The Gemini API refused the made-up
+key (HTTP 400, `API_KEY_INVALID`), so no model answered and nothing was spent. The stage runner filed the
+four trials as errors of the harness and stopped after the block. These four trials are not the check of
+change 9, which needs an answer of the model, and they are part of no stage.
+
+**What it showed.**
+
+- Harbor on the runner is version 0.27.0 and ships the agent for the Antigravity CLI. The agent's tests
+  passed there on Harbor's own agent (6 of 6), and the tests of the stage code too (72 of 72).
+- The CLI installed in all four task images, as version 1.5.20, and started. The `init` event of each
+  session names the model `gemini-4-neon-medium`.
+- `network-check.txt` says `GITHUB_BLOCKED` in all four trials. The verifier ran after each session, and
+  in the Terminal-Bench trial it downloaded its tool from GitHub, so the block was taken out again.
+- The command lines of the machine were read once a second during the four sessions, and none held the
+  made-up key. No file that the four trials left holds it.
+- The `init` event of each session lists the same 60 tools. 25 of them reach the web by themselves:
+  `search_web`, `read_url_content`, and 23 tools of the CLI's browser (`open_browser_url`,
+  `read_browser_page`, `browser_subagent` and others).
+
+**What change 9 had wrong.** Change 9 says: "The pages of the documentation that were read name no web
+search tool." That was so for the pages read then. The CLI has one all the same: the hooks page of its
+documentation, read after the four trials, lists `search_web` ("Perform a general web search") next to
+`read_url_content`. The permission rules of the CLI have the actions `read_file`, `write_file`, `read_url`,
+`execute_url`, `download_url`, `command` and `mcp`, and none for a web search. So the two `deny` rules of
+change 9 do not say that a web search is refused, and the second sentence of its check 1 ("The list of
+tools in the session's `init` event names no web search") cannot hold.
+
+No setting was found that takes a tool out of the list. In one more container, again with a made-up key,
+the CLI listed 60 tools, the web tools among them, in each of five runs: with no `deny` rule, with the two
+`deny` rules, with a hooks file, with its flag `--sandbox`, and with its setting `toolPermission` at
+`strict`.
+
+**What changes.**
+
+1. The agent writes a hooks file for the CLI (`~/.gemini/config/hooks.json`). The CLI runs a hook of the
+   kind `PreToolUse` before each call of a tool. The hook here answers a call of a tool whose name matches
+   `search_web|read_url_content|.*browser.*` with the decision `deny`, which the documentation describes as
+   "Hard blocks execution immediately". The two `deny` rules stay. A refused call gets the reason "Web
+   access is turned off in this environment."
+2. The hooks leave two notes in the trial's files. `web-off-check.txt` gets the line `HOOKS_LOADED` for
+   each session that the CLI started with the hooks loaded. `web-refused.txt` gets the name of each call
+   that was refused.
+3. Check 1 of change 9 is replaced by this: with the hooks file and the two `deny` rules in place, and
+   with every action allowed at the start, a request of the session to search the web and a request to
+   read a web page both come back refused, `web-refused.txt` names both calls, and `web-off-check.txt` has
+   its line. The list of the `init` event names the web tools, as it did in the four trials. What counts
+   is that a call is refused.
+4. A check 7 is added: the record says how a refused call and a call that ran look in the output of the
+   session (`antigravity-stream.jsonl`), so that every trial of the stage can be read for it.
+5. While the stage runs, the two notes are read together with the spend and the errors. The stage is
+   stopped when a trial has no line `HOOKS_LOADED`, or when the output of a session shows a call of one of
+   the 25 tools that was not refused. Such a trial counts in no number, as a trial that ended on an error
+   of the harness, and the report lists it.
+6. A report of the stage says, for each of the two runs, how many calls were refused. The model sees the
+   25 tools in its list and is refused when it calls one, which costs it a step. In the Claude Code setups
+   and in the Codex stages these tools are not offered at all, and the report says so.
+7. A report of the stage lists every tool that the sessions called and how often. Two tools reach a
+   service of Google that is not the web and are not refused, because the tool runs as it comes:
+   `search_marketplace`, the CLI's list of plugins, and `generate_image`, an image model whose cost the
+   tokens of a session would not show. The report names each call of these two.
+
+**What was seen of the hooks, and what was not.** With the made-up key the CLI loaded the hooks file in a
+run without a terminal, as Harbor starts it: its log says "loaded 1 named hooks from 1 hooks.json file(s)",
+and a hook for the start of a session and one before a request to the model both ran. That a `deny`
+refuses a call was not seen, because only a model calls a tool. The check in real containers shows it, with a real key, before the
+first trial of the stage.
+
+**The thinking level.** The CLI lists four levels for Gemini 4 Neon: `gemini-4-neon-low`, `-medium`, `-high`
+and `-xhigh`. When no model is chosen, the `init` event names none, as seen with the made-up key. So which
+level the CLI runs by itself (check 6 of change 9) can only be read in a session with a real key.
+
+How the code was checked: with the tests on the stand-in for Harbor's Antigravity agent and on Harbor's own
+agent of Harbor 0.27.0 (7 of 7), both with a made-up container. The tests run the command that writes the
+hooks file and the two hooks in a real shell, and they hold the 60 tool names of version 1.5.20, so that
+the pattern is seen to name the 25 web tools and no other tool. No session with an answer of the model ran.

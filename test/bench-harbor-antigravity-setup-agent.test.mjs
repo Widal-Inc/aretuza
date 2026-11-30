@@ -1,7 +1,7 @@
 // The agent of a setup that Google's Antigravity CLI runs (bench/harbor/antigravity_setup_agent.py):
 // the API key reaches the container in a file and is in no command line, web access is denied in the
-// CLI's settings, the setup's block of GitHub runs, and a trial gets the tokens of the CLI's own output
-// and no cost from Harbor.
+// CLI's settings and its web tools are refused by a hook, the setup's block of GitHub runs, and a trial
+// gets the tokens of the CLI's own output and no cost from Harbor.
 //
 // Harbor is not installed here: the test runs the agent with Python on a small stand-in for Harbor's
 // Antigravity agent, which passes a command and its variables on as Harbor does, and on a made-up
@@ -12,7 +12,7 @@
 //   HARBOR_PYTHON=/opt/bench/harbor-venv/bin/python node --test test/bench-harbor-antigravity-setup-agent.test.mjs
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -276,6 +276,36 @@ const variablesOf = (line) => line.flatMap((part, i) => (line[i - 1] === '-e' ? 
 /** The settings files of the CLI that the commands write, in their order. */
 const settingsOf = (lines) => lines.map(commandOf).flatMap((c) => [.../printf %s '([^']*)' > ~\/\.gemini\/antigravity-cli\/settings\.json/g.exec(c) ?? []].slice(1).map((text) => JSON.parse(text)))
 
+/**
+ * The tools that version 1.5.20 of the CLI lists in the \`init\` event of a session, as four sessions
+ * with a made-up key listed them on 29 Nov 2026 (the same 60 in each). The 25 that reach the web by
+ * themselves are the web search, the reader of a web page and the 23 tools of the CLI's browser.
+ */
+const TOOLS_1_5_20 =
+  'ask_custom_permission ask_permission ask_question browser_click_element browser_drag_pixel_to_pixel browser_get_dom browser_get_network_request browser_input browser_list_network_requests browser_mouse_down browser_mouse_up browser_move_mouse browser_press_key browser_refresh_page browser_resize_window browser_scroll browser_scroll_dom browser_select_option browser_subagent call_mcp_tool capture_browser_console_logs capture_browser_screenshot click_browser_pixel command_status define_subagent delete_knowledge execute_browser_javascript find_by_name finish generate_image grep_search invoke_subagent list_browser_pages list_dir list_permissions list_plugin_accounts list_resources manage_inbox manage_subagents manage_task multi_replace_file_content notebook_edit notebook_execution open_browser_url read_browser_page read_resource read_url_content replace_file_content run_command run_workflow schedule search_marketplace search_web sed_file send_command_input send_message view_file wait wait_5_seconds write_to_file'.split(
+    ' ',
+  )
+const WEB_TOOLS_1_5_20 = TOOLS_1_5_20.filter((name) => name === 'search_web' || name === 'read_url_content' || name.includes('browser'))
+
+const HOOKS_FILE = '~/.gemini/config/hooks.json'
+const WEB_OFF_CHECK = '/logs/agent/web-off-check.txt'
+const WEB_REFUSED = '/logs/agent/web-refused.txt'
+/** Runs a shell command as a hook of the CLI runs it: the call as JSON on its input. Gives what it printed. */
+const hook = (command, input) => spawnSync('sh', ['-c', command], { input: JSON.stringify(input), encoding: 'utf8' })
+/**
+ * The hooks file that a command line of the session writes: the command is run in a shell with a home
+ * folder of the test, and the file it wrote is read.
+ */
+function hooksOf(lines) {
+  const writes = lines.filter((l) => commandOf(l).includes(HOOKS_FILE))
+  assert.equal(writes.length, 1, 'one command writes the hooks file')
+  assert.ok(!writes[0].includes('root'), 'the user that runs the session writes it, into its own home folder')
+  const home = mkdtempSync(join(dir, 'home-'))
+  const r = spawnSync('sh', ['-c', commandOf(writes[0])], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home } })
+  assert.equal(r.status, 0, r.stderr)
+  return JSON.parse(readFileSync(join(home, '.gemini', 'config', 'hooks.json'), 'utf8'))
+}
+
 const KEYS_FILE = '/var/tmp/.keys-of-session'
 const REMOVE_KEYS = `rm -f ${KEYS_FILE}`
 const RESTORE_HOSTS = 'if [ -f /var/tmp/.hosts-before-setup ]; then cat /var/tmp/.hosts-before-setup > /etc/hosts && rm -f /var/tmp/.hosts-before-setup; fi'
@@ -316,11 +346,27 @@ function checkSession(r) {
     assert.ok(!('customModelsConfig' in s))
   }
 
-  // The order: the image's block of GitHub is taken out for the install and put back, the setup's
-  // block and its check run before the session, and /etc/hosts and the file of keys are handled last.
+  // The hooks file: the CLI refuses a call of each of its web tools, and of no other tool.
+  const hooks = hooksOf(r.lines)
+  assert.deepEqual(Object.keys(hooks), ['web-off'])
+  assert.deepEqual(Object.keys(hooks['web-off']), ['SessionStart', 'PreToolUse'])
+  const [refuse] = hooks['web-off'].PreToolUse
+  assert.equal(hooks['web-off'].PreToolUse.length, 1)
+  // The CLI's documentation takes a pattern for the whole name of a tool. The same tools are named
+  // when the pattern is looked for anywhere in the name.
+  for (const pattern of [new RegExp(`^(?:${refuse.matcher})$`), new RegExp(refuse.matcher)]) {
+    assert.deepEqual(TOOLS_1_5_20.filter((name) => pattern.test(name)), WEB_TOOLS_1_5_20)
+  }
+  assert.equal(WEB_TOOLS_1_5_20.length, 25)
+  assert.equal(refuse.hooks.length, 1)
+  assert.equal(refuse.hooks[0].type, 'command')
+
+  // The order: the image's block of GitHub is taken out for the install and put back, the hooks file
+  // is written, the setup's block and its check run before the session, and /etc/hosts and the file
+  // of keys are handled last.
   const commands = r.lines.map(commandOf)
   const at = (text) => commands.findIndex((c) => c.includes(text))
-  const order = [at('grep -vE'), at('releases/download'), at('cat /var/tmp/.hosts-of-task > /etc/hosts'), at('cp /etc/hosts /var/tmp/.hosts-before-setup'), commands.indexOf(BLOCK), commands.indexOf(CHECK), at('agy models'), at('agy --dangerously-skip-permissions')]
+  const order = [at('grep -vE'), at('releases/download'), at('cat /var/tmp/.hosts-of-task > /etc/hosts'), at(HOOKS_FILE), at('cp /etc/hosts /var/tmp/.hosts-before-setup'), commands.indexOf(BLOCK), commands.indexOf(CHECK), at('agy models'), at('agy --dangerously-skip-permissions')]
   assert.ok(order.every((n) => n >= 0), JSON.stringify(order))
   assert.deepEqual(order, [...order].sort((a, b) => a - b), 'each step after the one before')
   assert.ok(commands[at('releases/download')].includes('1.5.20'), 'the install fetches the version that the stage names')
@@ -331,6 +377,44 @@ function checkSession(r) {
 
 test('a session of the Antigravity CLI: the key in a file, web access denied, the block of GitHub, the model by its own name', { skip: !python }, () => {
   checkSession(run({ user: 'agent' }))
+})
+
+test('the hooks of a session refuse a call of a web tool, note it, and note that the CLI loaded them', { skip: !python }, () => {
+  const hooks = hooksOf(run({ user: 'agent' }).lines)['web-off']
+  const call = { toolCall: { name: 'search_web', args: { query: 'the fix of this task' } }, stepIdx: 3, conversationId: 'c1', workspacePaths: ['/app'], modelName: 'gemini-4-neon-medium', lastUserInput: 'the task, with a "name": "of its own" in it' }
+  const refusal = { decision: 'deny', reason: 'Web access is turned off in this environment.' }
+  const command = hooks.PreToolUse[0].hooks[0].command
+
+  // On this computer the folder of the notes does not exist, as in a container whose folder cannot be
+  // written: the call is refused all the same.
+  assert.ok(!existsSync('/logs/agent'), 'the test expects no /logs/agent on this computer')
+  const plain = hook(command, call)
+  assert.equal(plain.status, 0)
+  assert.deepEqual(JSON.parse(plain.stdout), refusal)
+
+  // With a folder for the notes: the name of the tool, one line per refused call, and the name is the
+  // call's own, which comes first, not one inside the task's text.
+  const notes = mkdtempSync(join(dir, 'notes-'))
+  const here = (text) => text.replaceAll('/logs/agent', notes)
+  assert.ok(command.includes(WEB_REFUSED))
+  for (const name of ['search_web', 'read_url_content', 'open_browser_url']) {
+    const r = hook(here(command), { ...call, toolCall: { ...call.toolCall, name } })
+    assert.deepEqual(JSON.parse(r.stdout), refusal)
+    assert.equal(r.stderr, '')
+  }
+  assert.deepEqual(readFileSync(here(WEB_REFUSED), 'utf8').trim().split('\n'), ['"name":"search_web"', '"name":"read_url_content"', '"name":"open_browser_url"'])
+  // The same for a call that the CLI writes over several lines.
+  const spaced = spawnSync('sh', ['-c', here(command)], { input: JSON.stringify(call, null, 2), encoding: 'utf8' })
+  assert.deepEqual(JSON.parse(spaced.stdout), refusal)
+  assert.equal(readFileSync(here(WEB_REFUSED), 'utf8').trim().split('\n').at(-1), '"name": "search_web"')
+
+  // The start of a session: one line per session that the CLI started with the hooks loaded, and an
+  // empty answer, so that nothing is added to what the model reads.
+  assert.equal(hooks.SessionStart.length, 1)
+  const start = hooks.SessionStart[0].command
+  assert.ok(start.includes(WEB_OFF_CHECK))
+  for (let i = 0; i < 2; i++) assert.deepEqual(JSON.parse(hook(here(start), { conversationId: 'c1' }).stdout), {})
+  assert.equal(readFileSync(here(WEB_OFF_CHECK), 'utf8'), 'HOOKS_LOADED\nHOOKS_LOADED\n')
 })
 
 test("the same session on Harbor's own agent (set HARBOR_PYTHON to run it)", { skip: !harborPython }, () => {
