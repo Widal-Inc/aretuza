@@ -311,6 +311,16 @@ or `CODEX_API_KEY`. Google's Antigravity CLI, which `bench/harbor/antigravity_se
 with a setup, signs in with `GEMINI_API_KEY`. Export the key in the environment of the Harbor
 command, where Harbor's agents read it.
 
+A stage can run on a Claude subscription instead of an API key: make it with `--provider
+subscription`, and its command starts with `with-subscription.sh` in the runner's base folder, a script
+of the runner that exports `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_FORCE_OAUTH=1` and unsets
+`ANTHROPIC_API_KEY` (Claude Code would use the key when both are set; with `CLAUDE_FORCE_OAUTH` Harbor's
+agent passes no key into the container). The subscription bills no tokens. A session's cost is still the one that
+Claude Code reports at list prices, so setups compare as before, but with no factor for inference kept
+in the US. The plan's 5-hour and weekly limits stop sessions first: such a session counts as the usage
+limit, and the stage stops after its block and goes on when started again. `--subscription-cap` (default
+$3,000 at list prices) guards against a runaway stage all the same.
+
 The Antigravity CLI is Google's agent for the Gemini 4 models. Google's older Gemini CLI says in its
 README that it is not tuned for Gemini 4 and is not for benchmarks of Gemini models, so the
 benchmark does not use it. A setup for the Antigravity CLI differs from one for Codex in five ways:

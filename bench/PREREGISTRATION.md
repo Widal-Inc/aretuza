@@ -1705,3 +1705,31 @@ the level medium go on, once on the 100 tasks each, as the model baselines of th
 
 A report of a Gemini stage says in its first lines that it has one run per task, so that a task's result
 is one trial and not a mean over runs, and its intervals come from drawing the tasks again only.
+
+## Change 13, 30 Nov 2026: stages may run on a Claude subscription, after a check of 20 sessions
+
+This change was written before any session ran on a subscription. It changes no measure, setup, task or
+cap of another stage, and no number of a stage that has ended.
+
+**Why.** On 30 Nov 2026 Nils asked to measure on a Claude subscription, with a token from `claude
+setup-token`, so that the stages of the benchmark cost no API money. The benchmark measures Widal.Code
+against the plain baseline and against other tools, and the sign-in changes neither the model nor the
+setups, so a stage on a subscription measures the same thing as one on the API key.
+
+**What changes.** A stage can name the provider `subscription`. Its command first runs a script of the
+runner that exports `CLAUDE_CODE_OAUTH_TOKEN` from the store of the benchmark keys and unsets
+`ANTHROPIC_API_KEY`. A session's cost is the one that Claude Code reports at list prices, with no factor
+for inference kept in the US, so a report on a subscription says that its dollars are list prices and are
+not billed, and does not set its dollars next to those of a stage on the API key. A session that the
+plan's limit stops counts as the usage limit, as a refusal of the API account does, and the stage goes on
+after the limit resets. The texts of those limits are added to the pattern of the harness.
+
+**The check before any stage.** One baseline setup, Claude Code's default settings, on Claude Sonnet 5.5,
+on 20 of the Opus stage's 100 tasks (the first 20 in the order of the seed), 4 sessions at a time. It
+counts as a stage of no result: nobody reads its solved tasks or compares its cost. It must show that the
+token reaches the container and is on no command line and in no file left behind, that each session
+reports a cost and names the model, that no session used an API key, and how many sessions the plan
+allows before a limit, and how a limit's text reads if one is reached. If one of these does not hold,
+no stage runs on the subscription until a correction says what changes. The stage that measures
+Widal.Code against the baseline and the other tools on the subscription is registered on its own after
+the check.

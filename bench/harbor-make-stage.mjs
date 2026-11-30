@@ -51,6 +51,9 @@
 //                   (Google's CLI for the Gemini 4 models). Such a stage needs it. The thinking level
 //                   is part of the model's name (gemini/gemini-4-neon-medium), so --effort is refused.
 //   --openai-cap, --google-cap   the most the provider may spend over all stages (defaults 500 and 300)
+//   --subscription-cap   the same for --provider subscription (default 3000). A subscription bills no
+//                   tokens: its "spend" is what Claude Code reports at list prices, and its plan's
+//                   limits stop sessions first, which the stage runner counts as the usage limit
 //   --base          the folder of records, jobs and setups on the runner (default /opt/bench)
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -211,6 +214,9 @@ function main() {
     bedrock: [join(base, 'with-bedrock.sh'), join(base, 'harbor.sh')],
     openai: [join(base, 'with-openai.sh'), join(base, 'harbor.sh')],
     google: [join(base, 'with-google.sh'), join(base, 'harbor.sh')],
+    // A Claude subscription: the script exports CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) and
+    // makes sure no API key is set beside it, since Claude Code would then use the key.
+    subscription: [join(base, 'with-subscription.sh'), join(base, 'harbor.sh')],
   }
   const stage = {
     name: f.name,
@@ -229,7 +235,7 @@ function main() {
     seed: Number(f.seed ?? SEED),
     concurrency: Number(f.concurrency ?? 4),
     cap: Number(f.cap),
-    providerCaps: { api: 1500, bedrock: 1500, openai: Number(f['openai-cap'] ?? 500), google: Number(f['google-cap'] ?? 300) },
+    providerCaps: { api: 1500, bedrock: 1500, openai: Number(f['openai-cap'] ?? 500), google: Number(f['google-cap'] ?? 300), subscription: Number(f['subscription-cap'] ?? 3000) },
     ...(f['task-sets-together'] === true ? { taskSetsTogether: true } : {}),
     ...(f['disk-cleanup'] ? { diskCleanup: { above: Number(f['disk-cleanup']) } } : {}),
   }
