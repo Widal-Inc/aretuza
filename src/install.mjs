@@ -10,7 +10,7 @@
 // with it: a file is replaced as a whole and never written in place, a value that is not in the
 // shape Claude Code writes is not changed, and a number is written back as it was read.
 import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { KESTREL_NAME, NAME, OLD_NAME, claudeDir, home } from './paths.mjs'
 import { otherProgramAt, ownRest } from './links.mjs'
 
@@ -138,12 +138,14 @@ export function backup(file, name, ending) {
  * Puts new text in the place of a file, as a whole: the text is written to a new file next to
  * it, and that file then takes its place. A crash in the middle of the write leaves the file as
  * it was, and no reader ever sees half of it. A file that is a link stays a link: the new text
- * goes to the file it points to. The file keeps its mode.
+ * goes to the file it points to. The file keeps its mode. A folder that is missing is made: on a
+ * computer where Claude Code has never run, "widal connect" still sets up the Antigravity CLI.
  */
 export function replaceFile(file, text) {
   const target = existsSync(file) ? realpathSync(file) : file
   const mode = existsSync(target) ? statSync(target).mode & 0o777 : undefined
   const tmp = `${target}.${process.pid}.tmp`
+  mkdirSync(dirname(target), { recursive: true })
   try {
     writeFileSync(tmp, text)
     if (mode !== undefined) chmodSync(tmp, mode)

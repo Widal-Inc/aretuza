@@ -1841,3 +1841,164 @@ no number and runs again, as the usage limit does on the API key. The records of
 again with `node bench/harbor.mjs mark-usage-limit` (after a copy of each folder is kept), so the 17
 sessions are marked as the usage limit and their tasks run again. The stages go on only after the plan's
 limit has reset and only as Nils decides, because his own work runs on the same plan.
+
+## Change 15, 30 Nov 2026: Widal.Code against the model alone, for every Gemini 4 model and thinking level
+
+This change was written before any session of its stages ran, and before anyone read a result of a Gemini
+stage. It changes no measure, setup, task or cap of another stage, and no number of a stage that has ended.
+
+**Why.** The Gemini stages of changes 9 to 12 ran the model alone. They were stopped on 30 Nov 2026 at
+07:18 PST, because they had no Widal.Code setup, and their records are not reused: no trial of theirs is
+part of the stages below. On 30 Nov 2026 Nils asked for Gemini to be measured the same way as Claude: the
+model's own baseline, and Widal.Code against it, in one stage on the same tasks, for every Gemini 4 model
+and every thinking level that the Antigravity CLI offers. Widal has $25,000 of Gemini credits.
+
+**The stages.** One stage per model and level. The levels are the ones change 10 read from `agy models`
+(release 1.5.20, 30 Nov 2026): low, medium and high for each of the three models, and xhigh for Neon and
+Hydrogen. Carbon has no level xhigh in the CLI (change 12). Argon leaves the CLI and the Gemini 3.x models
+are of the generation before, so they get no stage (change 10).
+
+| Stage | Model in the CLI | Estimate | Cap |
+| --- | --- | --- | --- |
+| gemini-widal-hydrogen-low | `gemini-4-hydrogen-low` | $42 | $100 |
+| gemini-widal-hydrogen-medium | `gemini-4-hydrogen-medium` | $84 | $200 |
+| gemini-widal-hydrogen-high | `gemini-4-hydrogen-high` | $290 | $600 |
+| gemini-widal-hydrogen-xhigh | `gemini-4-hydrogen-xhigh` | $720 | $1,450 |
+| gemini-widal-neon-low | `gemini-4-neon-low` | $110 | $250 |
+| gemini-widal-neon-medium | `gemini-4-neon-medium` | $240 | $500 |
+| gemini-widal-neon-high | `gemini-4-neon-high` | $516 | $1,050 |
+| gemini-widal-neon-xhigh | `gemini-4-neon-xhigh` | $884 | $1,800 |
+| gemini-widal-carbon-low | `gemini-4-carbon-low` | $858 | $1,750 |
+| gemini-widal-carbon-medium | `gemini-4-carbon-medium` | $888 | $1,800 |
+| gemini-widal-carbon-high | `gemini-4-carbon-high` | $866 | $1,750 |
+| All eleven | | $5,498 | $11,250 |
+
+Each stage has two setups, "gw-<model>-<level>-baseline" (the reference) and "gw-<model>-<level>-widal",
+each once on each of the Opus stage's 100 tasks: 100 sessions per setup, 200 per stage, paired by task. The
+tasks are the same as in the Opus 5.5 stage and in the stages of 30 Nov 2026 (the checksum of their list
+is ea8ab6638d4f9538, as the runner's scripts compute it), in the same order, with the same seed 20261122,
+so the blocks of 25 tasks are the same too. Both setups of a block run at the same time, with 4 sessions
+at a time each. Everything else is as in changes 9 and 10 and their corrections: the Antigravity CLI
+1.5.20 signed in with a Gemini API key, the agent `bench/harbor/antigravity_setup_agent.py`, GitHub blocked
+in the session, web access off in the settings and by the hook, the tokens of the output and of each
+subagent's step record, the prices of changes 9 and 10 (a trial of Carbon at the price from 1 Dec 2026),
+a refusal of the API as the usage limit, and the stop rules with the forecast of change 10. The stage names
+start with "gemini-widal-" and the setup ids with "gw-", so they never clash with the stopped stages, and
+the records go to a folder of their own (`/opt/bench/gemini-widal/v1`), so the cap for Google counts these
+stages alone.
+
+**The two setups.** The baseline is the model alone, as in the stopped stages: the CLI as Harbor starts
+it, GitHub blocked and web access off. The Widal.Code setup is the same, and Widal.Code is set up in the
+container as a person sets it up, with `widal connect` (the field "widalCode" of the setup, described at
+the top of the agent's file):
+
+1. The setup uploads the runner's checkout of this repository, which is at the stage's commit, into the
+   container.
+2. Widal.Code needs Node 22 or newer. When the image has one on its PATH, Widal.Code runs on it. Else Node
+   24.22.3, a long-term support release, is installed from nodejs.org into a folder of its own, checked by
+   its SHA-256, and the first line of Widal.Code's command names it. The PATH stays as it was, so the
+   session and the verifier find the image's own Node, or none, as in the baseline.
+3. `widal connect` runs as the user of the session, after the agent has written its hooks file, so the
+   hooks of the web-off stay next to Widal.Code's. The agent then reads what `widal connect` wrote and
+   fails the setup, before the session and before any spend, when the hooks file lacks one of the entries
+   `widal-push-gate`, `widal-output-cap` and `widal-read-cap`, or the settings lack Widal.Code's status
+   line. Harbor writes the CLI's settings again just before the session, so the agent adds that status
+   line to them.
+4. Each trial keeps notes next to the session's output. `widal-setup.txt` says which Node runs Widal.Code
+   and what `widal connect` printed. `widal-check.txt` gets one line at the start of each session and of
+   each subagent, such as `WIDAL_AT_START hooks=widal-output-cap,widal-push-gate,widal-read-cap
+   statusline=yes`: the
+   entries of Widal.Code that the hooks file held then, and whether the settings named its status line.
+   `widal-records/` holds what Widal.Code recorded of the session.
+
+The Widal.Code setup needs the commits that added the cap on shell output and the cap on file reads (the
+merge commits `614802c` of pull request 64 and `3266e24` of pull request 66, Linear HER-555), and the merge
+commit of this change, which lets `widal connect` set up the CLI on a computer where Claude Code never ran
+(no folder `~/.claude`, as in a task's container), or later. Before the first block the stage runner runs
+`widal connect` of the Widal.Code that the setup uploads, in a home folder of its own, and refuses to
+start when it does not write the three entries and the status line.
+
+**What Widal.Code does in the CLI.**
+
+- The cap on shell output. A hook before each call of `run_command` rewrites the command so that
+  Widal.Code's runner runs it. The model then gets at most 10,000 characters of the output as it comes,
+  and for a longer output a line with the place of a file that holds all of it, and its last 2,000
+  characters.
+- The cap on file reads. A hook before each call of `read_file` shortens a read of more than 200 lines to
+  its first 200. The CLI tells the model that the range was changed, so it can ask for the next lines.
+- The status line. It records the tokens of each conversation in Widal.Code's own files and changes
+  nothing the model sees. Whether the CLI runs its status line in a session without a terminal, as Harbor
+  starts it, is not known. The copy in `widal-records/` shows it, and a report says so.
+- The check before a push. While a high risk that Widal.Code's security checks found is open in the
+  repository, a hook answers a `git push` with `force_ask`, so the CLI asks the person. GitHub is blocked
+  in these sessions, so a push cannot reach it. What the CLI does with `force_ask` when no person is in
+  the session is not known. A report counts the push commands of the sessions and how each ended.
+
+**What Widal.Code cannot do in the CLI.** No setting takes a tool out of the model's list (correction of
+29 Nov 2026), so the Claude Code default of leaving out unused tools has no counterpart here. The thinking
+level is part of the model's name and is fixed by the stage, so a change of the level is not part of the
+Widal.Code setup. The comparison across levels below serves that advice instead.
+
+**Primary measure.** As in change 14, within each stage: the total cost of Widal.Code against the
+baseline, as the ratio of the totals over the tasks both ran, with its 95% interval from drawing the tasks
+again (10,000 draws, seed 1). A saving counts as proven when the whole interval lies below no change. The
+check of quality is the difference in the share of tasks solved (Widal.Code minus the baseline, paired by
+task), in points: Widal.Code keeps quality when the lower end of its 95% interval is above minus 3 points
+(question 2). Each stage is reported on its own, all eleven of them, and none gets more weight because its
+result is better. With one run, a task's result is one session, and each report says so in its first
+lines. Also reported: the cost per solved task, the time per task, output tokens, how many commands the cap
+on shell output rewrote and how many outputs it cut, how many reads the cap on file reads shortened, and
+the Node that ran Widal.Code in each trial.
+
+**Across models and levels.** The comparison of the eleven baselines with each other, and of the eleven
+Widal.Code setups with each other, is descriptive: the share solved, the cost per task and per solved task,
+side by side with their intervals, and no test between them. It serves Widal.Code's choice or advice of
+model and effort level (Linear HER-442). A difference between two of them is one of the model at that
+level in the CLI, on these tasks.
+
+**Watch while a stage runs.** The watch of changes 9 and 10 stays: a session that started with no line
+`HOOKS_LOADED`, or a call of a web tool that ran, stops the stage. In addition, a session of the
+Widal.Code setup that started without a line `WIDAL_AT_START` that names `widal-output-cap`,
+`widal-push-gate` and `widal-read-cap` with `statusline=yes` counts in no number, is listed, and stops the
+stage until the cause is found. A Widal.Code setup that failed before its session is an error of the harness, which counts in no
+number and runs again, and more than a tenth of a block's trials failing that way stops the stage. A task
+whose image cannot run Widal.Code's Node (no build for its processor, or musl in place of glibc) fails that
+way each time. It is left out of its stage in both setups and listed.
+
+**Cost and caps.** The estimate of a stage is its 200 sessions at the cost per ended session measured in
+the stopped stages, at Google's list prices: Neon $0.55 at low, $1.20 at medium, $2.58 at high and $4.42 at
+xhigh; Hydrogen $0.21, $0.42, $1.45 and $3.60; Carbon $4.29, $4.44 and $4.33 at low, medium and high. The
+Widal.Code setup is estimated at the same cost as the baseline. These costs come from the sessions that
+ended first, which tend to be shorter, so the real costs may be higher. Each cap is twice its estimate,
+rounded up to the next $50. The cap for Google over the eleven stages is their sum, $11,250, less than half
+of the $25,000 of credits. A stage stops at 90% of its
+cap, and before a block that would take it over its cap at its mean cost per trial so far.
+
+**How they run.** `bench/harbor/v1-gemini-widal/make.sh` writes the eleven stage files from the committed
+task list and file of setups, with `bench/harbor-make-stage.mjs`. Each stage runs with `node
+bench/harbor-stage.mjs --config bench/harbor/v1-gemini-widal/stages/<stage>.json` from the runner's
+checkout at `/opt/bench/widal-code-gemini-widal`, which must be clean and at the merge commit of this
+change or later. The cheaper models go first: Hydrogen, then Neon, then Carbon. Which stages run at the
+same time is left to the person who runs them, at most four at once on one runner. Each report says which
+stages ran beside it, because the time per task is measured under that load.
+
+**Checked so far.** With tests on the stand-in for Harbor's Antigravity agent and a made-up container:
+the order of the steps, the hooks file with the check, the settings of the session with the status line,
+and a setup that fails before its session when an entry or the status line is missing. In a real shell:
+the choice and the install of Node with its checksum (a made-up build), a wrong checksum that stops the
+install and changes nothing, and `widal connect` of this repository's code in an empty home folder, which
+keeps the web-off and writes the three entries and the status line, and the line of `widal-check.txt`
+before and after it. The tests did not run on Harbor's own agent, in a real container, or with a real key.
+
+**Checked before the first trial of a stage.** The agent's tests run on the runner with its own Harbor
+(`HARBOR_PYTHON=<its python> node --test test/bench-harbor-antigravity-setup-agent.test.mjs`). Then both
+setups run on four tasks, one of each task set, in real containers and outside any stage, with a made-up
+key, so that no model answers and nothing is spent. They must show that Node and Widal.Code install in
+the task images, that `widal connect` writes the three entries, that the line `WIDAL_AT_START` names
+them with `statusline=yes` for the Widal.Code setup, and that the settings of its session hold the status
+line, while the baseline shows none of this. That the caps change a call can only be seen when a model
+calls a tool, so the first trials of the first stage are read for it, together with the spend and the
+errors. If no command or read of the Widal.Code setup was changed in its first block, the stage is
+stopped.
+If one of these checks does not hold, the stages do not start or go on, and a correction here says what
+changes.

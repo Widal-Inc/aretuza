@@ -33,6 +33,10 @@ Fields of a setup, all optional except "id":
 - "budget": the most the session may spend, in dollars.
 - "fastMode": true runs the session in fast mode (Claude Code's --fast-mode on), which the Claude API
   offers on Claude Opus 5.5 and Claude Fable 5.2 at twice the standard price.
+- "widalCode": {"folder": <a folder of "uploads">, "hooks": [<names>]}, Widal.Code set up with
+  `widal connect` in a session of the Antigravity CLI. Only antigravity_setup_agent.py reads it, and this
+  agent and the Codex agent refuse a setup that has it. A Claude Code setup loads Widal.Code as a plugin
+  ("pluginDirs").
 
 "${setups}" in a text stands for the folder of the file of setups.
 
@@ -68,6 +72,7 @@ FIELDS = {
     "agentInstall",
     "budget",
     "fastMode",
+    "widalCode",
 }
 EFFORTS = {"low", "medium", "high", "xhigh", "max"}
 DEFAULT_TOOLS = ["Bash", "Read", "Edit", "Write", "Glob", "Grep", "Task", "TodoWrite"]
@@ -103,7 +108,23 @@ def load_setup(setups: str | Path, setup: str) -> dict[str, Any]:
     for item in spec.get("uploads", []):
         if not (isinstance(item, dict) and Path(str(item.get("from", ""))).is_dir() and str(item.get("to", "")).startswith("/")):
             raise ValueError(f"The setup {setup!r} needs uploads of a local folder that is there to a folder in the container.")
+    if "widalCode" in spec and not _widal_code_ok(spec["widalCode"], spec.get("uploads", [])):
+        raise ValueError(
+            f"The setup {setup!r} needs \"widalCode\" as {{\"folder\": <the folder in the container that one of its uploads goes to>, "
+            "\"hooks\": [<names of entries of the hooks file, of letters, digits, - and _>]}."
+        )
     return spec
+
+
+def _widal_code_ok(value: Any, uploads: list[Any]) -> bool:
+    """Whether "widalCode" names a folder that the setup uploads to, as a plain path, and a list of plain names."""
+    if not isinstance(value, dict) or set(value) != {"folder", "hooks"}:
+        return False
+    folder, hooks = value["folder"], value["hooks"]
+    targets = {item.get("to") for item in uploads if isinstance(item, dict)}
+    if not (isinstance(folder, str) and re.fullmatch(r"/[A-Za-z0-9_./-]+", folder) and folder in targets):
+        return False
+    return isinstance(hooks, list) and all(isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9_-]+", name) for name in hooks)
 
 
 def _fill(value: Any, folder: str) -> Any:
@@ -242,6 +263,8 @@ class SetupAgent(KeysInFile, ClaudeCode):
         if not setups or not setup:
             raise ValueError("SetupAgent needs --ak setups=<file of setups> and --ak setup=<id>.")
         self._spec = load_setup(setups, setup)
+        if "widalCode" in self._spec:
+            raise ValueError(f"The setup {setup!r} has \"widalCode\", which only the Antigravity agent reads. A Claude Code setup loads Widal.Code as a plugin (\"pluginDirs\").")
         for key, value in options_of(self._spec).items():
             kwargs.setdefault(key, value)
         super().__init__(logs_dir, *args, **kwargs)

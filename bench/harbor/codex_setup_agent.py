@@ -44,9 +44,9 @@ CLAUDE_ONLY = ("settings", "allowedTools", "appendSystemPrompt", "pluginDirs", "
 
 
 def codex_setup(setups: str | Path, setup: str) -> dict[str, Any]:
-    """The setup for a Codex session, checked: no field that only Claude Code reads."""
+    """The setup for a Codex session, checked: no field that only Claude Code or the Antigravity agent reads."""
     spec = load_setup(setups, setup)
-    extra = [key for key in CLAUDE_ONLY if key in spec]
+    extra = [key for key in (*CLAUDE_ONLY, "widalCode") if key in spec]
     if extra:
         raise ValueError(f"The setup {setup!r} is run by Codex, which does not read {', '.join(extra)}.")
     return spec

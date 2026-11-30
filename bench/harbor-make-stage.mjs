@@ -55,6 +55,17 @@
 //                   tokens: its "spend" is what Claude Code reports at list prices, and its plan's
 //                   limits stop sessions first, which the stage runner counts as the usage limit
 //   --base          the folder of records, jobs and setups on the runner (default /opt/bench)
+//   --setups-at     the path of the file of setups that the stage file names, when the runner reads it at
+//                   another path than --setups-file, for example in the runner's checkout of this
+//                   repository. The copies of setups are still written to --setups-file.
+//   --tasks-sum     the checksum that the stage's tasks must have (tasksSum: the first 16 signs of the
+//                   SHA-256 of the sorted lines "<dataset> <task>"), so that a stage that is meant to run
+//                   the same tasks as another is refused, and nothing is written, when its tasks differ
+//
+// A setup with "widalCode" (Widal.Code set up with `widal connect` in a session of the Antigravity CLI,
+// see bench/harbor/antigravity_setup_agent.py) is copied for the Antigravity CLI only. The stage runner
+// checks, before the first block, that the Widal.Code it uploads writes the entries that the setup names.
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -90,6 +101,16 @@ export function pickTasks({ lists, passed = null, excluded = [], perSet = null, 
   return tasks
 }
 
+/**
+ * The checksum of a list of tasks, whatever their order: the first 16 signs of the SHA-256 of the lines
+ * "<dataset> <task>", sorted, each with its line end. The runner's scripts compute the same with
+ * `jq -r '.tasks[] | .dataset + " " + .task' <stage file> | sort | sha256sum | cut -c1-16`.
+ */
+export function tasksSum(tasks) {
+  const lines = tasks.map((t) => `${t.dataset} ${t.task}`).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+  return createHash('sha256').update(lines.map((l) => `${l}\n`).join('')).digest('hex').slice(0, 16)
+}
+
 /** A setup id of the stage: "widal-on-2" is run 2 of the arm "widal-on"; "x=baseline" copies a spec. */
 export function setupOf(entry, { model, provider, agent }) {
   const [id, spec] = entry.split('=')
@@ -116,6 +137,7 @@ export function addCopies(file, setups, { budget = null, settings = null, effort
     if (!runsSetup(s.agent) || byId.has(s.id)) continue
     const from = byId.get(s.spec ?? s.arm)
     if (!from) throw new Error(`The file of setups has no setup "${s.spec ?? s.arm}" to copy for "${s.id}".`)
+    if (from.widalCode && s.agent !== 'antigravity') throw new Error(`The setup "${s.spec ?? s.arm}" sets up Widal.Code with "widalCode", which only the Antigravity CLI runs, so it cannot be copied for "${s.id}"${s.agent ? `, run by ${s.agent}` : ', run by Claude Code'}.`)
     const copy = { ...structuredClone(from), id: s.id, name: `${bareName(from.name)}${s.rep > 1 ? ` (run ${s.rep})` : ''}${RUN_BY[s.agent] ?? ''}` }
     if (effort !== null) copy.effort = effort
     if (s.agent === 'codex') {
@@ -198,6 +220,9 @@ function main() {
     sample: f.sample ? Number(f.sample) : null,
     seed: Number(f.seed ?? SEED),
   })
+  if (typeof f['tasks-sum'] === 'string' && tasksSum(tasks) !== f['tasks-sum']) {
+    throw new Error(`The ${tasks.length} tasks of the stage "${f.name}" have the checksum ${tasksSum(tasks)}, and --tasks-sum asks for ${f['tasks-sum']}: they are not the tasks the stage is meant to run.`)
+  }
   const setups = f.setups.split(',').map((e) => setupOf(e, { model: f.model, provider: f.provider, agent: f.agent }))
   const reference = referenceOf(setups, typeof f.reference === 'string' ? f.reference : null)
   // Checked before anything is written, so a refused stage leaves no stage file and no copy of a setup.
@@ -222,7 +247,7 @@ function main() {
     name: f.name,
     out: join(base, 'v1'),
     jobs: join(base, 'jobs'),
-    setupsFile,
+    setupsFile: typeof f['setups-at'] === 'string' ? f['setups-at'] : setupsFile,
     claudeCode: f['claude-code'] ?? '2.1.330',
     ...(f.codex ? { codex: f.codex } : {}),
     ...(typeof f.antigravity === 'string' ? { antigravity: f.antigravity } : {}),

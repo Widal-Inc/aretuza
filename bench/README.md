@@ -345,6 +345,16 @@ benchmark does not use it. A setup for the Antigravity CLI differs from one for 
   `antigravity-tokens.json` says what was added. The CLI's database of each conversation is copied
   to the same folder, so that a report can compare its rows with the requests of the step record.
 
+A setup for the Antigravity CLI can also run Widal.Code, set up as a person sets it up: it uploads this
+repository into the container and names that folder in its field `widalCode`, with the entries that
+`widal connect` must add to the CLI's hooks file. The agent then finds or installs a Node for Widal.Code
+(Node 24.22.3, checked by its checksum, in a folder of its own, when the image has no Node 22 or newer)
+and runs `widal connect` after it has written its own hooks file. The setup fails before the session when
+an entry or the status line is missing, and the stage runner checks the same before its first block. Each
+trial notes in `widal-check.txt` which entries of Widal.Code the hooks file held when a session started.
+The Gemini stages with Widal.Code (`bench/PREREGISTRATION.md`, change 15) keep their files in
+`bench/harbor/v1-gemini-widal/`, and `make.sh` there writes their stage files.
+
 To run the agent's tests on Harbor's own Antigravity agent as well, name the Python of an environment
 that has Harbor:
 `HARBOR_PYTHON=<its python> node --test test/bench-harbor-antigravity-setup-agent.test.mjs`.

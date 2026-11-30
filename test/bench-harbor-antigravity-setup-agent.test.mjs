@@ -124,6 +124,16 @@ class ClaudeCode:
     pass
 `
 
+/** The agent for Codex, for its refusal of a setup that only this agent runs. */
+const CODEX = `
+class CodexOptions:
+    pass
+
+
+class Codex:
+    pass
+`
+
 /** The run of one case: a made-up container, the agent's install and session, and what was noted, as JSON. */
 const DRIVER = `
 import asyncio
@@ -146,9 +156,10 @@ MODELS = "Fetching models...\\ngemini-4-neon-high\\tGemini 4 Neon (High)\\ngemin
 class Container:
     """Notes each command line as Harbor's Docker environment starts it: variables as -e NAME=value."""
 
-    def __init__(self, default_user, fail):
+    def __init__(self, default_user, fail, outputs=None):
         self.default_user = default_user
         self.fail = fail
+        self.outputs = outputs or {}
         self.lines = []
         self.uploads = []
 
@@ -164,6 +175,9 @@ class Container:
             if text in command:
                 raise RuntimeError(f"this command failed: {text}")
         out = MODELS if "agy models" in command else "1.5.20\\n" if "agy --version" in command else ""
+        for text, given in self.outputs.items():
+            if command.endswith(text):
+                out = given
         return SimpleNamespace(return_code=0, stdout=out, stderr="")
 
     async def upload_file(self, source, target):
@@ -183,9 +197,26 @@ def refusal(case):
     return None
 
 
+def other_refusals(setups, setup):
+    """The errors of the Claude Code agent and of Codex for a setup, or None for each that takes it."""
+    from bench.harbor.codex_setup_agent import codex_setup
+
+    out = []
+    for make in (lambda: SetupAgent(Path(tempfile.mkdtemp()), setups=setups, setup=setup), lambda: codex_setup(setups, setup)):
+        try:
+            make()
+            out.append(None)
+        except ValueError as error:
+            out.append(str(error))
+    return out
+
+
 async def main(case):
     if case.get("refusals"):
         print("RESULT " + json.dumps([refusal({"agent": agent}) for agent in case["refusals"]]))
+        return
+    if case.get("otherRefusals"):
+        print("RESULT " + json.dumps(other_refusals(*case["otherRefusals"])))
         return
     logs = Path(tempfile.mkdtemp())
     if case.get("stream"):
@@ -193,28 +224,36 @@ async def main(case):
     for name, text in (case.get("conversations") or {}).items():
         (logs / "antigravity-conversations").mkdir(exist_ok=True)
         (logs / "antigravity-conversations" / f"{name}.jsonl").write_text(text)
-    container = Container(case.get("user"), case.get("fail", []))
+    container = Container(case.get("user"), case.get("fail", []), case.get("outputs"))
     agent = AntigravitySetupAgent(logs, **case["agent"])
     context = SimpleNamespace(cost_usd=None, n_input_tokens=None, n_output_tokens=None, n_cache_tokens=None, metadata=None)
     error = None
+    install_error = None
     printed = io.StringIO()
     with contextlib.redirect_stdout(printed):
-        await agent.install(container)
         try:
-            await agent.run("task", container, context)
+            await agent.install(container)
         except RuntimeError as exc:
-            error = str(exc)
-        agent.populate_context_post_run(context)
+            if not case.get("installMayFail"):
+                raise
+            install_error = str(exc)
+        if install_error is None:
+            try:
+                await agent.run("task", container, context)
+            except RuntimeError as exc:
+                error = str(exc)
+            agent.populate_context_post_run(context)
     print("RESULT " + json.dumps({
         "lines": container.lines,
         "uploads": container.uploads,
         "error": error,
+        "installError": install_error,
         "printed": printed.getvalue(),
         "keysFile": KEYS_FILE,
         "readKeys": READ_KEYS,
         "tokens": [context.n_input_tokens, context.n_output_tokens, context.n_cache_tokens],
         "cost": context.cost_usd,
-        "note": json.loads((logs / "antigravity-tokens.json").read_text()),
+        "note": json.loads((logs / "antigravity-tokens.json").read_text()) if install_error is None else None,
         "shared": [
             issubclass(AntigravitySetupAgent, KeysInFile) and issubclass(SetupAgent, KeysInFile),
             AntigravitySetupAgent.exec_as_agent is SetupAgent.exec_as_agent,
@@ -231,6 +270,7 @@ const standIn = join(dir, 'stand-in')
 mkdirSync(join(standIn, 'harbor', 'agents', 'installed'), { recursive: true })
 writeFileSync(join(standIn, 'harbor', 'agents', 'installed', 'antigravity_cli.py'), HARBOR)
 writeFileSync(join(standIn, 'harbor', 'agents', 'installed', 'claude_code.py'), CLAUDE_CODE)
+writeFileSync(join(standIn, 'harbor', 'agents', 'installed', 'codex.py'), CODEX)
 writeFileSync(join(standIn, 'pydantic.py'), 'def Field(default=None, **kwargs):\n    return default\n')
 writeFileSync(join(dir, 'driver.py'), DRIVER)
 
@@ -245,10 +285,14 @@ writeFileSync(
       { id: 'with-effort', name: 'E', effort: 'high' },
       { id: 'with-settings', name: 'S', settings: { effortLevel: 'high' }, budget: 4 },
       { id: 'with-env', name: 'V', env: { A: '1' } },
+      { id: 'neon-widal', name: 'Gemini 4 Neon with Widal.Code', rootInstall: [BLOCK], agentInstall: [CHECK], uploads: [{ from: dir, to: '/opt/widal-code' }], widalCode: { folder: '/opt/widal-code', hooks: ['widal-push-gate', 'widal-output-cap', 'widal-read-cap'] } },
+      { id: 'widal-not-uploaded', name: 'W', uploads: [{ from: dir, to: '/opt/other' }], widalCode: { folder: '/opt/widal-code', hooks: ['widal-push-gate'] } },
+      { id: 'widal-odd-hook', name: 'W', uploads: [{ from: dir, to: '/opt/widal-code' }], widalCode: { folder: '/opt/widal-code', hooks: ['widal push gate'] } },
     ],
   }),
 )
 const NEON = { setups, setup: 'neon', version: '1.5.20', model_name: 'gemini/gemini-4-neon-medium' }
+const NEON_WIDAL = { ...NEON, setup: 'neon-widal' }
 
 // The CLI's output of a session with two requests, in the shape of its documentation: the second
 // request read 30,214 tokens from the cache, which the CLI counts apart from the input.
@@ -319,7 +363,7 @@ const hook = (command, input) => spawnSync('sh', ['-c', command], { input: JSON.
  * folder of the test, and the file it wrote is read.
  */
 function hooksOf(lines) {
-  const writes = lines.filter((l) => commandOf(l).includes(HOOKS_FILE))
+  const writes = lines.filter((l) => commandOf(l).includes(HOOKS_FILE) && !commandOf(l).startsWith('cat '))
   assert.equal(writes.length, 1, 'one command writes the hooks file')
   assert.ok(!writes[0].includes('root'), 'the user that runs the session writes it, into its own home folder')
   const home = mkdtempSync(join(dir, 'home-'))
@@ -591,4 +635,205 @@ test('a failed session still copies the step records, puts /etc/hosts back and r
   })
   assert.notEqual(install.status, 0)
   assert.match(install.stderr, /this command failed: releases\/download/)
+})
+
+// A setup with Widal.Code ("widalCode"): `widal connect` in the container, after the hooks file of the
+// web-off, and a note at the start of each session of the entries of Widal.Code that the hooks file holds.
+
+const OWN = '/home/agent/.widal/bin/widal'
+const CONNECTED_HOOKS = {
+  'web-off': { SessionStart: [] },
+  'bench-widal-check': { SessionStart: [] },
+  'widal-push-gate': { PreToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: `${OWN} hook antigravity-push-gate`, timeout: 5 }] }] },
+  'widal-output-cap': { PreToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: `${OWN} hook antigravity-output-cap`, timeout: 5 }] }] },
+  'widal-read-cap': { PreToolUse: [{ matcher: 'read_file', hooks: [{ type: 'command', command: `${OWN} hook antigravity-read-cap`, timeout: 5 }] }] },
+}
+const STATUS_LINE = { type: 'command', command: `${OWN} antigravity-statusline`, stack_with_default: true }
+/** What the made-up container answers when the agent reads the two files that `widal connect` wrote. */
+const connected = (hooks = CONNECTED_HOOKS, settings = { statusLine: STATUS_LINE }) => ({
+  'cat ~/.gemini/config/hooks.json': JSON.stringify(hooks, null, 2),
+  'cat ~/.gemini/antigravity-cli/settings.json': JSON.stringify(settings, null, 2),
+})
+
+test('a setup with Widal.Code: the check in the hooks file, Node, widal connect after the hooks file, and its status line in the settings of the session', { skip: !python }, () => {
+  const r = run({ agent: NEON_WIDAL, user: 'agent', outputs: connected() })
+  assert.equal(r.error, null)
+  assert.deepEqual(holding(r.lines, KEY), [], 'no command line holds the key')
+  const commands = r.lines.map(commandOf)
+  const at = (text) => commands.findIndex((c) => c.includes(text))
+
+  // The hooks file: the web-off as in every setup, and the note of Widal.Code's entries.
+  const hooks = hooksOf(r.lines)
+  assert.deepEqual(Object.keys(hooks), ['web-off', 'bench-widal-check'])
+  assert.deepEqual(Object.keys(hooks['bench-widal-check']), ['SessionStart'])
+
+  // The order: the hooks file, the upload of Widal.Code, the setup's block of GitHub and its check, then
+  // Node as root, `widal connect` as the user of the session, the read of what it wrote, and the session.
+  const install = at('nodejs.org/dist/v24.22.3/')
+  const connect = at('/opt/widal-code/cli/widal.mjs connect')
+  const upload = r.lines.findIndex((l) => l.join(' ').startsWith('docker compose cp') && l.at(-1) === 'main:/opt/widal-code')
+  const order = [at(HOOKS_FILE), upload, commands.indexOf(BLOCK), commands.indexOf(CHECK), install, connect, commands.indexOf('cat ~/.gemini/config/hooks.json'), commands.indexOf('cat ~/.gemini/antigravity-cli/settings.json'), at('agy models'), at('agy --dangerously-skip-permissions')]
+  assert.ok(order.every((n) => n >= 0), JSON.stringify(order))
+  assert.deepEqual(order, [...order].sort((a, b) => a - b), 'each step after the one before')
+  assert.ok(r.lines[install].includes('root'), 'Node is installed as root')
+  assert.ok(!r.lines[connect].includes('root'), 'widal connect runs as the user of the session, into its own home folder')
+
+  // Harbor writes the settings again before the session: each time with the status line that
+  // `widal connect` wrote, and with the web actions denied.
+  const settings = settingsOf(r.lines)
+  assert.ok(settings.length >= 2)
+  for (const s of settings) {
+    assert.deepEqual(s.statusLine, STATUS_LINE)
+    assert.deepEqual(s.permissions, { deny: ['read_url(*)', 'execute_url(*)'] })
+  }
+
+  // After the session: the records of the conversations, then what Widal.Code recorded, then /etc/hosts
+  // and the file of keys.
+  assert.deepEqual(commands.slice(-2), [RESTORE_HOSTS, REMOVE_KEYS])
+  assert.ok(commands.at(-3).includes('~/.widal/antigravity') && commands.at(-3).includes('/logs/agent/widal-records'), commands.at(-3))
+  assert.ok(isCopy(commands.at(-4)))
+})
+
+test('the baseline has no step of Widal.Code', { skip: !python }, () => {
+  const r = run({ user: 'agent' })
+  const commands = r.lines.map(commandOf)
+  assert.deepEqual(commands.filter((c) => /widal/.test(c)), [])
+  for (const s of settingsOf(r.lines)) assert.ok(!('statusLine' in s))
+})
+
+test('a setup with Widal.Code fails before the session when widal connect left out an entry or the status line', { skip: !python }, () => {
+  const { 'widal-output-cap': _, ...noCap } = CONNECTED_HOOKS
+  const { 'web-off': __, ...noWebOff } = CONNECTED_HOOKS
+  const cases = [
+    [connected(noCap), /the CLI's hooks file has no entry widal-output-cap \(it has web-off, bench-widal-check, widal-push-gate, widal-read-cap\)/],
+    [connected(noWebOff), /has no entry web-off /],
+    [connected(CONNECTED_HOOKS, {}), /the CLI's settings name no status line of Widal\.Code/],
+    [connected(CONNECTED_HOOKS, { statusLine: { type: 'command', command: '/usr/local/bin/their-own-line' } }), /name no status line of Widal\.Code/],
+    [{ 'cat ~/.gemini/config/hooks.json': 'not JSON', 'cat ~/.gemini/antigravity-cli/settings.json': '{}' }, /the CLI's hooks file is not a JSON object/],
+  ]
+  for (const [outputs, why] of cases) {
+    const r = run({ agent: NEON_WIDAL, user: 'agent', outputs, installMayFail: true })
+    assert.match(r.installError ?? '', why)
+    assert.equal(holding(r.lines, 'agy --dangerously-skip-permissions').length, 0, 'no session started')
+  }
+})
+
+test('"widalCode" is checked: a folder the setup uploads to, plain names, and only the Antigravity agent takes it', { skip: !python }, () => {
+  const [notUploaded, oddHook, fine] = run({ refusals: [{ ...NEON, setup: 'widal-not-uploaded' }, { ...NEON, setup: 'widal-odd-hook' }, NEON_WIDAL] })
+  assert.match(notUploaded, /The setup 'widal-not-uploaded' needs "widalCode" as \{"folder": <the folder in the container that one of its uploads goes to>/)
+  assert.match(oddHook, /The setup 'widal-odd-hook' needs "widalCode"/)
+  assert.equal(fine, null)
+  const [claude, codex] = run({ otherRefusals: [setups, 'neon-widal'] })
+  assert.match(claude, /The setup 'neon-widal' has "widalCode", which only the Antigravity agent reads/)
+  assert.equal(codex, "The setup 'neon-widal' is run by Codex, which does not read widalCode.")
+})
+
+/** The commands of a setup with Widal.Code, made by the agent's module with a folder and a Node of the test's own. */
+const WIDAL_DRIVER = `
+import json
+import sys
+
+import bench.harbor.antigravity_setup_agent as agent
+
+case = json.loads(sys.argv[1])
+if case.get("node"):
+    agent.WIDAL_NODE = case["node"]
+if case.get("sums"):
+    agent.WIDAL_NODE_SUMS = case["sums"]
+print("RESULT " + json.dumps({"install": agent.install_node(case["folder"]), "connect": agent.connect_widal(case["folder"]), "writeHooks": agent.write_hooks(True), "atStart": agent.WIDAL_AT_START}))
+`
+writeFileSync(join(dir, 'widal-driver.py'), WIDAL_DRIVER)
+function widalCommands(more) {
+  const r = spawnSync('python3', [join(dir, 'widal-driver.py'), JSON.stringify(more)], { encoding: 'utf8', env: { PATH: process.env.PATH, PYTHONPATH: `${standIn}:${ROOT}`, PYTHONDONTWRITEBYTECODE: '1' } })
+  assert.equal(r.status, 0, r.stderr)
+  return JSON.parse(r.stdout.split('\n').find((l) => l.startsWith('RESULT ')).slice('RESULT '.length))
+}
+
+/** A folder of programs that stand in for the image's: each name gets a shell script. */
+function programs(scripts) {
+  const bin = mkdtempSync(join(dir, 'bin-'))
+  for (const [name, text] of Object.entries(scripts)) writeFileSync(join(bin, name), `#!/bin/sh\n${text}\n`, { mode: 0o755 })
+  return bin
+}
+const SYSTEM_PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
+
+test("Widal.Code's Node: the image's own when it is 22 or newer, else the pinned one, checked by its checksum, with the PATH as it was", { skip: !python }, () => {
+  const folder = mkdtempSync(join(dir, 'widal-code-'))
+  mkdirSync(join(folder, 'cli'))
+  const command = '#!/usr/bin/env node\n// Widal.Code\nconsole.log("widal")\n'
+  writeFileSync(join(folder, 'cli', 'widal.mjs'), command, { mode: 0o755 })
+  const logs = mkdtempSync(join(dir, 'logs-'))
+  const here = (text) => text.replaceAll('/logs/agent', logs)
+  // A build of Node made up for the test: a folder node-v24.22.3-linux-x64 with bin/node, packed as nodejs.org packs it.
+  const build = mkdtempSync(join(dir, 'build-'))
+  mkdirSync(join(build, 'node-v24.22.3-linux-x64', 'bin'), { recursive: true })
+  writeFileSync(join(build, 'node-v24.22.3-linux-x64', 'bin', 'node'), '#!/bin/sh\necho v24.22.3\n', { mode: 0o755 })
+  const tarball = join(build, 'node.tar.gz')
+  assert.equal(spawnSync('tar', ['-czf', tarball, '-C', build, 'node-v24.22.3-linux-x64']).status, 0)
+  const sum = spawnSync('sha256sum', [tarball], { encoding: 'utf8' }).stdout.split(' ')[0]
+  assert.match(sum, /^[0-9a-f]{64}$/)
+  // curl gives the made-up build for the address of the pinned release, and notes the address it was asked for.
+  const asked = join(build, 'asked.txt')
+  const curl = `while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift;; https:*) echo "$1" >> ${asked};; esac; shift; done; cp ${tarball} "$out"`
+
+  // The image's Node is too old: the pinned one is installed into its own folder, and Widal.Code's
+  // command names it in its first line. The rest of the file stays, with its mode.
+  const node = join(mkdtempSync(join(dir, 'node-')), 'widal-code-node')
+  const old = programs({ node: 'case "$1" in -p) echo 18;; *) echo v18.20.0;; esac', curl, uname: 'echo x86_64' })
+  const c = widalCommands({ folder, node, sums: { x64: sum, arm64: sum } })
+  const r = spawnSync('sh', ['-c', here(c.install)], { encoding: 'utf8', env: { PATH: `${old}:${SYSTEM_PATH}` } })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(readFileSync(asked, 'utf8'), 'https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.gz\n')
+  assert.equal(readFileSync(join(folder, 'cli', 'widal.mjs'), 'utf8'), command.replace('#!/usr/bin/env node', `#!${node}/bin/node`))
+  assert.equal(spawnSync('sh', ['-c', `test -x ${join(folder, 'cli', 'widal.mjs')}`]).status, 0, 'the command can still be run')
+  assert.equal(spawnSync(join(node, 'bin', 'node'), ['--version'], { encoding: 'utf8' }).stdout, 'v24.22.3\n')
+  assert.match(readFileSync(join(logs, 'widal-setup.txt'), 'utf8'), new RegExp(`^NODE ${node}/bin/node v24.22.3, installed for Widal.Code; the PATH has ${old}/node at major version 18\\n$`))
+
+  // A build whose checksum differs: the install stops, and nothing of it is used.
+  writeFileSync(join(folder, 'cli', 'widal.mjs'), command, { mode: 0o755 })
+  const other = join(mkdtempSync(join(dir, 'node-')), 'widal-code-node')
+  const wrong = widalCommands({ folder, node: other, sums: { x64: '0'.repeat(64), arm64: '0'.repeat(64) } })
+  const refused = spawnSync('sh', ['-c', here(wrong.install)], { encoding: 'utf8', env: { PATH: `${old}:${SYSTEM_PATH}` } })
+  assert.notEqual(refused.status, 0)
+  assert.ok(!existsSync(join(other, 'bin', 'node')))
+  assert.equal(readFileSync(join(folder, 'cli', 'widal.mjs'), 'utf8'), command, 'the command is as it was')
+
+  // The image has Node 22 or newer: Widal.Code runs on it, and nothing is installed or changed.
+  const fresh = join(mkdtempSync(join(dir, 'node-')), 'widal-code-node')
+  const recent = programs({ node: 'case "$1" in -p) echo 24;; *) echo v24.11.1;; esac', curl: 'echo "curl must not run" >&2; exit 9' })
+  const own = widalCommands({ folder, node: fresh, sums: { x64: sum, arm64: sum } })
+  const ran = spawnSync('sh', ['-c', here(own.install)], { encoding: 'utf8', env: { PATH: `${recent}:${SYSTEM_PATH}` } })
+  assert.equal(ran.status, 0, ran.stderr)
+  assert.ok(!existsSync(fresh))
+  assert.equal(readFileSync(join(folder, 'cli', 'widal.mjs'), 'utf8'), command)
+  assert.match(readFileSync(join(logs, 'widal-setup.txt'), 'utf8').split('\n').at(-2), new RegExp(`^NODE ${recent}/node v24.11.1, the image's own$`))
+})
+
+test('widal connect from this checkout keeps the hooks of the web-off and of the check, and the note at the start of a session names its entries', { skip: !python }, () => {
+  const home = mkdtempSync(join(dir, 'home-'))
+  const logs = mkdtempSync(join(dir, 'logs-'))
+  const here = (text) => text.replaceAll('/logs/agent', logs)
+  // No Node of the pinned folder: the Node of the PATH runs this checkout's `widal connect`.
+  const c = widalCommands({ folder: ROOT.replace(/\/$/, ''), node: join(dir, 'no-node-here') })
+  const env = { PATH: `${join(process.execPath, '..')}:${SYSTEM_PATH}`, HOME: home }
+  const sh = (command) => spawnSync('sh', ['-c', here(command)], { encoding: 'utf8', env })
+
+  // Before `widal connect` the note names no entry of Widal.Code and no status line.
+  assert.equal(sh(c.writeHooks).status, 0)
+  assert.deepEqual(JSON.parse(sh(c.atStart).stdout), {})
+  const connected = sh(c.connect)
+  assert.equal(connected.status, 0, connected.stderr)
+  assert.match(readFileSync(join(logs, 'widal-setup.txt'), 'utf8'), /== widal connect\n[^]*Antigravity CLI: added the gate before a push, the cap on shell output and the cap on file reads to its hooks\./)
+
+  const hooks = JSON.parse(readFileSync(join(home, '.gemini', 'config', 'hooks.json'), 'utf8'))
+  assert.deepEqual(Object.keys(hooks), ['web-off', 'bench-widal-check', 'widal-push-gate', 'widal-output-cap', 'widal-read-cap'])
+  assert.equal(hooks['web-off'].PreToolUse[0].matcher, 'search_web|read_url_content|.*browser.*', 'the web-off is kept as it was')
+  const settings = JSON.parse(readFileSync(join(home, '.gemini', 'antigravity-cli', 'settings.json'), 'utf8'))
+  assert.equal(settings.statusLine.command, `${home}/.widal/bin/widal antigravity-statusline`)
+
+  // The start of a session: one line per start, with every entry of Widal.Code and the status line.
+  assert.deepEqual(JSON.parse(sh(c.atStart).stdout), {})
+  const lines = readFileSync(join(logs, 'widal-check.txt'), 'utf8').trim().split('\n')
+  assert.equal(lines[0], 'WIDAL_AT_START hooks=none statusline=no')
+  assert.equal(lines[1], 'WIDAL_AT_START hooks=widal-output-cap,widal-push-gate,widal-read-cap statusline=yes')
 })

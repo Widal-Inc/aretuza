@@ -44,7 +44,12 @@
 //                 they are for settings and never for a key: a stage is refused when a variable here holds
 //                 a key by its name (see checkEnv). A value "${env:NAME}" is read from the runner's
 //                 environment when the command is made, and every such value is masked in the logs.
-//   setupsFile    the file of setups for bench/harbor/setup_agent.py
+//   setupsFile    the file of setups for bench/harbor/setup_agent.py. A setup there with "widalCode" (Widal.Code
+//                 in a session of the Antigravity CLI) names the entries of the CLI's hooks file that
+//                 `widal connect` must write. Before the first block the runner runs `widal connect` of the
+//                 Widal.Code that the setup uploads, in a home folder of its own, and refuses to start when
+//                 an entry or the status line is missing (checkWidalCode), so that no trial runs a
+//                 Widal.Code from before the change that the stage measures.
 //   claudeCode    the version of Claude Code to install
 //   setups        [{"id", "model", "provider", "arm" (default: id), "rep" (default: 1), "agent"}]. "agent" is
 //                 another Harbor agent. "codex" runs the setup "id" of the file of setups with
@@ -83,9 +88,10 @@
 //   cap           the most the stage may spend, in dollars
 //   providerCaps  the most each provider may spend over all stages, for example {"api": 1500, "bedrock": 1500}
 //   stopAt, maxHarnessErrors, safetyGap   the stop rules (defaults 0.9, 0.1, 0.2)
-import { spawn } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statfsSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { spawn, spawnSync } from 'node:child_process'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statfsSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { importJobs, readRecords, taskFile, trialsOf, USAGE_LIMIT_ERROR } from './harbor.mjs'
 import { seeded } from './stats.mjs'
@@ -292,6 +298,64 @@ export function openTrials(stage, block) {
   let n = 0
   for (const setup of stage.setups) for (const t of block) if (!done(stage, setup, t)) n++
   return n
+}
+
+/**
+ * What `widal connect` of the Widal.Code in a folder writes for the Antigravity CLI: the entries of the
+ * CLI's hooks file, and whether it sets the CLI's status line. It runs with the Node of this process, in a
+ * home folder of its own that holds the CLI's folder and nothing else, which is removed after.
+ * @returns {{status: number | null, hooks: string[], statusLine: boolean, said: string}}
+ */
+export function widalConnects(folder, { node = process.execPath } = {}) {
+  const home = mkdtempSync(join(tmpdir(), 'widal-code-connect-'))
+  try {
+    mkdirSync(join(home, '.gemini', 'antigravity-cli'), { recursive: true })
+    const r = spawnSync(node, [join(folder, 'cli', 'widal.mjs'), 'connect'], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '', HOME: home }, timeout: 60_000 })
+    const read = (file) => {
+      try {
+        return JSON.parse(readFileSync(join(home, '.gemini', file), 'utf8'))
+      } catch {
+        return {}
+      }
+    }
+    const hooks = read('config/hooks.json')
+    const line = read('antigravity-cli/settings.json')?.statusLine?.command
+    return { status: r.status, hooks: Object.keys(hooks ?? {}), statusLine: typeof line === 'string' && line.endsWith(' antigravity-statusline'), said: `${r.stderr || r.stdout || r.error?.message || ''}`.trim().split('\n').at(-1) ?? '' }
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+}
+
+/**
+ * Refuses a stage, before its first block, when a setup with Widal.Code ("widalCode") uploads a Widal.Code
+ * whose `widal connect` does not write each entry that the setup names, or no status line of the CLI. The
+ * folder is the one of the setup's uploads that goes to "widalCode.folder", with "${setups}" filled in as
+ * bench/harbor/setup_agent.py fills it. Each folder is checked once.
+ * @param {object} stage The stage, from stageOf.
+ * @param {{connects?: Function}} [options] `connects` stands in for widalConnects in a test.
+ * @returns {string[]} One line per folder that was checked, for the log.
+ */
+export function checkWidalCode(stage, { connects = widalConnects } = {}) {
+  const setups = stage.setups.filter((s) => s.agent === 'antigravity')
+  if (!setups.length) return []
+  const doc = JSON.parse(readFileSync(stage.setupsFile, 'utf8'))
+  const base = dirname(resolve(stage.setupsFile))
+  const seen = new Map()
+  for (const s of setups) {
+    const spec = doc.setups.find((x) => x.id === s.id)
+    if (!spec?.widalCode) continue
+    const upload = (spec.uploads ?? []).find((u) => u.to === spec.widalCode.folder)
+    if (!upload) throw new Error(`The setup "${s.id}" sets up Widal.Code from ${spec.widalCode.folder}, and none of its uploads goes there.`)
+    const folder = resolve(String(upload.from).replaceAll('${setups}', base))
+    if (!seen.has(folder)) seen.set(folder, connects(folder))
+    const found = seen.get(folder)
+    const missing = spec.widalCode.hooks.filter((name) => !found.hooks.includes(name))
+    if (found.status !== 0 || missing.length || !found.statusLine) {
+      const what = found.status !== 0 ? `ended with ${found.status ?? 'no status'} (${found.said})` : [missing.length ? `wrote no entry ${missing.join(', ')}` : '', found.statusLine ? '' : 'set no status line'].filter(Boolean).join(' and ')
+      throw new Error(`The setup "${s.id}" runs the Widal.Code of ${folder}, whose \`widal connect\` ${what} for the Antigravity CLI (its entries: ${found.hooks.join(', ') || 'none'}). Start the stage from a checkout that has them.`)
+    }
+  }
+  return [...seen].map(([folder, found]) => `Widal.Code of ${folder}: \`widal connect\` writes ${found.hooks.join(', ')} and the status line.`)
 }
 
 /** The agents that run a setup of the file of setups: Claude Code (no "agent"), Codex and the Antigravity CLI. */
@@ -646,6 +710,7 @@ async function main() {
     console.log(planOf(stage).join('\n'))
     return
   }
+  for (const line of checkWidalCode(stage)) console.log(line)
   const { blocks, blocksDone, stopped } = await runStage(stage).catch((error) => {
     // Docker that is not up is the state of the machine, so the message is printed without a stack.
     if (!(error instanceof DockerNotReady)) throw error
