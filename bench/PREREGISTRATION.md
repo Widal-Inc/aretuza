@@ -1807,3 +1807,19 @@ ranked in the stage main, and no measure of change 14 depends on it. Its 25 sess
 of "sub-sonnet" and count in no number. "sub-sonnet" goes on from where the stop rule ends it, with the
 four setups baseline, widal, rtk and caveman, and skips the sessions that are done. The reports say that
 Headroom was not measured on the subscription and why.
+
+## Correction, 30 Nov 2026: "sub-opus" started before "sub-sonnet" ended, and both run at the same time
+
+This correction was written while "sub-sonnet" and "sub-opus" ran, before anyone read a result of them.
+
+The stop rule ended "sub-sonnet" after its first block at 10:57 PST, as the correction that took Headroom
+out expected: 29 of the block's 125 sessions were errors of the harness, 25 of them Headroom's. The script
+that keeps a stage going starts a stage again only after a usage limit or a cap, so the chain went on to
+"sub-opus", which started at 10:57 PST. "sub-sonnet" was started again by hand at 11:05 PST and runs next
+to "sub-opus", each with 4 sessions at a time per setup. To start it again, the 25 records of Headroom were
+moved out of the records folder of "sub-sonnet" into a folder of their own beside it, because the stop rule
+counted them as errors of the harness of the stage; they are kept and count in no number, as before.
+
+The order of the stages changes nothing that they measure: each stage sets its setups against its own
+baseline on the same tasks. The time per task of both stages is measured with both running on one machine,
+and each report says so. "sub-haiku" and "sub-fable" follow "sub-opus" as planned.
