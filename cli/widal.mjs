@@ -29,6 +29,7 @@ import { ClaudeParser } from '../src/parse-claude.mjs'
 import { PLUGIN_HOOKS, hookPlace, inSettings, pluginHookRuns, setPluginHook } from '../src/plugin.mjs'
 import { accountsData, accountsText } from '../src/accounts-report.mjs'
 import { agyThere, connectAgy, disconnectAgy, outputCapConfig } from '../src/antigravity.mjs'
+import { connectCodex, disconnectCodex } from '../src/codex.mjs'
 import { CALL_HEAD, CALL_RIGHT, COWORK_NOTE, branch, branches, callLine, callsReport, compactions, findings, models, session, summary, summaryData, tickets } from '../src/report.mjs'
 import { KESTREL_NAME, NAME, OLD_NAME, home } from '../src/paths.mjs'
 import { refreshToday } from '../src/refresh-today.mjs'
@@ -59,7 +60,7 @@ const USAGE = `widal: what your AI coding agents spend, and what the money pays 
   widal compactions [--days 30]  the compactions of your sessions: how many, and the context before and after
   widal advise [--days 30]       changes that would have saved money, from a replay of your logs
   widal advise --json            the same as data, for the pane in Claude Code
-  widal apply [name] [options]   make one of those changes in Claude Code (with a backup)
+  widal apply [name] [options]   make one of those changes in Claude Code or Codex (with a backup)
   widal undo [name]              take a change back
   widal measure [name]           before and after a change
   widal defaults                 the changes Widal.Code makes on its own, after a benchmark proved them
@@ -107,6 +108,7 @@ const USAGE = `widal: what your AI coding agents spend, and what the money pays 
   widal hooks off|on <name>      turn one of them off or on
   widal connect [--force]        put the command on your PATH and set Claude Code's status line
                                  (and Antigravity CLI's status line, push gate and cap on shell output, when agy is on this computer)
+                                 (and Codex's cap on tool output, when Codex is on this computer: widal undo codex-output-cap)
   widal connect --refresh 30     the seconds between two runs of the status line (0: only after an answer)
   widal disconnect               take both out of Claude Code again
   widal migrate                  bring an install made under an old name (kestrel, agent-spend) to the name widal
@@ -558,7 +560,9 @@ function connect() {
   console.log(setSecurityHooks(ownLink(), true)
     ? 'Added the hooks of the security checks to Claude Code: at the start of a session, at the end of a turn, and before a push. See the findings with: widal check'
     : 'The hooks of the security checks were already set. See the findings with: widal check')
-  console.log('Codex needs no setup: its session logs are read as they are.')
+  // Codex: its logs need no setup, and the cap on tool output is set in its config.toml, when Codex
+  // is on this computer. See src/codex.mjs.
+  for (const line of connectCodex(ownLink())) console.log(line)
   // Antigravity CLI, when it is on this computer: the status line command that records its tokens,
   // the gate before a push and the cap on shell output. See src/antigravity.mjs.
   const agy = connectAgy(ownLink())
@@ -577,6 +581,7 @@ function connect() {
  */
 function disconnect() {
   if (disconnectAgy()) console.log('Removed the status line command, the gate before a push and the cap on shell output from Antigravity CLI.')
+  for (const line of disconnectCodex(ownLink())) console.log(line)
   const changed = uninstall()
   // The links are looked at before the copy goes: a link to the copy is this tool's own only while the copy is there.
   const others = removeLinks()

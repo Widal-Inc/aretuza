@@ -2,7 +2,7 @@
 
 # Widal.Code
 
-Widal.Code shows what the AI coding agents on your machine spend, and what the spend pays for. It reads the session logs of Claude Code, Codex and Cowork, and counts Antigravity CLI (`agy`, with Gemini 4 Neon) through agy's status line (see "Antigravity CLI"). Nothing leaves the machine, unless you link it to your team's Widal.Code board (see "The Widal.Code board"). In Claude Code it also shows your plan's limits in the status line, warns you before a cache ends, says when to compact the context, proposes a cheaper model or effort level, and can hold a limit. It checks the agents' settings, what they did and the code they changed for security risks (see "Security and compliance").
+Widal.Code shows what the AI coding agents on your machine spend, and what the spend pays for. It reads the session logs of Claude Code, Codex and Cowork, and counts Antigravity CLI (`agy`, with Gemini 4 Neon) through agy's status line (see "Antigravity CLI"). Nothing leaves the machine, unless you link it to your team's Widal.Code board (see "The Widal.Code board"). In Claude Code it also shows your plan's limits in the status line, warns you before a cache ends, says when to compact the context, proposes a cheaper model or effort level, and can hold a limit. In Codex it caps how much of each tool's output enters the context (see "Codex"). It checks the agents' settings, what they did and the code they changed for security risks (see "Security and compliance").
 
 The project is called Widal.Code. Its command is `widal`, and its folder on your machine is `~/.widal`. It was called Kestrel until 17 Nov 2026: see "Coming from Kestrel".
 
@@ -373,7 +373,7 @@ Run it in this folder. This is the way to use a checkout of the repo instead of 
 - The tool only ever changes or takes out an entry in Claude Code's settings that calls its own files: `~/.widal/bin/widal`, `~/.kestrel/bin/kestrel`, its own link on the PATH, or its own command file. An entry that calls the bare word `widal`, or a program named `widal` in another folder, belongs to the other program and stays as it is.
 - For the same reason, `widal` does not take the four commands that had other names before 17 Nov 2026: `install` is `widal connect`, `uninstall` is `widal disconnect`, `status` is `widal doctor`, and `mcp` is `widal desktop-mcp`. Typed with the old name, `widal install` says the new one.
 
-Codex and Cowork need no setup. Their logs are read as they are.
+Cowork needs no setup: its logs are read as they are. So are Codex's. When Codex is on the computer, `widal connect` also sets the cap on tool output in Codex: see "Codex".
 
 When Antigravity CLI is on the computer (its folder `~/.gemini/antigravity-cli` is there), `widal connect` also sets it up: see "Antigravity CLI".
 
@@ -429,6 +429,35 @@ What to know:
 - A run of `agy -p` (headless) shows no status line, so it is not counted.
 - `widal top` does not show agy's open sessions, and the security checks of actions and data do not read agy's transcripts.
 - The numbers were checked against Google's documentation and its example, not against a session with an account: no session of agy with a Google account or an API key has run for the tests.
+
+## Codex
+
+Widal.Code reads Codex's session logs as they are. They need no setup. It makes one change in Codex that is meant to save money: the cap on tool output.
+
+**The cap on tool output.** When Codex is on the computer (its folder `~/.codex`, or the folder that `CODEX_HOME` names, is there), `widal connect` sets `tool_output_token_limit = 2500` at the top of Codex's `config.toml`. That setting says how many tokens of each tool's output Codex keeps in the context. Codex counts 4 characters as one token here, so 2,500 tokens are about 10,000 characters: the size that `widal apply bash-output-cap` sets in Claude Code. Without the setting, Codex keeps 10,000 tokens (about 40,000 characters) of each output. Of a longer output it keeps the start and the end, cuts out the middle, and says how many tokens it cut. Every later call of a session carries what an output left in the context, so a shorter output costs less on each call after it.
+
+How it differs from the cap in Claude Code:
+
+- It covers the output of every tool, not only of shell commands. Codex reads files with shell commands too (such as `sed -n` or `cat`), so a long file is cut in the same way. The model then runs a command again for the part it needs, and each such run is one more tool call.
+- Codex keeps no file of the whole output. Claude Code saves a long output to a file.
+- A value in a Codex profile file (`<name>.config.toml`), in a trusted project's `.codex/config.toml`, or after `-c` on Codex's command line wins over the one in `config.toml`.
+
+How it is set, and how to take it back:
+
+- Before the change, `config.toml` is copied to `~/.widal/backup/` as `codex-config.<time>.toml`. Only one line changes. Widal.Code adds it after the last setting at the top of the file, before the first table, with a comment that says where it came from. Your comments and the rest of the file stay as they were.
+- A value of your own stays. When `config.toml` already sets `tool_output_token_limit`, `widal connect` keeps it and says so. `widal apply codex-output-cap` sets 2,500 anyway and says what your value was, and `widal undo codex-output-cap` puts your value back.
+- `widal apply codex-output-cap --tokens 4000` sets another size, from 1000 to 32000 tokens.
+- `widal undo codex-output-cap` takes it back. After that, `widal connect` leaves the cap off until you run `widal apply codex-output-cap` again. A value that you changed by hand after the change stays, and `undo` says so.
+- `widal disconnect` takes it back too.
+- `widal measure codex-output-cap` shows what the Codex calls cost before and after the change.
+
+**Not proven yet.** No benchmark stage has measured the cap in Codex, so it is not a default change (see "Default changes"), and its saving is not known. A shorter output can also make the model run more commands, which costs money too. Nobody has watched it in a live Codex session either. It rests on Codex's documentation and source code:
+
+- The setting is `tool_output_token_limit` in Codex's configuration reference ("Token budget for storing individual tool/function outputs in history"). In the source of Codex 0.171.0 and 0.172.0, `with_config_overrides` in `codex-rs/models-manager/src/model_info.rs` makes it the model's limit on tool output.
+- The 10,000 tokens without the setting come from the list of models in Codex 0.171.0 (`codex-rs/models-manager/models.json`). Codex can get a newer list from OpenAI, with other limits.
+- The cut of the middle, and 4 characters per token, are in `codex-rs/utils/string/src/truncate.rs`.
+
+**Why a setting and not a hook.** Codex's hook before a tool call can rewrite a shell command, so a hook could run each command through a program that cuts its output and saves the whole of it to a file, as Widal.Code does in Antigravity CLI. But Codex checks its approval rules and its sandbox against the command after the rewrite. A rule for `git push` would then no longer see `git push`, a command that Codex runs without a question would ask you first, and in Codex's default sandbox the command could not write its file to `~/.widal`. Codex also runs a new hook only after you review it with `/hooks`. So Widal.Code uses the setting, and Codex cuts each output itself.
 
 ## Coming from Kestrel
 
@@ -1018,7 +1047,7 @@ The amounts overlap, so they do not add up. Not all of an amount can be saved.
 | Surface | Sees | Can act |
 |---|---|---|
 | Claude Code | Every call, the cache, the plan's limits | Status line, the pane, nudges, limits, proposals |
-| Codex | Every call | Reports only |
+| Codex | Every call | Reports, and the cap on tool output (see "Codex") |
 | Antigravity CLI | Every call of a session with a status line (not `agy -p`) | Reports, the gate before a push, and the cap on shell output |
 | Cowork on the desktop | Every call of sessions that ran on this computer | Reports. With the plugin also its commands, its skill and its hooks: the text to keep at a compaction, and the warnings at a cold start and before a change of model. |
 | Cowork in Anthropic's cloud | Nothing | Nothing |
@@ -1045,11 +1074,11 @@ How it works:
 
 ## Every change the tool can make to Claude Code's settings
 
-Claude Code's settings are in `~/.claude/settings.json`. The tool changes that file only when you run one of these commands, and for the default changes that a benchmark stage proved (see "Default changes"), which it applies with the same `widal apply` and you take back with the same `widal undo`.
+Claude Code's settings are in `~/.claude/settings.json`. The tool changes that file only when you run one of these commands, and for the default changes that a benchmark stage proved (see "Default changes"), which it applies with the same `widal apply` and you take back with the same `widal undo`. One change is in Codex's `config.toml` instead: `codex-output-cap` (see "Codex").
 
 | Command | What it changes | How to undo it |
 |---|---|---|
-| `widal connect` | Sets `statusLine` to this tool's command, `~/.widal/bin/widal statusline`, with `refreshInterval` 30. With `--refresh` and a number it sets other seconds. Another tool's status line is kept unless you add `--force`. Adds the three hooks of the security checks: `hooks.SessionStart`, `hooks.Stop` and `hooks.PreToolUse` with the matcher `Bash`. | `widal disconnect` |
+| `widal connect` | Sets `statusLine` to this tool's command, `~/.widal/bin/widal statusline`, with `refreshInterval` 30. With `--refresh` and a number it sets other seconds. Another tool's status line is kept unless you add `--force`. Adds the three hooks of the security checks: `hooks.SessionStart`, `hooks.Stop` and `hooks.PreToolUse` with the matcher `Bash`. When Codex is on this computer, it also makes the change `codex-output-cap` in Codex, unless `config.toml` has a value of yours or you took the change back. | `widal disconnect` |
 | `widal migrate` | For an install made under one of the tool's old names, or one whose entries call a link on the PATH. Changes the command of the status line and of this tool's hooks to `~/.widal/bin/widal`. The first command you type runs the same move on its own. See "Coming from Kestrel". | No command. The copy of the file is in `~/.widal/backup/`. |
 | `widal limit --session 50 --day 200 --action ask` | Adds one hook before tool calls (`hooks.PreToolUse`). The limit itself is kept in this tool's own settings. | `widal limit --off` |
 | `widal apply subagent-cache-1h` | Sets `"subagentPromptCacheTtl": "1h"` | `widal undo subagent-cache-1h` |
@@ -1062,6 +1091,7 @@ Claude Code's settings are in `~/.claude/settings.json`. The tool changes that f
 | `widal apply compact-keep` | Adds one hook before a compaction (`hooks.PreCompact`). The text that the hook prints is kept in this tool's own settings. | `widal undo compact-keep` |
 | `widal apply autocompact-window` | Sets `"autoCompactWindow"` to 300000. With `--tokens` and a number it sets another size. | `widal undo autocompact-window` |
 | `widal apply bash-output-cap` | Sets `"bashOutputMaxChars"` to 10000: how many characters of a successful shell command's output Claude gets inline (about 30,000 without it). Longer output goes to a file, and Claude gets a preview of 2,000 characters and the file's path. With `--chars` and a number (4000 to 128000) it sets another size. It needs Claude Code 2.1.261 or later. When it replaces a value of yours it says so, and undo puts that value back. While it is set, Claude Code ignores `BASH_MAX_OUTPUT_LENGTH`, and the command says so when that variable is set. | `widal undo bash-output-cap` |
+| `widal apply codex-output-cap` | The one change in Codex, not in Claude Code. Sets `tool_output_token_limit` to 2500 at the top of Codex's `config.toml` (in `~/.codex`, or in the folder that `CODEX_HOME` names): how many tokens of each tool's output Codex keeps in the context, about 10,000 characters (10,000 tokens without it). With `--tokens` and a number (1000 to 32000) it sets another size. When it replaces a value of yours it says so, and undo puts that value back. After an undo, `widal connect` leaves it off. See "Codex". | `widal undo codex-output-cap` |
 | `widal apply no-bypass` | Sets `permissions.disableBypassPermissionsMode` to `"disable"`, and takes out `skipDangerousModePermissionPrompt` | `widal undo no-bypass` |
 | `widal apply deny-secret-files` | Adds five deny rules to `permissions.deny`: `Read(./.env)`, `Read(./.env.*)`, `Read(**/*.pem)`, `Read(**/id_rsa*)`, `Read(**/.aws/credentials)`. The other rules stay. | `widal undo deny-secret-files` takes out only the rules it added |
 | `widal apply tools-unused --tools Workflow,ListAgents` | Adds the named built-in tools to `permissions.deny`, so that new sessions start without their definitions. It takes only tools that a session can do without: Task, Workflow, ScheduleWakeup, ReportFindings, ListAgents, WebFetch, SendMessage and WebSearch. `widal advise` names the ones no session called. The other rules stay. | `widal undo tools-unused` takes out only the tools it added |
@@ -1073,7 +1103,7 @@ Claude Code's settings are in `~/.claude/settings.json`. The tool changes that f
 - **A file is replaced as a whole.** The new text is written to a new file, which then takes the place of the old one. A crash in the middle leaves the old file. A settings file that is not a JSON object, or whose `env` or `hooks` is not in the shape Claude Code writes, is not changed: the command fails and says why.
 - **One thing is left behind.** After the last hook is taken out, an empty `"hooks": {}` can stay in the file. It does nothing.
 - **The command in the settings.** Every hook that a command adds calls `~/.widal/bin/widal`, a link in the tool's own folder. No other program can be there. A command that adds a hook makes the link when it is missing.
-- **Uninstall.** `widal disconnect` takes out the status line, every hook of this tool, the links `~/.widal/bin/widal` and `~/.widal/bin/kestrel`, and the links to the command on the PATH, also the links under the tool's old names. After a setup from the plugin it also removes the copy in `~/.widal/app/`. A link on the PATH that belongs to another program stays. The plugin itself stays installed: take it out with `/plugin uninstall widal@widal`. A setting that a change set stays: the cache of subagents, the model of subagents, the starting effort, the size for the automatic compaction and the cap on shell output. Take those back first, with `undo`.
+- **Uninstall.** `widal disconnect` takes out the status line, every hook of this tool, the cap on tool output in Codex, the links `~/.widal/bin/widal` and `~/.widal/bin/kestrel`, and the links to the command on the PATH, also the links under the tool's old names. After a setup from the plugin it also removes the copy in `~/.widal/app/`. A link on the PATH that belongs to another program stays. The plugin itself stays installed: take it out with `/plugin uninstall widal@widal`. A setting that a change set stays: the cache of subagents, the model of subagents, the starting effort, the size for the automatic compaction and the cap on shell output. Take those back first, with `undo`.
 
 `widal plan`, `widal nudge`, `widal hint`, `widal compact-keep`, `widal hooks`, `widal output-cap` and `widal settings` change nothing in Claude Code. Their settings are in `~/.widal/config.json`. `widal settings set` with `--project` writes the frameworks into the repository you name (see "Settings"). The plugin's hooks change nothing in Claude Code's settings either: Claude Code reads them from the plugin. Everything else the tool writes is in `~/.widal/` too: one small file per session, the newest reading of the limits of each account, the names and labels of the accounts, the parsed logs, the record of keep-warm, the security findings (`findings.json`), the times the checks last started (`checks/`), the backups, and on a computer linked to a Widal.Code board the link with its token (`board.json`, mode 600), the time of the last background start (`board.start`) and the lock of a running sync (`board.lock`). The check before a subagent starts keeps the time of the last start (`load-gate.json`) and the lock of its queue (`load-gate.lock`). The cap on shell output in Antigravity CLI keeps the whole output of a command that went over it in `antigravity/output/` (mode 600, deleted after 7 days).
 
@@ -1127,6 +1157,7 @@ Not tested:
 - **The sizes of the tool definitions were measured on one version.** On 24 Nov 2026, with Claude Code 2.1.331 and no other settings, a session started with 19,450 tokens, and denying one tool took that tool's definition out of the start (for example 2,926 tokens for Task and 2,064 for Workflow). `widal advise` uses those sizes for the saving of `tools-unused`. Other versions can differ, so `widal measure tools-unused` shows the start of a session before and after.
 - **The cap on shell output in Antigravity CLI was not checked in a real session.** Its hook was tested with input shaped as Google's page "Hooks" documents it (read on 30 Nov 2026), and the command it writes was run with `sh`. No agy session has run with it, so these follow the documentation and were not seen: that agy runs the changed command, that its model reads the line and the file, and how agy stops a command at its time limit.
 - **The cap on shell output was not checked live.** `widal apply bash-output-cap` sets `bashOutputMaxChars` as Claude Code's documentation names it (settings reference and tools reference, read on 16 Nov 2026). No live session has shown that Claude Code then cuts the output.
+- **The cap on tool output in Codex was not checked live, and no benchmark stage measured it.** `widal apply codex-output-cap` sets `tool_output_token_limit` as Codex's configuration reference names it and as the source of Codex 0.171.0 and 0.172.0 reads it (read on 30 Nov 2026). No live Codex session has shown the cut, and its saving is not known. See "Codex".
 - **The Widal.Code board link was tested with a stand-in board only,** a small web server in the tests that answers as the board's design says. It has not sent to a real board yet. The background start from the status line and the hooks was tested with made-up input.
 - **The security checks were tested with made-up settings, logs and repositories only.** The gate's question before a push was seen in Claude Code on 14 Nov 2026, in a throwaway repository. The scanners Checkov, Trivy and KICS were tested with stand-ins that print the JSON of their documentation. gitleaks was run once on a made-up file in a temp folder, to see its JSON.
 
@@ -1149,7 +1180,7 @@ Not built:
 - **Only Claude Code's user settings are read** for the point of the automatic compaction and for the idle compaction. An `autoCompactWindow` or `idleCompaction` in a project's settings is not seen.
 - **A session that waits for a long command counts as quiet.** The hint to compact goes by model calls. So it can show while a command runs for more than 60 seconds, in the middle of a task.
 - **Single tasks are counted, not told apart.** Of `TaskCreate` and `TaskUpdate` only the status is read. A task from before the last 256 KB of the log is seen only once an update names its status.
-- **Nothing acts in Codex, Cowork or chat.** See "What works where".
+- **In Codex only the cap on tool output acts, and nothing acts in Cowork or chat.** See "What works where".
 - **The security checks of actions and data read Claude Code's logs only.** Codex's settings are checked, but not what a Codex agent did.
 - **The findings file has no lock.** Two checks that save at the very same moment can lose the findings of one run. The next run of that check finds them again.
 - **A project's own settings files are checked for the folder a session starts in,** and for the top of its repository. A finding about another project's files stays open until a session there checks it again.
@@ -1200,6 +1231,7 @@ Not built:
 | `src/parse-claude.mjs`, `src/parse-codex.mjs`, `src/parse-cowork.mjs`, `src/parse-antigravity.mjs` | Read a session log into one record per model call |
 | `src/antigravity.mjs` | Antigravity CLI: the status line command that records its tokens, the gate before a push, the hook of the cap on shell output, and the setup in agy |
 | `src/run-capped.mjs` | The runner behind the cap on shell output in agy: runs the command, cuts a long output, and keeps the whole output in a file |
+| `src/codex.mjs`, `src/codex-toml.mjs` | Codex: what `widal connect` and `widal disconnect` do there, and the change of one line at the top of its `config.toml` |
 | `src/store.mjs` | Finds the logs and keeps the parsed result in `~/.widal/cache/` |
 | `src/paths.mjs` | Where the logs are, the config folders of Claude Code, and where this tool keeps its files |
 | `src/analyze.mjs` | Assigns every dollar to what caused it, and names the kind of work of a call |
