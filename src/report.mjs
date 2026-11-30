@@ -12,6 +12,19 @@ import { ticketOf } from './ticket.mjs'
 const sourceName = { claude: 'Claude Code', codex: 'Codex', cowork: 'Cowork', antigravity: 'Antigravity CLI' }
 /** Printed where the sources are named, when there are Cowork logs. The logs hold only the sessions that ran on this computer. */
 export const COWORK_NOTE = "Cowork sessions that ran in Anthropic's cloud are not on this computer, so they are not counted."
+
+/**
+ * The note about the numbers of Antigravity CLI, or undefined when the calls have none. All of them
+ * are estimates until they are checked against a real session. Some are more so: agy answered more
+ * than once between two looks of its status line, so their split into new input and cache reads is
+ * estimated (the record has "est", see parse-antigravity.mjs).
+ */
+export function agyNote(calls) {
+  const agy = calls.filter((e) => e.r.s === 'antigravity')
+  if (!agy.length) return undefined
+  const est = agy.filter((e) => e.r.est).length
+  return `The numbers of Antigravity CLI are estimates.${est ? ` For ${count(est)} of its ${count(agy.length)} calls the split into new input and cache reads is estimated too (marked ~ in "widal calls").` : ''}`
+}
 const group = (list, key) => {
   const m = new Map()
   for (const x of list) {
@@ -76,6 +89,8 @@ export function summary(records, { days, now = Date.now() }) {
   }
   out.push(table(rows, [1]))
   if (calls.some((e) => e.r.s === 'cowork')) out.push(COWORK_NOTE)
+  const agy = agyNote(calls)
+  if (agy) out.push(agy)
   out.push(unknownNote(calls))
   // The plans of the period: what each subscription's use was worth next to its price.
   const plans = plansLines(calls.filter((e) => e.c.known), { key: accountOf, cost: (e) => e.c.total, days, now, state: p.state, stored: p.stored, cfg: p.cfg })
@@ -117,7 +132,7 @@ export function summaryData(records, { days, now = Date.now() }) {
     period: part(calls),
     today: part(calls.filter((e) => day(e.r.ts) === today)),
     byDay: [...group(calls, (e) => day(e.r.ts))].sort(([a], [b]) => (a < b ? 1 : -1)).map(([d, list]) => ({ day: d, ...part(list) })),
-    byTool: [...group(calls, (e) => e.r.s)].map(([s, list]) => ({ tool: sourceName[s] ?? s, ...part(list) })),
+    byTool: [...group(calls, (e) => e.r.s)].map(([s, list]) => ({ tool: sourceName[s] ?? s, ...part(list), ...(s === 'antigravity' && { estimated: true, estimatedCalls: list.filter((e) => e.r.est).length }) })),
   }
 }
 
@@ -229,6 +244,8 @@ export function session(records, { id }) {
   out.push(`Context  half of the calls under ${tok(at(0.5))} tokens, 9 in 10 under ${tok(at(0.9))}, largest ${tok(ctx.at(-1) ?? 0)}, summarized ${main.filter((e) => e.r.ac).length} times`)
   const rt = rates(last.r)
   if (rt) out.push(`Next call  about ${money(last.ctx * rt.read)} to read the context from the cache, ${money(last.ctx * rt.w1)} if the cache is gone`)
+  const agy = agyNote(list)
+  if (agy) out.push(agy)
   out.push(unknownNote(list), 'What the dollars paid for', paidFor(t), '')
 
   const misses = list.filter((e) => e.miss)
@@ -339,7 +356,8 @@ export function callLine(e) {
   const what = e.miss ? `CACHE LOST (${e.miss}), ${money(e.waste)} to write it again` : e.r.ac ? 'context summarized' : entered.map(([l]) => l).join(', ')
   return [
     clock(e.r.ts), `${model(e.r.m)}${e.r.agent ? ' (subagent)' : ''}`, tok(e.ctx), `+${tok(e.newTokens)}`,
-    e.ctx ? `${Math.round((100 * e.r.cr) / e.ctx)}%` : '', tok(e.r.out), e.c.known ? money(e.c.total) : 'no price', what,
+    // A call of Antigravity CLI whose split was estimated has a ~ before its cost.
+    e.ctx ? `${Math.round((100 * e.r.cr) / e.ctx)}%` : '', tok(e.r.out), e.c.known ? `${e.r.est ? '~' : ''}${money(e.c.total)}` : 'no price', what,
   ].map(plain)
 }
 export const CALL_HEAD = ['time', 'model', 'context', 'new', 'cached', 'output', 'cost', 'what entered']

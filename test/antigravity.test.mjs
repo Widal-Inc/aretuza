@@ -46,10 +46,12 @@ const CONV_API = 'abcdef01-2345-4678-9abc-def012345678'
 
 /** A git repository on a branch, for the folder of the made-up sessions. */
 function repo(branch = 'me/abc-537-neon') {
-  const root = realpathSync(mkdtempSync(join(dir, 'repo-')))
+  mkdirSync(join(process.env.HOME, 'work'), { recursive: true })
+  const root = realpathSync(mkdtempSync(join(process.env.HOME, 'work', 'repo-')))
   const git = (...args) => execFileSync('git', ['-C', root, ...args], { stdio: 'ignore' })
   git('init', '-q', '-b', branch)
   git('-c', 'user.email=t@example.com', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'first')
+  git('remote', 'add', 'origin', 'git@github.com:Acme/widget.git')
   return root
 }
 
@@ -154,14 +156,45 @@ test('the reports name Antigravity CLI, and the summary counts its calls', () =>
   assert.match(doctor.stdout, /2 of Antigravity CLI/)
 })
 
-test('HER-370: what a sync would send to the board holds no text of an agy session, and no agy call until the board takes them', async () => {
+test('HER-370: a sync sends agy calls with only allowlisted numbers and ids, the folder with ~, the branch and its ticket, and no text of a session', async () => {
   const payload = await buildPayload({}, { days: 3650 })
   const sent = JSON.stringify(payload)
   assert.ok(!sent.includes(MARKER))
-  assert.ok(!sent.includes(dir))
-  // The board refuses a whole request with a call of an agent it does not know, so agy's calls wait.
-  assert.equal(payload.calls.filter((c) => c.source === 'antigravity').length, 0)
-  assert.equal(payload.accounts.filter((a) => a.key.startsWith('antigravity:')).length, 0)
+  assert.ok(!sent.includes(process.env.HOME) && !sent.includes(dir))
+  const calls = payload.calls.filter((c) => c.source === 'antigravity')
+  assert.equal(calls.length, 4)
+  const KEYS = ['id', 'ts', 'session', 'source', 'model', 'effort', 'in', 'w5', 'w1', 'cr', 'out', 'th', 'web', 'cost', 'folder', 'repo', 'branch', 'ticket', 'account', 'subagent', 'parent', 'tools', 'added', 'err', 'intr']
+  const ID = /^[A-Za-z0-9][A-Za-z0-9:._-]{0,199}$/
+  const folder = `~${project.slice(realpathSync(process.env.HOME).length)}`
+  for (const c of calls) {
+    assert.deepEqual(Object.keys(c), KEYS)
+    for (const k of ['ts', 'in', 'w5', 'w1', 'cr', 'out', 'th', 'web', 'err', 'intr']) assert.ok(Number.isInteger(c[k]) && c[k] >= 0, k)
+    assert.ok(typeof c.cost === 'number' && c.cost >= 0)
+    assert.match(c.id, ID)
+    assert.match(c.session, ID)
+    assert.match(c.model, /^gemini-4-neon-(low|high)$/)
+    assert.match(c.effort, /^(low|high)$/)
+    assert.match(c.account, /^antigravity:(pro|api)$/)
+    // The folder (cwd) with ~ for the home folder, the repository from its git remote, the branch
+    // checked out there and the ticket in its name. Nothing else of the path or the session.
+    assert.deepEqual([c.folder, c.repo, c.branch, c.ticket], [folder, 'Acme/widget', 'me/abc-537-neon', 'ABC-537'])
+    assert.deepEqual([c.subagent, c.parent, c.tools, c.added], [false, null, [], []])
+  }
+  const sessions = payload.sessions.filter((x) => x.source === 'antigravity')
+  assert.deepEqual(sessions.map((x) => x.id).sort(), [CONV_API, CONV].sort())
+  for (const x of sessions) assert.deepEqual([x.folder, x.repo, x.branch, x.ticket], [folder, 'Acme/widget', 'me/abc-537-neon', 'ABC-537'])
+  assert.deepEqual(payload.accounts.filter((a) => a.key.startsWith('antigravity:')).map((a) => [a.key, a.billing, a.tier]), [['antigravity:api', 'usage', null], ['antigravity:pro', 'subscription', 'pro']])
+})
+
+test('the reports show which numbers of agy are estimates', () => {
+  const summary = run(['summary', '--days', '3650'], '').stdout
+  assert.match(summary, /The numbers of Antigravity CLI are estimates\. For 1 of its 4 calls the split into new input and cache reads is estimated too/)
+  const calls = run(['calls', CONV], '').stdout
+  assert.equal((calls.match(/~\$/g) ?? []).length, 1)
+  const session = run(['session', CONV], '').stdout
+  assert.match(session, /The numbers of Antigravity CLI are estimates/)
+  const data = JSON.parse(run(['summary', '--json'], '').stdout)
+  assert.ok(JSON.stringify(data).includes('"estimated":true'))
 })
 
 test('the gate before a push in agy asks the person while a high risk is open in the repository, and lets every other call be', async () => {
@@ -321,7 +354,7 @@ test('review 6: the person\'s command gets 3 seconds, and a program it left runn
   writeFileSync(join(process.env.WIDAL_HOME, 'config.json'), JSON.stringify(c))
 })
 
-test('review 7 and the small ones: disconnect works from the copy when Widal.Code\'s settings lost it, files keep their link and mode, and a moved install is followed', () => {
+test('review 7 and the small ones: disconnect works from the copy when Widal.Code\'s settings lost it, and removes our own line when both are gone, files keep their link and mode, and a moved install is followed', () => {
   const settings = join(process.env.WIDAL_AGY_DIR, 'settings.json')
   // settings.json is a link to a file elsewhere, with mode 600.
   const real = join(dir, 'dotfiles', 'agy-settings.json')
@@ -343,13 +376,15 @@ test('review 7 and the small ones: disconnect works from the copy when Widal.Cod
   writeFileSync(join(process.env.WIDAL_HOME, 'config.json'), JSON.stringify(c))
   assert.equal(agy.disconnectAgy(), true)
   assert.deepEqual(JSON.parse(readFileSync(real, 'utf8')).statusLine, { type: 'command', command: 'echo mine' })
-  // With neither, our line stays: nothing says what to put back.
+  // With neither, nothing says what to put back: our own line goes, and the rest of the file stays.
   agy.connectAgy('/opt/widal/bin/widal')
   delete c.antigravity
   writeFileSync(join(process.env.WIDAL_HOME, 'config.json'), JSON.stringify(c))
   rmSync(join(process.env.WIDAL_AGY_DIR, 'settings.widal-backup.json'))
-  agy.disconnectAgy()
-  assert.equal(JSON.parse(readFileSync(real, 'utf8')).statusLine.command, '/opt/widal/bin/widal antigravity-statusline')
+  const other = JSON.parse(readFileSync(real, 'utf8'))
+  writeFileSync(real, JSON.stringify({ ...other, modelProvider: 'gemini' }))
+  assert.equal(agy.disconnectAgy(), true)
+  assert.deepEqual(JSON.parse(readFileSync(real, 'utf8')), { modelProvider: 'gemini' })
   rmSync(settings)
   writeFileSync(settings, '{}')
 })
