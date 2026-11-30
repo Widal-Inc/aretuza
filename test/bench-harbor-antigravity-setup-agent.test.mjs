@@ -12,7 +12,7 @@
 //   HARBOR_PYTHON=/opt/bench/harbor-venv/bin/python node --test test/bench-harbor-antigravity-setup-agent.test.mjs
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -190,6 +190,9 @@ async def main(case):
     logs = Path(tempfile.mkdtemp())
     if case.get("stream"):
         (logs / "antigravity-stream.jsonl").write_text(case["stream"])
+    for name, text in (case.get("conversations") or {}).items():
+        (logs / "antigravity-conversations").mkdir(exist_ok=True)
+        (logs / "antigravity-conversations" / f"{name}.jsonl").write_text(text)
     container = Container(case.get("user"), case.get("fail", []))
     agent = AntigravitySetupAgent(logs, **case["agent"])
     context = SimpleNamespace(cost_usd=None, n_input_tokens=None, n_output_tokens=None, n_cache_tokens=None, metadata=None)
@@ -211,6 +214,7 @@ async def main(case):
         "readKeys": READ_KEYS,
         "tokens": [context.n_input_tokens, context.n_output_tokens, context.n_cache_tokens],
         "cost": context.cost_usd,
+        "note": json.loads((logs / "antigravity-tokens.json").read_text()),
         "shared": [
             issubclass(AntigravitySetupAgent, KeysInFile) and issubclass(SetupAgent, KeysInFile),
             AntigravitySetupAgent.exec_as_agent is SetupAgent.exec_as_agent,
@@ -257,6 +261,24 @@ const STREAM = [
 ]
   .map((e) => JSON.stringify(e))
   .join('\n')
+
+// The same session with a subagent, as the sessions with a real key of 30 Nov 2026 showed one: the
+// output names the subagent's conversation, and the usage of the last event holds the main
+// conversation only. The step record of each conversation carries the tokens of its requests.
+const WITH_SUBAGENT = [
+  ...STREAM.split('\n').slice(0, 3),
+  JSON.stringify({ event: 'step_update', step_update: { conversation_id: 'c1', step_index: 6, state: 'DONE', step_type: 'subagent', tool_name: 'invoke_subagent', subagent_info: { subagents: [{ type_name: 'self', conversation_id: 'c2' }] } } }),
+  STREAM.split('\n').at(-1),
+].join('\n')
+const request = (step, input, output, cache) => ({ step_index: step, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', model: 'gemini-4-neon-medium', input_tokens: input, output_tokens: output, cache_read_tokens: cache })
+const lines = (...records) => records.map((r) => JSON.stringify(r)).join('\n') + '\n'
+const RECORDS = {
+  // The main conversation's own record: its tokens are those of the output and are not counted twice.
+  c1: lines({ step_index: 0, type: 'USER_INPUT' }, request(2, 30384, 4, 0), request(4, 278, 4, 30214)),
+  // The subagent: three requests. Step 3 is in the file twice, first with part of its numbers, and
+  // counts once. A step of a tool carries no tokens. A line cut off in the middle is passed over.
+  c2: lines({ step_index: 0, type: 'SYSTEM_MESSAGE' }, request(1, 9000, 500, 0), { step_index: 2, type: 'GENERIC', status: 'ERROR', error: 'tool call denied by pre-tool hook' }, request(3, 100, 0, 8000), request(3, 4000, 300, 8000), request(5, 4109, 429, 15990)) + '{"step_index": 7, "type": "PLANNER_RESP',
+}
 
 /** Runs one case, on the stand-in or on Harbor's own agent, and gives what the made-up container noted. */
 function run(more = {}, { real = false } = {}) {
@@ -307,6 +329,9 @@ function hooksOf(lines) {
 }
 
 const KEYS_FILE = '/var/tmp/.keys-of-session'
+/** The command that copies the step record of each conversation next to the session's output. */
+const COPIES = 'antigravity-conversations'
+const isCopy = (command) => command.includes(`/logs/agent/${COPIES}`) && command.includes('transcript_full.jsonl')
 const REMOVE_KEYS = `rm -f ${KEYS_FILE}`
 const RESTORE_HOSTS = 'if [ -f /var/tmp/.hosts-before-setup ]; then cat /var/tmp/.hosts-before-setup > /etc/hosts && rm -f /var/tmp/.hosts-before-setup; fi'
 
@@ -373,6 +398,11 @@ function checkSession(r) {
   assert.ok(r.lines[commands.indexOf(BLOCK)].includes('root'), 'the block of GitHub is written as root')
   assert.deepEqual(commands.slice(-2), [RESTORE_HOSTS, REMOVE_KEYS])
   assert.ok(r.lines.at(-1).includes('root'))
+  // The step records of the conversations are copied after the session and before those two, by the
+  // user that ran the session, because the records are in its home folder.
+  assert.ok(isCopy(commands.at(-3)), commands.at(-3))
+  assert.ok(commands.findIndex(isCopy) > at('agy --dangerously-skip-permissions'))
+  assert.ok(!r.lines.at(-3).includes('root'))
 }
 
 test('a session of the Antigravity CLI: the key in a file, web access denied, the block of GitHub, the model by its own name', { skip: !python }, () => {
@@ -422,6 +452,9 @@ test("the same session on Harbor's own agent (set HARBOR_PYTHON to run it)", { s
   const counted = run({ user: 'agent', stream: STREAM }, { real: true })
   assert.deepEqual(counted.tokens, [60876, 8, 30214])
   assert.equal(counted.cost, null)
+  const withSubagent = run({ user: 'agent', stream: WITH_SUBAGENT, conversations: RECORDS }, { real: true })
+  assert.deepEqual(withSubagent.tokens, [60876 + 41099, 8 + 1229, 30214 + 23990])
+  assert.deepEqual(withSubagent.note.subagentsWithoutRecord, [])
   const refused = run({ refusals: [{ ...NEON, model_name: 'google/gemini-4-neon-medium' }, { ...NEON, version: undefined }, { ...NEON, setup: 'with-effort' }] }, { real: true })
   assert.ok(refused.every((text) => typeof text === 'string'), JSON.stringify(refused))
 })
@@ -463,11 +496,77 @@ test('an agent is refused for a setup the CLI would not run as written, without 
   assert.equal(fine, null)
 })
 
+test("a subagent's tokens are added from its own step record, and the note says what was added", { skip: !python }, () => {
+  const r = run({ user: 'agent', stream: WITH_SUBAGENT, conversations: RECORDS })
+  // The subagent: input 9,000 + 4,000 + 4,109 = 17,109, output 1,229, and 23,990 read from the cache.
+  assert.deepEqual(r.note.others, { c2: [17109 + 23990, 1229, 23990] })
+  assert.deepEqual(r.tokens, [60876 + 41099, 8 + 1229, 30214 + 23990])
+  assert.equal(r.cost, null)
+  assert.deepEqual(r.note, {
+    conversation: 'c1',
+    output: [60876, 8, 30214],
+    others: { c2: [41099, 1229, 23990] },
+    subagentsWithoutRecord: [],
+    order: ['input with the cache read', 'output', 'cache read'],
+    trial: [101975, 1237, 54204],
+  })
+
+  // The record of the subagent was not copied: the trial has the tokens of the output, and the note
+  // names the subagent, so that a report can list the trial.
+  const missing = run({ user: 'agent', stream: WITH_SUBAGENT, conversations: { c1: RECORDS.c1 } })
+  assert.deepEqual(missing.tokens, [60876, 8, 30214])
+  assert.deepEqual(missing.note.subagentsWithoutRecord, ['c2'])
+  assert.deepEqual(missing.note.others, {})
+
+  // No subagent and no record: the tokens of the output, as before.
+  const plain = run({ user: 'agent', stream: STREAM })
+  assert.deepEqual(plain.note, { conversation: 'c1', output: [60876, 8, 30214], others: {}, subagentsWithoutRecord: [], order: ['input with the cache read', 'output', 'cache read'], trial: [60876, 8, 30214] })
+
+  // An output without tokens: the trial has none, also when a record of another conversation is there.
+  const none = run({ user: 'agent', conversations: { c2: RECORDS.c2 } })
+  assert.deepEqual(none.tokens, [null, null, null])
+  assert.equal(none.note.trial, null)
+  assert.equal(none.note.conversation, null)
+})
+
+test('the step record and the database of each conversation are copied under the name of the conversation', { skip: !python }, () => {
+  const copy = run({ user: 'agent' }).lines.map(commandOf).find(isCopy)
+  const home = mkdtempSync(join(dir, 'home-'))
+  const logs = mkdtempSync(join(dir, 'logs-'))
+  const brain = join(home, '.gemini', 'antigravity-cli', 'brain')
+  for (const [id, text] of [['2e678a45-main', 'main\n'], ['4676160a-subagent', 'subagent\n']]) {
+    mkdirSync(join(brain, id, '.system_generated', 'logs', 'chunks', 'transcript_full'), { recursive: true })
+    writeFileSync(join(brain, id, '.system_generated', 'logs', 'transcript_full.jsonl'), text)
+    // The CLI keeps the same record in other files too. Only the full record is copied, once.
+    writeFileSync(join(brain, id, '.system_generated', 'logs', 'transcript.jsonl'), 'the short record\n')
+    writeFileSync(join(brain, id, '.system_generated', 'logs', 'chunks', 'transcript_full', '00000000.jsonl'), text)
+  }
+  mkdirSync(join(brain, 'no-record-yet', '.system_generated', 'steps'), { recursive: true })
+  // The databases: one per conversation. A file of another kind next to them is left where it is.
+  const databases = join(home, '.gemini', 'antigravity-cli', 'conversations')
+  mkdirSync(databases)
+  for (const id of ['2e678a45-main', '4676160a-subagent']) writeFileSync(join(databases, `${id}.db`), `the database of ${id}`)
+  writeFileSync(join(databases, '2e678a45-main.db-journal'), 'not a database')
+  const here = (text) => text.replaceAll('/logs/agent', logs)
+  const r = spawnSync('sh', ['-c', here(copy)], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home } })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stderr, '')
+  assert.deepEqual(readdirSync(join(logs, COPIES)).sort(), ['2e678a45-main.db', '2e678a45-main.jsonl', '4676160a-subagent.db', '4676160a-subagent.jsonl'])
+  assert.equal(readFileSync(join(logs, COPIES, '4676160a-subagent.jsonl'), 'utf8'), 'subagent\n')
+  assert.equal(readFileSync(join(logs, COPIES, '4676160a-subagent.db'), 'utf8'), 'the database of 4676160a-subagent')
+
+  // A home folder without a conversation, as after a session that never started: nothing is copied,
+  // and the command does not fail.
+  const empty = spawnSync('sh', ['-c', here(copy).replaceAll(COPIES, 'none')], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: mkdtempSync(join(dir, 'home-')) } })
+  assert.equal(empty.status, 0, empty.stderr)
+  assert.deepEqual(readdirSync(join(logs, 'none')), [])
+})
+
 test('the Antigravity agent keeps the keys in the file with the same code as the other agents', { skip: !python }, () => {
   assert.deepEqual(run({ user: 'agent' }).shared, [true, true, true, true])
 })
 
-test('a failed session still puts /etc/hosts back and removes the file of keys, and neither becomes the error of the trial', { skip: !python }, () => {
+test('a failed session still copies the step records, puts /etc/hosts back and removes the file of keys, and none becomes the error of the trial', { skip: !python }, () => {
   const failed = run({ fail: ['agy --dangerously-skip-permissions'] })
   assert.equal(failed.error, 'this command failed: agy --dangerously-skip-permissions')
   assert.deepEqual(holding(failed.lines, KEY), [])
@@ -476,9 +575,11 @@ test('a failed session still puts /etc/hosts back and removes the file of keys, 
   assert.ok(commands.includes(`chmod 644 ${KEYS_FILE}`))
   assert.ok(!commands.some((c) => c.startsWith('chown')))
   assert.deepEqual(commands.slice(-2), [RESTORE_HOSTS, REMOVE_KEYS])
+  assert.ok(isCopy(commands.at(-3)), 'the step records of a failed session are copied too')
 
-  const both = run({ user: 'agent', fail: ['agy --dangerously-skip-permissions', 'cat /var/tmp/.hosts-before-setup', REMOVE_KEYS] })
+  const both = run({ user: 'agent', fail: ['agy --dangerously-skip-permissions', COPIES, 'cat /var/tmp/.hosts-before-setup', REMOVE_KEYS] })
   assert.equal(both.error, 'this command failed: agy --dangerously-skip-permissions')
+  assert.match(both.printed, /Could not copy the records of the conversations/)
   assert.match(both.printed, /Could not put back \/etc\/hosts/)
   assert.match(both.printed, /Could not remove the file of keys/)
   assert.deepEqual(both.lines.map(commandOf).slice(-2), [RESTORE_HOSTS, REMOVE_KEYS], 'the removal is tried also when /etc/hosts could not be put back')

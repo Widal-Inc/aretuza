@@ -25,8 +25,13 @@ No setting takes a tool out of the CLI's list: version 1.5.20 lists the same 60 
 every session, 25 of them for the web (the search, the reader of a web page and 23 tools of its
 browser). So this agent also writes a hooks file for the CLI. The CLI runs a hook of the kind
 "PreToolUse" before each call of a tool, and the hook here answers a call of one of those 25 tools with
-the decision "deny", which the CLI's documentation describes as "Hard blocks execution immediately". The
-model still sees the tools in its list and is refused when it calls one.
+the decision "deny", which the CLI's documentation describes as "Hard blocks execution immediately".
+
+The list of that first event is not what the model is offered. In the sessions with a real key of
+30 Nov 2026 the model wrote down the tools it can call: 15 of them, the same in the main conversation and
+in a subagent, with the two deny rules and without them. Of the 25 web tools only "search_web" is among
+the 15. A call of it came back refused, in the main conversation and in a subagent. The reader of a web
+page and the browser were not offered, so no call of them was seen; the hook names them all the same.
 
 The hooks leave two notes next to the session's output, so that each trial shows what happened:
 /logs/agent/web-off-check.txt gets the line HOOKS_LOADED when the CLI starts a session with the hooks
@@ -58,6 +63,22 @@ the cache counted inside the input, as the benchmark's records count it. Harbor'
 tokens from a session file of the older Gemini CLI, and it prices tokens with another price list when
 that list knows the model. This agent takes neither: a trial has the tokens of the CLI's own output or
 none, and no cost from Harbor, so that every trial of a stage is counted and priced in the same way.
+
+The output of a session holds one conversation. A subagent is a conversation of its own, and its requests
+to the model are not in that output: the usage of the last event was the sum over the steps of the main
+conversation alone (seen on 30 Nov 2026, where the subagent's tokens were about 30% of the session's
+cost). The CLI keeps a step record for each conversation, with the tokens of each request
+(`~/.gemini/antigravity-cli/brain/<conversation>/.system_generated/logs/transcript_full.jsonl`). After
+the session this agent copies each of them to /logs/agent/antigravity-conversations/<conversation>.jsonl,
+and a trial's tokens are those of the output plus those of every other conversation's record. The note
+/logs/agent/antigravity-tokens.json says what was added, and names a subagent of the output whose record
+is missing.
+
+The CLI also keeps a database for each conversation (`~/.gemini/antigravity-cli/conversations/`), with
+one row for each request to the model and the number of the model that answered it. Harbor's agent
+copies the newest one only. This agent copies all of them, to the same folder as the step records
+(<conversation>.db), so that a report can compare the rows of each database with the requests of the
+step record and can see a request that the record does not hold. The tokens are not read from them.
 
 The agent also keeps the API key off the command line, as setup_agent.py does and with the same code
 (KeysInFile there). Harbor's Antigravity agent finds GEMINI_API_KEY, or else GOOGLE_API_KEY, in the
@@ -149,6 +170,74 @@ def deny_web(config: dict[str, Any]) -> dict[str, Any]:
     return {**config, "permissions": permissions}
 
 
+# The step record and the database of each conversation of a session, copied next to the session's
+# output: two files per conversation, named by its id (<id>.jsonl and <id>.db). The CLI writes them while
+# the session runs, so the copy is made after it, also when the session failed or ran out of time.
+CONVERSATIONS = "antigravity-conversations"
+COPY_CONVERSATIONS = (
+    f"mkdir -p /logs/agent/{CONVERSATIONS}; "
+    "for f in ~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript_full.jsonl; do "
+    '[ -f "$f" ] || continue; d=${f%/.system_generated/logs/transcript_full.jsonl}; '
+    f'cp -- "$f" "/logs/agent/{CONVERSATIONS}/${{d##*/}}.jsonl"; done; '
+    "for f in ~/.gemini/antigravity-cli/conversations/*.db; do "
+    f'[ -f "$f" ] || continue; cp -- "$f" "/logs/agent/{CONVERSATIONS}/"; done; true'
+)
+
+# The note on a trial's tokens, next to the session's output.
+TOKENS_NOTE = "antigravity-tokens.json"
+
+
+def _count(value: Any) -> int:
+    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0
+
+
+def record_tokens(path: Path) -> tuple[int, int, int]:
+    """The tokens of one conversation's step record, as (input with the cache read, output, cache read).
+
+    A record of a request to the model carries "input_tokens", "output_tokens" and "cache_read_tokens",
+    counted as in the session's output: the cache read apart from the input. A step that the file holds
+    more than once counts once, with the largest of its numbers.
+    """
+    steps: dict[Any, tuple[int, int, int]] = {}
+    for number, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines()):
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(record, dict) or "input_tokens" not in record:
+            continue
+        cache = _count(record.get("cache_read_tokens"))
+        tokens = (_count(record.get("input_tokens")) + cache, _count(record.get("output_tokens")), cache)
+        index = record.get("step_index")
+        key = index if isinstance(index, int) and not isinstance(index, bool) else f"line {number}"
+        seen = steps.get(key, (0, 0, 0))
+        steps[key] = (max(seen[0], tokens[0]), max(seen[1], tokens[1]), max(seen[2], tokens[2]))
+    return (sum(t[0] for t in steps.values()), sum(t[1] for t in steps.values()), sum(t[2] for t in steps.values()))
+
+
+def conversations_of(stream: Path) -> tuple[str | None, list[str]]:
+    """The conversation of a session's output, and the subagents that the output names."""
+    main, subagents = None, []
+    if not stream.exists():
+        return main, subagents
+    for line in stream.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(event, dict):
+            continue
+        step = event.get("step_update") if isinstance(event.get("step_update"), dict) else {}
+        result = event.get("result") if isinstance(event.get("result"), dict) else {}
+        main = main or event.get("conversation_id") or step.get("conversation_id") or result.get("conversation_id")
+        info = step.get("subagent_info") if isinstance(step.get("subagent_info"), dict) else {}
+        for subagent in info.get("subagents") or []:
+            found = subagent.get("conversation_id") if isinstance(subagent, dict) else None
+            if found and found not in subagents:
+                subagents.append(found)
+    return main, subagents
+
+
 class AntigravitySetupAgentOptions(AntigravityCliOptions):
     """Harbor checks every agent option against this schema before it starts a trial."""
 
@@ -216,13 +305,18 @@ class AntigravitySetupAgent(KeysInFile, AntigravityCli):
     async def run(self, instruction: str, environment, context) -> None:
         """Runs the session, then puts back /etc/hosts as it was before the setup's block of GitHub.
 
-        The file of keys (KEYS_FILE in setup_agent.py) is removed then too, so the verifier's container
-        does not hold it. Both run also when the session fails or runs out of time, and a failure here
-        never becomes the trial's error.
+        The step record of each conversation is copied first (COPY_CONVERSATIONS), and the file of keys
+        (KEYS_FILE in setup_agent.py) is removed, so the verifier's container does not hold it. All
+        three run also when the session fails or runs out of time, and a failure here never becomes the
+        trial's error.
         """
         try:
             await super().run(instruction=instruction, environment=environment, context=context)
         finally:
+            try:
+                await self.exec_as_agent(environment, command=COPY_CONVERSATIONS, timeout_sec=60)
+            except Exception as error:  # the note on the trial's tokens then names the missing record
+                print(f"Could not copy the records of the conversations: {error}")
             try:
                 await self.exec_as_root(environment, command=RESTORE_HOSTS, timeout_sec=60)
             except Exception as error:  # the verifier then reports the failed download, as before
@@ -234,9 +328,30 @@ class AntigravitySetupAgent(KeysInFile, AntigravityCli):
         return None
 
     def populate_context_post_run(self, context) -> None:
-        """The session's tokens as the CLI's own output reports them, or none, and no cost."""
+        """The session's tokens as the CLI reports them itself, or none, and no cost.
+
+        The tokens of the main conversation are those of the session's output. The tokens of every other
+        conversation of the session (a subagent) are added from its own step record. A trial whose output
+        has no tokens has none.
+        """
         super().populate_context_post_run(context)
-        prompt, completion, cached = self._stream_usage_totals() or (None, None, None)
+        totals = self._stream_usage_totals()
+        main, subagents = conversations_of(self.logs_dir / self._STREAM_LOG_FILENAME)
+        folder = self.logs_dir / CONVERSATIONS
+        records = sorted(folder.glob("*.jsonl")) if folder.is_dir() else []
+        others = {path.stem: record_tokens(path) for path in records if path.stem != main}
+        note = {
+            "conversation": main,
+            "output": list(totals) if totals else None,
+            "others": {name: list(tokens) for name, tokens in others.items()},
+            "subagentsWithoutRecord": [name for name in subagents if name not in others],
+            "order": ["input with the cache read", "output", "cache read"],
+        }
+        if totals:
+            totals = tuple(totals[i] + sum(tokens[i] for tokens in others.values()) for i in range(3))
+        note["trial"] = list(totals) if totals else None
+        (self.logs_dir / TOKENS_NOTE).write_text(json.dumps(note, indent=2) + "\n")
+        prompt, completion, cached = totals or (None, None, None)
         context.n_input_tokens = prompt
         context.n_output_tokens = completion
         context.n_cache_tokens = cached

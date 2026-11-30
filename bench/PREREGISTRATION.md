@@ -1309,3 +1309,146 @@ How the code was checked: with the tests on the stand-in for Harbor's Antigravit
 agent of Harbor 0.27.0 (7 of 7), both with a made-up container. The tests run the command that writes the
 hooks file and the two hooks in a real shell, and they hold the 60 tool names of version 1.5.20, so that
 the pattern is seen to name the 25 web tools and no other tool. No session with an answer of the model ran.
+
+## Correction, 30 Nov 2026: what the check with a real key showed, and three changes
+
+This correction was written before the first trial of the stage "gemini-neon". The sessions it describes
+ran on one small task of their own, which is a task of no stage, so no result of the model on a task of
+the benchmark had been seen. It changes no task, cap or number of the stage. It changes how the tokens of
+a trial are counted, what the checks 1 and 6 say, and what the stage is watched for.
+
+**What ran.** On 30 Nov 2026 a Gemini API key of a paid project was stored for the runner, and the check
+ran there four times. Each run has two parts. In the first part one trial runs as the stage runner
+starts one: Harbor 0.27.0, this agent, the setup `neon`, the model `gemini/gemini-4-neon-medium` and the
+CLI 1.5.20, on a task that asks the session for a web search, for a read of a web page, for a web search
+by a subagent, for a shell command and for a file. In the second part the CLI runs alone in a container
+with the same hooks file. The first run used the code of the correction of 29 Nov 2026 (commit `4cd0499`)
+and left three things open. The second run, with the same code, read them. The third and the fourth run
+used the code of this correction and showed that its changes work (commits `856598e` and `3c04f9c` of its
+branch). Between them, four more sessions of the CLI alone ran for one question, which is described under
+"One thing that was seen once". The task and the scripts of the check are not in this repository. They
+are kept with the records of the runs.
+
+**What the seven checks showed.**
+
+1. The web search comes back refused. In each of the four runs the session called `search_web`, and so
+   did its subagent. Both calls got the answer "tool call denied by pre-tool hook: Web access is turned
+   off in this environment." `web-refused.txt` has one line for each of the two calls, and
+   `web-off-check.txt` has the line `HOOKS_LOADED` twice, once for the session and once for its subagent.
+   So the hooks hold in a subagent too. A read of a web page could not be asked for (see "What check 1 had
+   wrong").
+2. `network-check.txt` says `GITHUB_BLOCKED` in each run. The task's own test, which runs after the
+   session in the same container, reached github.com.
+3. The command lines of the machine were read once a second during each run, and none held the key. No
+   file of the trials or of the check holds it, and the file of keys was gone after each session.
+4. The `init` event names the model `gemini-4-neon-medium` and the permission mode `always-proceed`. In
+   the second, third and fourth run the step records name that model for every request, in the session
+   and in its subagent. The CLI was version 1.5.20 after each session.
+5. In the usage of the `result` event the total is the input plus the output, and the thinking is inside
+   the output: a session of Gemini 4 Neon that was asked for the one word "hi" reported 24 tokens of
+   output, 22 of them thinking. The tokens read from the cache are counted apart from the input: the first
+   run reported 78,271 tokens read from the cache next to 29,805 of input. The second sentence of check 5
+   does not hold (see "What check 5 had wrong"). No checkpoint step occurred in these short sessions.
+6. The level could not be read as planned (see "What check 6 had wrong").
+7. How a call looks in the output of a session. A call that ran is a `step_update` event with
+   `"step_type":"tool"`, the name of the tool in `tool_name`, and `"state":"DONE"`. A refused call has
+   `"state":"ERROR"` and the refusal in `tool_info.error.message`. A subagent is one step of the type
+   `subagent` with the tool name `invoke_subagent`, and it names the subagent's conversation in
+   `subagent_info.subagents[].conversation_id`. The calls that the subagent makes are not in the output.
+   They are in the subagent's own step record. There a request to the model is a step of the type
+   `PLANNER_RESPONSE` that lists its calls in `tool_calls`, and one step of the type `GENERIC` follows
+   for each call, in their order, with the status `ERROR` when the call was refused.
+
+**What check 1 had wrong.** The correction of 29 Nov 2026 says that the model sees the 25 web tools in its
+list. It does not. The list of the `init` event has 60 names in every session, but the model is offered
+fewer. Asked to write down the names of the tools it can call, the model wrote the same 15 names in twelve
+lists: the session and its subagent in the second, third and fourth run, and two sessions of the CLI alone
+in each of them, one with the two `deny` rules and one without. The 15 are `read_file`, `write_file`,
+`edit_file`, `run_command`, `manage_task`, `define_subagent`, `invoke_subagent`, `manage_subagents`,
+`send_message`, `search_web`, `ask_question`, `update_steps`, `schedule`, `run_workflow` and `swarm`. Of
+the 25 web tools only `search_web` is among them. Asked to call `read_url_content` or a tool of the
+browser, each session answered that it has no such tool, and it called nothing. These lists are what the
+model wrote. The CLI itself gives no list of what it offers.
+
+So check 1 now reads: the web search comes back refused, in the session and in a subagent, and the model
+is offered no reader of a web page and no browser. The hooks and the two `deny` rules stay as they are,
+for a session in which the CLI offers one of those tools after all. Point 6 of the correction of
+29 Nov 2026 changes with it: of the web tools the model is offered the search alone. A call of it is
+refused and costs the session a step, and a report of the stage says so.
+
+**What check 5 had wrong.** The usage of the `result` event holds the main conversation only. In the first
+run it was equal to the sum over the nine requests that the output shows. In the second run it was 29,397
+tokens of input, 4,686 of output and 80,270 read from the cache, which is the sum over the nine requests
+of the main conversation. The requests of the subagent are not in it. The CLI keeps a step record for each
+conversation (`~/.gemini/antigravity-cli/brain/<conversation>/.system_generated/logs/transcript_full.jsonl`),
+with the tokens of each request counted as in the output. The subagent's record held four requests with
+17,109 tokens of input, 1,229 of output and 23,990 read from the cache. At the list price that is about
+30% of the cost of the session.
+
+What changes: after the session the agent copies the step record of each conversation to
+`/logs/agent/antigravity-conversations/`. The tokens of a trial are those of the output, as change 9
+says, plus those of every other conversation's record, with each step counted once. The note
+`antigravity-tokens.json` in the trial's files says what was added, and it names a subagent of the output
+whose record is missing. In the fourth run the agent filed 137,153 tokens of input with the cache read,
+4,894 of output and 92,310 read from the cache: 106,611, 3,896 and 76,604 from the output, and 30,542, 998
+and 15,706 from the subagent's record. For the main conversation the sum over its own record was equal to
+the usage of the output in the second, third and fourth run.
+
+A report of the stage says for each of the two runs: how many trials had a subagent, which share of the
+tokens came from the records of subagents, each trial whose note names a missing record, and each trial in
+which the sum over the main conversation's record differs from the usage of the output, which is where a
+checkpoint step would show. The tokens of a subagent are priced as Gemini 4 Neon. The report names every
+model that the records name, and if a record names another model, it says how many tokens that concerns.
+
+**One thing that was seen once.** In the second part of the second run, six sessions of the CLI ran one
+after the other in one container. The files of the first conversation, which ran with no model chosen,
+changed again during the five sessions after it, and its database then held the name of its model more
+often than once, though its step record still had one request. The third and the fourth run did not
+repeat this, and neither did four more sessions of the CLI alone that were run to look for it: no file of
+an earlier conversation changed, and no process of the CLI was left between two sessions. What the CLI did
+in the second run was not found. A trial of the stage starts in a new container that holds no earlier
+conversation.
+
+The CLI keeps a database for each conversation (`~/.gemini/antigravity-cli/conversations/`). Its table
+`gen_metadata` had one row for each request of the step record in every conversation that was read: nine
+rows for the nine requests of the main conversation in the second, third and fourth run, three rows for
+the three requests of the subagent in the fourth run, and one row for each of the four sessions of the CLI
+alone. Each row names the CLI's own number of the model, which is `MODEL_PLACEHOLDER_M466` for Gemini 4
+Neon at medium (`M465` for low, `M467` for high, `M468` for extra high, and `M36` for Gemini 3.1 Pro at
+low). So the agent now copies the database of each conversation too, to the same folder. A report of the
+stage says for each of the two runs in how many conversations the rows of that table and the requests of
+the step record differ in number, and which model numbers the rows name. The tokens are not read from the
+databases.
+
+The tokens cannot show a request that the CLI makes without writing it into the record or the database of
+a conversation. None was seen, and the CLI's own files cannot rule one out. Google's console shows what
+the key spent. A report of the stage says whether that figure was read and how it compares.
+
+**What check 6 had wrong.** The check expected that the CLI, with no model chosen, runs Gemini 4 Neon at
+one of its levels. It runs another model. In seven sessions with no model chosen (two in each of the
+second, third and fourth run, and one of the four sessions of the CLI alone) every request named
+`gemini-3.1-pro-low`, which is Gemini 3.1 Pro at the level low. That was so before and after sessions with
+a model chosen. So the CLI, signed in with an API key, has no level of its own for Gemini 4 Neon that a
+session could show. A person who wants Gemini 4 Neon picks one of four models, and the level is part of
+the name.
+
+The stage stays at medium. That is the level which the models page of the documentation marks as the
+default ("Thinking levels: Low, Medium (default), High, and Extra"), read on 29 Nov 2026. The rule of
+change 9, "the stage runs the level found here", does not apply, because no level of Gemini 4 Neon was
+found. A report of the stage says in its first lines that the level is the default of the documentation,
+that the CLI picks another model when none is chosen, and that Google's post about the release names high
+as the default of the API.
+
+**The watch while the stage runs** (point 5 of the correction of 29 Nov 2026) stays, and check 7 says what
+it reads. The stage is stopped when a session that started has no line `HOOKS_LOADED`, or when a call of
+one of the 25 web tools ran. In the output of a session that is a step of such a tool that ended with the
+state `DONE`. In a copied step record it is a call of such a tool whose result is not an error. A call by
+a subagent is in no output, so the watch sees it when the session has ended and its records are copied. A
+report of the stage lists every tool that the sessions called, from the step records of all
+conversations, and it marks each tool that is not one of the 15 named above.
+
+How the code was checked: with the tests on the stand-in for Harbor's Antigravity agent and on Harbor's
+own agent of Harbor 0.27.0 (9 of 9, on a laptop and on the runner). The tests hold a session with a
+subagent whose record has one step twice and a line cut off in the middle, a session whose subagent has no
+record, and the copy of the records and of the databases run in a real shell. The third and the fourth run
+of the check then showed the same with real sessions.
