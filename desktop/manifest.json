@@ -34,7 +34,7 @@
   "tools": [
     {
       "name": "what_widal_code_sees",
-      "description": "Which agent logs Widal.Code finds on this computer (Claude Code, Codex, Cowork), how many and how new, and what it cannot see. Use it first when unsure what there is, or when another answer is empty."
+      "description": "Which agent logs Widal.Code finds on this computer (Claude Code, Codex, Cowork, Antigravity CLI), how many and how new, and what it cannot see. Use it first when unsure what there is, or when another answer is empty."
     },
     {
       "name": "spend_summary",

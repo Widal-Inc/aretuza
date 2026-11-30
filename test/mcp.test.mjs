@@ -403,7 +403,7 @@ test('with no logs at all, every tool of the logs says so in plain words, and se
   assert.match(await s.text('security_check'), /^Widal.Code's security checks: 0 open findings/)
   for (const name of TOOL_NAMES.filter((n) => n !== 'security_check')) {
     const text = await s.text(name)
-    assert.match(text, /Widal.Code found no logs of Claude Code, Codex or Cowork on this computer/, name)
+    assert.match(text, /Widal.Code found no logs of Claude Code, Codex, Cowork or Antigravity CLI on this computer/, name)
     assert.match(text, /Claude does not keep chat usage on this computer/, name)
     assert.match(text, /The plan's percent is shown in the Claude app under Settings, Usage\./, name)
     assert.match(text, /The numbers start once you use Cowork, Claude Code or Codex on this computer\./, name)

@@ -134,3 +134,15 @@ export function coworkDir({ platform = process.platform, home = homedir(), env =
     : join(home, '.config', 'Claude')
   return join(app, 'local-agent-mode-sessions')
 }
+
+/**
+ * The folders of Antigravity CLI (agy), Google's coding agent that replaced Gemini CLI on 18 Jun
+ * 2026. From Google's documentation (antigravity.google/docs, read on 30 Nov 2026) and from a look
+ * at the folders that agy 1.5.20 makes on its first start, with no account signed in:
+ *   - ~/.gemini/antigravity-cli: its settings.json, its logs, and brain/<conversation id>/ with the
+ *     transcript of each conversation. WIDAL_AGY_DIR names another folder, for a test.
+ *   - ~/.gemini/config: hooks.json, the hooks of the App, the IDE and the CLI. WIDAL_AGY_CONFIG_DIR
+ *     names another folder, for a test.
+ */
+export const agyDir = (env = process.env) => envSetting('AGY_DIR', env) || join(homedir(), '.gemini', 'antigravity-cli')
+export const agyConfigDir = (env = process.env) => envSetting('AGY_CONFIG_DIR', env) || join(homedir(), '.gemini', 'config')

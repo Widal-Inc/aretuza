@@ -82,7 +82,7 @@ const KEEP_LIST = 3600e3
 const CAPABILITIES = { tools: { listChanged: false } }
 const INSTRUCTIONS = "Widal.Code answers what the AI agents on this computer spent and which of their sessions run now (Claude Code, Codex and Cowork), from their local logs, with numbers only. Use what_widal_code_sees first when unsure what there is. Dollar figures are list prices: spend for an account that pays by the token, and API value on a subscription (what the same use would cost by the token, not what the person pays). On a subscription the plan's percent and its price are what count. security_check gives the open findings of Widal.Code's security checks; Widal.Code flags risks; it does not make a company compliant or certify it."
 
-const SOURCES = [['claude', 'Claude Code'], ['codex', 'Codex'], ['cowork', 'Cowork']]
+const SOURCES = [['claude', 'Claude Code'], ['codex', 'Codex'], ['cowork', 'Cowork'], ['antigravity', 'Antigravity CLI']]
 const CANNOT_SEE = [
   'Chat on claude.ai, in the Claude app and on the phone, and ChatGPT: their use is not kept on this computer.',
   'Cloud sessions: Cowork, Claude Code or Codex sessions that ran in the cloud and not on this computer.',
@@ -92,7 +92,7 @@ const PRIVACY = 'Widal.Code reads these logs on this computer and answers with n
 
 /** What every tool says when there are no logs at all: the person only chats, or runs the agents on another computer. */
 export const NOTHING_FOUND = [
-  'Widal.Code found no logs of Claude Code, Codex or Cowork on this computer, so it has no numbers yet.',
+  'Widal.Code found no logs of Claude Code, Codex, Cowork or Antigravity CLI on this computer, so it has no numbers yet.',
   'Claude does not keep chat usage on this computer, so chat on claude.ai, in the Claude app and on the phone is not counted.',
   "The plan's percent is shown in the Claude app under Settings, Usage.",
   'The numbers start once you use Cowork, Claude Code or Codex on this computer.',
@@ -215,7 +215,7 @@ const TOOLS = [
   {
     name: 'what_widal_code_sees',
     title: 'What Widal.Code sees',
-    description: 'Which agent logs Widal.Code finds on this computer (Claude Code, Codex, Cowork), how many and how new, and what it cannot see. Use it first when unsure what there is, or when another answer is empty.',
+    description: 'Which agent logs Widal.Code finds on this computer (Claude Code, Codex, Cowork, Antigravity CLI), how many and how new, and what it cannot see. Use it first when unsure what there is, or when another answer is empty.',
     answer: ({ files }) => sees(files),
   },
   {

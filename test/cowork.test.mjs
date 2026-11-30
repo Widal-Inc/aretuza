@@ -259,10 +259,10 @@ const status = (coworkFolder) => spawnSync(process.execPath, [fileURLToPath(new 
 test('widal doctor counts the Cowork logs', () => {
   writeLogs()
   const text = status(COWORK)
-  assert.match(text, /Session logs found +0 of Claude Code, 0 of Codex, 2 of Cowork\n/)
+  assert.match(text, /Session logs found +0 of Claude Code, 0 of Codex, 2 of Cowork, 0 of Antigravity CLI\n/)
   assert.ok(text.includes(COWORK_NOTE))
   const without = status(join(dir, 'no-such-folder'))
-  assert.match(without, /Session logs found +0 of Claude Code, 0 of Codex, 0 of Cowork\n/)
+  assert.match(without, /Session logs found +0 of Claude Code, 0 of Codex, 0 of Cowork, 0 of Antigravity CLI\n/)
   assert.equal(without.includes(COWORK_NOTE), false)
 })
 

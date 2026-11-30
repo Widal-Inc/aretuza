@@ -197,21 +197,31 @@ export function pushFolders(command, cwd) {
 }
 
 /**
- * The gate before a shell command. Returns the JSON to print, or undefined to say nothing. It asks
- * only for "git push", "gh pr create" and "gh pr merge", only while a high finding of the code or the
- * actions is open in the command's repository, and only while the gate is on. It never refuses.
+ * Why the gate asks before a shell line: the words of the question, or undefined when it does not
+ * ask. It asks only for "git push", "gh pr create" and "gh pr merge", only while a high finding of
+ * the code or the actions is open in the line's repository, and only while the gate is on. The
+ * gate of Claude Code and the gate of Antigravity CLI (antigravity.mjs) both use it.
  */
-export function gateHook(input, { cfg = config() } = {}) {
+export function pushQuestion(command, cwd, { cfg = config() } = {}) {
   if (!securityConfig(cfg).checks.push) return undefined
-  const command = input?.tool_input?.command
-  if (input?.tool_name !== 'Bash' || typeof command !== 'string' || typeof input.cwd !== 'string' || !isAbsolute(input.cwd)) return undefined
-  const repos = new Set(pushFolders(command, input.cwd).map(repoOf).filter(Boolean))
+  if (typeof command !== 'string' || typeof cwd !== 'string' || !isAbsolute(cwd)) return undefined
+  const repos = new Set(pushFolders(command, cwd).map(repoOf).filter(Boolean))
   if (!repos.size) return undefined
   const high = openFindings({ least: 'high' }).filter((f) => (f.kind === 'code' || f.kind === 'actions') && repos.has(f.where?.repo))
   if (!high.length) return undefined
   const titles = [...new Set(high.map((f) => plain(f.title)))]
   const shown = titles.length > 3 ? `${titles.slice(0, 3).join('; ')}; and ${titles.length - 3} more` : titles.join('; ')
-  const reason = `Widal.Code: ${high.length === 1 ? '1 high risk is' : `${high.length} high risks are`} open in this repository: ${shown}. See them with widal check.`
+  return `Widal.Code: ${high.length === 1 ? '1 high risk is' : `${high.length} high risks are`} open in this repository: ${shown}. See them with widal check.`
+}
+
+/**
+ * The gate before a shell command of Claude Code. Returns the JSON to print, or undefined to say
+ * nothing. It makes Claude Code ask the person (see pushQuestion). It never refuses.
+ */
+export function gateHook(input, { cfg = config() } = {}) {
+  if (input?.tool_name !== 'Bash') return undefined
+  const reason = pushQuestion(input?.tool_input?.command, input?.cwd, { cfg })
+  if (!reason) return undefined
   return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: reason } }
 }
 

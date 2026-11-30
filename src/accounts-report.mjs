@@ -34,7 +34,7 @@ import { dayStart } from './refresh-today.mjs'
 // They used to live here. The board and the tests still take them from this file.
 export { kindOf, planOf }
 
-const TOOLS = { claude: 'Claude Code', cowork: 'Cowork', codex: 'Codex' }
+const TOOLS = { claude: 'Claude Code', cowork: 'Cowork', codex: 'Codex', antigravity: 'Antigravity CLI' }
 /** The tool of an account. "api", "cloud" and "unknown" come from Claude Code's logs only. */
 const toolOf = (key) => TOOLS[key.split(':')[0]] ?? 'Claude Code'
 /** All tokens of a call: input, cache writes, cache reads and output. */

@@ -9,7 +9,7 @@ import { paidLines, paidSplit, payer, planKeyOf, plansLines, weekRates, weekShar
 import { rates } from './prices.mjs'
 import { ticketOf } from './ticket.mjs'
 
-const sourceName = { claude: 'Claude Code', codex: 'Codex', cowork: 'Cowork' }
+const sourceName = { claude: 'Claude Code', codex: 'Codex', cowork: 'Cowork', antigravity: 'Antigravity CLI' }
 /** Printed where the sources are named, when there are Cowork logs. The logs hold only the sessions that ran on this computer. */
 export const COWORK_NOTE = "Cowork sessions that ran in Anthropic's cloud are not on this computer, so they are not counted."
 const group = (list, key) => {

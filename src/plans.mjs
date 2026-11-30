@@ -61,8 +61,11 @@ const planEntry = (key, state) => state.accounts.get(planKeyOf(key))
 export function kindOf(key, state, hasLimits) {
   if (key === 'api') return 'usage'
   if (key === 'cloud') return 'cloud'
-  if (key === 'unknown' || key === 'codex:unknown') return 'unknown'
-  if (key.startsWith('codex:')) return 'subscription'
+  if (key === 'unknown' || key === 'codex:unknown' || key === 'antigravity:unknown') return 'unknown'
+  // Antigravity CLI on a Gemini API key pays by the token. With a plan tier it runs on the plan of
+  // a Google account (Free, Pro or Ultra), as agy's status line names it.
+  if (key === 'antigravity:api') return 'usage'
+  if (key.startsWith('codex:') || key.startsWith('antigravity:')) return 'subscription'
   const e = planEntry(key, state) ?? {}
   if (hasLimits || e.billingType?.includes('subscription') || e.organizationType?.startsWith('claude_')) return 'subscription'
   return key.startsWith('cowork:') ? 'subscription' : 'unknown'
@@ -71,6 +74,7 @@ export function kindOf(key, state, hasLimits) {
 /** The plan of an account: the seat tier or the organisation's type from .claude.json, or Codex's plan type. */
 export function planOf(key, state) {
   if (key.startsWith('codex:')) return key === 'codex:unknown' ? null : idOf(key)
+  if (key.startsWith('antigravity:')) return key === 'antigravity:unknown' || key === 'antigravity:api' ? null : idOf(key)
   const e = planEntry(key, state)
   return e?.seatTier ?? e?.organizationType ?? null
 }
@@ -92,7 +96,7 @@ function tableEntry(key, state) {
 export function planName(key, state) {
   const named = tableEntry(key, state)?.name
   if (named) return named
-  if (!key.startsWith('codex:') && planEntry(key, state)?.organizationType === 'claude_max' && !planEntry(key, state)?.seatTier) return MAX_OR_ULTRA
+  if (!key.startsWith('codex:') && !key.startsWith('antigravity:') && planEntry(key, state)?.organizationType === 'claude_max' && !planEntry(key, state)?.seatTier) return MAX_OR_ULTRA
   return planOf(key, state)
 }
 

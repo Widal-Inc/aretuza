@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Widal.Code: shows what AI coding agents on this machine spend, what the money pays for, and
 // holds a limit. It reads the session logs of Claude Code, of Codex, and of Cowork sessions that
-// ran on this computer. Nothing leaves the machine, unless the person links it to a Widal.Code board
+// ran on this computer, and what it records of Antigravity CLI sessions (src/antigravity.mjs). Nothing leaves the machine, unless the person links it to a Widal.Code board
 // ("widal board login"): then it sends what it records to that board, never the text of a session.
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
@@ -28,6 +28,7 @@ import { nudgeConfig, nudgeSettingsText } from '../src/nudge.mjs'
 import { ClaudeParser } from '../src/parse-claude.mjs'
 import { PLUGIN_HOOKS, hookPlace, inSettings, pluginHookRuns, setPluginHook } from '../src/plugin.mjs'
 import { accountsData, accountsText } from '../src/accounts-report.mjs'
+import { agyThere, connectAgy, disconnectAgy } from '../src/antigravity.mjs'
 import { CALL_HEAD, CALL_RIGHT, COWORK_NOTE, branch, branches, callLine, callsReport, compactions, findings, models, session, summary, summaryData, tickets } from '../src/report.mjs'
 import { KESTREL_NAME, NAME, OLD_NAME, home } from '../src/paths.mjs'
 import { refreshToday } from '../src/refresh-today.mjs'
@@ -50,7 +51,7 @@ const USAGE = `widal: what your AI coding agents spend, and what the money pays 
   widal top --once --no-names    the same once, without the names of tasks
   widal top --once --json        the same once as data, for the pane in Claude Code (tasks only while names are on)
   widal refresh-today            work out today's numbers for the status line and "widal top" (the status line runs it)
-  widal accounts [--days 7]      the dollars, the plan's limits and its price per account: Claude, Cowork, Codex
+  widal accounts [--days 7]      the dollars, the plan's limits and its price per account: Claude, Cowork, Codex, Antigravity CLI
   widal accounts --json          the same as JSON
   widal accounts label <key> "<label>"   give an account your own name (take it away with: --clear)
   widal accounts price <key> <dollars>   the price of an account's plan a month (take it away with: --clear)
@@ -101,6 +102,7 @@ const USAGE = `widal: what your AI coding agents spend, and what the money pays 
   widal hooks                    the hooks that the plugin carries: whether each runs, and from where
   widal hooks off|on <name>      turn one of them off or on
   widal connect [--force]        put the command on your PATH and set Claude Code's status line
+                                 (and Antigravity CLI's status line and push gate, when agy is on this computer)
   widal connect --refresh 30     the seconds between two runs of the status line (0: only after an answer)
   widal disconnect               take both out of Claude Code again
   widal migrate                  bring an install made under an old name (kestrel, agent-spend) to the name widal
@@ -114,7 +116,7 @@ const USAGE = `widal: what your AI coding agents spend, and what the money pays 
   widal --version                the version of this tool
 
 The reports read the session logs of Claude Code, of Codex, and of Cowork sessions that ran on this
-computer. Dollar figures are list prices per token. For an account that pays by the token they are
+computer, and what Widal.Code records of Antigravity CLI sessions through agy's status line. Dollar figures are list prices per token. For an account that pays by the token they are
 spend. On a subscription they are API value: what the same use would cost by the token, not what
 you pay. Everything stays on this machine, unless you link it
 to a Widal.Code board with "widal board login": then Widal.Code sends what it records to that board.
@@ -159,7 +161,7 @@ const OLD_COMMAND = [KESTREL_NAME, OLD_NAME].includes(runAs) ? runAs : undefined
 const RENAMED = { install: 'connect', uninstall: 'disconnect', status: 'doctor', mcp: 'desktop-mcp' }
 // The commands that Claude Code, the desktop app and this tool itself run, not a person. They
 // print no note about the name and never start the move to the new name.
-const NOT_TYPED = new Set(['statusline', 'hook', 'refresh-today', 'security-run', 'desktop-mcp'])
+const NOT_TYPED = new Set(['statusline', 'antigravity-statusline', 'hook', 'refresh-today', 'security-run', 'desktop-mcp'])
 
 /** The note for a command typed under an old name: the name to type now. On stderr, so that what the command prints stays as it was. */
 function nameNote(typed, cmd) {
@@ -236,6 +238,18 @@ async function main() {
     }
     return
   }
+  // The status line command of Antigravity CLI: it records the session's tokens, and prints what
+  // the person's own status line command prints, if they had one. It never fails. See
+  // src/antigravity.mjs.
+  if (cmd === 'antigravity-statusline') {
+    try {
+      const { statusLineCommand } = await import('../src/antigravity.mjs')
+      process.stdout.write(statusLineCommand(readFileSync(0, 'utf8')))
+    } catch {
+      // Print nothing: a broken status line must not disturb the session.
+    }
+    return
+  }
   if (cmd === 'hook') {
     // A hook that the plugin carries has the word --plugin after its name. It does nothing while
     // Claude Code's settings hold the same hook, or while the person has turned it off. See
@@ -274,6 +288,13 @@ async function main() {
         startDefaults(Date.now())
         const notes = takeNotes()
         if (notes) process.stdout.write(JSON.stringify({ systemMessage: `widal: ${notes}` }))
+      }
+      // The gate before a push in Antigravity CLI. agy reads a decision from every hook: "allow"
+      // leaves the call to agy's own rules. See src/antigravity.mjs.
+      if (argv[0] === 'antigravity-push-gate') {
+        const { agyGateHook } = await import('../src/antigravity.mjs')
+        process.stdout.write(JSON.stringify((await agyGateHook(stdin())) ?? { decision: 'allow' }))
+        return
       }
       if (plugin && !pluginHookRuns(argv[0])) return
       // The hooks of the security checks. The two at the start of a session and at the end of a
@@ -323,6 +344,7 @@ async function main() {
       // tool's config is broken: the plugin carries the hook for every person who installs it,
       // also one who never set a text, and the default is what they asked for.
       if (plugin && argv[0] === 'compact-keep') process.stdout.write(DEFAULT_KEEP)
+      if (argv[0] === 'antigravity-push-gate') process.stdout.write(JSON.stringify({ decision: 'allow' }))
     }
     return
   }
@@ -521,6 +543,11 @@ function connect() {
     ? 'Added the hooks of the security checks to Claude Code: at the start of a session, at the end of a turn, and before a push. See the findings with: widal check'
     : 'The hooks of the security checks were already set. See the findings with: widal check')
   console.log('Codex needs no setup: its session logs are read as they are.')
+  // Antigravity CLI, when it is on this computer: the status line command that records its tokens,
+  // and the gate before a push. See src/antigravity.mjs.
+  const agy = connectAgy(ownLink())
+  for (const line of agy) console.log(line)
+  if (!agyThere()) console.log('Antigravity CLI is not on this computer. Run widal connect again after its first start to count its sessions.')
   const name = onPath && !other ? NAME : ownLink()
   console.log(`Try: ${name} summary, ${name} session, ${name} findings, ${name} live`)
   console.log(`\n${nameLine()}`)
@@ -533,6 +560,7 @@ function connect() {
  * Anything of another program on the PATH stays, and one sentence says so.
  */
 function disconnect() {
+  if (disconnectAgy()) console.log('Removed the status line command and the gate before a push from Antigravity CLI.')
   const changed = uninstall()
   // The links are looked at before the copy goes: a link to the copy is this tool's own only while the copy is there.
   const others = removeLinks()
@@ -778,7 +806,7 @@ function doctor() {
     ...actionsStatus().map(([id, state]) => [`Change: ${id}`, state]),
     ...defaultsRows().map(([id, state]) => [`Default: ${id}`, state]),
     ['Widal.Code board', boardRow()],
-    ['Session logs found', `${found('claude')} of Claude Code, ${found('codex')} of Codex, ${found('cowork')} of Cowork`],
+    ['Session logs found', `${found('claude')} of Claude Code, ${found('codex')} of Codex, ${found('cowork')} of Cowork, ${found('antigravity')} of Antigravity CLI`],
   ]))
   if (found('cowork')) console.log(COWORK_NOTE)
 }

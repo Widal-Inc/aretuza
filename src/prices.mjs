@@ -6,7 +6,8 @@
 //     2 times for a 1 hour cache),
 //   - input read from its cache (a small part of the input price),
 //   - output, which includes the model's thinking.
-// Sources: Anthropic's and OpenAI's pricing and prompt caching documentation, read on 2026-11-12. A file
+// Sources: Anthropic's and OpenAI's pricing and prompt caching documentation, read on 2026-11-12, and
+// Google's for the one Gemini model below. A file
 // ~/.widal/prices.json replaces or adds entries. A model with no entry has no cost: the
 // reports then show its tokens and say that the price is unknown.
 import { readFileSync } from 'node:fs'
@@ -52,6 +53,12 @@ const BUILT_IN = {
   'gpt-5.6-terra': openai(2, 0.2, 12),
   'gpt-5.6-luna': openai(0.2, 0.02, 1.2),
   'gpt-5.5': openai(5, 0.5, 30, 1),
+
+  // Google, from the pricing page of the Gemini API, read on 2026-11-29: the Standard price of Gemini 4
+  // Neon. Output includes the model's thinking. The cache is Google's own (implicit caching): input
+  // read from it costs a twentieth, and writing to it has no price of its own, so `w5` and `w1` are
+  // the input price. The page names no higher price for long prompts.
+  'gemini-4-neon': { in: 3, out: 15, read: 0.15, w5: 3, w1: 3 },
 }
 
 function openai(input, read, out, write = 1.25) {

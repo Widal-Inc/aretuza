@@ -5,7 +5,7 @@ description: Shows what the person's AI coding agents spend and where the tokens
 
 # What the agents spend
 
-Widal.Code reads the session logs of Claude Code, Codex and Cowork on this computer, and prints numbers: tokens, dollars at list prices, and counts. The reports send nothing anywhere. (A computer that the person linked to a Widal.Code board sends its numbers to that board on its own, never the text of a session.)
+Widal.Code reads the session logs of Claude Code, Codex and Cowork on this computer, and what it records of Antigravity CLI (agy) sessions, and prints numbers: tokens, dollars at list prices, and counts. The reports send nothing anywhere. (A computer that the person linked to a Widal.Code board sends its numbers to that board on its own, never the text of a session.)
 
 **Never open, read or quote a session log.** Do not read, search or list the files in `~/.claude/projects/`, `~/.codex/sessions/` or the Cowork folder. The tool reads the logs itself and prints only numbers. Use only what it prints.
 

@@ -2,7 +2,7 @@
 
 # Widal.Code
 
-Widal.Code shows what the AI coding agents on your machine spend, and what the spend pays for. It reads the session logs of Claude Code, Codex and Cowork. Nothing leaves the machine, unless you link it to your team's Widal.Code board (see "The Widal.Code board"). In Claude Code it also shows your plan's limits in the status line, warns you before a cache ends, says when to compact the context, proposes a cheaper model or effort level, and can hold a limit. It checks the agents' settings, what they did and the code they changed for security risks (see "Security and compliance").
+Widal.Code shows what the AI coding agents on your machine spend, and what the spend pays for. It reads the session logs of Claude Code, Codex and Cowork, and counts Antigravity CLI (`agy`, with Gemini 4 Neon) through agy's status line (see "Antigravity CLI"). Nothing leaves the machine, unless you link it to your team's Widal.Code board (see "The Widal.Code board"). In Claude Code it also shows your plan's limits in the status line, warns you before a cache ends, says when to compact the context, proposes a cheaper model or effort level, and can hold a limit. It checks the agents' settings, what they did and the code they changed for security risks (see "Security and compliance").
 
 The project is called Widal.Code. Its command is `widal`, and its folder on your machine is `~/.widal`. It was called Kestrel until 17 Nov 2026: see "Coming from Kestrel".
 
@@ -338,7 +338,7 @@ The code works for 15 minutes. Ctrl-C stops the waiting. The address has to star
 
 **What is sent.** Once you link a computer, Widal.Code sends everything it records, with no further question:
 
-- **The model calls:** for each call its time, session, agent (Claude Code, Codex or Cowork), model and effort level, the tokens of each kind, the cost at list prices, the folder, the GitHub repository (`owner/name` of the folder's git remote `origin`), the git branch and its ticket, the account, whether it came from a subagent and its parent session, the names of the tools with 8 characters of a hash of their input, the sizes of what entered the context, and the counts of failed tool results and interrupts.
+- **The model calls:** for each call its time, session, agent (Claude Code, Codex or Cowork; Antigravity CLI once the board takes it), model and effort level, the tokens of each kind, the cost at list prices, the folder, the GitHub repository (`owner/name` of the folder's git remote `origin`), the git branch and its ticket, the account, whether it came from a subagent and its parent session, the names of the tools with 8 characters of a hash of their input, the sizes of what entered the context, and the counts of failed tool results and interrupts.
 - **The sessions,** with their folder, repository, branch and ticket. For the sessions that are open now: whether they work, wait for you or are idle. While the names of tasks and agents are on (`widal hud names on`, the default), also the names of their tasks, and the kind and short description of each agent that runs. With names off, none of these.
 - **The commits** made while a session worked in a repository, from your local git: the commit's id and time, and the session. Only your own commits: when git knows your email (`user.email`), a commit with another committer email came with a pull and is left out. That email is read on your computer only, and never sent.
 - **The security findings** (the whole list), the plan's limits of each account, the accounts (their key, label, how they pay, their plan, and the price of their plan a month: the one you set, else a public price that Widal.Code knows, else none), the settings as `widal settings --json` gives them, and the proposals as `widal advise --json` gives them (at most every 6 hours, because the replay takes time).
@@ -374,9 +374,37 @@ Run it in this folder. This is the way to use a checkout of the repo instead of 
 
 Codex and Cowork need no setup. Their logs are read as they are.
 
+When Antigravity CLI is on the computer (its folder `~/.gemini/antigravity-cli` is there), `widal connect` also sets it up: see "Antigravity CLI".
+
 `widal doctor` shows what is installed. `widal disconnect` takes the tool out of Claude Code again.
 
 The tool keeps its files in `~/.widal`. Set `WIDAL_HOME` to use another folder.
+
+## Antigravity CLI
+
+Antigravity CLI (`agy`) is Google's coding agent. It replaced Gemini CLI on 18 Jun 2026, and the Google AI Pro and Ultra plans work only there now. Widal.Code counts its sessions with every model, and knows the price of Gemini 4 Neon: $3 per million input tokens, $15 per million output tokens and $0.15 per million tokens read from its cache, at every effort level (`gemini-4-neon-low`, `-medium`, `-high` and `-xhigh`), from Google's Gemini API pricing page on 29 Nov 2026. A model with no price shows its tokens and no cost. Gemini CLI's old logs are not read.
+
+**Set it up.** Start `agy` once, then run `widal connect`. It does two things in agy, and keeps what you had:
+
+- It sets agy's status line command in `~/.gemini/antigravity-cli/settings.json` to Widal.Code. agy's own status line stays. When you had your own command, Widal.Code runs it after its own work and shows what it prints.
+- It adds the gate before a push to `~/.gemini/config/hooks.json`, as the hook `widal-push-gate`. Your other hooks stay.
+
+`widal disconnect` takes both out again and puts your own status line command back. A file that is not plain JSON (for example with comments) is left as it is, and `widal connect` says so.
+
+**Where the numbers come from.** agy keeps a transcript of each conversation in `~/.gemini/antigravity-cli/brain/<conversation id>/.system_generated/logs/transcript.jsonl`, but Google does not document its fields, and it shows no tokens. The status line is the one place on the computer where Google documents a session's tokens: on every change of the session, agy gives the status line command the tokens of the conversation so far, the model and its effort level, and the plan of the account. Widal.Code writes one line to `~/.widal/antigravity/<conversation id>.jsonl` each time those tokens grow. Each such line is one model call in the reports, with the tokens that the totals grew by. When the latest answer explains the growth, its cache reads are split out. agy gives no split of thinking from output.
+
+**How you pay.** A session on a Google account counts to the account `antigravity:<plan>`, such as `antigravity:pro`, as a subscription: the dollars are API value, the same as for a Claude plan. A session on a Gemini API key (`"modelProvider": "gemini"` in agy's settings and `GEMINI_API_KEY` set) counts to `antigravity:api`, which pays by the token. Without either sign the account is `antigravity:unknown`.
+
+**The gate before a push.** While a high risk of the code or the actions is open in the repository, a `git push`, `gh pr create` or `gh pr merge` that agy runs makes agy ask you first, also when your rules allow the command (the decision `force_ask`). It never refuses. Without the hook (for example when `~/.gemini/config/hooks.json` is not plain JSON), agy does not ask, and the push goes ahead. A git pre-push check that stops a push for any agent is planned, not built yet.
+
+**What is kept.** Of the status line JSON, only numbers and ids: the time, the conversation id, the model, the effort level, the plan, whether it runs on an API key, the token counts, agy's cost estimate, the folder and its git branch. The title of the conversation, the email of the account and everything else are never written.
+
+**What is not built yet.**
+
+- A run of `agy -p` (headless) shows no status line, so it is not counted.
+- The Widal.Code board does not take the calls of Antigravity CLI yet. Until it does, a sync leaves them out (the board refuses a request with an agent it does not know).
+- `widal top` does not show agy's open sessions, and the security checks of actions and data do not read agy's transcripts.
+- The numbers were checked against Google's documentation and its example, not against a session with an account: no session of agy with a Google account or an API key has run for the tests.
 
 ## Coming from Kestrel
 
@@ -967,6 +995,7 @@ The amounts overlap, so they do not add up. Not all of an amount can be saved.
 |---|---|---|
 | Claude Code | Every call, the cache, the plan's limits | Status line, the pane, nudges, limits, proposals |
 | Codex | Every call | Reports only |
+| Antigravity CLI | Every call of a session with a status line (not `agy -p`) | Reports, and the gate before a push |
 | Cowork on the desktop | Every call of sessions that ran on this computer | Reports. With the plugin also its commands, its skill and its hooks: the text to keep at a compaction, and the warnings at a cold start and before a change of model. |
 | Cowork in Anthropic's cloud | Nothing | Nothing |
 | Chat on the web and phone | Nothing of its own. Its use is inside the percent of the plan's limits, because chat, Cowork and Claude Code draw from one pool. | Nothing |
@@ -1103,7 +1132,7 @@ Not built:
 - **No notification on Windows.**
 - **The hint knows a fixed list of models** on which a change of the effort level keeps the cache. A newer model gets no hint until it is added in `src/hint.mjs`.
 - **No comparison with other tools** that read the same logs.
-- **The log formats are internal** to Claude Code, Codex and the Claude desktop app. A new version can change them.
+- **The log formats are internal** to Claude Code, Codex and the Claude desktop app. A new version can change them. So is the status line JSON of Antigravity CLI, although Google documents it.
 
 ## Privacy
 
@@ -1142,7 +1171,8 @@ Not built:
 | `src/defaults.mjs` | The default changes: the list with the stage that proved each one, the daily run in the background that applies, measures and takes back, `widal defaults`, and its state in `~/.widal/defaults.json` |
 | `assets/` | The Widal W mark as a drawing (`widal-code.svg`, the same as the board's) and in two sizes of PNG. The plugin's icon and the desktop extension's icon are `widal-code-512.png`. |
 | `src/prices.mjs` | List prices and the cost of one call |
-| `src/parse-claude.mjs`, `src/parse-codex.mjs`, `src/parse-cowork.mjs` | Read a session log into one record per model call |
+| `src/parse-claude.mjs`, `src/parse-codex.mjs`, `src/parse-cowork.mjs`, `src/parse-antigravity.mjs` | Read a session log into one record per model call |
+| `src/antigravity.mjs` | Antigravity CLI: the status line command that records its tokens, the gate before a push, and the setup in agy |
 | `src/store.mjs` | Finds the logs and keeps the parsed result in `~/.widal/cache/` |
 | `src/paths.mjs` | Where the logs are, the config folders of Claude Code, and where this tool keeps its files |
 | `src/analyze.mjs` | Assigns every dollar to what caused it, and names the kind of work of a call |

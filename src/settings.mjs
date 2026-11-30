@@ -302,7 +302,7 @@ const text = (v) => (typeof v === 'string' && v ? plain(v) : null)
  */
 function fromFile() {
   const { accounts } = readAccounts()
-  const list = [...accounts.entries()].map(([key, e]) => ({ key, label: labelOf(key), tool: key.startsWith('cowork:') ? 'Cowork' : key.startsWith('codex:') ? 'Codex' : 'Claude Code', kind: null, plan: e?.seatTier ?? null }))
+  const list = [...accounts.entries()].map(([key, e]) => ({ key, label: labelOf(key), tool: key.startsWith('cowork:') ? 'Cowork' : key.startsWith('codex:') ? 'Codex' : key.startsWith('antigravity:') ? 'Antigravity CLI' : 'Claude Code', kind: null, plan: e?.seatTier ?? null }))
   return { status: 0, stdout: JSON.stringify({ accounts: list }) }
 }
 
