@@ -20,6 +20,18 @@ action "execute_url"). Harbor starts the CLI with every action allowed, and the 
 that a rule in the list "deny" of its settings file comes before that. This agent adds both actions to
 that list, for every domain.
 
+The CLI also has a web search (the tool "search_web"), and its permission rules have no action for it.
+No setting takes a tool out of the CLI's list: version 1.5.20 lists the same 60 tools at the start of
+every session, 25 of them for the web (the search, the reader of a web page and 23 tools of its
+browser). So this agent also writes a hooks file for the CLI. The CLI runs a hook of the kind
+"PreToolUse" before each call of a tool, and the hook here answers a call of one of those 25 tools with
+the decision "deny", which the CLI's documentation describes as "Hard blocks execution immediately". The
+model still sees the tools in its list and is refused when it calls one.
+
+The hooks leave two notes next to the session's output, so that each trial shows what happened:
+/logs/agent/web-off-check.txt gets the line HOOKS_LOADED when the CLI starts a session with the hooks
+loaded, and /logs/agent/web-refused.txt gets the name of each tool call that was refused.
+
 The thinking level is part of the model's name, as the CLI lists its models (`agy models`):
 `gemini-4-neon-medium` is Gemini 4 Neon at the level medium. So a setup for this agent carries no
 "effort", and none of the fields that only Claude Code reads ("settings", "allowedTools",
@@ -60,6 +72,8 @@ command, so a key given that way stays on the command lines.
 
 from __future__ import annotations
 
+import json
+import shlex
 from pathlib import Path
 from typing import Any
 
@@ -73,6 +87,43 @@ NOT_READ = ("settings", "allowedTools", "appendSystemPrompt", "pluginDirs", "bud
 
 # The two actions of the CLI that reach the web, denied for every domain.
 WEB_DENIED = ("read_url(*)", "execute_url(*)")
+
+# The CLI's tools that reach the web by themselves, as a pattern for the name of a tool: the web search,
+# the reader of a web page, and every tool of the CLI's browser. The CLI's documentation says that a
+# pattern "browser_.*" matches any tool that starts with "browser_", so a pattern stands for the whole
+# name. This one names the same tools when the CLI looks for it anywhere in the name.
+WEB_TOOLS = "search_web|read_url_content|.*browser.*"
+
+# The notes of the hooks, next to the session's output in the trial's files.
+HOOKS_LOADED = "/logs/agent/web-off-check.txt"
+WEB_REFUSED = "/logs/agent/web-refused.txt"
+
+# What a refused call gets back. It names no benchmark, as the task's own text names none.
+REFUSAL = {"decision": "deny", "reason": "Web access is turned off in this environment."}
+
+# The hook of a refused call. The CLI gives it the call as JSON on its input. It reads all of that
+# input, notes the tool's name, and then prints the decision. The decision is printed also when the
+# note cannot be written.
+REFUSE = (
+    f"""input=$(cat); printf %s "$input" | grep -o -E '"name" *: *"[A-Za-z_]+"' | head -n 1 >> {WEB_REFUSED}; """
+    f"printf %s {shlex.quote(json.dumps(REFUSAL))}"
+)
+
+HOOKS_FILE = "~/.gemini/config/hooks.json"
+
+
+def web_off_hooks() -> dict[str, Any]:
+    """The CLI's hooks file: a note when a session starts, and every call of a web tool refused."""
+    return {
+        "web-off": {
+            "SessionStart": [{"type": "command", "command": f"echo HOOKS_LOADED >> {HOOKS_LOADED}; printf %s '{{}}'", "timeout": 10}],
+            "PreToolUse": [{"matcher": WEB_TOOLS, "hooks": [{"type": "command", "command": REFUSE, "timeout": 10}]}],
+        }
+    }
+
+
+# The command that writes the hooks file where the CLI reads it, for the user that runs the session.
+WRITE_HOOKS = f"mkdir -p ~/.gemini/config && printf %s {shlex.quote(json.dumps(web_off_hooks(), indent=2))} > {HOOKS_FILE}"
 
 
 def antigravity_setup(setups: str | Path, setup: str) -> dict[str, Any]:
@@ -153,6 +204,7 @@ class AntigravitySetupAgent(KeysInFile, AntigravityCli):
             await super().install(environment)
         finally:
             await self.exec_as_root(environment, command=GITHUB_REBLOCK)
+        await self.exec_as_agent(environment, command=WRITE_HOOKS)
         await self.exec_as_root(environment, command=SAVE_HOSTS)
         for item in self._spec.get("uploads", []):
             await environment.upload_dir(item["from"], item["to"])

@@ -320,8 +320,12 @@ benchmark does not use it. A setup for the Antigravity CLI differs from one for 
   `effort`.
 - The version of the CLI must be named (`"antigravity"` in the stage file, `--ak version=` on a
   Harbor command). Without one the newest release is installed, and it updates itself.
-- Web access is turned off in the CLI's settings: the agent denies the CLI's two web actions for
-  every domain.
+- Web access is turned off in two places. In the CLI's settings the agent denies the CLI's two web
+  actions for every domain. In a hooks file it refuses each call of the CLI's web search, of its
+  reader of a web page and of the tools of its browser, because no setting takes these tools out of
+  a session. Each trial keeps two notes of the hooks next to the session's output:
+  `web-off-check.txt` has the line `HOOKS_LOADED` for each session that the CLI started with the
+  hooks, and `web-refused.txt` has the name of each call that was refused.
 - The CLI reports tokens and no cost. A trial is priced from the tokens of the CLI's own output at
   Widal.Code's list price for the model (`src/prices.mjs`).
 
