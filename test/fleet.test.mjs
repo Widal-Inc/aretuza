@@ -557,7 +557,8 @@ test('the tools whats_running and spend_by_ticket answer over the server, check 
   writeLogs(m, now)
   writeSessions(m, now)
   writeJson(join(m.widal, 'config.json'), { hud: { names: true } })
-  const s = await server(m.env)
+  // The server works out the start of today in its own time zone, so it gets the one of this process.
+  const s = await server({ ...m.env, ...(process.env.TZ ? { TZ: process.env.TZ } : {}) })
   try {
     const running = await s.call('whats_running')
     assert.equal(running.isError, false)
