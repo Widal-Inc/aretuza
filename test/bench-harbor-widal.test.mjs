@@ -60,3 +60,19 @@ test('attribution setups: a change alone has no hooks, the hooks alone have no c
   assert.deepEqual(hooks.pluginDirs, ['/y', '/opt/widal-code'])
   assert.deepEqual(hooks.settings, spec.settings)
 })
+
+test('the setup applies each proposal it can, one per action, and never the tools that no stage proved yet', async () => {
+  const { toApply } = await import('../bench/harbor-widal.mjs')
+  const proposals = [
+    // Sorted by saving: the tools that no stage proved can come first, and must not take the place of the proven ones.
+    { id: 'tools-unused-unproven', action: 'tools-unused', args: ['--tools', 'Skill,CronCreate,Workflow'], notYetProven: true },
+    { id: 'tools-unused', action: 'tools-unused', args: ['--tools', 'Workflow,ListAgents'], notYetProven: false },
+    { id: 'bash-output-cap', action: 'bash-output-cap', args: ['--chars', '10000'] },
+    { id: 'subagent-model', action: 'subagent-model', args: [] },
+    { id: 'subagent-model-reviewer', action: 'subagent-model', args: ['--kind', 'reviewer'] },
+    { id: 'subagent-start', action: null, args: [] },
+    { id: 'effort-default', action: 'effort-default', args: ['--level', 'high'], applied: true },
+  ]
+  assert.deepEqual(toApply(proposals).map((p) => p.id), ['tools-unused', 'bash-output-cap', 'subagent-model'])
+  assert.deepEqual(toApply(undefined), [])
+})

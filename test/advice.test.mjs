@@ -742,6 +742,40 @@ test('the apply command passes its arguments on to the change', () => {
   assert.deepEqual(settings(), { theme: 'dark', effortLevel: 'high' })
 })
 
+test('"apply tools-unused --all-unused" reads the sessions of the last 30 days and leaves out every tool that none called', async () => {
+  const { PROVEN_TOOLS, UNPROVEN_TOOLS } = await import('../src/actions.mjs')
+  const own = join(dir, 'all-unused')
+  const env = { ...process.env, HOME: own, USERPROFILE: own, WIDAL_HOME: join(own, 'home'), CLAUDE_CONFIG_DIR: join(own, 'claude'), CODEX_HOME: join(own, 'codex'), WIDAL_COWORK_DIR: join(own, 'cowork') }
+  const projects = join(env.CLAUDE_CONFIG_DIR, 'projects', '-work-repo')
+  mkdirSync(projects, { recursive: true })
+  const file = join(env.CLAUDE_CONFIG_DIR, 'settings.json')
+  writeFileSync(file, JSON.stringify({ theme: 'dark' }))
+  const run = (...args) => spawnSync(process.execPath, [fileURLToPath(new URL('../cli/widal.mjs', import.meta.url)), ...args], { encoding: 'utf8', env })
+  // Sessions of the last days, each with a call of Bash and one of WebFetch.
+  const sessions = (n) => {
+    for (let i = 0; i < n; i++) {
+      const ts = Date.now() - (i + 1) * 3600e3
+      writeFileSync(join(projects, `s${i}.jsonl`), `${[call({ tools: ['Bash', 'WebFetch'], ts }), call({ ts: ts + 10e3 })].join('\n')}\n`)
+    }
+  }
+
+  sessions(19)
+  const few = run('apply', 'tools-unused', '--all-unused')
+  assert.equal(few.status, 1)
+  assert.match(few.stderr, /--all-unused needs 20 main sessions of Claude Code or more in the last 30 days, and found 19\. Name the tools with --tools instead\./)
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { theme: 'dark' })
+  assert.match(run('apply', 'tools-unused', '--all-unused', '--tools', 'Task').stderr, /--all-unused takes no other option/)
+
+  sessions(20)
+  const r = run('apply', 'tools-unused', '--all-unused')
+  assert.equal(r.status, 0, r.stderr)
+  const left = [...PROVEN_TOOLS, ...UNPROVEN_TOOLS].filter((t) => t !== 'WebFetch')
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).permissions.deny, left)
+  assert.match(r.stdout, /No benchmark stage has proved yet that leaving out Skill, CronCreate, .*TaskUpdate saves money, so Widal\.Code never leaves them out on its own\./)
+  run('undo', 'tools-unused')
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { theme: 'dark' })
+})
+
 const { analyze, measures, repeatedToolCalls } = await import('../src/analyze.mjs')
 const { measureCache, measureReport, verdict } = await import('../src/advise.mjs')
 const { branch, branches, callLine, callsReport, findings, session: sessionReport } = await import('../src/report.mjs')

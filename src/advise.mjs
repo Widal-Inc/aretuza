@@ -5,7 +5,7 @@
 // were. So it says what the same work would have cost, not whether the work would have gone the
 // same way. Every proposal says what it rests on, how it is done, what can go wrong, and whether
 // this tool can apply it.
-import { EFFORT_LEVELS, START_TOOLS } from './actions.mjs'
+import { EFFORT_LEVELS, PROVEN_TOOLS, START_TOOLS } from './actions.mjs'
 import { COMMANDS, NO_TOOL, READING, analyze, compactionsOf, highEffort, kindOf, lowerEfforts, measures, median, strongModel, totals } from './analyze.mjs'
 import { count, day, model, money, pct, plain, project, table, tok, when } from './format.mjs'
 import { agentFile } from './install.mjs'
@@ -48,6 +48,45 @@ const TOOL_SESSIONS = 20
 // The first block of a session: its system prompt, its tool definitions and its first message.
 const isStart = (b) => b.label.startsWith('(system prompt')
 const inSubagent = (b) => /\/subagents\//.test(b.f)
+// The list of deferred tools that Claude Code adds when tool search is on. A session with it sends
+// only the name of a deferred tool, about NAME_TOKENS tokens, not its definition.
+const DEFERRED_LIST = '(attached: deferred_tools_delta)'
+const NAME_TOKENS = 4
+
+/**
+ * The built-in tools that a main session of Claude Code can start without and that no call used.
+ * `analyzed` is what `analyze` gave. Returns the starts of the main sessions, how many sessions,
+ * the sessions that ran with tool search on, and the unused tools: those a benchmark stage proved
+ * (`proven`) and the others (`unproven`). A tool that may be left out only together with another
+ * (the skill tool with Workflow) counts only when that one is unused too.
+ */
+export function unusedTools({ calls, blocks }) {
+  const ccCalls = calls.filter(claudeCode)
+  const called = new Set(ccCalls.flatMap((e) => (e.r.tools ?? []).map(([name]) => name)))
+  const starts = blocks.filter((b) => b.s === 'claude' && isStart(b) && !inSubagent(b) && b.tokens > 0)
+  const sessions = new Set(starts.map((b) => b.ses)).size
+  const free = Object.keys(START_TOOLS).filter((name) => !START_TOOLS[name].called.some((n) => called.has(n)))
+  const unused = free.filter((name) => !START_TOOLS[name].with || free.includes(START_TOOLS[name].with))
+  const searched = new Set(ccCalls.filter((e) => e.r.add?.some(([label]) => label === DEFERRED_LIST)).map((e) => e.r.ses))
+  return { starts, sessions, searched, proven: unused.filter((n) => PROVEN_TOOLS.includes(n)), unproven: unused.filter((n) => !PROVEN_TOOLS.includes(n)) }
+}
+
+/** The tokens that these tools add to the start of one session: a deferred tool adds only its name when the session ran with tool search on. */
+const toolTokens = (names, searched) => sum(names, (n) => (searched && START_TOOLS[n].deferred ? NAME_TOKENS : START_TOOLS[n].tokens))
+
+/**
+ * The arguments of "widal apply tools-unused --all-unused": every tool of START_TOOLS that no call
+ * of these records used, proven or not yet proven, by the rule of the proposals (20 main sessions or
+ * more). For the benchmark, which applies the whole set in one command. Fails when the records do
+ * not show enough sessions or every tool was called.
+ */
+export function allUnusedArgs(records) {
+  const u = unusedTools(analyze(records))
+  if (u.sessions < TOOL_SESSIONS) throw new Error(`--all-unused needs ${TOOL_SESSIONS} main sessions of Claude Code or more in the last 30 days, and found ${u.sessions}. Name the tools with --tools instead.`)
+  const tools = [...u.proven, ...u.unproven]
+  if (!tools.length) throw new Error(`Every tool that this tool can leave out was called in the last 30 days, so --all-unused leaves out none.`)
+  return ['--tools', tools.join(',')]
+}
 // Characters per token of standing text, an estimate: the logs give the size of standing text in
 // characters, and the start of a session in tokens. On the benchmark of 23 Nov 2026, the sessions of a
 // setup whose plugin added about 11,800 characters of skills, agents and hook text started about
@@ -319,25 +358,49 @@ export function proposals(records, { ownFile = agentFile, analyzed } = {}) {
   // keeps the tools' share of what each start cost to enter and to carry. Only Claude Code's main
   // sessions: a subagent's tools are set apart from these. The sizes are those measured on one
   // version of Claude Code (START_TOOLS in actions.mjs).
+  //
+  // Two proposals. "tools-unused" names only the tools that a benchmark stage proved
+  // (PROVEN_TOOLS): it is the one that the defaults apply on their own. "tools-unused-unproven"
+  // names the others, says that no stage proved them yet, and is applied only by the person.
   const ccCalls = calls.filter(claudeCode)
-  const called = new Set(ccCalls.flatMap((e) => (e.r.tools ?? []).map(([name]) => name)))
-  const mainStarts = blocks.filter((b) => b.s === 'claude' && isStart(b) && !inSubagent(b) && b.tokens > 0)
-  const sessions = new Set(mainStarts.map((b) => b.ses)).size
-  const unused = Object.entries(START_TOOLS).filter(([, t]) => !t.called.some((name) => called.has(name)))
-  if (unused.length && sessions >= TOOL_SESSIONS) {
-    const cut = sum(unused, ([, t]) => t.tokens)
-    const names = unused.map(([name]) => name)
-    const startCost = sum(mainStarts, (b) => b.entry + b.carry)
+  const { starts: mainStarts, sessions, searched, proven, unproven } = unusedTools({ calls, blocks })
+  const startCost = sum(mainStarts, (b) => b.entry + b.carry)
+  const startMedian = () => tok(median(mainStarts.map((b) => b.tokens)))
+  if (proven.length && sessions >= TOOL_SESSIONS) {
+    const cut = sum(proven, (n) => START_TOOLS[n].tokens)
+    const names = proven
     list.push({
       id: 'tools-unused',
       title: `Leave out ${count(names.length)} built-in ${names.length === 1 ? 'tool' : 'tools'} that no session called`,
       saving: sum(mainStarts, (b) => (b.entry + b.carry) * Math.min(1, cut / b.tokens)),
       tools: names,
-      evidence: `In ${count(sessions)} main sessions of Claude Code, no call used ${names.join(', ')}. Their definitions are in the start of every session, about ${tok(cut)} tokens of a start of about ${tok(median(mainStarts.map((b) => b.tokens)))}. Entering and carried on the later calls, the starts cost ${money(startCost)}, and the replay keeps the tools' share of that.`,
+      evidence: `In ${count(sessions)} main sessions of Claude Code, no call used ${names.join(', ')}. Their definitions are in the start of every session, about ${tok(cut)} tokens of a start of about ${startMedian()}. Entering and carried on the later calls, the starts cost ${money(startCost)}, and the replay keeps the tools' share of that.`,
       how: `Deny those tools in Claude Code's settings: "permissions": { "deny": [${names.map((n) => `"${n}"`).join(', ')}] }. New sessions then start without their definitions. The sizes were measured on Claude Code 2.1.331, and other versions can differ.`,
       risk: `A session that needs one of these tools can no longer call it${names.includes('Task') ? ': without "Task" there are no subagents' : ''}. Undo it when that happens. Compare before and after with: widal measure tools-unused`,
       apply: true,
       args: `--tools ${names.join(',')}`,
+    })
+  }
+  if (unproven.length && sessions >= TOOL_SESSIONS) {
+    const names = unproven
+    // The skill tool goes with Workflow (START_TOOLS[...].with). Workflow is then unused too, and the
+    // command names it, so that this proposal can be applied alone.
+    const companions = [...new Set(names.map((n) => START_TOOLS[n].with).filter((w) => w && !names.includes(w)))]
+    const deferred = names.filter((n) => START_TOOLS[n].deferred)
+    const searchedSessions = new Set(mainStarts.filter((b) => searched.has(b.ses)).map((b) => b.ses)).size
+    const full = sum(names, (n) => START_TOOLS[n].tokens)
+    list.push({
+      id: 'tools-unused-unproven',
+      action: 'tools-unused',
+      notYetProven: true,
+      title: `Leave out ${count(names.length)} more built-in ${names.length === 1 ? 'tool' : 'tools'} that no session called, not yet proven by a benchmark stage`,
+      saving: sum(mainStarts, (b) => (b.entry + b.carry) * Math.min(1, toolTokens(names, searched.has(b.ses)) / b.tokens)),
+      tools: names,
+      evidence: `In ${count(sessions)} main sessions of Claude Code, no call used ${names.join(', ')}. With their whole definitions they are about ${tok(full)} tokens of a start of about ${startMedian()}.${deferred.length && searchedSessions ? ` ${count(searchedSessions)} of the sessions ran with tool search on: there Claude Code sends only the names of ${deferred.join(', ')}, and the replay counts only those names.` : ''} Entering and carried on the later calls, the starts cost ${money(startCost)}, and the replay keeps the tools' share of that.`,
+      how: `Deny those tools in Claude Code's settings: "permissions": { "deny": [${[...names, ...companions].map((n) => `"${n}"`).join(', ')}] }. New sessions then start without their definitions.${companions.length ? ` Skill is left out only together with Workflow: without the skill tool, Claude Code puts its guide for writing workflows into the definition of Workflow, and the start gets larger.` : ''} The sizes are estimates from the requests of Claude Code 2.1.333, and other versions can differ.`,
+      risk: `No benchmark stage has proved this change yet, so Widal.Code never applies it on its own. A session that needs one of these tools can no longer call it${names.includes('Skill') ? ': without "Skill" the model no longer picks a skill by itself, and a skill that you type still runs' : ''}. Undo it when that happens. Compare before and after with: widal measure tools-unused`,
+      apply: true,
+      args: `--tools ${[...names, ...companions].join(',')}`,
     })
   }
 
@@ -396,10 +459,13 @@ export function proposals(records, { ownFile = agentFile, analyzed } = {}) {
 /**
  * Was the change that a proposal asks for applied? `state` is what is kept about the proposal's
  * action. The action for the model of subagents keeps a list of what it changed: all subagents
- * (an entry without a kind), or single kinds. A change for all subagents covers every kind.
+ * (an entry without a kind), or single kinds. A change for all subagents covers every kind. The
+ * action that leaves out tools keeps the tools it denied: a proposal of tools is applied when every
+ * tool it names is among them.
  */
 function isApplied(proposal, state) {
   if (!state) return false
+  if (proposal.tools) return proposal.tools.every((t) => state.before?.tools?.includes(t))
   const changes = state.before?.changes
   return !changes || changes.some((c) => c.kind === undefined || c.kind === proposal.kind)
 }
@@ -457,6 +523,8 @@ export function adviseData(records, { days, applied = {}, ownFile }) {
         // The arguments are words without spaces: a kind of subagent is printed only when its name is plain.
         args: x.apply && x.args ? x.args.split(' ') : [],
         applied: on, appliedAt: on ? applied[action].at : null, note: x.applyNote ?? null,
+        // Tools that no benchmark stage proved yet: never a default, and the benchmark's setup leaves them out (bench/harbor-widal.mjs).
+        notYetProven: x.notYetProven === true,
       }
     }),
   }

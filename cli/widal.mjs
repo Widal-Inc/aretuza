@@ -10,7 +10,7 @@ import { labelOf, readAccounts, setLabel, setPrice, updateAccounts } from '../sr
 import { analyze } from '../src/analyze.mjs'
 import { ROOT, appCommand, appDir, copyApp, fromPlugin, nodeNote, refreshCopy, removeApp, version } from '../src/app.mjs'
 import { ACTIONS, actionsStatus, applied, apply, undo } from '../src/actions.mjs'
-import { adviseData, adviseReport, measureReport } from '../src/advise.mjs'
+import { adviseData, adviseReport, allUnusedArgs, measureReport } from '../src/advise.mjs'
 import { defaultsReport, defaultsRows, runDefaults, runSince, setDefaults, startDefaults, takeNotes } from '../src/defaults.mjs'
 import { billing, billingText, storedLimits } from '../src/billing.mjs'
 import { boardCommand, readBoard, startBoardSync } from '../src/board.mjs'
@@ -457,7 +457,14 @@ async function main() {
       for (const [id, a] of Object.entries(ACTIONS)) console.log(`  ${id}\n    ${a.what}\n`)
       return console.log(`Make one: widal apply <name>. Take it back: widal undo <name>.`)
     }
-    return console.log((cmd === 'apply' ? apply(argv[0], ensureOwnLink(target()), Date.now(), argv.slice(1)) : undo(argv[0], ownLink())).join('\n'))
+    let args = argv.slice(1)
+    // "apply tools-unused --all-unused": every tool it can leave out that none of the sessions of the
+    // last 30 days called, proven or not yet proven. For the benchmark, which applies the whole set in one command.
+    if (cmd === 'apply' && argv[0] === 'tools-unused' && args.includes('--all-unused')) {
+      if (args.length !== 1) throw new Error('--all-unused takes no other option. Name the tools yourself with --tools instead.')
+      args = allUnusedArgs((await load({ since: Date.now() - 30 * 86400e3, sources: ['claude'], progress })).records)
+    }
+    return console.log((cmd === 'apply' ? apply(argv[0], ensureOwnLink(target()), Date.now(), args) : undo(argv[0], ownLink())).join('\n'))
   }
   const days = Number(flag('--days', 7))
   const since = Date.now() - days * 86400e3

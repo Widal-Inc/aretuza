@@ -41,12 +41,29 @@ const SUBAGENT_MODEL = 'CLAUDE_CODE_SUBAGENT_MODEL'
 
 /**
  * Built-in tools of Claude Code that a session can do without, with the tokens each one adds to the
- * start of every session: what a session's first call carried less when the tool was denied alone
- * ("permissions.deny": ["<name>"]). Measured on 24 Nov 2026 with Claude Code 2.1.331 and no other
- * settings. Most built-in tools are deferred and add only their name (about 6 tokens), so they are not
- * here. Tools that everyday work needs (Bash, Read, Edit, Write, Grep, Glob) are never proposed, and
- * neither are ToolSearch and Skill: denying them makes the start larger. The subagent tool is denied
- * as "Task" and appears as "Agent" in the logs of newer versions.
+ * start of every session. A deny rule with the tool's name alone ("permissions.deny": ["<name>"])
+ * takes the tool out of the model's context (Claude Code's documentation, "Manage permissions" in
+ * https://code.claude.com/docs/en/permissions). Tools that everyday work needs (Bash, Read, Edit,
+ * Write, Grep, Glob, Monitor, TaskStop, TaskOutput) are never here, and neither is ToolSearch. The
+ * subagent tool is denied as "Task" and appears as "Agent" in the logs of newer versions.
+ *
+ * The first eight were measured on 24 Nov 2026 with Claude Code 2.1.331 and no other settings: what a
+ * session's first call carried less when the tool was denied alone. Only they are proven
+ * (PROVEN_TOOLS).
+ *
+ * The others were sized on 30 Nov 2026 with Claude Code 2.1.333 and no model: Claude Code sent its
+ * first request to a local server that only kept the request, once with the tool denied and once
+ * without. The tokens are the characters it sent less, at about 2.9 characters per token (what the
+ * first four tools above give, measured in tokens on 24 Nov). They are estimates.
+ *   - `deferred`: with tool search on (a person's own sign-in) Claude Code sends only the tool's name,
+ *     about 4 tokens. The tokens here are the size when it sends the whole definition: with tool
+ *     search off, as on an API organization without Claude Code's experimental betas.
+ *   - `with`: the tool may be left out only together with that one. Without the skill tool, Claude
+ *     Code puts its whole guide for writing workflows into the definition of Workflow, and the start
+ *     got about 8,700 characters larger. With Workflow left out too, it got about 8,350 smaller than
+ *     with Workflow alone. That includes the list of skills, and a person with more skills saves more.
+ *   - TaskCreate, TaskGet, TaskList and TaskUpdate were not in a session without a terminal
+ *     ("claude -p"), so they have no size here. Leaving them out changes nothing there.
  */
 export const START_TOOLS = {
   Task: { tokens: 2926, called: ['Task', 'Agent'] },
@@ -57,7 +74,29 @@ export const START_TOOLS = {
   WebFetch: { tokens: 635, called: ['WebFetch'] },
   SendMessage: { tokens: 202, called: ['SendMessage'] },
   WebSearch: { tokens: 141, called: ['WebSearch'] },
+  Skill: { tokens: 2879, called: ['Skill'], with: 'Workflow' },
+  CronCreate: { tokens: 1683, called: ['CronCreate'], deferred: true },
+  EnterWorktree: { tokens: 1380, called: ['EnterWorktree'], deferred: true },
+  ExitWorktree: { tokens: 997, called: ['ExitWorktree'], deferred: true },
+  NotebookEdit: { tokens: 556, called: ['NotebookEdit'], deferred: true },
+  CronDelete: { tokens: 144, called: ['CronDelete'], deferred: true },
+  CronList: { tokens: 93, called: ['CronList'], deferred: true },
+  TaskCreate: { tokens: 0, called: ['TaskCreate'] },
+  TaskGet: { tokens: 0, called: ['TaskGet'] },
+  TaskList: { tokens: 0, called: ['TaskList'] },
+  TaskUpdate: { tokens: 0, called: ['TaskUpdate'] },
 }
+
+/**
+ * The tools whose leaving out a benchmark stage proved: the stages "current" and "confirm" (24 and 25
+ * Nov 2026, bench/PREREGISTRATION.md) ran the ones of these that no session had called. The default
+ * "tools-unused" (src/defaults.mjs) applies only these. The other tools of START_TOOLS are offered by
+ * "widal advise" and "widal apply", marked as not yet proven, until a stage proves them.
+ */
+export const PROVEN_TOOLS = ['Task', 'Workflow', 'ScheduleWakeup', 'ReportFindings', 'ListAgents', 'WebFetch', 'SendMessage', 'WebSearch']
+
+/** The tools of START_TOOLS that no stage proved yet. */
+export const UNPROVEN_TOOLS = Object.keys(START_TOOLS).filter((t) => !PROVEN_TOOLS.includes(t))
 
 /** The tools that "--tools" names, checked: a list of names from START_TOOLS, at least one. */
 function toolsArg(args) {
@@ -65,6 +104,13 @@ function toolsArg(args) {
   const unknown = names.filter((t) => !Object.hasOwn(START_TOOLS, t))
   if (!names.length || unknown.length) throw new Error(`--tools takes a list of these tools, with commas and no spaces: ${Object.keys(START_TOOLS).join(', ')}.`)
   return [...new Set(names)]
+}
+
+/** The words for the tools of a list that no stage proved yet, or nothing when every one is proven. */
+function unprovenNote(tools) {
+  const unproven = tools.filter((t) => !PROVEN_TOOLS.includes(t))
+  if (!unproven.length) return ''
+  return ` No benchmark stage has proved yet that leaving out ${unproven.join(', ')} saves money, so Widal.Code never leaves ${unproven.length === 1 ? 'it' : 'them'} out on its own.`
 }
 
 /** The effort levels that Claude Code's "effortLevel" setting takes, lowest first. */
@@ -492,6 +538,11 @@ export const ACTIONS = {
       const s = read()
       const p = permissionsOf(s)
       if (p.deny !== undefined && !Array.isArray(p.deny)) throw new Error(`"permissions.deny" in ${settingsFile()} is not a list, so this tool does not change it.`)
+      // A tool that may be left out only together with another (the skill tool with Workflow).
+      for (const t of tools) {
+        const other = START_TOOLS[t].with
+        if (other && !tools.includes(other) && !p.deny?.includes(other)) throw new Error(`${t} can be left out only together with ${other}: without ${t}, Claude Code puts more text into the definition of ${other}, and the start of every session gets larger. Name both: --tools ${[...tools, other].join(',')}`)
+      }
       const added = tools.filter((t) => !p.deny?.includes(t))
       const found = { noDeny: p.deny === undefined, noPermissions: s.permissions === undefined }
       p.deny = [...(p.deny ?? []), ...added]
@@ -518,7 +569,7 @@ export const ACTIONS = {
       const deny = read().permissions?.deny
       return Array.isArray(deny) && tools.length > 0 && tools.every((t) => deny.includes(t))
     },
-    done: (args) => `Added ${toolsArg(args).join(', ')} to "permissions.deny" in Claude Code's settings. New sessions start without ${toolsArg(args).length === 1 ? 'that tool' : 'those tools'}.`,
+    done: (args) => `Added ${toolsArg(args).join(', ')} to "permissions.deny" in Claude Code's settings. New sessions start without ${toolsArg(args).length === 1 ? 'that tool' : 'those tools'}.${unprovenNote(toolsArg(args))}`,
     back: 'The tools that this tool denied are allowed again. Your other rules stay.',
   },
   'transcript-days': {
