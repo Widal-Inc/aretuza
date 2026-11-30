@@ -1733,3 +1733,58 @@ allows before a limit, and how a limit's text reads if one is reached. If one of
 no stage runs on the subscription until a correction says what changes. The stage that measures
 Widal.Code against the baseline and the other tools on the subscription is registered on its own after
 the check.
+
+## Change 14, 30 Nov 2026: Widal.Code against the baseline and the other tools, on four Claude models, on the subscription
+
+This change was written before any session of its stages ran. It changes no measure, setup, task or cap
+of another stage, and no number of a stage that has ended.
+
+**Why.** On 30 Nov 2026 Nils asked to benchmark our own harness against the model's baseline and against
+RTK and the other tools, and to run the Anthropic models on the Claude subscription (change 13). The
+stage main of 23 Nov set Widal.Code 0.3.1 against RTK, caveman and Headroom on Sonnet 5.5 only, and the
+current Widal.Code, with the seven unused tools left out, has never run in the same stage as the other
+tools, nor on Opus 5.5 or Fable 5.2.
+
+| Stage | Model | Setups | Tasks | Runs | Cap at list prices |
+| --- | --- | --- | --- | --- | --- |
+| sub-sonnet | Claude Sonnet 5.5 | baseline, widal, rtk, caveman, headroom | the Opus stage's 100 | 1 | $300 |
+| sub-opus | Claude Opus 5.5 | the same | the same | 1 | $1,000 |
+| sub-haiku | Claude Haiku 5.5 | the same | the same | 1 | $100 |
+| sub-fable | Claude Fable 5.2 | the same | the same | 1 | $3,000 |
+
+- "baseline" is Claude Code's default settings and the reference of each stage. "widal" is a copy of
+  the setup of the stages current and confirm (the current Widal.Code: the seven unused tools left out,
+  and its hooks). "rtk", "caveman" and "headroom" are the setups of the stage main (RTK 1.2.1, caveman
+  4.1.0, Headroom 0.37.0), so each report says that these are the versions of 23 Nov 2026. Headroom is
+  reported and not ranked, as in main.
+- Each model runs at Claude Code's default effort, as every baseline does.
+- One run of each setup on each of the 100 tasks (Nils: 100 sessions per setup), 4 sessions at a time per
+  setup, blocks of 25 tasks, the same seed, so the five setups of a block run at the same time.
+- The stages run one after another in the order of the table, each with its records in a folder of its
+  own. A session that the plan's limit stops counts as the usage limit, and a script starts the stage
+  again 15 minutes later until the limit has reset.
+- The measures are those of the stage main: total cost against the baseline with its 95% interval from
+  drawing the tasks again, and the share of tasks solved, in points. A saving counts as proven when the
+  whole interval lies below zero; a setup keeps quality when the lower end of the solved difference is
+  above minus 3 points. With one run, a task's result is one session.
+- Cost is the one Claude Code reports, at list prices, and is not billed (change 13). No dollar of these
+  stages is set next to a stage on the API key.
+- While a stage runs, only its progress, its errors and its spend show, on the live dashboard too; no
+  cost or solved share per setup is read before it ends.
+- If the subscription refuses a model that is not a limit (for example a model that the plan does not
+  offer), that stage does not run and its report says so.
+
+**Start.** The stages start when the check of change 13 has passed, and it has. It ran on 30 Nov 2026 from
+07:57 to 09:11 PST on the 20 tasks, 4 sessions at a time:
+
+- 19 of the 20 sessions ran. Each reported a cost (from $0.04 to $0.44 at list prices, $3.39 for all 20)
+  and named the model `claude-sonnet-5-5`, and Claude Code's own `apiKeySource` was `none` in each, so
+  no API key was used.
+- No command line on the runner held the token in any second of the check, and no file of its jobs or
+  records holds it.
+- One session (a task of SWE-bench Pro on `gravitational/teleport`) failed while the agent installed,
+  before Claude Code started: the task image's Debian mirror answered "404 Not Found" for old packages.
+  The harness filed it as an error of the harness, which counts in no number and runs again. One more
+  session reached the task's time limit and counts as a normal result.
+- No session reached a limit of the plan, so the text of a limit and the pace that the plan allows are
+  not known yet. The stages read them as they run.
