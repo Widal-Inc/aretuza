@@ -246,7 +246,10 @@ export function runCapped({ command, chars = DEFAULT_CHARS, env = process.env, d
       }
       resolve({ code, signal, shown, total, file })
     }
+    // Node also reports a signal it could not pass on (EPERM) as an error: the command runs on then,
+    // and only a shell that never started ends the runner here.
     child.on('error', (e) => {
+      if (child.pid !== undefined) return
       writeAll(err, `widal run-capped: the shell did not start (${e.code ?? e.message}).\n`)
       finish(127, null)
     })
