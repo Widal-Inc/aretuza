@@ -209,7 +209,7 @@ test('a copy for the Antigravity CLI keeps only what the CLI reads, and an effor
 
   assert.deepEqual(addCopies(file, neon(), { budget: 8, fast: true, settings: { effortLevel: 'xhigh' } }), ['neon', 'neon-2'])
   const doc = JSON.parse(readFileSync(file, 'utf8')).setups
-  for (const [id, name] of [['neon', 'B, run by the Antigravity CLI'], ['neon-2', 'B, run by the Antigravity CLI (run 2), run by the Antigravity CLI']]) {
+  for (const [id, name] of [['neon', 'B, run by the Antigravity CLI'], ['neon-2', 'B (run 2), run by the Antigravity CLI']]) {
     const copy = doc.find((s) => s.id === id)
     assert.deepEqual(Object.keys(copy).sort(), ['agentInstall', 'id', 'name', 'rootInstall', 'uploads'], id)
     assert.deepEqual([copy.rootInstall, copy.agentInstall], [block, check], 'the block of GitHub and its check stay')

@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileS
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { blocksOf, checkEnv, cleanDisk, commandsOf, DISK_CLEANUP, diskUsed, DockerNotReady, dockerReady, groupsOf, KEY_NAME, ledgerOf, perSet, planOf, runStage, runsSetup, runWithRetry, shuffled, stageOf, statusOf, stopRule, togetherOf } from '../bench/harbor-stage.mjs'
+import { blocksOf, checkEnv, cleanDisk, commandsOf, DISK_CLEANUP, diskUsed, DockerNotReady, dockerReady, groupsOf, KEY_NAME, ledgerOf, openTrials, perSet, planOf, runStage, runsSetup, runWithRetry, shuffled, stageOf, statusOf, stopRule, togetherOf } from '../bench/harbor-stage.mjs'
 import { readRecords } from '../bench/harbor.mjs'
 
 const dir = mkdtempSync(join(tmpdir(), 'widal-code-bench-stage-test-'))
@@ -65,6 +65,28 @@ test('the stage stops at 90% of its cap or of a provider\'s cap', () => {
   assert.match(stopRule([record({ cost: 90 })], s, { blocksDone: 1 }).why, /the stage spent \$90\.00/)
   const other = [record({ stage: 'fable', cost: 1350 })]
   assert.match(stopRule(other, s, { blocksDone: 1 }).why, /provider "api"/)
+})
+
+test('before a block, the stage stops when that block would take it over its cap at its mean cost so far', () => {
+  const s = stageOf(base)
+  // Three trials at $20 each: $60 spent, $20 a trial. A next block of 2 trials ends at $100, which is
+  // the cap and not over it; 3 trials would end at $120.
+  const three = [0, 1, 2].map((i) => record({ task: `org/task-${i}`, cost: 20 }))
+  assert.equal(stopRule(three, s, { blocksDone: 1, nextTrials: 2 }).stop, false)
+  assert.match(stopRule(three, s, { blocksDone: 1, nextTrials: 3 }).why, /the 3 trials of the next block, at \$20\.00 a trial so far, would take the stage to about \$120\.00, over its cap of \$100/)
+  // A trial that ended on an error of the harness is run again: its cost counts as spent, but it is no
+  // trial of the mean. $60 over two trials is $30 a trial, so 2 more end at $120.
+  const failed = [record({ task: 'org/task-0', cost: 20, harnessError: 'EnvironmentStartError' }), ...three.slice(1)]
+  assert.match(stopRule(failed, s, { blocksDone: 1, nextTrials: 2 }).why, /at \$30\.00 a trial so far, would take the stage to about \$120\.00/)
+  // After a block, and with nothing spent yet, there is no forecast.
+  assert.equal(stopRule(three, s, { blocksDone: 1, lastBlock: three }).stop, false)
+  assert.equal(stopRule([], s, { blocksDone: 0, nextTrials: 50 }).stop, false)
+  // The provider's cap is forecast the same way, with the spend of other stages in it: $150 of another
+  // stage and $10 of this one, then 5 trials at $10 end at $210 for the provider, over its $200.
+  const low = stageOf({ ...base, providerCaps: { api: 200, bedrock: 1500 } })
+  const other = [record({ stage: 'main', cost: 150 }), record({ task: 'org/task-1', cost: 10 })]
+  assert.equal(stopRule(other, low, { blocksDone: 1, nextTrials: 4 }).stop, false)
+  assert.match(stopRule(other, low, { blocksDone: 1, nextTrials: 5 }).why, /would take the provider "api" to about \$210\.00, over its cap of \$200/)
 })
 
 test('the stage stops when too many trials of a block fail in the harness', () => {
@@ -345,6 +367,18 @@ test('the setups of one run number run at the same time, and the run numbers one
   assert.equal(records.length, 28, 'seven tasks in four setups')
   assert.deepEqual([...new Set(records.map((r) => `${r.arm} ${r.rep}`))].sort(), ['baseline 1', 'baseline 2', 'tool 1', 'tool 2'])
   assert.ok(existsSync(join(s.out, 'status-pilot.md')) && existsSync(join(s.out, 'ledger.json')))
+})
+
+test('a stage stops before a block that would take it over its cap, and says so in its status file', async () => {
+  const events = []
+  // Seven tasks in blocks of 3, four setups: 12 trials in the first block at $0.50 each are $6, under the
+  // stop at 90% of the cap of $10. The next 12 trials would take the stage to $12.
+  const s = fresh('forecast', { blockSize: 3, cap: 10 })
+  const end = await runStage(s, { run: madeUpHarbor(events), wait: noWait })
+  assert.equal(end.blocksDone, 1)
+  assert.match(end.stopped, /the 12 trials of the next block, at \$0\.50 a trial so far, would take the stage to about \$12\.00, over its cap of \$10/)
+  assert.equal(readRecords(s.out).length, 12)
+  assert.match(readFileSync(join(s.out, 'status-pilot.md'), 'utf8'), /over its cap of \$10/)
 })
 
 test('with runNumbersTogether every setup of a block starts at once, as before', async () => {

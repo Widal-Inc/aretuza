@@ -126,6 +126,9 @@ test('the calls of a Gemini 4 Neon session: tokens, cache reads when the latest 
   // The cache read of the second call costs $0.15 per million tokens, Google's price for Neon's own cache.
   assert.deepEqual(dollars, [0.048, 0.0408, 0.038534])
   for (const slug of ['gemini-4-neon-low', 'gemini-4-neon-medium', 'gemini-4-neon-xhigh']) assert.equal(cost({ m: slug, in: 1e6, w5: 0, w1: 0, cr: 0, out: 1e6 }).total, 18)
+  // Gemini 4 Carbon at its price from 1 Dec 2026, and Gemini 4 Hydrogen, each with a cache read.
+  assert.equal(cost({ m: 'gemini-4-carbon-medium', in: 1e6, w5: 0, w1: 0, cr: 1e6, out: 1e6 }).total, 24.2)
+  assert.equal(cost({ m: 'gemini-4-hydrogen-xhigh', in: 1e6, w5: 0, w1: 0, cr: 1e6, out: 1e6 }).total, 9.075)
   // A model with no price shows its tokens and no cost.
   assert.equal(cost({ m: 'gemini-pro-orchestrator-neon', in: 1e6, w5: 0, w1: 0, cr: 0, out: 1e6 }).known, false)
   // A session on a plan counts as a subscription, as a Claude session on a plan does.
