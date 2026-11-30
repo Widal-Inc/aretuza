@@ -1788,3 +1788,22 @@ tools, nor on Opus 5.5 or Fable 5.2.
   session reached the task's time limit and counts as a normal result.
 - No session reached a limit of the plan, so the text of a limit and the pace that the plan allows are
   not known yet. The stages read them as they run.
+
+## Correction, 30 Nov 2026: Headroom leaves the stages of change 14
+
+This correction was written while the stage "sub-sonnet" ran its first block, before anyone read a
+result of it. Only its progress and its errors had been read.
+
+**What was seen.** All 25 sessions of the setup "headroom" in the first block of "sub-sonnet" ended
+without an answer of the model. Claude Code reached Headroom's proxy, and the proxy could not reach the
+API: the session's result is "API Error: No internet route ... (EHOSTUNREACH)", after about 200 seconds,
+with no cost. Every session of the four other setups ran. Headroom forwards Claude Code's requests itself,
+and with a subscription token instead of an API key its proxy does not reach Anthropic in this setup. The
+harness filed each such session as an error of the harness, which counts in no number, and more than a
+tenth of a block's sessions failing that way stops a stage.
+
+**What changes.** The setup "headroom" leaves the four stages of change 14. Headroom was reported and not
+ranked in the stage main, and no measure of change 14 depends on it. Its 25 sessions stay in the records
+of "sub-sonnet" and count in no number. "sub-sonnet" goes on from where the stop rule ends it, with the
+four setups baseline, widal, rtk and caveman, and skips the sessions that are done. The reports say that
+Headroom was not measured on the subscription and why.
