@@ -91,9 +91,11 @@ function verifierLog(folder) {
  *
  * A Claude subscription (a token from `claude setup-token`) has a 5-hour limit and a weekly limit, and
  * Claude Code says which one was reached ("5-hour limit reached", "weekly limit reached", "You've hit
- * your limit").
+ * your limit"). When the plan's limit is reached in the middle of a session, Harbor's agent ends the
+ * session with its exception ApiRateLimitError: on 30 Nov 2026 every session of the stages "sub-sonnet"
+ * and "sub-opus" from 11:25 PST on ended that way, some after they had spent (correction of that day).
  */
-export const USAGE_LIMIT = /specified API usage limits|usage limits? (is |are |was |were )?reached|hit your (usage )?limit|(5-hour|five-hour|weekly|session|opus|sonnet) limit (is |was )?reached|ApiUsageLimitError|credit balance is too low|AGY_ERROR:.*RESOURCE_EXHAUSTED/i
+export const USAGE_LIMIT = /specified API usage limits|usage limits? (is |are |was |were )?reached|hit your (usage )?limit|(5-hour|five-hour|weekly|session|opus|sonnet) limit (is |was )?reached|ApiUsageLimitError|ApiRateLimitError|credit balance is too low|AGY_ERROR:.*RESOURCE_EXHAUSTED/i
 
 /** The name of the error of the harness for a trial that ended at the usage limit of the model account. */
 export const USAGE_LIMIT_ERROR = 'UsageLimitReached'

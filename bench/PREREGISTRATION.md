@@ -1823,3 +1823,21 @@ counted them as errors of the harness of the stage; they are kept and count in n
 The order of the stages changes nothing that they measure: each stage sets its setups against its own
 baseline on the same tasks. The time per task of both stages is measured with both running on one machine,
 and each report says so. "sub-haiku" and "sub-fable" follow "sub-opus" as planned.
+
+## Correction, 30 Nov 2026: the subscription's limit ends a session as ApiRateLimitError, which counts as the usage limit
+
+This correction was written after "sub-sonnet" and "sub-opus" were stopped at 11:44 PST, before anyone read
+a result of them.
+
+**What was seen.** From 11:25 PST on, every session of both stages ended with Harbor's exception
+`ApiRateLimitError`: the plan's limit was reached. Nils's own Claude Code met the same limit, so both stages
+were stopped by hand. The harness knew the texts of the limit (change 13) but not this exception. A
+session that it ended before spending anything was filed as an error of the harness (76 sessions), which
+counts in no number. A session that it ended after spending was filed as a normal result with an error
+(5 of "sub-sonnet" and 12 of "sub-opus"), which would have counted as an unsolved task.
+
+**What changes.** The pattern of the usage limit also takes `ApiRateLimitError`, so such a session counts in
+no number and runs again, as the usage limit does on the API key. The records of both stages are marked
+again with `node bench/harbor.mjs mark-usage-limit` (after a copy of each folder is kept), so the 17
+sessions are marked as the usage limit and their tasks run again. The stages go on only after the plan's
+limit has reset and only as Nils decides, because his own work runs on the same plan.
