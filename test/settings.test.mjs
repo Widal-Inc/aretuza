@@ -53,7 +53,7 @@ const ALL_KEYS = [
   'hint.effort', 'hint.compact', 'hint.nudge',
   ...FRAMEWORK_KEYS.map((id) => `security.frameworks.${id}`),
   'security.checks.settings', 'security.checks.actions', 'security.checks.code', 'security.checks.data', 'security.checks.cloud', 'security.checks.push',
-  'antigravity.output-cap',
+  'antigravity.output-cap', 'antigravity.read-cap',
 ]
 
 test('"widal settings --json" lists every setting with its value, allowed values, label, group and default, the sets, and the sentence about the checks', () => {
