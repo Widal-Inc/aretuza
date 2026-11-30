@@ -29,10 +29,20 @@
 // the answer is "force_ask": agy asks the person, also when a rule allows the command. It never
 // refuses.
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync } from 'node:fs'
-import { isAbsolute, join } from 'node:path'
-import { config, readJson, saveConfig, writeJson } from './config.mjs'
+import { appendFileSync, chmodSync, closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, isAbsolute, join } from 'node:path'
+import { config, readJson, saveConfig } from './config.mjs'
+import { isReset } from './parse-antigravity.mjs'
 import { agyConfigDir, agyDir, home } from './paths.mjs'
+
+// agy stops a run of the status line command after 5 seconds, and turns the command off after 30
+// failed runs in a row. So git gets at most 0.8 seconds and the person's own command 3 seconds.
+const GIT_TIME = 800
+const THEIR_TIME = 3000
+// A line with lower totals than the last one, written within this time, is from an older run that
+// finished late: it is not written.
+const STALE_WITHIN = 30e3
 
 /** The folder where Widal.Code writes what it records of agy's sessions. */
 export const recordDir = () => join(home(), 'antigravity')
@@ -83,7 +93,7 @@ function lastLine(file) {
 /** The branch checked out in a folder, or undefined. It runs git only when a line is written. */
 function branchOf(cwd) {
   try {
-    const r = spawnSync('git', ['-C', cwd, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 1500 })
+    const r = spawnSync('git', ['-C', cwd, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: GIT_TIME, killSignal: 'SIGKILL' })
     const b = r.status === 0 ? r.stdout.trim() : ''
     return b && b !== 'HEAD' && b.length <= 250 && !/[\s\x00-\x1f]/.test(b) ? b : undefined
   } catch {
@@ -91,10 +101,16 @@ function branchOf(cwd) {
   }
 }
 
-/** Whether agy sends its requests to the Gemini API with a key: settings.json says "modelProvider": "gemini". */
-function onApiKey(env) {
+/**
+ * Whether agy pays by the token: on a Gemini API key, or through a Google Cloud project. Google's
+ * documentation (the pages "Installation and auth" and "Settings", read on 30 Nov 2026) names these
+ * signs: "modelProvider": "gemini" in settings.json (agy then reads the key from GEMINI_API_KEY
+ * only, and does not start without it, so the key is never in a file), AGY_ADC_AUTH=true for
+ * Application Default Credentials, and an "auth.type" of "gemini-api-key" or "agent-platform".
+ */
+export function paysByToken(env = process.env) {
   const s = readJson(join(agyDir(env), 'settings.json'), {})
-  return s?.modelProvider === 'gemini' && !!env.GEMINI_API_KEY
+  return s?.modelProvider === 'gemini' || env.AGY_ADC_AUTH === 'true' || ['gemini-api-key', 'agent-platform'].includes(s?.auth?.type)
 }
 
 /**
@@ -114,7 +130,7 @@ export function lineOf(input, { now = Date.now(), env = process.env, branch = br
   const cwd = [input.workspace?.project_dir, input.workspace?.current_dir, input.cwd].find((p) => typeof p === 'string' && isAbsolute(p) && p.length < 4096 && !/[\x00-\x1f]/.test(p))
   const tier = typeof input.plan_tier === 'string' && TIER.test(input.plan_tier) ? input.plan_tier.toLowerCase().replace(/\s+/g, '-') : undefined
   const usd = typeof input.cost?.total_usd === 'number' && Number.isFinite(input.cost.total_usd) && input.cost.total_usd >= 0 ? input.cost.total_usd : undefined
-  const line = { ts: now, conv, m, ef, tier, api: onApiKey(env) ? 1 : 0, tin, tout }
+  const line = { ts: now, conv, m, ef, tier, api: paysByToken(env) ? 1 : 0, tin, tout }
   if (cur) Object.assign(line, { cin: count(cur.input_tokens), cout: count(cur.output_tokens), ccr: count(cur.cache_read_input_tokens), ccw: count(cur.cache_creation_input_tokens) })
   if (usd !== undefined) line.usd = usd
   if (cwd) {
@@ -141,6 +157,10 @@ export function record(input, opts = {}) {
     // A torn last line: the next line is written.
   }
   if (last && last.tin === line.tin && last.tout === line.tout) return undefined
+  // Runs of the status line are separate programs. One that started earlier can finish later and
+  // bring older totals: that line is left out. Totals that fall to near nothing are a new start,
+  // once the last line is 30 seconds old (a late run of the very first looks falls to near nothing too).
+  if (last && (line.tin < last.tin || line.tout < last.tout) && (!isReset(last, line) || line.ts - last.ts < STALE_WITHIN)) return undefined
   mkdirSync(dir, { recursive: true })
   appendFileSync(file, `${JSON.stringify(line)}\n`)
   return line
@@ -164,10 +184,29 @@ export function statusLineCommand(raw, { cfg = config(), now = Date.now(), env =
   } catch {
     // A status line never fails: what it could not record is left out.
   }
-  const before = cfg.antigravity?.statusLineBefore?.command
-  if (typeof before !== 'string' || !before) return ''
-  const r = spawnSync('sh', ['-c', before.replace(/^~(?=\/)/, env.HOME ?? '')], { input: raw, encoding: 'utf8', timeout: 4000, stdio: ['pipe', 'pipe', 'ignore'] })
-  return typeof r.stdout === 'string' ? r.stdout : ''
+  const before = cfg.antigravity?.statusLineBefore
+  if (typeof before?.command !== 'string' || !before.command || before.enabled === false) return ''
+  return runTheirs(before.command.replace(/^~(?=\/)/, env.HOME ?? ''), raw)
+}
+
+/**
+ * Runs the person's own status line command with the JSON on its input, for at most 3 seconds, and
+ * returns what it printed. Its output goes to a file, not a pipe: a program that it started in the
+ * background and that keeps running cannot make this wait.
+ */
+function runTheirs(command, raw) {
+  const dir = mkdtempSync(join(tmpdir(), 'widal-agy-'))
+  const file = join(dir, 'out')
+  const fd = openSync(file, 'w')
+  try {
+    spawnSync('sh', ['-c', command], { input: raw, stdio: ['pipe', fd, 'ignore'], timeout: THEIR_TIME, killSignal: 'SIGKILL' })
+    return readFileSync(file, 'utf8')
+  } catch {
+    return ''
+  } finally {
+    closeSync(fd)
+    rmSync(dir, { recursive: true, force: true })
+  }
 }
 
 /**
@@ -193,8 +232,30 @@ export const HOOK_NAME = 'widal-push-gate'
 
 const settingsFile = (env) => join(agyDir(env), 'settings.json')
 const hooksFile = (env) => join(agyConfigDir(env), 'hooks.json')
+const backupFile = (env) => join(agyDir(env), 'settings.widal-backup.json')
 const quoted = (bin) => (/^[A-Za-z0-9_./~-]+$/.test(bin) ? bin : `"${bin.replace(/(["\\$`])/g, '\\$1')}"`)
-const ours = (command) => typeof command === 'string' && / antigravity-statusline$/.test(command)
+/** Is a status line command this tool's? Also from an install that has moved since. */
+const ours = (command) => typeof command === 'string' && /(^|\/)(widal|kestrel|widal\.mjs)"? antigravity-statusline$/.test(command)
+
+/**
+ * Writes a JSON file of agy's in place of the one there: through a link to the file it points at,
+ * with the mode the file had, through a temp file and a rename.
+ */
+function writeKeep(file, value) {
+  let real = file
+  let mode
+  try {
+    real = realpathSync(file)
+    mode = statSync(real).mode & 0o777
+  } catch {
+    // A new file.
+  }
+  mkdirSync(dirname(real), { recursive: true })
+  const tmp = `${real}.${process.pid}.tmp`
+  writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`)
+  if (mode !== undefined) chmodSync(tmp, mode)
+  renameSync(tmp, real)
+}
 
 /** A JSON file as an object: `{}` when it is missing, undefined when it is there but not plain JSON. */
 function objectFile(file) {
@@ -220,25 +281,33 @@ export function connectAgy(bin, { env = process.env } = {}) {
   const out = []
   const s = objectFile(settingsFile(env))
   if (!s) out.push(`Antigravity CLI: ${settingsFile(env)} is not plain JSON, so its status line was not set. Its sessions are not counted until it is.`)
-  else if (!ours(s.statusLine?.command)) {
-    const before = s.statusLine && typeof s.statusLine === 'object' && typeof s.statusLine.command === 'string' ? s.statusLine : undefined
-    if (before) {
+  else {
+    const want = `${quoted(bin)} antigravity-statusline`
+    if (!ours(s.statusLine?.command)) {
+      const before = s.statusLine && typeof s.statusLine === 'object' && typeof s.statusLine.command === 'string' ? s.statusLine : undefined
+      // The status line as it was, in Widal.Code's settings and in a copy next to agy's settings.
       const c = config()
-      saveConfig({ ...c, antigravity: { ...c.antigravity, statusLineBefore: before } })
-    }
-    s.statusLine = { type: 'command', command: `${quoted(bin)} antigravity-statusline`, stack_with_default: before ? !!before.stack_with_default : true }
-    mkdirSync(agyDir(env), { recursive: true })
-    writeJson(settingsFile(env), s)
-    out.push(`Antigravity CLI: set its status line command, which records the tokens of each session${before ? `, and runs your own command (${before.command}) as before` : ''}.`)
-  } else out.push('Antigravity CLI: its status line command was already set.')
+      saveConfig({ ...c, antigravity: { ...c.antigravity, statusLineBefore: s.statusLine ?? null } })
+      writeKeep(backupFile(env), { statusLine: s.statusLine ?? null })
+      // The person's padding stays. A command they had turned off stays off, and agy's own line shows.
+      const stack = !before || before.enabled === false ? true : !!before.stack_with_default
+      s.statusLine = { type: 'command', command: want, stack_with_default: stack, ...(typeof before?.padding === 'number' && { padding: before.padding }) }
+      writeKeep(settingsFile(env), s)
+      out.push(`Antigravity CLI: set its status line command, which records the tokens of each session${before && before.enabled !== false ? `, and runs your own command (${before.command}) as before` : ''}.`)
+    } else if (s.statusLine.command !== want) {
+      // The tool moved since: the command follows it.
+      s.statusLine = { ...s.statusLine, command: want }
+      writeKeep(settingsFile(env), s)
+      out.push('Antigravity CLI: its status line command now calls the tool where it is now.')
+    } else out.push('Antigravity CLI: its status line command was already set.')
+  }
   const h = objectFile(hooksFile(env))
   if (!h) out.push(`Antigravity CLI: ${hooksFile(env)} is not plain JSON, so the gate before a push was not added: agy does not ask before a push.`)
   else {
     const want = { PreToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: `${quoted(bin)} hook antigravity-push-gate`, timeout: 5 }] }] }
     if (JSON.stringify(h[HOOK_NAME]) !== JSON.stringify(want)) {
       h[HOOK_NAME] = want
-      mkdirSync(agyConfigDir(env), { recursive: true })
-      writeJson(hooksFile(env), h)
+      writeKeep(hooksFile(env), h)
       out.push('Antigravity CLI: added the gate before a push to its hooks.')
     }
   }
@@ -250,21 +319,26 @@ export function disconnectAgy({ env = process.env } = {}) {
   let changed = false
   const s = objectFile(settingsFile(env))
   if (s && ours(s.statusLine?.command)) {
+    // What was there before: from Widal.Code's settings, else from the copy next to agy's settings.
+    // With neither, the line stays: nothing says what to put back.
     const c = config()
-    const before = c.antigravity?.statusLineBefore
-    if (before) s.statusLine = before
-    else delete s.statusLine
-    writeJson(settingsFile(env), s)
-    if (c.antigravity) {
-      delete c.antigravity.statusLineBefore
-      saveConfig(c)
+    const saved = c.antigravity && Object.hasOwn(c.antigravity, 'statusLineBefore') ? { statusLine: c.antigravity.statusLineBefore } : objectFile(backupFile(env))
+    if (saved && Object.hasOwn(saved, 'statusLine')) {
+      if (saved.statusLine) s.statusLine = saved.statusLine
+      else delete s.statusLine
+      writeKeep(settingsFile(env), s)
+      if (c.antigravity) {
+        delete c.antigravity.statusLineBefore
+        saveConfig(c)
+      }
+      rmSync(backupFile(env), { force: true })
+      changed = true
     }
-    changed = true
   }
   const h = objectFile(hooksFile(env))
   if (h && Object.hasOwn(h, HOOK_NAME)) {
     delete h[HOOK_NAME]
-    writeJson(hooksFile(env), h)
+    writeKeep(hooksFile(env), h)
     changed = true
   }
   return changed

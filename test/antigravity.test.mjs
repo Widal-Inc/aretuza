@@ -9,9 +9,9 @@
 // never be written or sent. Every folder is a made-up one. Run: node --test
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
@@ -115,12 +115,14 @@ test('the calls of a Gemini 4 Neon session: tokens, cache reads when the latest 
     // The totals grew by 18,500 in: the latest answer's 6,500 new and 12,000 read from the cache.
     ['antigravity', 'gemini-4-neon-high', 'high', 6500, 12000, 0, 1300, 'antigravity:pro', 'me/abc-537-neon'],
     // The totals grew by 21,500 in, more than the latest answer explains (agy answered twice
-    // between two looks): all of it counts as new input, and none is lost.
-    ['antigravity', 'gemini-4-neon-high', 'high', 21500, 0, 0, 1900, 'antigravity:pro', 'me/abc-537-neon'],
+    // between two looks). The second look settled that the totals count cache reads, so the growth
+    // is split by the latest answer's share: 1,000 new and 8,000 read of its 9,000. Estimated.
+    ['antigravity', 'gemini-4-neon-high', 'high', 2389, 19111, 0, 1900, 'antigravity:pro', 'me/abc-537-neon'],
   ])
+  assert.deepEqual(calls.map((r) => r.est ?? 0), [0, 0, 1])
   const dollars = calls.map((r) => Math.round(cost(r).total * 1e6) / 1e6)
   // The cache read of the second call costs $0.15 per million tokens, Google's price for Neon's own cache.
-  assert.deepEqual(dollars, [0.048, 0.0408, 0.093])
+  assert.deepEqual(dollars, [0.048, 0.0408, 0.038534])
   for (const slug of ['gemini-4-neon-low', 'gemini-4-neon-medium', 'gemini-4-neon-xhigh']) assert.equal(cost({ m: slug, in: 1e6, w5: 0, w1: 0, cr: 0, out: 1e6 }).total, 18)
   // A model with no price shows its tokens and no cost.
   assert.equal(cost({ m: 'gemini-pro-orchestrator-neon', in: 1e6, w5: 0, w1: 0, cr: 0, out: 1e6 }).known, false)
@@ -191,7 +193,7 @@ test('the setup in agy keeps the person\'s own status line command and hooks, ru
   const said = agy.connectAgy('/opt/widal/bin/widal')
   assert.equal(said.length, 2)
   const s = JSON.parse(readFileSync(settings, 'utf8'))
-  assert.deepEqual(s, { modelProvider: 'google', statusLine: { type: 'command', command: '/opt/widal/bin/widal antigravity-statusline', stack_with_default: false } })
+  assert.deepEqual(s, { modelProvider: 'google', statusLine: { type: 'command', command: '/opt/widal/bin/widal antigravity-statusline', stack_with_default: false, padding: 1 } })
   const h = JSON.parse(readFileSync(hooks, 'utf8'))
   assert.deepEqual(Object.keys(h), ['my-linter', 'widal-push-gate'])
   assert.deepEqual(h['widal-push-gate'], { PreToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: '/opt/widal/bin/widal hook antigravity-push-gate', timeout: 5 }] }] })
@@ -217,4 +219,137 @@ test('connect sets up nothing in agy when agy is not on this computer', () => {
   const env = { ...process.env, WIDAL_AGY_DIR: join(dir, 'no-agy-here') }
   assert.deepEqual(agy.connectAgy('/opt/widal/bin/widal', { env }), [])
   assert.equal(agy.agyThere(env), false)
+})
+
+// The review of 30 Nov 2026 (pull request 50): one test for each finding.
+
+/** The calls the parser makes of looks, as [new input, cache read, output, estimated]. */
+async function parsed(looks) {
+  const { AntigravityParser } = await import('../src/parse-antigravity.mjs')
+  const p = new AntigravityParser('/x/conv.jsonl')
+  for (const l of looks) p.feed(JSON.stringify({ conv: 'conv', ...l }))
+  return p.result().records
+}
+const shape = (records) => records.map((r) => [r.in, r.cr, r.out, r.est ?? 0])
+
+test('review 1: growth that the latest answer does not explain is split by its cache share, and marked estimated', async () => {
+  // Two answers of 1,000 new and 50,000 cached between two looks. Nothing settles how the totals
+  // count, so the growth is split by the answer's share: it never adds tokens the totals do not show.
+  const two = await parsed([{ tin: 0, tout: 0 }, { tin: 102000, tout: 200, cin: 1000, ccr: 50000, cout: 100 }])
+  assert.deepEqual(shape(two), [[2000, 100000, 200, 1]])
+  assert.equal(Math.round(cost({ ...two[0], m: 'gemini-4-neon-high' }).total * 1e6) / 1e6, 0.024)
+  // An earlier look settles that the totals count new input only: the growth is new input, and
+  // the cache reads come on top at the answer's ratio.
+  const newOnly = await parsed([{ tin: 1000, tout: 100, cin: 1000, ccr: 50000, cout: 100 }, { tin: 3000, tout: 300, cin: 1000, ccr: 50000, cout: 100 }])
+  assert.deepEqual(shape(newOnly), [[1000, 50000, 100, 0], [2000, 100000, 200, 1]])
+  // A look that settles it, later in the file, counts for the looks before it too.
+  const later = await parsed([{ tin: 102000, tout: 200, cin: 1000, ccr: 50000, cout: 100 }, { tin: 153000, tout: 300, cin: 1000, ccr: 50000, cout: 100 }])
+  assert.deepEqual(shape(later), [[2000, 100000, 200, 1], [1000, 50000, 100, 0]])
+  // A look without a latest answer: all new input, estimated.
+  assert.deepEqual(shape(await parsed([{ tin: 500, tout: 50 }])), [[500, 0, 50, 1]])
+})
+
+test('review 2: a stale line from an older run is not counted, and only a fall to near nothing starts again', async () => {
+  // As the parser reads a file that has one: 100, 300, then 200 written late, then 400.
+  assert.deepEqual((await parsed([{ tin: 100, tout: 10 }, { tin: 300, tout: 30 }, { tin: 200, tout: 20 }, { tin: 400, tout: 40 }])).reduce((n, r) => n + r.in, 0), 400)
+  // record() does not write it: a run that finished late with older totals.
+  const input = (tin, tout) => ({ conversation_id: 'stale-conv', context_window: { total_input_tokens: tin, total_output_tokens: tout } })
+  const t = Date.now()
+  agy.record(input(100, 10), { now: t })
+  agy.record(input(300, 30), { now: t + 1000 })
+  assert.equal(agy.record(input(200, 20), { now: t + 1200 }), undefined)
+  // A fall to near nothing within 30 seconds is a late run of the first looks too.
+  assert.equal(agy.record(input(0, 0), { now: t + 1300 }), undefined)
+  agy.record(input(400, 40), { now: t + 2000 })
+  // Later, a fall to near nothing is a new start, and its calls keep ids of their own.
+  agy.record(input(20, 2), { now: t + 60e3 })
+  agy.record(input(400, 40), { now: t + 61e3 })
+  const { AntigravityParser } = await import('../src/parse-antigravity.mjs')
+  const p = new AntigravityParser(join(process.env.WIDAL_HOME, 'antigravity', 'stale-conv.jsonl'))
+  for (const line of readFileSync(p.file, 'utf8').trim().split('\n')) p.feed(line)
+  const records = p.result().records
+  assert.deepEqual(records.map((r) => r.in), [100, 200, 100, 20, 380])
+  assert.equal(new Set(records.map((r) => r.id)).size, records.length)
+})
+
+test('review 3: the person\'s padding and "enabled" stay; a command they turned off is not run', () => {
+  const settings = join(process.env.WIDAL_AGY_DIR, 'settings.json')
+  writeFileSync(settings, JSON.stringify({ statusLine: { type: 'command', command: 'echo off line', enabled: false, padding: 2 } }))
+  agy.connectAgy('/opt/widal/bin/widal')
+  assert.deepEqual(JSON.parse(readFileSync(settings, 'utf8')).statusLine, { type: 'command', command: '/opt/widal/bin/widal antigravity-statusline', stack_with_default: true, padding: 2 })
+  const [line] = fixture('statusline-neon-high-pro.jsonl', project).slice(-1)
+  assert.equal(run(['antigravity-statusline'], line).stdout, '')
+  agy.disconnectAgy()
+  assert.deepEqual(JSON.parse(readFileSync(settings, 'utf8')).statusLine, { type: 'command', command: 'echo off line', enabled: false, padding: 2 })
+  writeFileSync(settings, '{}')
+})
+
+test('review 5: a session on a Gemini API key or a Google Cloud project is never shown as a subscription', () => {
+  const settings = join(process.env.WIDAL_AGY_DIR, 'settings.json')
+  const env = (extra = {}) => ({ ...process.env, ...extra })
+  writeFileSync(settings, JSON.stringify({ modelProvider: 'gemini' }))
+  assert.equal(agy.paysByToken(env()), true)
+  writeFileSync(settings, JSON.stringify({ auth: { type: 'gemini-api-key' } }))
+  assert.equal(agy.paysByToken(env()), true)
+  writeFileSync(settings, JSON.stringify({ auth: { type: 'agent-platform' } }))
+  assert.equal(agy.paysByToken(env()), true)
+  writeFileSync(settings, '{}')
+  assert.equal(agy.paysByToken(env({ AGY_ADC_AUTH: 'true' })), true)
+  assert.equal(agy.paysByToken(env()), false)
+  // The plan tier does not win over a sign of paying by the token.
+  writeFileSync(settings, JSON.stringify({ modelProvider: 'gemini' }))
+  const line = agy.lineOf({ conversation_id: 'c', plan_tier: 'Pro', context_window: { total_input_tokens: 1, total_output_tokens: 1 } }, { env: env() })
+  assert.equal(line.api, 1)
+  writeFileSync(settings, '{}')
+})
+
+test('review 6: the person\'s command gets 3 seconds, and a program it left running cannot stretch the wait', async () => {
+  const c = JSON.parse(readFileSync(join(process.env.WIDAL_HOME, 'config.json'), 'utf8'))
+  const [line] = fixture('statusline-neon-high-pro.jsonl', project).slice(-1)
+  const timed = (command) => {
+    writeFileSync(join(process.env.WIDAL_HOME, 'config.json'), JSON.stringify({ ...c, antigravity: { statusLineBefore: { type: 'command', command } } }))
+    const start = Date.now()
+    const r = run(['antigravity-statusline'], line)
+    return { ms: Date.now() - start, out: r.stdout }
+  }
+  const held = timed('(sleep 8) & echo quick')
+  assert.equal(held.out, 'quick\n')
+  assert.ok(held.ms < 2500, `took ${held.ms} ms`)
+  const slow = timed('sleep 8; echo never')
+  assert.equal(slow.out, '')
+  assert.ok(slow.ms < 4500, `took ${slow.ms} ms`)
+  writeFileSync(join(process.env.WIDAL_HOME, 'config.json'), JSON.stringify(c))
+})
+
+test('review 7 and the small ones: disconnect works from the copy when Widal.Code\'s settings lost it, files keep their link and mode, and a moved install is followed', () => {
+  const settings = join(process.env.WIDAL_AGY_DIR, 'settings.json')
+  // settings.json is a link to a file elsewhere, with mode 600.
+  const real = join(dir, 'dotfiles', 'agy-settings.json')
+  mkdirSync(dirname(real), { recursive: true })
+  writeFileSync(real, JSON.stringify({ statusLine: { type: 'command', command: 'echo mine' } }))
+  chmodSync(real, 0o600)
+  rmSync(settings, { force: true })
+  symlinkSync(real, settings)
+  agy.connectAgy('/opt/widal/bin/widal')
+  assert.ok(lstatSync(settings).isSymbolicLink())
+  assert.equal(statSync(real).mode & 0o777, 0o600)
+  assert.equal(JSON.parse(readFileSync(real, 'utf8')).statusLine.command, '/opt/widal/bin/widal antigravity-statusline')
+  // The tool moved: connect follows it.
+  assert.deepEqual(agy.connectAgy('/new/place/bin/widal').slice(0, 1), ['Antigravity CLI: its status line command now calls the tool where it is now.'])
+  assert.equal(JSON.parse(readFileSync(real, 'utf8')).statusLine.command, '/new/place/bin/widal antigravity-statusline')
+  // Widal.Code's settings lost what was there: the copy next to agy's settings puts it back.
+  const c = JSON.parse(readFileSync(join(process.env.WIDAL_HOME, 'config.json'), 'utf8'))
+  delete c.antigravity
+  writeFileSync(join(process.env.WIDAL_HOME, 'config.json'), JSON.stringify(c))
+  assert.equal(agy.disconnectAgy(), true)
+  assert.deepEqual(JSON.parse(readFileSync(real, 'utf8')).statusLine, { type: 'command', command: 'echo mine' })
+  // With neither, our line stays: nothing says what to put back.
+  agy.connectAgy('/opt/widal/bin/widal')
+  delete c.antigravity
+  writeFileSync(join(process.env.WIDAL_HOME, 'config.json'), JSON.stringify(c))
+  rmSync(join(process.env.WIDAL_AGY_DIR, 'settings.widal-backup.json'))
+  agy.disconnectAgy()
+  assert.equal(JSON.parse(readFileSync(real, 'utf8')).statusLine.command, '/opt/widal/bin/widal antigravity-statusline')
+  rmSync(settings)
+  writeFileSync(settings, '{}')
 })
