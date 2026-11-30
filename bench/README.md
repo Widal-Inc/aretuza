@@ -313,7 +313,7 @@ command, where Harbor's agents read it.
 
 The Antigravity CLI is Google's agent for the Gemini 4 models. Google's older Gemini CLI says in its
 README that it is not tuned for Gemini 4 and is not for benchmarks of Gemini models, so the
-benchmark does not use it. A setup for the Antigravity CLI differs from one for Codex in four ways:
+benchmark does not use it. A setup for the Antigravity CLI differs from one for Codex in five ways:
 
 - The model is written `gemini/` and then the name the CLI lists, for example
   `gemini/gemini-4-neon-medium`. The thinking level is part of that name, so the setup has no
@@ -325,9 +325,15 @@ benchmark does not use it. A setup for the Antigravity CLI differs from one for 
   reader of a web page and of the tools of its browser, because no setting takes these tools out of
   a session. Each trial keeps two notes of the hooks next to the session's output:
   `web-off-check.txt` has the line `HOOKS_LOADED` for each session that the CLI started with the
-  hooks, and `web-refused.txt` has the name of each call that was refused.
+  hooks, and `web-refused.txt` has the name of each call that was refused. Of these tools the
+  model is offered the web search alone, as sessions with a real key showed on 30 Nov 2026.
 - The CLI reports tokens and no cost. A trial is priced from the tokens of the CLI's own output at
   Widal.Code's list price for the model (`src/prices.mjs`).
+- The output of a session holds one conversation, and a subagent is a conversation of its own. So
+  the agent copies the step record of every conversation to `antigravity-conversations/` in the
+  trial's files and adds the tokens of each subagent's record to the trial's tokens. The note
+  `antigravity-tokens.json` says what was added. The CLI's database of each conversation is copied
+  to the same folder, so that a report can compare its rows with the requests of the step record.
 
 To run the agent's tests on Harbor's own Antigravity agent as well, name the Python of an environment
 that has Harbor:

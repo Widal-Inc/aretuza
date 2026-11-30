@@ -66,13 +66,19 @@ none, and no cost from Harbor, so that every trial of a stage is counted and pri
 
 The output of a session holds one conversation. A subagent is a conversation of its own, and its requests
 to the model are not in that output: the usage of the last event was the sum over the steps of the main
-conversation alone (seen on 30 Nov 2026, where the subagent's tokens were about a third of the session's
+conversation alone (seen on 30 Nov 2026, where the subagent's tokens were about 30% of the session's
 cost). The CLI keeps a step record for each conversation, with the tokens of each request
 (`~/.gemini/antigravity-cli/brain/<conversation>/.system_generated/logs/transcript_full.jsonl`). After
 the session this agent copies each of them to /logs/agent/antigravity-conversations/<conversation>.jsonl,
 and a trial's tokens are those of the output plus those of every other conversation's record. The note
 /logs/agent/antigravity-tokens.json says what was added, and names a subagent of the output whose record
 is missing.
+
+The CLI also keeps a database for each conversation (`~/.gemini/antigravity-cli/conversations/`), with
+one row for each request to the model and the number of the model that answered it. Harbor's agent
+copies the newest one only. This agent copies all of them, to the same folder as the step records
+(<conversation>.db), so that a report can compare the rows of each database with the requests of the
+step record and can see a request that the record does not hold. The tokens are not read from them.
 
 The agent also keeps the API key off the command line, as setup_agent.py does and with the same code
 (KeysInFile there). Harbor's Antigravity agent finds GEMINI_API_KEY, or else GOOGLE_API_KEY, in the
@@ -164,15 +170,17 @@ def deny_web(config: dict[str, Any]) -> dict[str, Any]:
     return {**config, "permissions": permissions}
 
 
-# The step record of each conversation of a session, copied next to the session's output: one file per
-# conversation, named by its id. The CLI writes the record while the session runs, so the copy is made
-# after it, also when the session failed or ran out of time.
+# The step record and the database of each conversation of a session, copied next to the session's
+# output: two files per conversation, named by its id (<id>.jsonl and <id>.db). The CLI writes them while
+# the session runs, so the copy is made after it, also when the session failed or ran out of time.
 CONVERSATIONS = "antigravity-conversations"
 COPY_CONVERSATIONS = (
     f"mkdir -p /logs/agent/{CONVERSATIONS}; "
     "for f in ~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript_full.jsonl; do "
     '[ -f "$f" ] || continue; d=${f%/.system_generated/logs/transcript_full.jsonl}; '
-    f'cp -- "$f" "/logs/agent/{CONVERSATIONS}/${{d##*/}}.jsonl"; done; true'
+    f'cp -- "$f" "/logs/agent/{CONVERSATIONS}/${{d##*/}}.jsonl"; done; '
+    "for f in ~/.gemini/antigravity-cli/conversations/*.db; do "
+    f'[ -f "$f" ] || continue; cp -- "$f" "/logs/agent/{CONVERSATIONS}/"; done; true'
 )
 
 # The note on a trial's tokens, next to the session's output.
@@ -308,7 +316,7 @@ class AntigravitySetupAgent(KeysInFile, AntigravityCli):
             try:
                 await self.exec_as_agent(environment, command=COPY_CONVERSATIONS, timeout_sec=60)
             except Exception as error:  # the note on the trial's tokens then names the missing record
-                print(f"Could not copy the step records of the conversations: {error}")
+                print(f"Could not copy the records of the conversations: {error}")
             try:
                 await self.exec_as_root(environment, command=RESTORE_HOSTS, timeout_sec=60)
             except Exception as error:  # the verifier then reports the failed download, as before

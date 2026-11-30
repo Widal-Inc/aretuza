@@ -529,7 +529,7 @@ test("a subagent's tokens are added from its own step record, and the note says 
   assert.equal(none.note.conversation, null)
 })
 
-test('the step record of each conversation is copied under the name of its conversation', { skip: !python }, () => {
+test('the step record and the database of each conversation are copied under the name of the conversation', { skip: !python }, () => {
   const copy = run({ user: 'agent' }).lines.map(commandOf).find(isCopy)
   const home = mkdtempSync(join(dir, 'home-'))
   const logs = mkdtempSync(join(dir, 'logs-'))
@@ -542,12 +542,18 @@ test('the step record of each conversation is copied under the name of its conve
     writeFileSync(join(brain, id, '.system_generated', 'logs', 'chunks', 'transcript_full', '00000000.jsonl'), text)
   }
   mkdirSync(join(brain, 'no-record-yet', '.system_generated', 'steps'), { recursive: true })
+  // The databases: one per conversation. A file of another kind next to them is left where it is.
+  const databases = join(home, '.gemini', 'antigravity-cli', 'conversations')
+  mkdirSync(databases)
+  for (const id of ['2e678a45-main', '4676160a-subagent']) writeFileSync(join(databases, `${id}.db`), `the database of ${id}`)
+  writeFileSync(join(databases, '2e678a45-main.db-journal'), 'not a database')
   const here = (text) => text.replaceAll('/logs/agent', logs)
   const r = spawnSync('sh', ['-c', here(copy)], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home } })
   assert.equal(r.status, 0, r.stderr)
   assert.equal(r.stderr, '')
-  assert.deepEqual(readdirSync(join(logs, COPIES)).sort(), ['2e678a45-main.jsonl', '4676160a-subagent.jsonl'])
+  assert.deepEqual(readdirSync(join(logs, COPIES)).sort(), ['2e678a45-main.db', '2e678a45-main.jsonl', '4676160a-subagent.db', '4676160a-subagent.jsonl'])
   assert.equal(readFileSync(join(logs, COPIES, '4676160a-subagent.jsonl'), 'utf8'), 'subagent\n')
+  assert.equal(readFileSync(join(logs, COPIES, '4676160a-subagent.db'), 'utf8'), 'the database of 4676160a-subagent')
 
   // A home folder without a conversation, as after a session that never started: nothing is copied,
   // and the command does not fail.
@@ -573,7 +579,7 @@ test('a failed session still copies the step records, puts /etc/hosts back and r
 
   const both = run({ user: 'agent', fail: ['agy --dangerously-skip-permissions', COPIES, 'cat /var/tmp/.hosts-before-setup', REMOVE_KEYS] })
   assert.equal(both.error, 'this command failed: agy --dangerously-skip-permissions')
-  assert.match(both.printed, /Could not copy the step records of the conversations/)
+  assert.match(both.printed, /Could not copy the records of the conversations/)
   assert.match(both.printed, /Could not put back \/etc\/hosts/)
   assert.match(both.printed, /Could not remove the file of keys/)
   assert.deepEqual(both.lines.map(commandOf).slice(-2), [RESTORE_HOSTS, REMOVE_KEYS], 'the removal is tried also when /etc/hosts could not be put back')
