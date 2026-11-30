@@ -29,7 +29,8 @@
     "folder": "/opt/widal-code",
     "hooks": [
      "widal-push-gate",
-     "widal-output-cap"
+     "widal-output-cap",
+     "widal-read-cap"
     ]
    }
   },
@@ -62,7 +63,8 @@
     "folder": "/opt/widal-code",
     "hooks": [
      "widal-push-gate",
-     "widal-output-cap"
+     "widal-output-cap",
+     "widal-read-cap"
     ]
    }
   },
@@ -95,7 +97,8 @@
     "folder": "/opt/widal-code",
     "hooks": [
      "widal-push-gate",
-     "widal-output-cap"
+     "widal-output-cap",
+     "widal-read-cap"
     ]
    }
   },
@@ -128,7 +131,8 @@
     "folder": "/opt/widal-code",
     "hooks": [
      "widal-push-gate",
-     "widal-output-cap"
+     "widal-output-cap",
+     "widal-read-cap"
     ]
    }
   },
@@ -161,7 +165,8 @@
     "folder": "/opt/widal-code",
     "hooks": [
      "widal-push-gate",
-     "widal-output-cap"
+     "widal-output-cap",
+     "widal-read-cap"
     ]
    }
   },
@@ -194,7 +199,8 @@
     "folder": "/opt/widal-code",
     "hooks": [
      "widal-push-gate",
-     "widal-output-cap"
+     "widal-output-cap",
+     "widal-read-cap"
     ]
    }
   },
@@ -227,7 +233,8 @@
     "folder": "/opt/widal-code",
     "hooks": [
      "widal-push-gate",
-     "widal-output-cap"
+     "widal-output-cap",
+     "widal-read-cap"
     ]
    }
   },
@@ -260,7 +267,8 @@
     "folder": "/opt/widal-code",
     "hooks": [
      "widal-push-gate",
-     "widal-output-cap"
+     "widal-output-cap",
+     "widal-read-cap"
     ]
    }
   },
@@ -293,7 +301,8 @@
     "folder": "/opt/widal-code",
     "hooks": [
      "widal-push-gate",
-     "widal-output-cap"
+     "widal-output-cap",
+     "widal-read-cap"
     ]
    }
   },
@@ -326,7 +335,8 @@
     "folder": "/opt/widal-code",
     "hooks": [
      "widal-push-gate",
-     "widal-output-cap"
+     "widal-output-cap",
+     "widal-read-cap"
     ]
    }
   },
@@ -359,7 +369,8 @@
     "folder": "/opt/widal-code",
     "hooks": [
      "widal-push-gate",
-     "widal-output-cap"
+     "widal-output-cap",
+     "widal-read-cap"
     ]
    }
   },
@@ -392,7 +403,8 @@
     "folder": "/opt/widal-code",
     "hooks": [
      "widal-push-gate",
-     "widal-output-cap"
+     "widal-output-cap",
+     "widal-read-cap"
     ]
    }
   }

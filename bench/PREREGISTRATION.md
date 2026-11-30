@@ -1900,21 +1900,23 @@ the top of the agent's file):
    session and the verifier find the image's own Node, or none, as in the baseline.
 3. `widal connect` runs as the user of the session, after the agent has written its hooks file, so the
    hooks of the web-off stay next to Widal.Code's. The agent then reads what `widal connect` wrote and
-   fails the setup, before the session and before any spend, when the hooks file lacks the entries
-   `widal-push-gate` and `widal-output-cap` or the settings lack Widal.Code's status line. Harbor writes
-   the CLI's settings again just before the session, so the agent adds that status line to them.
+   fails the setup, before the session and before any spend, when the hooks file lacks one of the entries
+   `widal-push-gate`, `widal-output-cap` and `widal-read-cap`, or the settings lack Widal.Code's status
+   line. Harbor writes the CLI's settings again just before the session, so the agent adds that status
+   line to them.
 4. Each trial keeps notes next to the session's output. `widal-setup.txt` says which Node runs Widal.Code
    and what `widal connect` printed. `widal-check.txt` gets one line at the start of each session and of
-   each subagent, such as `WIDAL_AT_START hooks=widal-output-cap,widal-push-gate statusline=yes`: the
+   each subagent, such as `WIDAL_AT_START hooks=widal-output-cap,widal-push-gate,widal-read-cap
+   statusline=yes`: the
    entries of Widal.Code that the hooks file held then, and whether the settings named its status line.
    `widal-records/` holds what Widal.Code recorded of the session.
 
-The Widal.Code setup needs the commit that added the cap on shell output, the merge commit `614802c` of
-pull request 64 (Linear HER-555), and the merge commit of this change, which lets `widal connect` set up
-the CLI on a computer where Claude Code never ran (no folder `~/.claude`, as in a task's container), or
-later. Before the first block the stage runner runs `widal connect` of the Widal.Code that the setup
-uploads, in a home folder of its own, and refuses to start when it does not write both entries and the
-status line.
+The Widal.Code setup needs the commits that added the cap on shell output and the cap on file reads (the
+merge commits `614802c` of pull request 64 and `3266e24` of pull request 66, Linear HER-555), and the merge
+commit of this change, which lets `widal connect` set up the CLI on a computer where Claude Code never ran
+(no folder `~/.claude`, as in a task's container), or later. Before the first block the stage runner runs
+`widal connect` of the Widal.Code that the setup uploads, in a home folder of its own, and refuses to
+start when it does not write the three entries and the status line.
 
 **What Widal.Code does in the CLI.**
 
@@ -1922,6 +1924,8 @@ status line.
   Widal.Code's runner runs it. The model then gets at most 10,000 characters of the output as it comes,
   and for a longer output a line with the place of a file that holds all of it, and its last 2,000
   characters.
+- The cap on file reads. A hook before each call of `read_file` shortens a read of more than 200 lines to
+  its first 200. The CLI tells the model that the range was changed, so it can ask for the next lines.
 - The status line. It records the tokens of each conversation in Widal.Code's own files and changes
   nothing the model sees. Whether the CLI runs its status line in a session without a terminal, as Harbor
   starts it, is not known. The copy in `widal-records/` shows it, and a report says so.
@@ -1943,7 +1947,8 @@ task), in points: Widal.Code keeps quality when the lower end of its 95% interva
 (question 2). Each stage is reported on its own, all eleven of them, and none gets more weight because its
 result is better. With one run, a task's result is one session, and each report says so in its first
 lines. Also reported: the cost per solved task, the time per task, output tokens, how many commands the cap
-rewrote and how many outputs it cut, and the Node that ran Widal.Code in each trial.
+on shell output rewrote and how many outputs it cut, how many reads the cap on file reads shortened, and
+the Node that ran Widal.Code in each trial.
 
 **Across models and levels.** The comparison of the eleven baselines with each other, and of the eleven
 Widal.Code setups with each other, is descriptive: the share solved, the cost per task and per solved task,
@@ -1953,9 +1958,9 @@ level in the CLI, on these tasks.
 
 **Watch while a stage runs.** The watch of changes 9 and 10 stays: a session that started with no line
 `HOOKS_LOADED`, or a call of a web tool that ran, stops the stage. In addition, a session of the
-Widal.Code setup that started without a line `WIDAL_AT_START` that names `widal-output-cap` and
-`widal-push-gate` with `statusline=yes` counts in no number, is listed, and stops the stage until the cause
-is found. A Widal.Code setup that failed before its session is an error of the harness, which counts in no
+Widal.Code setup that started without a line `WIDAL_AT_START` that names `widal-output-cap`,
+`widal-push-gate` and `widal-read-cap` with `statusline=yes` counts in no number, is listed, and stops the
+stage until the cause is found. A Widal.Code setup that failed before its session is an error of the harness, which counts in no
 number and runs again, and more than a tenth of a block's trials failing that way stops the stage. A task
 whose image cannot run Widal.Code's Node (no build for its processor, or musl in place of glibc) fails that
 way each time. It is left out of its stage in both setups and listed.
@@ -1982,17 +1987,18 @@ the order of the steps, the hooks file with the check, the settings of the sessi
 and a setup that fails before its session when an entry or the status line is missing. In a real shell:
 the choice and the install of Node with its checksum (a made-up build), a wrong checksum that stops the
 install and changes nothing, and `widal connect` of this repository's code in an empty home folder, which
-keeps the web-off and writes both entries and the status line, and the line of `widal-check.txt` before
-and after it. The tests did not run on Harbor's own agent, in a real container, or with a real key.
+keeps the web-off and writes the three entries and the status line, and the line of `widal-check.txt`
+before and after it. The tests did not run on Harbor's own agent, in a real container, or with a real key.
 
 **Checked before the first trial of a stage.** The agent's tests run on the runner with its own Harbor
 (`HARBOR_PYTHON=<its python> node --test test/bench-harbor-antigravity-setup-agent.test.mjs`). Then both
 setups run on four tasks, one of each task set, in real containers and outside any stage, with a made-up
 key, so that no model answers and nothing is spent. They must show that Node and Widal.Code install in
-the task images, that `widal connect` writes both entries, that the line `WIDAL_AT_START` names both
-entries with `statusline=yes` for the Widal.Code setup, and that the settings of its session hold the
-status line, while the baseline shows none of this. That the cap rewrites a command can only be seen when
-a model calls a tool, so the first trials of the first stage are read for it, together with the spend and
-the errors. If no command of the Widal.Code setup was rewritten in its first block, the stage is stopped.
+the task images, that `widal connect` writes the three entries, that the line `WIDAL_AT_START` names
+them with `statusline=yes` for the Widal.Code setup, and that the settings of its session hold the status
+line, while the baseline shows none of this. That the caps change a call can only be seen when a model
+calls a tool, so the first trials of the first stage are read for it, together with the spend and the
+errors. If no command or read of the Widal.Code setup was changed in its first block, the stage is
+stopped.
 If one of these checks does not hold, the stages do not start or go on, and a correction here says what
 changes.

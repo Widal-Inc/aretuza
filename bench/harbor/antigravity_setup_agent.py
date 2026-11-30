@@ -93,7 +93,7 @@ command, so a key given that way stays on the command lines.
 A setup can also run Widal.Code in the session, with the field "widalCode":
 
     "uploads": [{"from": "${setups}/../../..", "to": "/opt/widal-code"}],
-    "widalCode": {"folder": "/opt/widal-code", "hooks": ["widal-push-gate", "widal-output-cap"]}
+    "widalCode": {"folder": "/opt/widal-code", "hooks": ["widal-push-gate", "widal-output-cap", "widal-read-cap"]}
 
 "folder" is where the setup uploads Widal.Code's checkout (one of its "uploads"), and "hooks" names the
 entries that `widal connect` must add to the CLI's hooks file. A person sets up Widal.Code for the CLI
@@ -162,7 +162,7 @@ SETTINGS_FILE = "~/.gemini/antigravity-cli/settings.json"
 
 # The note of a session's start in a setup with Widal.Code (see the top of this file), the entry of the
 # hooks file that writes it, and the line it writes:
-#   WIDAL_AT_START hooks=widal-output-cap,widal-push-gate statusline=yes
+#   WIDAL_AT_START hooks=widal-output-cap,widal-push-gate,widal-read-cap statusline=yes
 # Both files are written with two spaces of indent (here and by `widal connect`), so an entry of the
 # hooks file is a line that starts with two spaces and its name in quotes.
 WIDAL_CHECK = "/logs/agent/widal-check.txt"

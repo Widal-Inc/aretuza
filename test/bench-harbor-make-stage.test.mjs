@@ -360,7 +360,7 @@ test('the committed stage files of change 15: eleven stages, each a model and le
     assert.equal(stage.providerCaps.google, 11250)
     const [baseline, widal] = stage.setups.map((x) => setups.find((y) => y.id === x.id))
     assert.ok(!('widalCode' in baseline) && !('uploads' in baseline), 'the baseline has no Widal.Code')
-    assert.deepEqual(widal.widalCode, { folder: '/opt/widal-code', hooks: ['widal-push-gate', 'widal-output-cap'] })
+    assert.deepEqual(widal.widalCode, { folder: '/opt/widal-code', hooks: ['widal-push-gate', 'widal-output-cap', 'widal-read-cap'] })
     assert.deepEqual(widal.uploads, [{ from: '${setups}/../../..', to: '/opt/widal-code' }])
     assert.deepEqual(baseline.rootInstall, widal.rootInstall, 'the same block of GitHub')
     caps += stage.cap

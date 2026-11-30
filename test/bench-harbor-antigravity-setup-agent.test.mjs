@@ -285,7 +285,7 @@ writeFileSync(
       { id: 'with-effort', name: 'E', effort: 'high' },
       { id: 'with-settings', name: 'S', settings: { effortLevel: 'high' }, budget: 4 },
       { id: 'with-env', name: 'V', env: { A: '1' } },
-      { id: 'neon-widal', name: 'Gemini 4 Neon with Widal.Code', rootInstall: [BLOCK], agentInstall: [CHECK], uploads: [{ from: dir, to: '/opt/widal-code' }], widalCode: { folder: '/opt/widal-code', hooks: ['widal-push-gate', 'widal-output-cap'] } },
+      { id: 'neon-widal', name: 'Gemini 4 Neon with Widal.Code', rootInstall: [BLOCK], agentInstall: [CHECK], uploads: [{ from: dir, to: '/opt/widal-code' }], widalCode: { folder: '/opt/widal-code', hooks: ['widal-push-gate', 'widal-output-cap', 'widal-read-cap'] } },
       { id: 'widal-not-uploaded', name: 'W', uploads: [{ from: dir, to: '/opt/other' }], widalCode: { folder: '/opt/widal-code', hooks: ['widal-push-gate'] } },
       { id: 'widal-odd-hook', name: 'W', uploads: [{ from: dir, to: '/opt/widal-code' }], widalCode: { folder: '/opt/widal-code', hooks: ['widal push gate'] } },
     ],
@@ -646,6 +646,7 @@ const CONNECTED_HOOKS = {
   'bench-widal-check': { SessionStart: [] },
   'widal-push-gate': { PreToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: `${OWN} hook antigravity-push-gate`, timeout: 5 }] }] },
   'widal-output-cap': { PreToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: `${OWN} hook antigravity-output-cap`, timeout: 5 }] }] },
+  'widal-read-cap': { PreToolUse: [{ matcher: 'read_file', hooks: [{ type: 'command', command: `${OWN} hook antigravity-read-cap`, timeout: 5 }] }] },
 }
 const STATUS_LINE = { type: 'command', command: `${OWN} antigravity-statusline`, stack_with_default: true }
 /** What the made-up container answers when the agent reads the two files that `widal connect` wrote. */
@@ -704,7 +705,7 @@ test('a setup with Widal.Code fails before the session when widal connect left o
   const { 'widal-output-cap': _, ...noCap } = CONNECTED_HOOKS
   const { 'web-off': __, ...noWebOff } = CONNECTED_HOOKS
   const cases = [
-    [connected(noCap), /the CLI's hooks file has no entry widal-output-cap \(it has web-off, bench-widal-check, widal-push-gate\)/],
+    [connected(noCap), /the CLI's hooks file has no entry widal-output-cap \(it has web-off, bench-widal-check, widal-push-gate, widal-read-cap\)/],
     [connected(noWebOff), /has no entry web-off /],
     [connected(CONNECTED_HOOKS, {}), /the CLI's settings name no status line of Widal\.Code/],
     [connected(CONNECTED_HOOKS, { statusLine: { type: 'command', command: '/usr/local/bin/their-own-line' } }), /name no status line of Widal\.Code/],
@@ -822,10 +823,10 @@ test('widal connect from this checkout keeps the hooks of the web-off and of the
   assert.deepEqual(JSON.parse(sh(c.atStart).stdout), {})
   const connected = sh(c.connect)
   assert.equal(connected.status, 0, connected.stderr)
-  assert.match(readFileSync(join(logs, 'widal-setup.txt'), 'utf8'), /== widal connect\n[^]*Antigravity CLI: added the gate before a push and the cap on shell output to its hooks\./)
+  assert.match(readFileSync(join(logs, 'widal-setup.txt'), 'utf8'), /== widal connect\n[^]*Antigravity CLI: added the gate before a push, the cap on shell output and the cap on file reads to its hooks\./)
 
   const hooks = JSON.parse(readFileSync(join(home, '.gemini', 'config', 'hooks.json'), 'utf8'))
-  assert.deepEqual(Object.keys(hooks), ['web-off', 'bench-widal-check', 'widal-push-gate', 'widal-output-cap'])
+  assert.deepEqual(Object.keys(hooks), ['web-off', 'bench-widal-check', 'widal-push-gate', 'widal-output-cap', 'widal-read-cap'])
   assert.equal(hooks['web-off'].PreToolUse[0].matcher, 'search_web|read_url_content|.*browser.*', 'the web-off is kept as it was')
   const settings = JSON.parse(readFileSync(join(home, '.gemini', 'antigravity-cli', 'settings.json'), 'utf8'))
   assert.equal(settings.statusLine.command, `${home}/.widal/bin/widal antigravity-statusline`)
@@ -834,5 +835,5 @@ test('widal connect from this checkout keeps the hooks of the web-off and of the
   assert.deepEqual(JSON.parse(sh(c.atStart).stdout), {})
   const lines = readFileSync(join(logs, 'widal-check.txt'), 'utf8').trim().split('\n')
   assert.equal(lines[0], 'WIDAL_AT_START hooks=none statusline=no')
-  assert.equal(lines[1], 'WIDAL_AT_START hooks=widal-output-cap,widal-push-gate statusline=yes')
+  assert.equal(lines[1], 'WIDAL_AT_START hooks=widal-output-cap,widal-push-gate,widal-read-cap statusline=yes')
 })

@@ -24,13 +24,14 @@ test('widal connect sets up the Antigravity CLI where Claude Code has never run,
   const r = spawnSync(process.execPath, [WIDAL, 'connect'], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home } })
   assert.equal(r.status, 0, r.stderr || r.stdout)
   assert.match(r.stdout, /Antigravity CLI: set its status line command/)
-  assert.match(r.stdout, /Antigravity CLI: added the gate before a push and the cap on shell output to its hooks\./)
+  assert.match(r.stdout, /Antigravity CLI: added the gate before a push, the cap on shell output and the cap on file reads to its hooks\./)
 
   const own = join(home, '.widal', 'bin', 'widal')
   const hooks = JSON.parse(readFileSync(join(home, '.gemini', 'config', 'hooks.json'), 'utf8'))
   assert.deepEqual(hooks['web-off'], before['web-off'], 'the entry that was there stays as it was')
   assert.equal(hooks['widal-push-gate'].PreToolUse[0].hooks[0].command, `${own} hook antigravity-push-gate`)
   assert.equal(hooks['widal-output-cap'].PreToolUse[0].hooks[0].command, `${own} hook antigravity-output-cap`)
+  assert.equal(hooks['widal-read-cap'].PreToolUse[0].hooks[0].command, `${own} hook antigravity-read-cap`)
   const settings = JSON.parse(readFileSync(join(home, '.gemini', 'antigravity-cli', 'settings.json'), 'utf8'))
   assert.equal(settings.statusLine.command, `${own} antigravity-statusline`)
   // Claude Code's settings got their folder, so the steps for Claude Code ran too.

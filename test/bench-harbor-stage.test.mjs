@@ -703,10 +703,10 @@ test('a stage with Widal.Code starts only when its Widal.Code writes every entry
   assert.deepEqual(checkWidalCode(stageOf(base), { connects: () => assert.fail('not asked') }), [])
 })
 
-test('widal connect of this checkout writes the gate before a push, the cap on shell output and the status line, in a home folder of its own', () => {
+test('widal connect of this checkout writes its three entries for the Antigravity CLI and the status line, in a home folder of its own', () => {
   const found = widalConnects(ROOT)
   assert.equal(found.status, 0, found.said)
-  assert.deepEqual(found.hooks, ['widal-push-gate', 'widal-output-cap'])
+  assert.deepEqual(found.hooks, ['widal-push-gate', 'widal-output-cap', 'widal-read-cap'])
   assert.equal(found.statusLine, true)
   // A folder that holds no Widal.Code: the command fails, and nothing is found.
   const none = widalConnects(mkdtempSync(join(dir, 'no-widal-')))
