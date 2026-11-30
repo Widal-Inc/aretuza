@@ -1688,15 +1688,20 @@ $0.20 to $0.55 at the level low of Hydrogen and Neon, $0.43 and $1.22 at medium,
 $3.77 and $5.95 at xhigh, and $3.73, $4.52 and $5.10 for Carbon at low, medium and high, read at 07:09 PST.
 At those rates the eleven stages with two runs would cost about $5,900.
 
-**What changes.** Every Gemini stage keeps only its first run: the setups "neon", "hydrogen", "carbon",
-"neon-low", "neon-high", "neon-xhigh", "hydrogen-low", "hydrogen-high", "hydrogen-xhigh", "carbon-low" and
-"carbon-high", each once on the 100 tasks. The second runs leave the stage files. To switch, each stage is
+**What changes.** Every Gemini stage keeps only its first run: the setups "neon", "hydrogen" and "carbon",
+each once on the 100 tasks. The second runs leave the stage files. To switch, each stage is
 stopped and started again on the code of this correction; the stage runner skips the trials that are done.
 Sessions that were running when a stage stopped are stopped too and count in no number, and their tasks
 run again in the first run. Trials of a second run that ended before the switch stay in the records, are
 part of no stage's numbers, and each report gives their count. The caps stay as they are, and by the rates
-above the eleven stages cost about $2,950 together. "gemini-neon" starts again with the caps of change 11
+above the three stages cost about $620 together. "gemini-neon" starts again with the caps of change 11
 directly, so the script of change 11 that was to do that when an old cap stopped it is no longer needed.
+
+**The eight level stages of change 12 are stopped.** At 07:15 PST on 30 Nov 2026, on Nils's word, the
+eight stages at the levels low, high and xhigh were stopped before they ended. The benchmark is meant to
+set Widal.Code against the model's baseline and against the other tools, and a sweep of the levels does
+not do that. Their trials stay in their records folder, and they get no report. Only the three stages at
+the level medium go on, once on the 100 tasks each, as the model baselines of the Gemini 4 models.
 
 A report of a Gemini stage says in its first lines that it has one run per task, so that a task's result
 is one trial and not a mean over runs, and its intervals come from drawing the tasks again only.
