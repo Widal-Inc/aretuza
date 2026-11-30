@@ -1,5 +1,5 @@
 // Antigravity CLI (agy), Google's coding agent that replaced Gemini CLI on 18 Jun 2026: what
-// Widal.Code records of its sessions, and the gate before a push.
+// Widal.Code records of its sessions, the gate before a push, and the cap on shell output.
 //
 // Where the numbers come from. Google documents three places that hold a session's tokens
 // (antigravity.google/docs, read on 30 Nov 2026):
@@ -28,6 +28,13 @@
 // "run_command", while a high risk is open in the repository (pushQuestion in security.mjs),
 // the answer is "force_ask": agy asks the person, also when a rule allows the command. It never
 // refuses.
+//
+// The cap on shell output. A second PreToolUse hook on "run_command" ("antigravity-output-cap")
+// rewrites the command, through agy's "overwrite", so that Widal.Code's runner (run-capped.mjs) runs
+// it: agy's model then gets at most 10,000 characters of its output as it comes, and for a longer
+// output one line with the place of a file that holds all of it, and its last 2,000 characters.
+// agy has no setting for the size of a tool result, and a PostToolUse hook cannot change what the
+// model sees (the page "Hooks"), so the command itself is wrapped.
 import { spawnSync } from 'node:child_process'
 import { appendFileSync, chmodSync, closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -35,6 +42,7 @@ import { dirname, isAbsolute, join } from 'node:path'
 import { config, readJson, saveConfig } from './config.mjs'
 import { isReset } from './parse-antigravity.mjs'
 import { agyConfigDir, agyDir, home } from './paths.mjs'
+import { capChars, decodeCommand, encodeCommand } from './run-capped.mjs'
 
 // agy stops a run of the status line command after 5 seconds, and turns the command off after 30
 // failed runs in a row. So git gets at most 0.8 seconds and the person's own command 3 seconds.
@@ -220,15 +228,91 @@ export async function agyGateHook(input, { cfg = config() } = {}) {
   const command = call.args?.CommandLine
   const cwd = [call.args?.Cwd, Array.isArray(input.workspacePaths) ? input.workspacePaths[0] : undefined].find((p) => typeof p === 'string' && isAbsolute(p))
   const { pushQuestion } = await import('./security.mjs')
-  const reason = pushQuestion(command, cwd, { cfg })
+  // agy does not say whether a hook sees the command as written or as the cap on shell output
+  // rewrote it. So the gate looks at both.
+  const inner = unwrapCommand(command)
+  const reason = pushQuestion(command, cwd, { cfg }) ?? (inner !== undefined ? pushQuestion(inner, cwd, { cfg }) : undefined)
   return reason ? { decision: 'force_ask', reason } : undefined
+}
+
+// ---------------------------------------------------------------------------------------------
+// The cap on shell output: the hook "antigravity-output-cap".
+
+/**
+ * The cap on shell output in agy, from Widal.Code's settings ("agyOutputCap" in config.json):
+ * `{ on, chars }`. It is on, at 10,000 characters, until the person changes it with
+ * "widal output-cap" or "widal settings".
+ */
+export function outputCapConfig(cfg = config()) {
+  const c = cfg?.agyOutputCap && typeof cfg.agyOutputCap === 'object' ? cfg.agyOutputCap : {}
+  return { on: c.on !== false, chars: capChars(c.chars) }
+}
+
+// A command that the hook wrote: two words (node and widal, each bare or in single quotes), then
+// run-capped, the size and the command in base64url. Nothing else may be around it.
+const WRAPPED = /^(?:'[^']*'|[^\s']+) (?:'[^']*'|[^\s']+) run-capped --chars \d+ -- ([A-Za-z0-9_-]+)$/
+// A command longer than this, in base64url, is left as it is: one word on a command line has a
+// limit (128 KB on Linux).
+const MAX_WORD = 100000
+
+/** The command inside a command that the hook wrote, or undefined for any other command. */
+export function unwrapCommand(command) {
+  const m = typeof command === 'string' ? WRAPPED.exec(command) : null
+  return m ? decodeCommand(m[1]) : undefined
+}
+
+/**
+ * A path as one word that every shell reads the same way: bare when it has only plain signs, else
+ * in single quotes. Undefined for a path that is not absolute, or that has a quote, a backslash or
+ * a control sign in it.
+ */
+function shellWord(path) {
+  if (typeof path !== 'string' || !isAbsolute(path)) return undefined
+  if (/^\/[A-Za-z0-9_./+@%:,-]*$/.test(path)) return path
+  if (/['\\\x00-\x1f\x7f]/.test(path)) return undefined
+  return `'${path}'`
+}
+
+/**
+ * The cap before a tool call of agy (the hook "antigravity-output-cap"). Returns the JSON to print,
+ * or undefined to leave the call as it is ("allow" with no change). It rewrites only a plain
+ * "run_command": not one that runs on in a terminal (RunPersistent), not one sent to a terminal
+ * (RequestedTerminalID), not an empty command and not one it wrote already. It never refuses, and
+ * any error leaves the call as it is.
+ *
+ * `node` and `bin` are the programs that run the command: the Node that runs this hook, and the
+ * command agy called it by (the link ~/.widal/bin/widal), so that the rewritten command needs no
+ * PATH.
+ */
+export function agyOutputCapHook(input, { cfg = config(), node = process.execPath, bin = process.argv[1], platform = process.platform } = {}) {
+  try {
+    const cap = outputCapConfig(cfg)
+    if (!cap.on || platform === 'win32') return undefined
+    const call = input?.toolCall
+    if (call?.name !== 'run_command') return undefined
+    const args = call.args
+    if (!args || typeof args !== 'object' || Array.isArray(args)) return undefined
+    if (args.RunPersistent !== undefined && args.RunPersistent !== null && args.RunPersistent !== false) return undefined
+    if (args.RequestedTerminalID !== undefined && args.RequestedTerminalID !== null && args.RequestedTerminalID !== '') return undefined
+    const command = args.CommandLine
+    if (typeof command !== 'string' || !command.trim() || WRAPPED.test(command)) return undefined
+    const n = shellWord(node)
+    const b = shellWord(bin)
+    if (!n || !b || !existsSync(node) || !existsSync(bin)) return undefined
+    const word = encodeCommand(command)
+    if (word.length > MAX_WORD) return undefined
+    return { decision: 'allow', overwrite: { CommandLine: `${n} ${b} run-capped --chars ${cap.chars} -- ${word}` } }
+  } catch {
+    return undefined
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
 // The setup in agy: "widal connect" and "widal disconnect".
 
-/** The name of this tool's entry in agy's hooks.json. */
+/** The names of this tool's entries in agy's hooks.json: the gate before a push, and the cap on shell output. */
 export const HOOK_NAME = 'widal-push-gate'
+export const CAP_HOOK_NAME = 'widal-output-cap'
 
 const settingsFile = (env) => join(agyDir(env), 'settings.json')
 const hooksFile = (env) => join(agyConfigDir(env), 'hooks.json')
@@ -272,9 +356,9 @@ function objectFile(file) {
 export const agyThere = (env = process.env) => existsSync(agyDir(env))
 
 /**
- * Sets this tool up in agy: its status line command and the gate before a push. Returns the
- * sentences to print. Nothing is done when agy's folder is not there, and a file that is not plain
- * JSON is left as it is.
+ * Sets this tool up in agy: its status line command, the gate before a push and the cap on shell
+ * output. Returns the sentences to print. Nothing is done when agy's folder is not there, and a
+ * file that is not plain JSON is left as it is.
  */
 export function connectAgy(bin, { env = process.env } = {}) {
   if (!agyThere(env)) return []
@@ -302,19 +386,25 @@ export function connectAgy(bin, { env = process.env } = {}) {
     } else out.push('Antigravity CLI: its status line command was already set.')
   }
   const h = objectFile(hooksFile(env))
-  if (!h) out.push(`Antigravity CLI: ${hooksFile(env)} is not plain JSON, so the gate before a push was not added: agy does not ask before a push.`)
+  if (!h) out.push(`Antigravity CLI: ${hooksFile(env)} is not plain JSON, so the gate before a push and the cap on shell output were not added: agy does not ask before a push, and its model gets a command's whole output.`)
   else {
-    const want = { PreToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: `${quoted(bin)} hook antigravity-push-gate`, timeout: 5 }] }] }
-    if (JSON.stringify(h[HOOK_NAME]) !== JSON.stringify(want)) {
-      h[HOOK_NAME] = want
+    // Each is an entry of its own, next to the person's hooks, with a short time limit (seconds).
+    const entry = (hook) => ({ PreToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: `${quoted(bin)} hook ${hook}`, timeout: 5 }] }] })
+    const added = []
+    for (const [name, hook, what] of [[HOOK_NAME, 'antigravity-push-gate', 'the gate before a push'], [CAP_HOOK_NAME, 'antigravity-output-cap', 'the cap on shell output']]) {
+      if (JSON.stringify(h[name]) === JSON.stringify(entry(hook))) continue
+      h[name] = entry(hook)
+      added.push(what)
+    }
+    if (added.length) {
       writeKeep(hooksFile(env), h)
-      out.push('Antigravity CLI: added the gate before a push to its hooks.')
+      out.push(`Antigravity CLI: added ${added.join(' and ')} to its hooks.`)
     }
   }
   return out
 }
 
-/** Takes this tool out of agy again, and puts back the status line command the person had. Returns whether anything changed. */
+/** Takes this tool out of agy again (its status line command and both hooks), and puts back the status line command the person had. Returns whether anything changed. */
 export function disconnectAgy({ env = process.env } = {}) {
   let changed = false
   const s = objectFile(settingsFile(env))
@@ -336,8 +426,9 @@ export function disconnectAgy({ env = process.env } = {}) {
     changed = true
   }
   const h = objectFile(hooksFile(env))
-  if (h && Object.hasOwn(h, HOOK_NAME)) {
+  if (h && (Object.hasOwn(h, HOOK_NAME) || Object.hasOwn(h, CAP_HOOK_NAME))) {
     delete h[HOOK_NAME]
+    delete h[CAP_HOOK_NAME]
     writeKeep(hooksFile(env), h)
     changed = true
   }

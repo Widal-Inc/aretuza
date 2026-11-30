@@ -209,6 +209,13 @@ test('the gate before a push in agy asks the person while a high risk is open in
   for (const command of ['gh pr create --fill', `cd ${project} && git push`]) assert.equal((await agy.agyGateHook(call(command)))?.decision, 'force_ask', command)
   for (const command of ['git status', 'echo git push']) assert.equal(await agy.agyGateHook(call(command)), undefined, command)
   assert.equal(await agy.agyGateHook(call('git push', project, 'view_file')), undefined)
+  // The cap on shell output rewrites the command (HER-555). agy does not say which form the gate
+  // sees, so it asks for the rewritten form too, and a command that only ends like one does not hide a push.
+  const bin = fileURLToPath(new URL('../cli/widal.mjs', import.meta.url))
+  const wrapped = agy.agyOutputCapHook(call('git push origin main'), { bin, cfg: {} }).overwrite.CommandLine
+  assert.equal((await agy.agyGateHook(call(wrapped)))?.decision, 'force_ask')
+  assert.equal(await agy.agyGateHook(call(agy.agyOutputCapHook(call('git status'), { bin, cfg: {} }).overwrite.CommandLine)), undefined)
+  assert.equal((await agy.agyGateHook(call('git push; echo a b run-capped --chars 1 -- bHM')))?.decision, 'force_ask')
   // Without a Cwd, the first folder of the workspace.
   assert.equal((await agy.agyGateHook({ workspacePaths: [project], toolCall: { name: 'run_command', args: { CommandLine: 'git push' } } }))?.decision, 'force_ask')
   // Through the command, as agy runs it: a decision always, "allow" when there is nothing to ask, also for input it cannot read.
@@ -228,10 +235,11 @@ test('the setup in agy keeps the person\'s own status line command and hooks, ru
   writeFileSync(hooks, JSON.stringify({ 'my-linter': { PostToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: './lint.sh' }] }] } }))
   const said = agy.connectAgy('/opt/widal/bin/widal')
   assert.equal(said.length, 2)
+  assert.equal(said[1], 'Antigravity CLI: added the gate before a push and the cap on shell output to its hooks.')
   const s = JSON.parse(readFileSync(settings, 'utf8'))
   assert.deepEqual(s, { modelProvider: 'google', statusLine: { type: 'command', command: '/opt/widal/bin/widal antigravity-statusline', stack_with_default: false, padding: 1 } })
   const h = JSON.parse(readFileSync(hooks, 'utf8'))
-  assert.deepEqual(Object.keys(h), ['my-linter', 'widal-push-gate'])
+  assert.deepEqual(Object.keys(h), ['my-linter', 'widal-push-gate', 'widal-output-cap'])
   assert.deepEqual(h['widal-push-gate'], { PreToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: '/opt/widal/bin/widal hook antigravity-push-gate', timeout: 5 }] }] })
   // A second connect changes nothing, and keeps the person's command.
   assert.deepEqual(agy.connectAgy('/opt/widal/bin/widal'), ['Antigravity CLI: its status line command was already set.'])

@@ -138,6 +138,7 @@ Where no pane can show, the same commands print text instead. `/widal:settings` 
 | Hints | `hint.effort`, `hint.compact`, `hint.nudge` | `on` or `off`: the hint about the effort level, the hint to compact, and the notification before a cache ends |
 | Frameworks | `security.frameworks.<id>` | `on` or `off`, for each framework in the next table |
 | Checks | `security.checks.settings`, `security.checks.actions`, `security.checks.code`, `security.checks.data`, `security.checks.cloud`, `security.checks.push` | `on` or `off` |
+| Antigravity CLI | `antigravity.output-cap` | `on` or `off`: the cap on shell output in agy. `widal output-cap` sets its size (see "Antigravity CLI"). |
 
 The security frameworks, in their groups, with the id of each:
 
@@ -160,7 +161,7 @@ The security frameworks, in their groups, with the id of each:
 | `widal settings set <key> <value>` | Changes one setting, for example `widal settings set security.frameworks.hipaa on`. A wrong key or value gives one sentence and exit code 1, and nothing changes. |
 | `widal settings undo` | Puts back what the last `widal settings set` changed. It goes back one step. |
 
-- **Where they are kept.** Your settings are in `~/.widal/config.json`, where `widal hud`, `widal hint` and `widal nudge` keep the same values. Those commands keep working. `widal hint on` and `widal hint off` set both hints at once. `widal settings` sets each one.
+- **Where they are kept.** Your settings are in `~/.widal/config.json`, where `widal hud`, `widal hint`, `widal nudge` and `widal output-cap` keep the same values. Those commands keep working. `widal hint on` and `widal hint off` set both hints at once. `widal settings` sets each one.
 - **For one repository.** `--project <folder>` writes the frameworks for that repository instead, into `<folder>/.claude/loobster-frameworks.json`, as `{ "frameworks": [ ... ] }`. Another plugin already uses that file, so every other key in it stays. When the file names frameworks, they win over your own setting for that repository. `widal settings --project <folder>` shows them. Only the frameworks and the sets take `--project`. A file that is not a JSON object is never written over.
 - **Accounts.** When `widal accounts` is there, `widal settings` lists the accounts with their labels. Change a label with `widal accounts label <key> "<label>"`, or in the pane.
 - Nothing here changes Claude Code's settings.
@@ -386,12 +387,13 @@ Antigravity CLI (`agy`) is Google's coding agent. It replaced Gemini CLI on 18 J
 
 **All numbers of Antigravity CLI are estimates for now.** They follow Google's documentation, but nobody has checked them against a real session with a signed-in account yet. Widal.Code counts its sessions with every model, and knows the price of Gemini 4 Neon: $3 per million input tokens, $15 per million output tokens and $0.15 per million tokens read from its cache, at every effort level (`gemini-4-neon-low`, `-medium`, `-high` and `-xhigh`), from Google's Gemini API pricing page on 29 Nov 2026. A model with no price shows its tokens and no cost. Gemini CLI's old logs are not read.
 
-**Set it up.** Start `agy` once, then run `widal connect`. It does two things in agy, and keeps what you had:
+**Set it up.** Start `agy` once, then run `widal connect`. It does three things in agy, and keeps what you had:
 
 - It sets agy's status line command in `~/.gemini/antigravity-cli/settings.json` to Widal.Code. agy's own status line stays. When you had your own command, Widal.Code runs it after its own work, for at most 3 seconds, and shows what it prints. Your padding stays, and a command you had turned off (`"enabled": false`) stays off. A copy of your status line setting is kept next to it, in `settings.widal-backup.json`.
 - It adds the gate before a push to `~/.gemini/config/hooks.json`, as the hook `widal-push-gate`. Your other hooks stay.
+- It adds the cap on shell output to the same file, as the hook `widal-output-cap`.
 
-`widal disconnect` takes both out again and puts your own status line command back (from Widal.Code's settings, else from the copy). When neither is left, it takes out Widal.Code's own command and puts nothing back. A file that is not plain JSON (for example with comments) is left as it is, and `widal connect` says so.
+`widal disconnect` takes all three out again and puts your own status line command back (from Widal.Code's settings, else from the copy). When neither is left, it takes out Widal.Code's own command and puts nothing back. A file that is not plain JSON (for example with comments) is left as it is, and `widal connect` says so.
 
 **Where the numbers come from.** agy keeps a transcript of each conversation in `~/.gemini/antigravity-cli/brain/<conversation id>/.system_generated/logs/transcript.jsonl`, but Google does not document its fields, and it shows no tokens. The status line is the one place on the computer where Google documents a session's tokens: on every change of the session, agy gives the status line command the tokens of the conversation so far, the model and its effort level, and the plan of the account. Widal.Code writes one line to `~/.widal/antigravity/<conversation id>.jsonl` each time those tokens grow. Each such line is one model call in the reports, with the tokens that the totals grew by. Google does not say whether its input total counts cache reads: Widal.Code learns that for each conversation from a call whose latest answer explains the growth exactly. When agy answered more than once between two looks, the growth is split by the cache share of the latest answer, and the call is marked estimated: `widal calls` puts a `~` before its cost, and `widal summary` and `widal session` say how many calls are. Two runs of the status line can finish out of order: a line with lower totals than the one before is left out, and only totals that fall to near nothing count as a new start. agy gives no split of thinking from output.
 
@@ -399,7 +401,28 @@ Antigravity CLI (`agy`) is Google's coding agent. It replaced Gemini CLI on 18 J
 
 **The gate before a push.** While a high risk of the code or the actions is open in the repository, a `git push`, `gh pr create` or `gh pr merge` that agy runs makes agy ask you first, also when your rules allow the command (the decision `force_ask`). It never refuses. Without the hook (for example when `~/.gemini/config/hooks.json` is not plain JSON), agy does not ask, and the push goes ahead. A git pre-push check that stops a push for any agent is planned, not built yet.
 
-**What is kept.** Of the status line JSON, only numbers and ids: the time, the conversation id, the model, the effort level, the plan, whether it runs on an API key, the token counts, agy's cost estimate, the folder and its git branch. The title of the conversation, the email of the account and everything else are never written.
+**The cap on shell output.** Without it, agy gives its model the whole output of a shell command, and that output stays in the context for every later call of the session. With the hook `widal-output-cap`, agy runs each shell command through Widal.Code's own runner. The runner runs the same command, in the same folder, with your shell (`$SHELL`). The model gets the output as it comes, up to 10,000 characters of stdout and stderr together. When a command prints more:
+
+- Widal.Code writes the whole output to a file in `~/.widal/antigravity/output/`, readable by you only (mode 600). Files older than 7 days are deleted.
+- At the end, the model gets one line that says where the output was cut and names the file, and then the last 2,000 characters. The end of a test run or a build is where the errors are. The model can read more of the file with `grep`, `head` or `tail`.
+- The command's exit code stays the same. Ctrl+C and a stop at a time limit reach the command.
+
+How to change it:
+
+- `widal output-cap` shows the setting. It is on, at 10,000 characters, after `widal connect`.
+- `widal output-cap on --chars 20000` sets another size, from 4,000 to 128,000 characters.
+- `widal output-cap off` turns it off, and so does `widal settings set antigravity.output-cap off`. The setting is in `~/.widal/config.json`. A change counts from agy's next command. While the cap is off, the hook stays in agy's hooks and changes nothing.
+
+What to know:
+
+- agy shows a short notice that a hook changed the command.
+- agy does not document whether a later hook sees the command as written or as changed. Widal.Code's gate before a push looks at both. A hook of your own that reads the command may see the changed one.
+- Some commands are left as they are: a command that keeps running in a terminal, a command sent to a terminal that is already open, and an empty command. On Windows the hook changes nothing.
+- The command writes into a pipe. A program that looks for a terminal can leave out colours and progress bars.
+- **It is not proven by a benchmark yet.** No stage of the benchmark has measured what the cap saves in agy, or whether agy solves as many tasks with it. A stage that measures it against the Gemini baseline is planned (HER-555). Until then, it is not one of the default changes that a stage proved (see "Default changes").
+- It was tested with made-up hook input only. No real agy session has run with it yet.
+
+**What is kept.** Of the status line JSON, only numbers and ids: the time, the conversation id, the model, the effort level, the plan, whether it runs on an API key, the token counts, agy's cost estimate, the folder and its git branch. The title of the conversation, the email of the account and everything else are never written. The cap on shell output is the one exception: the whole output of a command that went over the cap stays in its file on this computer for 7 days, so that the model can read the rest. It is never sent to a Widal.Code board, and no report reads it.
 
 **What is not built yet.**
 
@@ -996,7 +1019,7 @@ The amounts overlap, so they do not add up. Not all of an amount can be saved.
 |---|---|---|
 | Claude Code | Every call, the cache, the plan's limits | Status line, the pane, nudges, limits, proposals |
 | Codex | Every call | Reports only |
-| Antigravity CLI | Every call of a session with a status line (not `agy -p`) | Reports, and the gate before a push |
+| Antigravity CLI | Every call of a session with a status line (not `agy -p`) | Reports, the gate before a push, and the cap on shell output |
 | Cowork on the desktop | Every call of sessions that ran on this computer | Reports. With the plugin also its commands, its skill and its hooks: the text to keep at a compaction, and the warnings at a cold start and before a change of model. |
 | Cowork in Anthropic's cloud | Nothing | Nothing |
 | Chat on the web and phone | Nothing of its own. Its use is inside the percent of the plan's limits, because chat, Cowork and Claude Code draw from one pool. | Nothing |
@@ -1052,7 +1075,7 @@ Claude Code's settings are in `~/.claude/settings.json`. The tool changes that f
 - **The command in the settings.** Every hook that a command adds calls `~/.widal/bin/widal`, a link in the tool's own folder. No other program can be there. A command that adds a hook makes the link when it is missing.
 - **Uninstall.** `widal disconnect` takes out the status line, every hook of this tool, the links `~/.widal/bin/widal` and `~/.widal/bin/kestrel`, and the links to the command on the PATH, also the links under the tool's old names. After a setup from the plugin it also removes the copy in `~/.widal/app/`. A link on the PATH that belongs to another program stays. The plugin itself stays installed: take it out with `/plugin uninstall widal@widal`. A setting that a change set stays: the cache of subagents, the model of subagents, the starting effort, the size for the automatic compaction and the cap on shell output. Take those back first, with `undo`.
 
-`widal plan`, `widal nudge`, `widal hint`, `widal compact-keep`, `widal hooks` and `widal settings` change nothing in Claude Code. Their settings are in `~/.widal/config.json`. `widal settings set` with `--project` writes the frameworks into the repository you name (see "Settings"). The plugin's hooks change nothing in Claude Code's settings either: Claude Code reads them from the plugin. Everything else the tool writes is in `~/.widal/` too: one small file per session, the newest reading of the limits of each account, the names and labels of the accounts, the parsed logs, the record of keep-warm, the security findings (`findings.json`), the times the checks last started (`checks/`), the backups, and on a computer linked to a Widal.Code board the link with its token (`board.json`, mode 600), the time of the last background start (`board.start`) and the lock of a running sync (`board.lock`). The check before a subagent starts keeps the time of the last start (`load-gate.json`) and the lock of its queue (`load-gate.lock`).
+`widal plan`, `widal nudge`, `widal hint`, `widal compact-keep`, `widal hooks`, `widal output-cap` and `widal settings` change nothing in Claude Code. Their settings are in `~/.widal/config.json`. `widal settings set` with `--project` writes the frameworks into the repository you name (see "Settings"). The plugin's hooks change nothing in Claude Code's settings either: Claude Code reads them from the plugin. Everything else the tool writes is in `~/.widal/` too: one small file per session, the newest reading of the limits of each account, the names and labels of the accounts, the parsed logs, the record of keep-warm, the security findings (`findings.json`), the times the checks last started (`checks/`), the backups, and on a computer linked to a Widal.Code board the link with its token (`board.json`, mode 600), the time of the last background start (`board.start`) and the lock of a running sync (`board.lock`). The check before a subagent starts keeps the time of the last start (`load-gate.json`) and the lock of its queue (`load-gate.lock`). The cap on shell output in Antigravity CLI keeps the whole output of a command that went over it in `antigravity/output/` (mode 600, deleted after 7 days).
 
 ## How the numbers are made
 
@@ -1102,6 +1125,7 @@ Not tested:
 - **Max and Ultra are told apart by the rate limit tier.** `claude_max` with a tier that ends in `max_5x` was in a real `.claude.json`. That Ultra has `max_20x` comes from the link on the pricing page, not from a real file. The name `claude_pro` follows the same pattern as `claude_team` and `claude_max`. If a plan shows without its price, set it with `widal accounts price`.
 - **The cost of standing text is an estimate.** Claude Code's logs give the size of each instruction file, each plugin's skills and agents in the lists of skills and agents, the text that hooks add and what hooks at the start of a session or a prompt print, in characters. `widal advise` turns that into tokens at about 3 characters per token (on the benchmark of 23 Nov 2026, about 11,800 characters more made the start about 3,900 tokens larger), and takes that share of the start of each session for `standing-text`. It measures what the text costs to carry, not whether it makes the answers longer or shorter.
 - **The sizes of the tool definitions were measured on one version.** On 24 Nov 2026, with Claude Code 2.1.331 and no other settings, a session started with 19,450 tokens, and denying one tool took that tool's definition out of the start (for example 2,926 tokens for Task and 2,064 for Workflow). `widal advise` uses those sizes for the saving of `tools-unused`. Other versions can differ, so `widal measure tools-unused` shows the start of a session before and after.
+- **The cap on shell output in Antigravity CLI was not checked in a real session.** Its hook was tested with input shaped as Google's page "Hooks" documents it (read on 30 Nov 2026), and the command it writes was run with `sh`. No agy session has run with it, so these follow the documentation and were not seen: that agy runs the changed command, that its model reads the line and the file, and how agy stops a command at its time limit.
 - **The cap on shell output was not checked live.** `widal apply bash-output-cap` sets `bashOutputMaxChars` as Claude Code's documentation names it (settings reference and tools reference, read on 16 Nov 2026). No live session has shown that Claude Code then cuts the output.
 - **The Widal.Code board link was tested with a stand-in board only,** a small web server in the tests that answers as the board's design says. It has not sent to a real board yet. The background start from the status line and the hooks was tested with made-up input.
 - **The security checks were tested with made-up settings, logs and repositories only.** The gate's question before a push was seen in Claude Code on 14 Nov 2026, in a throwaway repository. The scanners Checkov, Trivy and KICS were tested with stand-ins that print the JSON of their documentation. gitleaks was run once on a made-up file in a temp folder, to see its JSON.
@@ -1148,6 +1172,7 @@ Not built:
 - **No sign-in token and no cookie is read.** For an API key the tool only looks whether `ANTHROPIC_API_KEY` is set. It never keeps or prints the key. No credentials file is ever read: not `~/.aws/credentials`, not a sign-in file of Vercel or GitHub. Widal.Code uses two tokens: the one you put in `VERCEL_TOKEN` for a Vercel check, which it never writes anywhere, and the token of a Widal.Code board. That one is the only secret Widal.Code keeps: in `~/.widal/board.json` with mode 600, never printed in full, and sent only to the board that gave it.
 - **Accounts: no email address and no person's name.** For the name of the account signed in now, the tool reads Claude Code's file `.claude.json`. That file also holds your email address, your full name and your display name. They are never stored, printed or sent, and neither is an organisation's name that holds one of them. The organisation's name, the ids and your own labels are kept in `~/.widal/accounts.json`. Codex's sign-in file is never read.
 - **The plugin's skill tells Claude never to open, read or quote a session log.** Claude runs a report, and the report prints only numbers.
+- **The cap on shell output in Antigravity CLI keeps whole outputs on this computer.** When a shell command of agy prints more than the cap, its whole output goes to a file in `~/.widal/antigravity/output/`, readable by you only (mode 600), so that agy's model can read the rest. Such a file can hold whatever the command printed. It is deleted after 7 days, never sent anywhere, and no report reads it.
 - **What the tool keeps is in `~/.widal/`.** `widal disconnect` leaves that folder where it is.
 
 ## Files
@@ -1173,7 +1198,8 @@ Not built:
 | `assets/` | The Widal W mark as a drawing (`widal-code.svg`, the same as the board's) and in two sizes of PNG. The plugin's icon and the desktop extension's icon are `widal-code-512.png`. |
 | `src/prices.mjs` | List prices and the cost of one call |
 | `src/parse-claude.mjs`, `src/parse-codex.mjs`, `src/parse-cowork.mjs`, `src/parse-antigravity.mjs` | Read a session log into one record per model call |
-| `src/antigravity.mjs` | Antigravity CLI: the status line command that records its tokens, the gate before a push, and the setup in agy |
+| `src/antigravity.mjs` | Antigravity CLI: the status line command that records its tokens, the gate before a push, the hook of the cap on shell output, and the setup in agy |
+| `src/run-capped.mjs` | The runner behind the cap on shell output in agy: runs the command, cuts a long output, and keeps the whole output in a file |
 | `src/store.mjs` | Finds the logs and keeps the parsed result in `~/.widal/cache/` |
 | `src/paths.mjs` | Where the logs are, the config folders of Claude Code, and where this tool keeps its files |
 | `src/analyze.mjs` | Assigns every dollar to what caused it, and names the kind of work of a call |

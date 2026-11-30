@@ -53,6 +53,7 @@ const ALL_KEYS = [
   'hint.effort', 'hint.compact', 'hint.nudge',
   ...FRAMEWORK_KEYS.map((id) => `security.frameworks.${id}`),
   'security.checks.settings', 'security.checks.actions', 'security.checks.code', 'security.checks.data', 'security.checks.cloud', 'security.checks.push',
+  'antigravity.output-cap',
 ]
 
 test('"widal settings --json" lists every setting with its value, allowed values, label, group and default, the sets, and the sentence about the checks', () => {
@@ -78,7 +79,7 @@ test('"widal settings --json" lists every setting with its value, allowed values
   assert.deepEqual(data.settings.filter((s) => s.key.startsWith('security.checks.') && s.value === 'off').map((s) => s.key), ['security.checks.data', 'security.checks.cloud'])
   assert.equal(by['hint.nudge'].value, 'off')
   // The groups, in order.
-  assert.deepEqual([...new Set(data.settings.map((s) => s.group))], ['Status line', 'Hints', 'Frameworks: Healthcare', 'Frameworks: Life sciences', 'Frameworks: Fintech', 'Frameworks: AI agents', 'Checks'])
+  assert.deepEqual([...new Set(data.settings.map((s) => s.group))], ['Status line', 'Hints', 'Frameworks: Healthcare', 'Frameworks: Life sciences', 'Frameworks: Fintech', 'Frameworks: AI agents', 'Checks', 'Antigravity CLI'])
   assert.deepEqual(data.sets, [
     { key: 'security.set', value: 'healthcare', label: 'Healthcare', frameworks: ['hipaa', 'soc2', 'hitrust'] },
     { key: 'security.set', value: 'life-sciences', label: 'Life sciences', frameworks: ['part11', 'annex11', 'soc2'] },

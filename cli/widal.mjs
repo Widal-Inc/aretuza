@@ -28,7 +28,7 @@ import { nudgeConfig, nudgeSettingsText } from '../src/nudge.mjs'
 import { ClaudeParser } from '../src/parse-claude.mjs'
 import { PLUGIN_HOOKS, hookPlace, inSettings, pluginHookRuns, setPluginHook } from '../src/plugin.mjs'
 import { accountsData, accountsText } from '../src/accounts-report.mjs'
-import { agyThere, connectAgy, disconnectAgy } from '../src/antigravity.mjs'
+import { agyThere, connectAgy, disconnectAgy, outputCapConfig } from '../src/antigravity.mjs'
 import { CALL_HEAD, CALL_RIGHT, COWORK_NOTE, branch, branches, callLine, callsReport, compactions, findings, models, session, summary, summaryData, tickets } from '../src/report.mjs'
 import { KESTREL_NAME, NAME, OLD_NAME, home } from '../src/paths.mjs'
 import { refreshToday } from '../src/refresh-today.mjs'
@@ -99,10 +99,14 @@ const USAGE = `widal: what your AI coding agents spend, and what the money pays 
   widal load [--cpu 90] [--memory 90] [--wait 120] [--spacing 5]
                                  change the limits (percent used, and seconds)
   widal load on|off              turn the check before a subagent starts on or off
+  widal output-cap               the cap on shell output in Antigravity CLI: on or off, and its size
+  widal output-cap on [--chars 10000]
+                                 turn it on, with a size from 4000 to 128000 characters
+  widal output-cap off           turn it off: agy's model gets a command's whole output again
   widal hooks                    the hooks that the plugin carries: whether each runs, and from where
   widal hooks off|on <name>      turn one of them off or on
   widal connect [--force]        put the command on your PATH and set Claude Code's status line
-                                 (and Antigravity CLI's status line and push gate, when agy is on this computer)
+                                 (and Antigravity CLI's status line, push gate and cap on shell output, when agy is on this computer)
   widal connect --refresh 30     the seconds between two runs of the status line (0: only after an answer)
   widal disconnect               take both out of Claude Code again
   widal migrate                  bring an install made under an old name (kestrel, agent-spend) to the name widal
@@ -161,7 +165,7 @@ const OLD_COMMAND = [KESTREL_NAME, OLD_NAME].includes(runAs) ? runAs : undefined
 const RENAMED = { install: 'connect', uninstall: 'disconnect', status: 'doctor', mcp: 'desktop-mcp' }
 // The commands that Claude Code, the desktop app and this tool itself run, not a person. They
 // print no note about the name and never start the move to the new name.
-const NOT_TYPED = new Set(['statusline', 'antigravity-statusline', 'hook', 'refresh-today', 'security-run', 'desktop-mcp'])
+const NOT_TYPED = new Set(['statusline', 'antigravity-statusline', 'hook', 'run-capped', 'refresh-today', 'security-run', 'desktop-mcp'])
 
 /** The note for a command typed under an old name: the name to type now. On stderr, so that what the command prints stays as it was. */
 function nameNote(typed, cmd) {
@@ -220,6 +224,10 @@ async function main() {
     if (OLD_COMMAND) process.stderr.write(nameNote(typed, cmd))
     if (cmd !== 'migrate' && cmd !== 'connect') moveOnItsOwn()
   }
+  // The runner of a shell command of Antigravity CLI, which the cap on shell output wrote. It comes
+  // before every option is read: the words after it are its own. It ends as the command ended. See
+  // src/run-capped.mjs.
+  if (cmd === 'run-capped') return (await import('../src/run-capped.mjs')).runCappedCommand(argv)
   // With no arguments at all: the name, and below it every command.
   if (cmd === undefined) return console.log(`${nameLine()}\n\n${USAGE}`)
   if (cmd === 'help' || flag('--help') || flag('-h')) return console.log(USAGE)
@@ -296,6 +304,13 @@ async function main() {
         process.stdout.write(JSON.stringify((await agyGateHook(stdin())) ?? { decision: 'allow' }))
         return
       }
+      // The cap on shell output in Antigravity CLI: "allow", with the command rewritten so that
+      // Widal.Code's runner cuts a long output, or with nothing changed.
+      if (argv[0] === 'antigravity-output-cap') {
+        const { agyOutputCapHook } = await import('../src/antigravity.mjs')
+        process.stdout.write(JSON.stringify(agyOutputCapHook(stdin()) ?? { decision: 'allow' }))
+        return
+      }
       if (plugin && !pluginHookRuns(argv[0])) return
       // The hooks of the security checks. The two at the start of a session and at the end of a
       // turn start the checks in the background and print nothing. The gate before a shell command
@@ -344,7 +359,7 @@ async function main() {
       // tool's config is broken: the plugin carries the hook for every person who installs it,
       // also one who never set a text, and the default is what they asked for.
       if (plugin && argv[0] === 'compact-keep') process.stdout.write(DEFAULT_KEEP)
-      if (argv[0] === 'antigravity-push-gate') process.stdout.write(JSON.stringify({ decision: 'allow' }))
+      if (argv[0] === 'antigravity-push-gate' || argv[0] === 'antigravity-output-cap') process.stdout.write(JSON.stringify({ decision: 'allow' }))
     }
     return
   }
@@ -498,6 +513,7 @@ async function main() {
   if (cmd === 'hud') return console.log(hudCommand(argv, { tty: process.stdout.isTTY }))
   if (cmd === 'hooks') return hooks()
   if (cmd === 'load') return loadCommand()
+  if (cmd === 'output-cap') return outputCap()
   if (cmd === 'connect') return connect()
   if (cmd === 'migrate') {
     // Each thing the move does is printed as it is done, so that a later step that fails hides nothing.
@@ -544,7 +560,7 @@ function connect() {
     : 'The hooks of the security checks were already set. See the findings with: widal check')
   console.log('Codex needs no setup: its session logs are read as they are.')
   // Antigravity CLI, when it is on this computer: the status line command that records its tokens,
-  // and the gate before a push. See src/antigravity.mjs.
+  // the gate before a push and the cap on shell output. See src/antigravity.mjs.
   const agy = connectAgy(ownLink())
   for (const line of agy) console.log(line)
   if (!agyThere()) console.log('Antigravity CLI is not on this computer. Run widal connect again after its first start to count its sessions.')
@@ -560,7 +576,7 @@ function connect() {
  * Anything of another program on the PATH stays, and one sentence says so.
  */
 function disconnect() {
-  if (disconnectAgy()) console.log('Removed the status line command and the gate before a push from Antigravity CLI.')
+  if (disconnectAgy()) console.log('Removed the status line command, the gate before a push and the cap on shell output from Antigravity CLI.')
   const changed = uninstall()
   // The links are looked at before the copy goes: a link to the copy is this tool's own only while the copy is there.
   const others = removeLinks()
@@ -680,6 +696,36 @@ function nudge() {
   console.log(`Notification before a session's cache ends: ${nudgeSettingsText(n)}.`)
   // The status line shows the notification. In an idle session Claude Code runs it only on a timer.
   if (n.on && !(installed().refresh > 0)) console.log('Note: the notification comes from the status line, and that has to run on a timer. Run "widal connect".')
+}
+
+/** The words for the cap on shell output in Antigravity CLI as it is set. */
+const outputCapText = (c) => (c.on ? `on, at ${c.chars.toLocaleString('en-US')} characters` : 'off')
+
+/**
+ * "widal output-cap": shows the cap on shell output in Antigravity CLI, or turns it on (with a
+ * size) or off. It is kept in Widal.Code's settings, and the hook reads it at every command, so a
+ * change counts from agy's next command. See src/antigravity.mjs.
+ */
+function outputCap() {
+  const chars = flag('--chars')
+  const to = argv[0]
+  const c = outputCapConfig()
+  if (to === undefined && chars === undefined) {
+    console.log(`The cap on shell output in Antigravity CLI: ${outputCapText(c)}.`)
+    console.log('agy\'s model gets that many characters of a command\'s output as it comes. A longer output goes to a file in ~/.widal/antigravity/output/, and the model gets one line with its place and the last 2,000 characters. The exit code stays the same.')
+    return console.log('Change the size with "widal output-cap on --chars <4000 to 128000>", and turn it off with "widal output-cap off".')
+  }
+  if ((to !== 'on' && to !== 'off') || argv.length > 1) throw new Error('Use "widal output-cap on [--chars 10000]" or "widal output-cap off".')
+  // A number is taken only when it is written in digits alone, and it is checked before anything is saved.
+  if (chars !== undefined) {
+    if (chars === true || !/^\d+$/.test(chars) || Number(chars) < 4000 || Number(chars) > 128000) throw new Error('--chars is a whole number of characters from 4000 to 128000.')
+    c.chars = Number(chars)
+  }
+  c.on = to === 'on'
+  saveConfig({ ...config(), agyOutputCap: c })
+  console.log(`The cap on shell output in Antigravity CLI: ${outputCapText(c)}. It counts from agy's next command.`)
+  // The hook is what rewrites agy's commands. Without it the setting does nothing.
+  if (c.on && !agyThere()) console.log('Note: Antigravity CLI is not on this computer. Run widal connect after its first start.')
 }
 
 /** Shows the text that says what a summary has to keep at every compaction, sets it, or puts the default back. */
