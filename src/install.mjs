@@ -120,7 +120,7 @@ export function read() {
  * `ending`. A copy never takes the place of an earlier one: when two changes are made in the
  * same millisecond, the later copy gets a number after the time.
  */
-function backup(file, name, ending) {
+export function backup(file, name, ending) {
   const dir = join(home(), 'backup')
   mkdirSync(dir, { recursive: true })
   const time = new Date().toISOString().replace(/[:.]/g, '-')
@@ -140,7 +140,7 @@ function backup(file, name, ending) {
  * it was, and no reader ever sees half of it. A file that is a link stays a link: the new text
  * goes to the file it points to. The file keeps its mode.
  */
-function replaceFile(file, text) {
+export function replaceFile(file, text) {
   const target = existsSync(file) ? realpathSync(file) : file
   const mode = existsSync(target) ? statSync(target).mode & 0o777 : undefined
   const tmp = `${target}.${process.pid}.tmp`
