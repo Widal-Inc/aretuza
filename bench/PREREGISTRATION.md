@@ -1631,3 +1631,48 @@ its old caps still hold for it: it stops after the block in which it reaches 90%
 spend for Google of all three stages reaches 90% of $300. When it stops at one of those caps, a script on
 the runner starts it again with the caps of this change and on the code of this change. The stage runner
 skips the trials that are done, so no trial runs twice and none is cut off.
+
+## Change 12, 30 Nov 2026: every thinking level of the three Gemini 4 models
+
+This change was written while the stages of change 11 ran, before anyone read a result of them, and
+before any trial at the levels below ran. Only the spend, the errors and the notes of the hooks of the
+stages of change 11 had been read.
+
+**Why.** On 30 Nov 2026 Nils asked for every relevant Gemini run ("both do all"), after being told that a
+run of Neon at the level high was left out. The Antigravity CLI offers each Gemini 4 model at several
+thinking levels (`agy models` on 30 Nov 2026), and Google's post about Neon calls high the model's
+default in the API, while the CLI's documentation marks medium as the default. So the benchmark measures
+every level the CLI offers, next to the medium stages of change 11:
+
+| Stage | Model | Setups | Runs | Cap |
+| --- | --- | --- | --- | --- |
+| gemini-neon-low | `gemini-4-neon-low` | "neon-low", "neon-low-2" | 2 | $450 |
+| gemini-neon-high | `gemini-4-neon-high` | "neon-high", "neon-high-2" | 2 | $700 |
+| gemini-neon-xhigh | `gemini-4-neon-xhigh` | "neon-xhigh", "neon-xhigh-2" | 2 | $1,100 |
+| gemini-hydrogen-low | `gemini-4-hydrogen-low` | "hydrogen-low", "hydrogen-low-2" | 2 | $250 |
+| gemini-hydrogen-high | `gemini-4-hydrogen-high` | "hydrogen-high", "hydrogen-high-2" | 2 | $400 |
+| gemini-hydrogen-xhigh | `gemini-4-hydrogen-xhigh` | "hydrogen-xhigh", "hydrogen-xhigh-2" | 2 | $650 |
+| gemini-carbon-low | `gemini-4-carbon-low` | "carbon-low", "carbon-low-2" | 2 | $650 |
+| gemini-carbon-high | `gemini-4-carbon-high` | "carbon-high", "carbon-high-2" | 2 | $1,000 |
+
+Carbon has no level xhigh in the CLI. Everything else is as in changes 9 to 11: the same 100 tasks and
+seed, blocks of 25 tasks, 4 trials at a time per stage, the agent and its setup, the watch, the stop rule
+of change 10, and what the reports must say. The model's level is part of its name, and one session of
+the CLI alone with each of the eight names, on 30 Nov 2026 at 05:12 PST, named that model in its first
+event and in its step record. The test with the real key of change 10 holds for these stages, because
+they differ from the medium stages only in that name.
+
+**Records and caps.** These eight stages write their records to a folder of their own, with a cap of
+$5,500 for Google over them, so that their spend does not stop the stages of change 11, whose cap for
+Google is $1,500. So the Google spend of all Gemini stages is at most $7,000, out of the $25,000 of
+credits.
+
+**Expected cost, a rough estimate.** No session at these levels has run on a task. The caps are the
+medium caps times 1 for low, 1.5 for high and 2.5 for xhigh. If the levels cost about those multiples
+of the medium estimates of change 11, the eight stages cost about $3,000 together, and the stop rule of
+change 10 ends any stage before a block that would take it over its cap.
+
+**At the same time.** The eight stages run on benchmark runner 2 next to the three of change 11, so up to
+44 trials run at once on its 32 processors. The time per task of each stage is measured under that load,
+and each report says so. A session that the API refuses counts as the usage limit, as before; a script on
+the runner then starts its stage again after 15 minutes, and the stage skips the trials that are done.
