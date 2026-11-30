@@ -2002,3 +2002,196 @@ errors. If no command or read of the Widal.Code setup was changed in its first b
 stopped.
 If one of these checks does not hold, the stages do not start or go on, and a correction here says what
 changes.
+
+## Change 16, 30 Nov 2026: Widal.Code against Codex alone, for GPT-6.2 Sol and GPT-6.2 Astra at every effort level of Codex
+
+This change was written before any session of its stages ran, and before anyone read a result of a stage
+with Widal.Code in Codex. It changes no measure, setup, task or cap of another stage, and no number of a
+stage that has ended.
+
+**Why.** The OpenAI stages of change 2 ("openai-sol" and "openai-astra", which ran on 23 and 24 Nov 2026)
+ran each model alone in Codex, because Widal.Code then changed nothing in a Codex session. Since pull
+request 65 (merge commit `4865728`), `widal connect` sets a cap on tool output in Codex. On 30 Nov 2026 Nils
+asked for all models and their variations to be measured, in the same way as Claude and Gemini: the
+model's own baseline, and Widal.Code against it, in one stage on the same tasks.
+
+**The stages.** One stage per model and effort level, in the order in which they run, the cheapest first:
+
+| Stage | Model | Effort level in Codex | Estimate | Cap |
+| --- | --- | --- | --- | --- |
+| codex-widal-sol-low | `gpt-6.2-sol` | low | $42 | $70 |
+| codex-widal-sol-medium | `gpt-6.2-sol` | medium | $88 | $140 |
+| codex-widal-astra-low | `gpt-6.2-astra` | low | $116 | $180 |
+| codex-widal-sol-high | `gpt-6.2-sol` | high | $244 | $370 |
+| codex-widal-astra-medium | `gpt-6.2-astra` | medium | $244 | $370 |
+| codex-widal-sol-xhigh | `gpt-6.2-sol` | xhigh | $530 | $800 |
+| codex-widal-astra-high | `gpt-6.2-astra` | high | $672 | $1,050 |
+| codex-widal-astra-xhigh | `gpt-6.2-astra` | xhigh | $1,462 | $2,200 |
+| codex-widal-sol-max | `gpt-6.2-sol` | max | $1,500 | $2,250 |
+| codex-widal-sol-ultra | `gpt-6.2-sol` | ultra | $1,500 | $2,250 |
+| codex-widal-astra-max | `gpt-6.2-astra` | max | $4,142 | $6,250 |
+| codex-widal-astra-ultra | `gpt-6.2-astra` | ultra | $4,142 | $6,250 |
+| All twelve | | | $14,682 | $22,180 |
+
+Each stage has two setups, "cw-<model>-<level>-baseline" (the reference) and "cw-<model>-<level>-widal",
+each once on each of the Opus stage's 100 tasks: 100 sessions per setup, 200 per stage, paired by task. The
+tasks are the same as in the Opus 5.5 stage and in the stages of change 15 (the checksum of their list is
+ea8ab6638d4f9538), in the same order, with the same seed 20261122, so the blocks of 25 tasks are the same
+too. Both setups of a block run at the same time, with 4 sessions at a time each. Everything else is as in
+change 2 and its corrections: Codex 0.171.0, the version that ran on 23 and 24 Nov 2026, named so that
+Harbor does not install a newer one; the agent `bench/harbor/codex_setup_agent.py` on Harbor 0.27.0; GitHub
+blocked in the session and the block checked; web search off; the key in a file in the container and on no
+command line (correction of 28 Nov 2026); no limit on the spend of one session; a trial priced from its
+tokens at OpenAI's list prices as Widal.Code knows them (per million tokens: GPT-6.2 Sol $2 input, $0.10
+read from the cache, $10 output; GPT-6.2 Astra $8, $0.40 and $40, from OpenAI's announcement read on 22 Nov
+2026); a refusal of the API for too little credit or too many requests as the usage limit; and the stop
+rules with the forecast of change 10. The stage names start with "codex-widal-" and the setup ids with
+"cw-", so they never clash with the stages of change 2, and the records go to a folder of their own
+(`/opt/bench/codex-widal/v1`), so the cap for OpenAI counts these twelve stages together.
+
+**The levels.** Codex 0.171.0 lists six effort levels for both models in its list of models
+(`codex-rs/models-manager/models.json`): low, which is their default in Codex, medium, high, xhigh, max and
+ultra. The stages of change 2 set no level, so Codex ran its default, which is low in that list. Each stage
+here names its level. Harbor passes it to Codex as `-c model_reasoning_effort=<level>`, except ultra, which
+Harbor 0.27.0 does not know: the agent writes `model_reasoning_effort = "ultra"` into Codex's settings file
+instead, where Codex reads it in the same way. Ultra is a level of Codex and not of the API. Codex sends the
+model's level for work with subagents, which is xhigh for both models, and tells the model that it may hand
+parts of the task to subagents of its own (`resolve_reasoning_effort` in
+`codex-rs/protocol/src/openai_models/reasoning_effort.rs`, and `codex-rs/core/src/session/multi_agents.rs`).
+OpenAI's own pages on the models were not read for this change. The levels come from Codex's list.
+
+**The two setups.** The baseline is Codex alone, as in change 2, with its level named. The Widal.Code setup
+is the same, and Widal.Code is set up in the container as a person sets it up, with `widal connect`:
+
+1. The setup uploads the runner's checkout of this repository, which is at the stage's commit, into the
+   container (`/opt/widal-code`).
+2. Harbor writes Codex's settings file (`$CODEX_HOME/config.toml`) anew at the start of each session, so a
+   change made at the install would be lost. So the agent runs the setup's steps before the session (the
+   field `beforeSession`) right after Harbor wrote that file, as the user of the session, with
+   `CODEX_HOME` set and no key, and before Codex is signed in. The steps are `widal connect`, and then a
+   check that prints the value of `tool_output_token_limit` in that file and fails when it is not 2500.
+3. A step that fails ends the trial before the session, so it spends nothing. Before the first block the
+   stage runner runs the same steps once on its own machine, with a settings file as Harbor writes it, and
+   refuses to start when one fails, so that no trial runs a Widal.Code from before the cap.
+4. Each trial keeps two notes next to the session's output, the baseline's too: `before-session.txt`, with
+   each step and what it printed, and `codex-config-at-start.toml`, a copy of Codex's settings file as the
+   session started.
+
+Widal.Code needs Node 22 or newer. Harbor's Codex install puts Node 22 in the container with nvm, except in
+an image with musl in place of glibc, where it uses the image's own Node. The steps load nvm's Node first,
+as Harbor's command for the session does. The Widal.Code setup needs the merge commit `4865728` of pull
+request 65 (the cap), the merge commit `0eeb785` of change 15 (with which `widal connect` works on a
+computer where Claude Code never ran, as in a task's container), and the merge commit of this change, or
+later.
+
+**What Widal.Code does in Codex.** One setting: `tool_output_token_limit = 2500` at the top of Codex's
+`config.toml`. Codex then keeps at most 2,500 tokens, about 10,000 characters, of each tool's output in the
+context: the start and the end, with a line `…N tokens truncated…` in place of the middle
+(`codex-rs/utils/string/src/truncate.rs`). Without the setting it keeps 10,000 tokens, about 40,000
+characters, the limit that every model has in Codex 0.171.0's list. The cap covers the output of every tool,
+also the output of the shell commands with which Codex reads files, so the model may run more commands to
+read the part it needs. `widal connect` also writes Claude Code's settings and links of its own command in
+the container, which Codex does not read.
+
+**What Widal.Code cannot do in Codex.**
+
+- No hook. Codex's hook before a tool call could rewrite a shell command, as Widal.Code does in the
+  Antigravity CLI, but Codex checks its approval rules and sandbox against the command after the rewrite,
+  and runs a new hook only after a person has trusted it (pull request 65). So nothing saves the whole of a
+  long output to a file, as Claude Code does.
+- No change of the model, the effort level, the tools or the prompt. The effort level is fixed by the stage.
+  `widal advise` proposes changes to Claude Code's settings only, which a Codex session does not read, so
+  the Widal.Code setup has no step of advice.
+- A value after `-c` on Codex's command line, in a profile file or in a trusted project's settings wins
+  over the one in `config.toml`. Harbor passes only the effort level and the web search with `-c`.
+- Codex can download a newer list of models from OpenAI, with other limits than the 10,000 tokens of its
+  own list. The baseline then keeps what that list says.
+
+**Primary measure.** As in changes 14 and 15, within each stage: the total cost of Widal.Code against the
+baseline, as the ratio of the totals over the tasks both ran, with its 95% interval from drawing the tasks
+again (10,000 draws, seed 1). A saving counts as proven when the whole interval lies below no change. The
+check of quality is the difference in the share of tasks solved (Widal.Code minus the baseline, paired by
+task), in points: Widal.Code keeps quality when the lower end of its 95% interval is above minus 3 points
+(question 2). Each stage is reported on its own, all twelve of them, and none gets more weight because its
+result is better. With one run, a task's result is one session, and each report says so in its first lines.
+Also reported: the cost per solved task, the time per task, output tokens, the number of tool calls, and how
+many tool outputs Codex cut in each setup, from the marker `tokens truncated` in the session files that Harbor
+keeps. Whether those files hold the output as the model got it, with the marker, is not known yet. If they
+do not, the report says so and gives no count.
+
+**Across models and levels.** The comparison of the twelve baselines with each other, and of the twelve
+Widal.Code setups with each other, is descriptive: the share solved, the cost per task and per solved task,
+side by side with their intervals, and no test between them. It serves Widal.Code's choice or advice of
+model and effort level (Linear HER-442). A difference between two of them is one of the model at that level
+in Codex, on these tasks. The stages of change 2 ran at Codex's default level with another key and another
+version of the setups, so they are not part of this comparison.
+
+**Watch while a stage runs.** A trial of the Widal.Code setup whose `codex-config-at-start.toml` does not hold
+`tool_output_token_limit = 2500`, or a trial of the baseline whose note holds that key, counts in no number,
+is listed, and stops the stage until the cause is found. A Widal.Code setup that failed before its session is
+an error of the harness, which counts in no number and runs again, and more than a tenth of a block's trials
+failing that way stops the stage. A task whose image cannot run Widal.Code (a Node older than 22, for
+example) fails that way each time. It is left out of its stage in both setups and listed.
+
+**Cost and caps.** The estimate of a stage is its 200 sessions at a cost per session made in three steps,
+at OpenAI's list prices. These are estimates, not measures:
+
+- Low: the cost per session measured in the stages of change 2, at Codex's default level, which is low:
+  $0.21 for GPT-6.2 Sol and $0.58 for GPT-6.2 Astra.
+- Medium, high and xhigh: low times the step that the stopped Gemini stages of change 12 measured between
+  their levels, at Google's list prices, as the mean of Neon and Hydrogen: 2.1 for medium (Neon $1.20 against
+  $0.55, Hydrogen $0.42 against $0.21), 5.8 for high ($2.58 and $1.45) and 12.6 for xhigh ($4.42 and $3.60).
+  No session of Codex has run at these levels for this benchmark. Those Gemini costs come from the sessions
+  that ended first, which tend to be shorter, so the real costs may be higher.
+- Max and ultra: no session of this kind has run at these levels with any model. Max is estimated at 2.83
+  times xhigh, the step from xhigh to max in the cost of one call of GPT-6.2 Sol that a published test
+  measured (computingforgeeks.com, read on 30 Nov 2026: 5.47 and 15.5 times the call at low). Ultra sends
+  the level xhigh and adds subagents, whose cost is not known, so it is estimated as max.
+
+The Widal.Code setup is estimated at the same cost as the baseline. Each cap is at least 1.5 times its
+estimate, rounded up. The higher levels also take longer. A session that reaches a task's time limit counts
+as not solved, in both setups alike, and each report gives their number per setup. The cap for OpenAI over
+the twelve stages is $18,000, about 1.2 times their estimates together. A stage stops at 90% of its cap, and
+before a block that would take it, or OpenAI's spend over the twelve, over its cap at its mean cost per
+trial so far. Because the cheapest stages run first, the stages of GPT-6.2 Astra at max and ultra, which are
+more than half of the estimate, are the first that the cap for OpenAI would end. Nobody has read the balance
+or the limits of the key below. When the API refuses for too little credit or too many requests, the stage
+stops after its block, and the trial runs again when the stage goes on.
+
+**The key.** The stage files name the OpenAI key by its name in the benchmark's key store:
+`"keyNames": {"openai": "/widal-bench/openai-api-key-2026-11-30"}`, the key stored on 30 Nov 2026. The stage
+runner starts Harbor through `bench/with-stored-key.sh`, which reads that key from AWS Systems Manager
+Parameter Store and gives it to Harbor in its environment, and on no command line. A new key needs a new name
+in the stage files and no change of code. The stages of change 2 used `/opt/bench/with-openai.sh`, a script
+of the runner that reads `/widal-bench/openai-api-key`.
+
+**How they run.** `bench/harbor/v1-codex-widal/make.sh` writes the twelve stage files from the committed task
+list and file of setups, with `bench/harbor-make-stage.mjs`. Each stage runs with `node
+bench/harbor-stage.mjs --config bench/harbor/v1-codex-widal/stages/<stage>.json` from the runner's checkout
+at `/opt/bench/widal-code-codex-widal`, which must be clean and at the merge commit of this change or later.
+The stages start in the order of the table. Which stages run at the same time is left to the person who runs
+them, at most four stages of any change at once on one runner. Each report says which stages ran beside it,
+because the time per task is measured under that load.
+
+**Checked so far.** With tests on the stand-in for Harbor's Codex agent and on Harbor 0.27.0's own Codex
+agent, with a made-up container: the order of the steps (Codex's settings written, the notes started,
+`widal connect`, the check, the copy of the settings, then the sign-in and the session), no key in the steps,
+a failed step that ends the trial before the sign-in, the level ultra in the settings file and no level on
+the command line, and the level low on the command line. In a real shell: `widal connect` of this repository's
+code in a home folder with Codex's folder alone and the settings as Harbor writes them sets the cap, and the
+check fails before it and passes after it; `bench/with-stored-key.sh` and the stage runner with "keyNames",
+with a made-up `aws` and a made-up Harbor. No real container, no real key and no Codex session ran.
+
+**Checked before the first trial of a stage.** The agent's tests run on the runner with its own Harbor
+(`HARBOR_PYTHON=<its python> node --test test/bench-harbor-codex-setup-agent.test.mjs`). Then both setups run
+on four tasks, one of each task set, in real containers and outside any stage, with a made-up key, so that no
+model answers and nothing is spent. They must show that Codex 0.171.0 and its Node install in the task images,
+that `widal connect` and the check pass for the Widal.Code setup and its `codex-config-at-start.toml` holds
+the cap, that the baseline's note has no cap, that GitHub is blocked, that no command line of the runner holds
+the key, and that the file of keys is gone after the session. This is also the first run in real containers of
+the key file of Codex sessions, which the correction of 28 Nov 2026 asks for. That the cap changes what the
+model gets can only be seen when a model calls a tool, so the first trials of the first stage are read for it,
+together with the spend and the errors. If the session files of the Widal.Code setup's first block show no
+cut output, the stage is stopped until it is known why: no output was longer than the cap, or the cap did not
+act. If one of these checks does not hold, the stages do not start or go on, and a correction here says what
+changes.

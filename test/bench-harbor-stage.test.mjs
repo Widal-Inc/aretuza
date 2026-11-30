@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { blocksOf, checkEnv, checkWidalCode, cleanDisk, commandsOf, DISK_CLEANUP, diskUsed, DockerNotReady, dockerReady, groupsOf, KEY_NAME, ledgerOf, openTrials, perSet, planOf, runStage, runsSetup, runWithRetry, shuffled, stageOf, statusOf, stopRule, togetherOf, widalConnects } from '../bench/harbor-stage.mjs'
+import { blocksOf, checkBeforeSession, checkEnv, checkWidalCode, cleanDisk, commandsOf, DISK_CLEANUP, diskUsed, DockerNotReady, dockerReady, groupsOf, KEY_NAME, KEY_VARIABLE, ledgerOf, openTrials, perSet, planOf, runStage, runsSetup, runWithRetry, shuffled, stageOf, statusOf, stopRule, togetherOf, widalConnects } from '../bench/harbor-stage.mjs'
 import { readRecords } from '../bench/harbor.mjs'
 
 const dir = mkdtempSync(join(tmpdir(), 'widal-code-bench-stage-test-'))
@@ -242,6 +242,41 @@ test('the key of a Codex stage reaches Harbor in the environment of its command,
   assert.ok(line.includes('bench.harbor.codex_setup_agent:CodexSetupAgent') && line.includes('setup=openai-sol'))
   assert.ok(!line.includes('--ae') && !line.join(' ').includes(key), 'the command line of Harbor has no variable and no key')
   assert.equal(readFileSync(join(folder, 'key-in-environment'), 'utf8'), key, 'Harbor finds the key in its environment')
+})
+
+test('with "keyNames" the runner reads the provider\'s key by its name from the key store, and the key reaches Harbor in its environment only', async () => {
+  const folder = mkdtempSync(join(dir, 'codex-key-name-'))
+  const key = 'made-up-key-of-the-store-0123456789'
+  const name = '/widal-bench/openai-api-key-2026-11-30'
+  // A made-up "aws" that answers for one name, as Parameter Store would, and notes its arguments.
+  const bin = join(folder, 'bin')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'aws'), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${join(folder, 'aws-args')}'\ncase "$*" in *"--name ${name} "*) printf '%s\\n' '${key}' ;; *) exit 254 ;; esac\n`)
+  writeFileSync(join(folder, 'harbor.sh'), `#!/bin/sh\nprintf '%s\\n' "$0" "$@" > '${join(folder, 'command-line')}'\nprintf '%s' "$OPENAI_API_KEY" > '${join(folder, 'key-in-environment')}'\n`)
+  for (const script of [join(bin, 'aws'), join(folder, 'harbor.sh')]) chmodSync(script, 0o755)
+  const stage = stageOf({ ...codexStage, out: join(folder, 'out'), jobs: join(folder, 'jobs'), dockerWait: 0, commands: { openai: [join(folder, 'harbor.sh')] }, keyNames: { openai: name }, tasks: [tasks[0]] })
+  const [c] = commandsOf(stage, stage.setups[0], stage.tasks, 1)
+  const script = fileURLToPath(new URL('../bench/with-stored-key.sh', import.meta.url))
+  assert.equal(c.program, script)
+  assert.deepEqual(c.args.slice(0, 4), ['OPENAI_API_KEY', name, join(folder, 'harbor.sh'), 'run'])
+  assert.deepEqual(KEY_VARIABLE, { api: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY', google: 'GEMINI_API_KEY' })
+
+  const path = process.env.PATH
+  process.env.PATH = `${bin}:${path}`
+  try {
+    assert.deepEqual(await runStage(stage), { blocks: 1, blocksDone: 1, stopped: null })
+  } finally {
+    process.env.PATH = path
+  }
+  const line = readFileSync(join(folder, 'command-line'), 'utf8')
+  assert.ok(line.startsWith(`${join(folder, 'harbor.sh')}\nrun\n`))
+  assert.ok(!line.includes(key), 'the command line of Harbor has no key')
+  assert.equal(readFileSync(join(folder, 'key-in-environment'), 'utf8'), key, 'Harbor finds the key in its environment')
+  assert.ok(!readFileSync(join(folder, 'aws-args'), 'utf8').includes(key), 'the AWS command gets the name, not the key')
+
+  // A name for a provider that has no key variable, or that is not the name of a key, is refused.
+  assert.throws(() => stageOf({ ...codexStage, keyNames: { subscription: name } }), /"keyNames" names a key for the provider "subscription"\. It is for the providers api, openai, google\./)
+  assert.throws(() => stageOf({ ...codexStage, keyNames: { openai: 'sk-made-up' } }), /which is not the name of a key in the store\. Such a name starts with \//)
 })
 
 test('Codex runs its setup with codex_setup_agent.py, and another Harbor agent gets no setup', async () => {
@@ -712,4 +747,30 @@ test('widal connect of this checkout writes its three entries for the Antigravit
   const none = widalConnects(mkdtempSync(join(dir, 'no-widal-')))
   assert.notEqual(none.status, 0)
   assert.deepEqual([none.hooks, none.statusLine], [[], false])
+})
+
+test('before the first block the steps of a Codex setup before its session run here, and a step that fails refuses the stage', () => {
+  // The committed Widal.Code setup of change 16: `widal connect` of this checkout and the check of the cap.
+  const committed = JSON.parse(readFileSync(fileURLToPath(new URL('../bench/harbor/v1-codex-widal/stages/codex-widal-sol-low.json', import.meta.url)), 'utf8'))
+  const local = stageOf({ ...committed, setupsFile: fileURLToPath(new URL('../bench/harbor/v1-codex-widal/setups.json', import.meta.url)) })
+  assert.deepEqual(checkBeforeSession(local), ['The setup "cw-sol-low-widal": its steps before the session ran here (tool_output_token_limit: 2500).'])
+
+  // The steps run with the folder of the upload in the place of its target, and each set once.
+  const folder = mkdtempSync(join(dir, 'before-session-'))
+  mkdirSync(join(folder, 'code'))
+  const setupsFile = join(folder, 'setups.json')
+  const spec = (id, steps) => ({ id, uploads: [{ from: '${setups}/code', to: '/opt/widal-code' }], beforeSession: steps })
+  writeFileSync(setupsFile, JSON.stringify({ setups: [spec('a', ['test -d /opt/widal-code', 'echo ok']), spec('b', ['test -d /opt/widal-code', 'echo ok']), spec('c', ['false']), { id: 'plain' }] }))
+  const stage = (ids) => stageOf({ ...codexStage, setupsFile, setups: ids.map((id) => ({ id, model: 'openai/gpt-6.2-sol', provider: 'openai', agent: 'codex' })) })
+  const ran = []
+  const runs = (steps) => {
+    ran.push(steps)
+    return { failed: null, said: 'ok' }
+  }
+  assert.deepEqual(checkBeforeSession(stage(['plain', 'a', 'b']), { runs }), ['The setup "a": its steps before the session ran here (ok).', 'The setup "b": its steps before the session ran here (ok).'])
+  assert.deepEqual(ran, [[`test -d ${join(folder, 'code')}`, 'echo ok']], 'the same steps run once, with the folder in the place of /opt/widal-code')
+  assert.deepEqual(checkBeforeSession(stage(['a'])), ['The setup "a": its steps before the session ran here (ok).'])
+  assert.throws(() => checkBeforeSession(stage(['plain', 'c'])), /The setup "c" runs "false" before its session, and it failed on this machine/)
+  // A stage with no Codex setup has nothing to check.
+  assert.deepEqual(checkBeforeSession(stageOf({ ...base, setupsFile })), [])
 })

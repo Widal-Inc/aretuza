@@ -37,7 +37,8 @@
 //                   are removed whenever the disk is more than N percent full ("diskCleanup" in the
 //                   stage file). For a machine that only runs the benchmark.
 //   --budget        the most one session may spend, in dollars, for the copies this stage writes
-//   --effort        the effort level of those copies (low, medium, high, xhigh, max)
+//   --effort        the effort level of those copies (low, medium, high, xhigh, max; for a copy that Codex
+//                   runs also ultra, a level of Codex that hands parts of the task to subagents)
 //   --fast          those copies run in fast mode (Claude Opus 5.5 and Claude Fable 5.2, at twice the price)
 //   --settings      a JSON object merged into the Claude Code settings of those copies, for example {"effortLevel": "xhigh"}
 //   --env           a JSON object of variables for the agent (Harbor's --ae), for example
@@ -47,6 +48,12 @@
 //                   a script that exports the provider's API key, then the script that starts Harbor. The
 //                   key reaches Harbor in the environment of this command only.
 //   --codex         the version of Codex to install for setups with --agent codex
+//   --key-name      the name of the provider's key in the benchmark's key store, for example
+//                   /widal-bench/openai-api-key-2026-11-30 ("keyNames" in the stage file). The stage runner
+//                   then starts the provider's command through bench/with-stored-key.sh, which reads that key
+//                   into the provider's variable, so a new key needs a new name here and no change of code.
+//                   The command is then Harbor's script alone: <base>/harbor.sh, or what --command names.
+//                   For the providers api, openai and google.
 //   --antigravity   the version of the Antigravity CLI to install for setups with --agent antigravity
 //                   (Google's CLI for the Gemini 4 models). Such a stage needs it. The thinking level
 //                   is part of the model's name (gemini/gemini-4-neon-medium), so --effort is refused.
@@ -69,9 +76,13 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { checkEnv, runsSetup, shuffled, stageOf } from './harbor-stage.mjs'
+import { KEY_VARIABLE, checkEnv, runsSetup, shuffled, stageOf } from './harbor-stage.mjs'
 
 const SEED = 20261122
+
+/** The effort levels of Claude Code, and of Codex, which has the level "ultra" too (bench/harbor/codex_setup_agent.py). */
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
+export const CODEX_EFFORTS = [...EFFORTS, 'ultra']
 
 /** The fields of a setup that only Claude Code reads (bench/harbor/codex_setup_agent.py refuses them). */
 const CLAUDE_ONLY = ['settings', 'allowedTools', 'appendSystemPrompt', 'pluginDirs', 'budget', 'fastMode']
@@ -81,7 +92,7 @@ const CLAUDE_ONLY = ['settings', 'allowedTools', 'appendSystemPrompt', 'pluginDi
  * (bench/harbor/antigravity_setup_agent.py refuses them): Claude Code's, the effort level, which is part
  * of the model's name there, and the variables, which Harbor's agent does not pass on.
  */
-const NOT_READ_BY_ANTIGRAVITY = [...CLAUDE_ONLY, 'effort', 'env']
+const NOT_READ_BY_ANTIGRAVITY = [...CLAUDE_ONLY, 'effort', 'env', 'beforeSession']
 
 /** The tasks of the task lists that passed the oracle and are in no excluded stage. */
 export function pickTasks({ lists, passed = null, excluded = [], perSet = null, sample = null, seed = SEED }) {
@@ -127,7 +138,8 @@ const bareName = (name) => Object.values(RUN_BY).reduce((n, end) => (n.endsWith(
 /**
  * Makes sure every setup id of the stage has an entry in the file of setups: a run 2 copies its arm's
  * entry, and "id=spec" copies the entry "spec". A copy for Codex keeps only what Codex reads, and a copy
- * for the Antigravity CLI only what that CLI reads. Returns the ids it added.
+ * for the Antigravity CLI only what that CLI reads. Returns the ids it added. Nothing is written when a
+ * copy cannot be made.
  */
 export function addCopies(file, setups, { budget = null, settings = null, effort = null, fast = false } = {}) {
   const doc = JSON.parse(readFileSync(file, 'utf8'))
@@ -139,10 +151,15 @@ export function addCopies(file, setups, { budget = null, settings = null, effort
     if (!from) throw new Error(`The file of setups has no setup "${s.spec ?? s.arm}" to copy for "${s.id}".`)
     if (from.widalCode && s.agent !== 'antigravity') throw new Error(`The setup "${s.spec ?? s.arm}" sets up Widal.Code with "widalCode", which only the Antigravity CLI runs, so it cannot be copied for "${s.id}"${s.agent ? `, run by ${s.agent}` : ', run by Claude Code'}.`)
     const copy = { ...structuredClone(from), id: s.id, name: `${bareName(from.name)}${s.rep > 1 ? ` (run ${s.rep})` : ''}${RUN_BY[s.agent] ?? ''}` }
-    if (effort !== null) copy.effort = effort
+    if (effort !== null) {
+      const levels = s.agent === 'codex' ? CODEX_EFFORTS : EFFORTS
+      if (!levels.includes(effort)) throw new Error(`The setup "${s.id}" is run by ${s.agent === 'codex' ? 'Codex' : 'Claude Code'}, whose effort levels are ${levels.join(', ')}. --effort is "${effort}".`)
+      copy.effort = effort
+    }
     if (s.agent === 'codex') {
-      // Codex reads only the commands, uploads, variables and effort of a setup: the block of GitHub
-      // comes with the commands, and a field that only Claude Code reads is left out.
+      // Codex reads only the commands, uploads, variables, effort and steps before the session of a
+      // setup: the block of GitHub comes with the commands, and a field that only Claude Code reads is
+      // left out.
       for (const key of CLAUDE_ONLY) delete copy[key]
     } else if (s.agent === 'antigravity') {
       // The Antigravity CLI reads only the commands and uploads of a setup: the block of GitHub comes
@@ -197,6 +214,32 @@ export function checkStage({ name, reference, setups }, { compareModels = false 
   if (other.length && !compareModels) throw new Error(`The stage "${name}" has setups that run another model than the reference "${ref.id}" (${ref.model}): ${other.map((s) => `"${s.id}" (${s.model})`).join(', ')}. A setup is compared with a baseline on the same model. Pass --compare-models if the stage is meant to compare models.`)
 }
 
+/**
+ * The command that starts Harbor for a provider, and the name of its key in the key store when one is
+ * given. Without a name, the command is --command, or else the runner's own script for the provider in
+ * `base`, which reads a key of a fixed name and then starts Harbor. With a name, the stage runner reads the
+ * key itself (bench/with-stored-key.sh, see "keyNames" in bench/harbor-stage.mjs), so the command is
+ * Harbor's script alone: --command, or else <base>/harbor.sh.
+ * @returns {{command: string[], keyNames: Record<string, string>}}
+ */
+export function providerCommand(provider, { base, command = null, keyName = null }) {
+  if (keyName) {
+    if (!KEY_VARIABLE[provider]) throw new Error(`--key-name is for the providers ${Object.keys(KEY_VARIABLE).join(', ')}. The provider "${provider}" starts Harbor with a script of its own.`)
+    return { command: command ? command.split(',') : [join(base, 'harbor.sh')], keyNames: { [provider]: keyName } }
+  }
+  if (command) return { command: command.split(','), keyNames: {} }
+  const commands = {
+    api: [join(base, 'with-key.sh'), join(base, 'harbor.sh')],
+    bedrock: [join(base, 'with-bedrock.sh'), join(base, 'harbor.sh')],
+    openai: [join(base, 'with-openai.sh'), join(base, 'harbor.sh')],
+    google: [join(base, 'with-google.sh'), join(base, 'harbor.sh')],
+    // A Claude subscription: the script exports CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) and
+    // makes sure no API key is set beside it, since Claude Code would then use the key.
+    subscription: [join(base, 'with-subscription.sh'), join(base, 'harbor.sh')],
+  }
+  return { command: commands[provider], keyNames: {} }
+}
+
 function flags(argv) {
   const f = {}
   for (let i = 0; i < argv.length; i++) if (argv[i].startsWith('--')) f[argv[i].slice(2)] = argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[++i] : true
@@ -229,19 +272,11 @@ function main() {
   checkStage({ name: f.name, reference, setups }, { compareModels: f['compare-models'] === true })
   const env = f.env ? { [f.provider]: JSON.parse(f.env) } : {}
   checkEnv(env)
+  const { command, keyNames } = providerCommand(f.provider, { base, command: typeof f.command === 'string' ? f.command : null, keyName: typeof f['key-name'] === 'string' ? f['key-name'] : null })
   const setupsFile = f['setups-file'] ?? join(base, 'setups', 'setups-v1.json')
   if (existsSync(setupsFile)) {
     const added = addCopies(setupsFile, setups, { budget: f.budget ? Number(f.budget) : null, settings: f.settings ? JSON.parse(f.settings) : null, effort: typeof f.effort === 'string' ? f.effort : null, fast: f.fast === true })
     if (added.length) console.log(`added to ${setupsFile}: ${added.join(', ')}`)
-  }
-  const commands = {
-    api: [join(base, 'with-key.sh'), join(base, 'harbor.sh')],
-    bedrock: [join(base, 'with-bedrock.sh'), join(base, 'harbor.sh')],
-    openai: [join(base, 'with-openai.sh'), join(base, 'harbor.sh')],
-    google: [join(base, 'with-google.sh'), join(base, 'harbor.sh')],
-    // A Claude subscription: the script exports CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) and
-    // makes sure no API key is set beside it, since Claude Code would then use the key.
-    subscription: [join(base, 'with-subscription.sh'), join(base, 'harbor.sh')],
   }
   const stage = {
     name: f.name,
@@ -251,7 +286,8 @@ function main() {
     claudeCode: f['claude-code'] ?? '2.1.330',
     ...(f.codex ? { codex: f.codex } : {}),
     ...(typeof f.antigravity === 'string' ? { antigravity: f.antigravity } : {}),
-    commands: { [f.provider]: f.command ? f.command.split(',') : commands[f.provider] },
+    commands: { [f.provider]: command },
+    ...(Object.keys(keyNames).length ? { keyNames } : {}),
     env,
     setups: setups.map(({ spec, ...s }) => s),
     reference,

@@ -1,0 +1,449 @@
+{
+ "name": "codex-widal-sol-high",
+ "out": "/opt/bench/codex-widal/v1",
+ "jobs": "/opt/bench/codex-widal/jobs",
+ "setupsFile": "/opt/bench/widal-code-codex-widal/bench/harbor/v1-codex-widal/setups.json",
+ "claudeCode": "2.1.330",
+ "codex": "0.171.0",
+ "commands": {
+  "openai": [
+   "/opt/bench/harbor.sh"
+  ]
+ },
+ "keyNames": {
+  "openai": "/widal-bench/openai-api-key-2026-11-30"
+ },
+ "env": {},
+ "setups": [
+  {
+   "id": "cw-sol-high-baseline",
+   "arm": "cw-sol-high-baseline",
+   "rep": 1,
+   "model": "openai/gpt-6.2-sol",
+   "provider": "openai",
+   "agent": "codex"
+  },
+  {
+   "id": "cw-sol-high-widal",
+   "arm": "cw-sol-high-widal",
+   "rep": 1,
+   "model": "openai/gpt-6.2-sol",
+   "provider": "openai",
+   "agent": "codex"
+  }
+ ],
+ "reference": "cw-sol-high-baseline",
+ "tasks": [
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/rust-lang__rust-analyzer-22397"
+  },
+  {
+   "dataset": "cais/swebenchpro",
+   "task": "cais/instance_gravitational__teleport-645afa051b65d137654fd0d2d878a700152b305a-vee9b09fb20c43af7e520f57e9239bbcf46b7113d"
+  },
+  {
+   "dataset": "terminal-bench/terminal-bench-2-1",
+   "task": "terminal-bench/schemelike-metacircular-eval"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/kestra-io__kestra-16119"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/floci-io__floci-1325"
+  },
+  {
+   "dataset": "terminal-bench/terminal-bench-2-1",
+   "task": "terminal-bench/overfull-hbox"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/kestra-io__kestra-16067"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/matrixorigin__matrixone-24632"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/apache__pulsar-25793"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/cloudnative-pg__cloudnative-pg-10747"
+  },
+  {
+   "dataset": "terminal-bench/terminal-bench-2-1",
+   "task": "terminal-bench/write-compressor"
+  },
+  {
+   "dataset": "swe-rebench/swe-rebench-leaderboard",
+   "task": "swe-rebench/apache__iceberg-python-3295"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/mvanhorn__cli-printing-press-2086"
+  },
+  {
+   "dataset": "terminal-bench/terminal-bench-2-1",
+   "task": "terminal-bench/cobol-modernization"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/promptfoo__promptfoo-9313"
+  },
+  {
+   "dataset": "swe-rebench/swe-rebench-leaderboard",
+   "task": "swe-rebench/schemathesis__schemathesis-4087"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/rest-sh__restish-337"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/Soju06__codex-lb-744"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/kubernetes-sigs__kueue-11619"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/microsoft__apm-1553"
+  },
+  {
+   "dataset": "swe-rebench/swe-rebench-leaderboard",
+   "task": "swe-rebench/reframe-hpc__reframe-3660_interface"
+  },
+  {
+   "dataset": "cais/swebenchpro",
+   "task": "cais/instance_internetarchive__openlibrary-e1e502986a3b003899a8347ac8a7ff7b08cbfc39-v08d8e8889ec945ab821fb156c04c7d2e2810debb"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/apache__dubbo-go-3357"
+  },
+  {
+   "dataset": "cais/swebenchpro",
+   "task": "cais/instance_internetarchive__openlibrary-7bf3238533070f2d24bafbb26eedf675d51941f6-v08d8e8889ec945ab821fb156c04c7d2e2810debb"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/fallow-rs__fallow-824"
+  },
+  {
+   "dataset": "cais/swebenchpro",
+   "task": "cais/instance_nodebb__nodebb-be43cd25974681c9743d424238b7536c357dc8d3-vf2cf3cbd463b7ad942381f1c6d077626485a1e9e"
+  },
+  {
+   "dataset": "swe-rebench/swe-rebench-leaderboard",
+   "task": "swe-rebench/pypsa__pypsa-1653"
+  },
+  {
+   "dataset": "terminal-bench/terminal-bench-2-1",
+   "task": "terminal-bench/fix-git"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/nearai__ironclaw-3694"
+  },
+  {
+   "dataset": "cais/swebenchpro",
+   "task": "cais/instance_tutao__tutanota-b4934a0f3c34d9d7649e944b183137e8fad3e859-vbc0d9ba8f0071fbe982809910959a6ff8884dbbf"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/pydantic__pydantic-ai-5842"
+  },
+  {
+   "dataset": "cais/swebenchpro",
+   "task": "cais/instance_element-hq__element-web-9a31cd0fa849da810b4fac6c6c015145e850b282-vnan"
+  },
+  {
+   "dataset": "swe-rebench/swe-rebench-leaderboard",
+   "task": "swe-rebench/keras-team__keras-22642"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/pydantic__pydantic-ai-5580"
+  },
+  {
+   "dataset": "swe-rebench/swe-rebench-leaderboard",
+   "task": "swe-rebench/python-wheel-build__fromager-1124"
+  },
+  {
+   "dataset": "swe-rebench/swe-rebench-leaderboard",
+   "task": "swe-rebench/line__line-bot-sdk-python-981_interface"
+  },
+  {
+   "dataset": "terminal-bench/terminal-bench-2-1",
+   "task": "terminal-bench/hf-model-inference"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/ivov__lisette-657"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/raullenchai__Rapid-MLX-426"
+  },
+  {
+   "dataset": "swe-rebench/swe-rebench-leaderboard",
+   "task": "swe-rebench/tox-dev__tox-3846"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/ArcadeData__arcadedb-4455"
+  },
+  {
+   "dataset": "cais/swebenchpro",
+   "task": "cais/instance_ansible__ansible-cd473dfb2fdbc97acf3293c134b21cbbcfa89ec3-vba6da65a0f3baefda7a058ebbd0a8dcafb8512f5"
+  },
+  {
+   "dataset": "cais/swebenchpro",
+   "task": "cais/instance_nodebb__nodebb-cfc237c2b79d8c731bbfc6cadf977ed530bfd57a-v0495b863a912fbff5749c67e860612b91825407c"
+  },
+  {
+   "dataset": "cais/swebenchpro",
+   "task": "cais/instance_protonmail__webclients-f161c10cf7d31abf82e8d64d7a99c9fac5acfa18"
+  },
+  {
+   "dataset": "swe-rebench/swe-rebench-leaderboard",
+   "task": "swe-rebench/ucfopen__canvasapi-716"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/ludo-technologies__pyscn-548"
+  },
+  {
+   "dataset": "cais/swebenchpro",
+   "task": "cais/instance_internetarchive__openlibrary-a48fd6ba9482c527602bc081491d9e8ae6e8226c-vfa6ff903cb27f336e17654595dd900fa943dcd91"
+  },
+  {
+   "dataset": "swe-rebench/swe-rebench-leaderboard",
+   "task": "swe-rebench/hiero-ledger__hiero-sdk-python-2007_interface"
+  },
+  {
+   "dataset": "cais/swebenchpro",
+   "task": "cais/instance_internetarchive__openlibrary-431442c92887a3aece3f8aa771dd029738a80eb1-v76304ecdb3a5954fcf13feb710e8c40fcf24b73c"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/floci-io__floci-1235"
+  },
+  {
+   "dataset": "swe-rebench/swe-rebench-leaderboard",
+   "task": "swe-rebench/pgmpy__pgmpy-3137"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/microsoft__typescript-go-4062"
+  },
+  {
+   "dataset": "cais/swebenchpro",
+   "task": "cais/instance_protonmail__webclients-01b519cd49e6a24d9a05d2eb97f54e420740072e"
+  },
+  {
+   "dataset": "cais/swebenchpro",
+   "task": "cais/instance_flipt-io__flipt-a0cbc0cb65ae601270bdbe3f5313e2dfd49c80e4"
+  },
+  {
+   "dataset": "terminal-bench/terminal-bench-2-1",
+   "task": "terminal-bench/bn-fit-modify"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/ivov__lisette-627"
+  },
+  {
+   "dataset": "terminal-bench/terminal-bench-2-1",
+   "task": "terminal-bench/regex-chess"
+  },
+  {
+   "dataset": "terminal-bench/terminal-bench-2-1",
+   "task": "terminal-bench/gpt2-codegolf"
+  },
+  {
+   "dataset": "cais/swebenchpro",
+   "task": "cais/instance_flipt-io__flipt-ea9a2663b176da329b3f574da2ce2a664fc5b4a1"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/astral-sh__ruff-25414"
+  },
+  {
+   "dataset": "cais/swebenchpro",
+   "task": "cais/instance_future-architect__vuls-c11ba27509f733d7d280bdf661cbbe2e7a99df4c"
+  },
+  {
+   "dataset": "swe-rebench/swe-rebench-leaderboard",
+   "task": "swe-rebench/schemathesis__schemathesis-3778"
+  },
+  {
+   "dataset": "cais/swebenchpro",
+   "task": "cais/instance_tutao__tutanota-fbdb72a2bd39b05131ff905780d9d4a2a074de26-vbc0d9ba8f0071fbe982809910959a6ff8884dbbf"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/danny-avila__LibreChat-13166"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/mui__base-ui-4903"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/ueberdosis__tiptap-7887"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/fallow-rs__fallow-913"
+  },
+  {
+   "dataset": "swe-rebench/swe-rebench-leaderboard",
+   "task": "swe-rebench/macbre__sql-metadata-625_interface"
+  },
+  {
+   "dataset": "swe-rebench/swe-rebench-leaderboard",
+   "task": "swe-rebench/containers__ramalama-2487"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/PerryTS__perry-3982"
+  },
+  {
+   "dataset": "cais/swebenchpro",
+   "task": "cais/instance_protonmail__webclients-d3e513044d299d04e509bf8c0f4e73d812030246"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/ubugeeei-prod__vize-774"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/livekit__agents-5944"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/sipeed__picoclaw-2928"
+  },
+  {
+   "dataset": "swe-rebench/swe-rebench-leaderboard",
+   "task": "swe-rebench/conan-io__conan-19750"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/verl-project__verl-6506"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/react-hook-form__react-hook-form-13464"
+  },
+  {
+   "dataset": "swe-rebench/swe-rebench-leaderboard",
+   "task": "swe-rebench/pallets-eco__wtforms-892_interface"
+  },
+  {
+   "dataset": "swe-rebench/swe-rebench-leaderboard",
+   "task": "swe-rebench/sunpy__sunpy-8548_interface"
+  },
+  {
+   "dataset": "swe-rebench/swe-rebench-leaderboard",
+   "task": "swe-rebench/pandas-dev__pandas-64816"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/agno-agi__agno-8148"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/kubernetes-sigs__kueue-11559"
+  },
+  {
+   "dataset": "swe-rebench/swe-rebench-leaderboard",
+   "task": "swe-rebench/astronomy-commons__hats-648"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/fathah__hermes-desktop-249"
+  },
+  {
+   "dataset": "cais/swebenchpro",
+   "task": "cais/instance_protonmail__webclients-815695401137dac2975400fc610149a16db8214b"
+  },
+  {
+   "dataset": "cais/swebenchpro",
+   "task": "cais/instance_flipt-io__flipt-b6cef5cdc0daff3ee99e5974ed60a1dc6b4b0d67"
+  },
+  {
+   "dataset": "terminal-bench/terminal-bench-2-1",
+   "task": "terminal-bench/prove-plus-comm"
+  },
+  {
+   "dataset": "swe-rebench/swe-rebench-leaderboard",
+   "task": "swe-rebench/getmoto__moto-9903"
+  },
+  {
+   "dataset": "cais/swebenchpro",
+   "task": "cais/instance_gravitational__teleport-82185f232ae8974258397e121b3bc2ed0c3729ed-v626ec2a48416b10a88641359a169d99e935ff037"
+  },
+  {
+   "dataset": "swe-rebench/swe-rebench-leaderboard",
+   "task": "swe-rebench/meltano__meltano-9929"
+  },
+  {
+   "dataset": "terminal-bench/terminal-bench-2-1",
+   "task": "terminal-bench/winning-avg-corewars"
+  },
+  {
+   "dataset": "swe-rebench/swe-rebench-leaderboard",
+   "task": "swe-rebench/unit8co__darts-3065"
+  },
+  {
+   "dataset": "cais/swebenchpro",
+   "task": "cais/instance_tutao__tutanota-f373ac3808deefce8183dad8d16729839cc330c1-v2939aa9f4356f0dc9f523ee5ce19d09e08ab979b"
+  },
+  {
+   "dataset": "terminal-bench/terminal-bench-2-1",
+   "task": "terminal-bench/build-pov-ray"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/ueberdosis__tiptap-7896"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/mozilla-ai__any-llm-1121"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/mikro-orm__mikro-orm-7799"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/withcoral__coral-1143"
+  },
+  {
+   "dataset": "swe-rebench/swe-rebench-leaderboard",
+   "task": "swe-rebench/conan-io__conan-19735_interface"
+  },
+  {
+   "dataset": "cais/swebenchpro",
+   "task": "cais/instance_element-hq__element-web-fe14847bb9bb07cab1b9c6c54335ff22ca5e516a-vnan"
+  }
+ ],
+ "blockSize": 25,
+ "seed": 20261122,
+ "concurrency": 4,
+ "cap": 370,
+ "providerCaps": {
+  "api": 1500,
+  "bedrock": 1500,
+  "openai": 18000,
+  "google": 300,
+  "subscription": 3000
+ }
+}

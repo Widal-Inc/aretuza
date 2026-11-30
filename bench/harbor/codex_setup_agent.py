@@ -9,7 +9,17 @@ from it, so that a Codex trial runs under the same rules as a Claude Code trial:
   fix with it) and to write a check that the block holds to /logs/agent/network-check.txt;
 - "uploads": folders uploaded into the container;
 - "env": variables for the session;
-- "effort": Codex's reasoning effort.
+- "effort": Codex's reasoning effort: low, medium, high, xhigh, max or ultra (see CODEX_EFFORTS);
+- "beforeSession": shell commands run as the agent's user just before the session, after Harbor has
+  written Codex's settings file ($CODEX_HOME/config.toml) for it. Harbor writes that file anew at the
+  start of each session, so a change to Codex's settings made by "rootInstall" or "agentInstall" would
+  be lost. The Widal.Code setups run "widal connect" here, which sets Widal.Code's cap on tool output in
+  that file. A command that fails ends the trial before the session starts, so it spends nothing.
+
+Two notes record what a session started with, next to its output: /logs/agent/before-session.txt holds each
+command of "beforeSession" and what it printed, and /logs/agent/codex-config-at-start.toml is a copy of
+Codex's settings file as the session starts. Both notes are written for every setup, the plain baseline
+too, so that a stage can check that the Widal.Code setup had its cap and the baseline did not.
 
 Web search is off, as in the Claude Code setups, whose list of tools has no web tool.
 
@@ -32,20 +42,48 @@ command, so a key given that way stays on the command lines.
 
 from __future__ import annotations
 
+import shlex
 from pathlib import Path
 from typing import Any
 
 from harbor.agents.installed.codex import Codex, CodexOptions
 from pydantic import Field
 
-from bench.harbor.setup_agent import KeysInFile, load_setup
+from bench.harbor.setup_agent import EFFORTS, KeysInFile, load_setup
 
 CLAUDE_ONLY = ("settings", "allowedTools", "appendSystemPrompt", "pluginDirs", "budget", "fastMode")
+
+# The effort levels of a Codex setup. Codex 0.171.0 lists six levels for gpt-6.2-sol and gpt-6.2-astra
+# (codex-rs/models-manager/models.json): low, which is their default, medium, high, xhigh, max and ultra.
+# "ultra" is a level of Codex, not of the API: Codex sends the model's level for work with subagents
+# (xhigh for both models) and tells the model that it may hand parts of the task to subagents of its own
+# (resolve_reasoning_effort in codex-rs/protocol/src/openai_models/reasoning_effort.rs, and
+# codex-rs/core/src/session/multi_agents.rs).
+CODEX_EFFORTS = EFFORTS | {"ultra"}
+
+# The levels that Harbor's Codex agent takes as its option "reasoning_effort", which it passes to Codex as
+# `-c model_reasoning_effort=<level>`. Harbor 0.27.0 refuses "ultra" there, so this agent writes that level
+# into Codex's settings file instead, where Codex reads it in the same way.
+HARBOR_EFFORTS = {"low", "medium", "high", "xhigh", "max"}
+
+# Codex's folder in the container, as Harbor's Codex agent makes it for a session (CODEX_HOME), and its
+# settings file there.
+CODEX_HOME = "/installed-agent/codex-home"
+CODEX_CONFIG = f"{CODEX_HOME}/config.toml"
+
+# The two notes on how a session started (see the top of this file).
+BEFORE_SESSION_NOTE = "/logs/agent/before-session.txt"
+CONFIG_NOTE = "/logs/agent/codex-config-at-start.toml"
+COPY_CONFIG = f"cp {CODEX_CONFIG} {CONFIG_NOTE}"
+
+# Harbor's Codex install puts Node.js in nvm's folder, and its session loads it from there first. A command
+# of "beforeSession" does the same, so that it finds the same Node.js.
+LOAD_NVM = "if [ -s ~/.nvm/nvm.sh ]; then . ~/.nvm/nvm.sh; fi; "
 
 
 def codex_setup(setups: str | Path, setup: str) -> dict[str, Any]:
     """The setup for a Codex session, checked: no field that only Claude Code or the Antigravity agent reads."""
-    spec = load_setup(setups, setup)
+    spec = load_setup(setups, setup, efforts=CODEX_EFFORTS)
     extra = [key for key in (*CLAUDE_ONLY, "widalCode") if key in spec]
     if extra:
         raise ValueError(f"The setup {setup!r} is run by Codex, which does not read {', '.join(extra)}.")
@@ -55,9 +93,14 @@ def codex_setup(setups: str | Path, setup: str) -> dict[str, Any]:
 def codex_options_of(spec: dict[str, Any]) -> dict[str, Any]:
     """The options of Harbor's Codex agent that a setup sets."""
     options: dict[str, Any] = {"web_search": "disabled"}
-    if "effort" in spec:
+    if spec.get("effort") in HARBOR_EFFORTS:
         options["reasoning_effort"] = spec["effort"]
     return options
+
+
+def before_session_command(command: str) -> str:
+    """A command of "beforeSession" as it runs: with nvm's Node.js, noted with its output, and with its own exit code."""
+    return f"{LOAD_NVM}printf '%s\\n' {shlex.quote('$ ' + command)} >> {BEFORE_SESSION_NOTE}; ( {command} ) >> {BEFORE_SESSION_NOTE} 2>&1"
 
 
 class CodexSetupAgentOptions(CodexOptions):
@@ -126,6 +169,28 @@ class CodexSetupAgent(KeysInFile, Codex):
             await self.exec_as_root(environment, command=command)
         for command in self._spec.get("agentInstall", []):
             await self.exec_as_agent(environment, command=command)
+
+    def _build_effective_config(self, openai_base_url: str | None = None) -> dict[str, Any]:
+        """Harbor's settings for Codex, with the effort level "ultra" written in when the setup asks for it."""
+        config = super()._build_effective_config(openai_base_url)
+        if self._spec.get("effort") == "ultra":
+            config["model_reasoning_effort"] = "ultra"
+        return config
+
+    async def _upload_effective_config(self, environment, config: dict[str, Any], remote_path: str) -> None:
+        """Harbor writes Codex's settings file for the session. Then the setup's "beforeSession" runs, and the notes are written.
+
+        Harbor's Codex agent calls this in run(), after it made Codex's folder and before it signs Codex in
+        and starts the session. The commands get Codex's folder as CODEX_HOME, and no key.
+        """
+        await super()._upload_effective_config(environment, config, remote_path)
+        if remote_path != CODEX_CONFIG:
+            return
+        home = {"CODEX_HOME": CODEX_HOME}
+        await self.exec_as_agent(environment, command=f": > {BEFORE_SESSION_NOTE}", env=home)
+        for command in self._spec.get("beforeSession", []):
+            await self.exec_as_agent(environment, command=before_session_command(command), env=home)
+        await self.exec_as_agent(environment, command=COPY_CONFIG, env=home)
 
     async def run(self, instruction: str, environment, context) -> None:
         """Runs the session, then puts back /etc/hosts as it was before the setup's block of GitHub.
