@@ -1553,6 +1553,8 @@ here as a correction before its fourth block starts.
 
 ## Correction, 30 Nov 2026: "gemini-neon" and "gemini-hydrogen" run once on all 100 tasks
 
+Replaced by change 11 before it took effect: both stages run twice.
+
 This correction was written while "gemini-neon" ran the first run of its first block, before anyone read
 a result of it. Only its spend, its errors and the notes of its hooks had been read.
 
@@ -1583,3 +1585,49 @@ how much a model varies between runs, but on other tasks than the stages it is c
 
 A report of either stage says in its first lines that it has one run per task, so that a task's result is
 one trial and not a mean over runs, and its intervals come from drawing the tasks again only.
+
+## Change 11, 30 Nov 2026: the three Gemini 4 models with two runs each, at the same time
+
+This change was written while "gemini-neon" ran the first run of its first block, before anyone read a
+result of it, and before any trial of "gemini-hydrogen" or "gemini-carbon" ran. Only the spend, the errors
+and the notes of the hooks of "gemini-neon" had been read. It replaces the correction of 30 Nov 2026 that
+made "gemini-neon" and "gemini-hydrogen" run once, before that correction took effect: the script that
+was to switch "gemini-neon" to one run was stopped at 04:59 PST, before the second run of its first
+block started.
+
+**Why.** On 30 Nov 2026 Nils wrote that Widal has $25,000 of credits for the Gemini API and asked for a
+proper benchmark of all the Gemini models that are relevant. The caps of changes 9 and 10 were set when
+every dollar came out of the budget, and they would have ended each Gemini stage after half of its tasks
+or kept Carbon out. The relevant models are the three current Gemini 4 models that the Antigravity CLI
+offers: Carbon, Neon and Hydrogen. Argon leaves the CLI on 30 Nov 2026, and the Gemini 3.x models are of
+the generation before, so they get no stage (change 10).
+
+| Stage | Model | Setups | Runs | Cap |
+| --- | --- | --- | --- | --- |
+| gemini-neon | `gemini-4-neon-medium` | "neon", "neon-2" | 2 | $450 |
+| gemini-hydrogen | `gemini-4-hydrogen-medium` | "hydrogen", "hydrogen-2" | 2 | $250 |
+| gemini-carbon | `gemini-4-carbon-medium` | "carbon", "carbon-2" | 2 | $650 |
+
+The cap for Google over all stages is $1,500. Everything else is as in changes 9 and 10 and their
+corrections: the Opus stage's 100 tasks with the same seed, blocks of 25 tasks, 4 trials at a time per
+stage, the agent and its setup, the level medium, the watch and what the reports must say. Each report
+also says that its stage ran at the same time as the two others on one machine.
+
+**Expected cost, an estimate and not a measure.** By 04:59 PST sixteen trials of "gemini-neon" had ended
+with a session, at $1.28 a trial on average by the benchmark's own count. At that rate, and if Hydrogen
+and Carbon use as many tokens as Neon, the three stages cost about $256, $128 and $341, so about $725
+together. Carbon wrote about twice as many output tokens as Hydrogen in the test with the real key, so its
+cost may come out higher. Each cap is about 1.8 times its estimate, and the stop rule of change 10 ends a
+stage before a block that would take it over its cap.
+
+**At the same time.** The three stages run on benchmark runner 2 at the same time, each with its own
+stage runner and 4 trials at a time, so that they end in about half a day and not in a day and a half.
+They use the same key, so a limit of the API on requests or spend applies to all three together. A
+session that the API refuses counts as the usage limit, as before: it is in no number, its stage stops
+after its block, and it runs again when the stage continues.
+
+**"gemini-neon" continues with its new cap.** It runs on the code and the stage file it started with, so
+its old caps still hold for it: it stops after the block in which it reaches 90% of $150, or in which the
+spend for Google of all three stages reaches 90% of $300. When it stops at one of those caps, a script on
+the runner starts it again with the caps of this change and on the code of this change. The stage runner
+skips the trials that are done, so no trial runs twice and none is cut off.
