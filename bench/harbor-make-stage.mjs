@@ -96,6 +96,10 @@ export function setupOf(entry, { model, provider, agent }) {
   return { id, arm, rep, model, provider, ...(agent ? { agent } : {}), ...(spec ? { spec } : {}) }
 }
 
+/** What a copy for another agent adds to the name of a setup. A run 2 copies run 1 and so has it already. */
+const RUN_BY = { codex: ', run by Codex', antigravity: ', run by the Antigravity CLI' }
+const bareName = (name) => Object.values(RUN_BY).reduce((n, end) => (n.endsWith(end) ? n.slice(0, -end.length) : n), String(name ?? ''))
+
 /**
  * Makes sure every setup id of the stage has an entry in the file of setups: a run 2 copies its arm's
  * entry, and "id=spec" copies the entry "spec". A copy for Codex keeps only what Codex reads, and a copy
@@ -109,20 +113,18 @@ export function addCopies(file, setups, { budget = null, settings = null, effort
     if (!runsSetup(s.agent) || byId.has(s.id)) continue
     const from = byId.get(s.spec ?? s.arm)
     if (!from) throw new Error(`The file of setups has no setup "${s.spec ?? s.arm}" to copy for "${s.id}".`)
-    const copy = { ...structuredClone(from), id: s.id, name: `${from.name}${s.rep > 1 ? ` (run ${s.rep})` : ''}` }
+    const copy = { ...structuredClone(from), id: s.id, name: `${bareName(from.name)}${s.rep > 1 ? ` (run ${s.rep})` : ''}${RUN_BY[s.agent] ?? ''}` }
     if (effort !== null) copy.effort = effort
     if (s.agent === 'codex') {
       // Codex reads only the commands, uploads, variables and effort of a setup: the block of GitHub
       // comes with the commands, and a field that only Claude Code reads is left out.
       for (const key of CLAUDE_ONLY) delete copy[key]
-      copy.name = `${copy.name}, run by Codex`
     } else if (s.agent === 'antigravity') {
       // The Antigravity CLI reads only the commands and uploads of a setup: the block of GitHub comes
       // with the commands. Its thinking level is part of the model's name, so an effort level that was
       // asked for here would not be the one that runs.
       if (effort !== null) throw new Error(`The setup "${s.id}" is run by the Antigravity CLI, where the thinking level is part of the model's name (gemini/gemini-4-neon-medium, for example). Leave out --effort and name the level with --model.`)
       for (const key of NOT_READ_BY_ANTIGRAVITY) delete copy[key]
-      copy.name = `${copy.name}, run by the Antigravity CLI`
     } else {
       if (budget !== null) copy.budget = budget
       if (fast) copy.fastMode = true

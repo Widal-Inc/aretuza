@@ -371,7 +371,9 @@ on the machine at once. (`"runNumbersTogether": true` in the stage file starts e
 at once.) After each block the runner reads the results, adds up the spend per provider and per stage
 from the cost that Claude Code reports, and writes `status-<stage>.md` and `ledger.json`. It stops
 when the model account refused a trial of the block (its usage limit, or too little credit), at 90% of
-the stage's cap or of a provider's cap, when more than 10% of a block's trials fail in the harness, or
+the stage's cap or of a provider's cap, before a block whose trials, at the stage's mean cost per trial
+so far, would take the stage or a provider over its cap, when more than 10% of a block's trials fail in
+the harness, or
 when a setup solves 20 points fewer tasks than the reference setup after two blocks. The status file shows spend
 and errors, never the solved tasks or the cost per setup, so that nobody reads the result before the
 stage ends. All setups of a stage use one provider. Run it again after a stop and it skips what is

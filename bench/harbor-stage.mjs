@@ -17,6 +17,9 @@
 // - a trial of the block ended because the model account reached its usage limit or had too little
 //   credit left;
 // - the stage reached `stopAt` (90%) of its cap, or a provider reached it of its cap;
+// - before a block: the trials of the block that are not done yet, at the stage's mean cost per trial
+//   so far, would take the stage over its cap, or a provider over its cap. The other rules look only
+//   at what was spent, so without this one the last block could end well above the cap;
 // - more than `maxHarnessErrors` (10%) of a block's trials ended on an error of the harness;
 // - a setup solved `safetyGap` (20 points) fewer tasks than the reference setup after two blocks.
 //
@@ -205,9 +208,10 @@ function healthOf(records, stage) {
  * Whether the stage must stop before its next block, and why.
  * @param {object[]} records Every record of the folder.
  * @param {object} stage The stage, from stageOf.
- * @param {{blocksDone: number, lastBlock?: object[]}} progress The blocks done, and the records of the last one.
+ * @param {{blocksDone: number, lastBlock?: object[], nextTrials?: number}} progress The blocks done, the
+ *   records of the last one, and before a block the number of its trials that are not done yet.
  */
-export function stopRule(records, stage, { blocksDone, lastBlock = [] }) {
+export function stopRule(records, stage, { blocksDone, lastBlock = [], nextTrials = 0 }) {
   // The usage limit comes first: every later session would end on the same error, whatever the caps say.
   const limited = lastBlock.filter((r) => r.harnessError === USAGE_LIMIT_ERROR).length
   if (limited) return { stop: true, why: `the model account reached its usage limit: ${limited} of ${lastBlock.length} trials of the last block ended on that error and count in no number` }
@@ -217,6 +221,19 @@ export function stopRule(records, stage, { blocksDone, lastBlock = [] }) {
   for (const [provider, cap] of Object.entries(stage.providerCaps)) {
     const used = ledger.providers[provider] ?? 0
     if (used >= stage.stopAt * cap) return { stop: true, why: `the provider "${provider}" spent $${used.toFixed(2)}, ${Math.round((100 * used) / cap)}% of its cap of $${cap}` }
+  }
+  // The forecast of the next block, from the trials of this stage that did not end on an error of the
+  // harness (such a trial is run again, and its cost is in what was spent).
+  const counted = records.filter((r) => r.stage === stage.name && !r.harnessError).length
+  if (nextTrials > 0 && counted > 0) {
+    const ahead = (nextTrials * spent) / counted
+    const per = `${nextTrials} trials of the next block, at $${(spent / counted).toFixed(2)} a trial so far,`
+    if (spent + ahead > stage.cap) return { stop: true, why: `the ${per} would take the stage to about $${(spent + ahead).toFixed(2)}, over its cap of $${stage.cap}` }
+    for (const provider of new Set(stage.setups.map((s) => s.provider))) {
+      const cap = stage.providerCaps[provider]
+      const used = ledger.providers[provider] ?? 0
+      if (cap !== undefined && used + ahead > cap) return { stop: true, why: `the ${per} would take the provider "${provider}" to about $${(used + ahead).toFixed(2)}, over its cap of $${cap}` }
+    }
   }
   if (lastBlock.length) {
     const errors = lastBlock.filter((r) => r.harnessError).length
@@ -268,6 +285,13 @@ function done(stage, setup, task) {
   const file = join(stage.out, 'harbor', setup.arm, `${taskFile(task.task)}-r${setup.rep}.json`)
   if (!existsSync(file)) return false
   return !JSON.parse(readFileSync(file, 'utf8')).harnessError
+}
+
+/** The trials of a block that its setups have not done yet. */
+export function openTrials(stage, block) {
+  let n = 0
+  for (const setup of stage.setups) for (const t of block) if (!done(stage, setup, t)) n++
+  return n
 }
 
 /** The agents that run a setup of the file of setups: Claude Code (no "agent"), Codex and the Antigravity CLI. */
@@ -583,7 +607,7 @@ async function runBlocks(stage, blocks, { run, wait }) {
   let stopped = null
   let blocksDone = 0
   for (const [n, block] of blocks.entries()) {
-    const rule = stopRule(readRecords(stage.out), stage, { blocksDone })
+    const rule = stopRule(readRecords(stage.out), stage, { blocksDone, nextTrials: openTrials(stage, block) })
     if (rule.stop) {
       stopped = rule.why
       break

@@ -1452,3 +1452,101 @@ own agent of Harbor 0.27.0 (9 of 9, on a laptop and on the runner). The tests ho
 subagent whose record has one step twice and a line cut off in the middle, a session whose subagent has no
 record, and the copy of the records and of the databases run in a real shell. The third and the fourth run
 of the check then showed the same with real sessions.
+
+## Change 10, 30 Nov 2026: stages "gemini-hydrogen" and "gemini-carbon", and a stage stops before a block that would take it over its cap
+
+This change was written before any trial of Gemini 4 Hydrogen or Gemini 4 Carbon ran in a stage, and while
+the stage "gemini-neon" ran, before anyone read a result of it. Only its spend, its errors and the notes
+of its hooks had been read. It changes no measure, setup or task of another stage, and no number of a
+stage that has ended.
+
+On 30 Nov 2026 Nils asked for the Gemini models to be benchmarked, Neon among them. Google's list of
+models for the Gemini API, read on 30 Nov 2026, has four Gemini 4 models, and the Antigravity CLI lists
+all four for the benchmark's key (`agy models`, release 1.5.20, on 30 Nov 2026), each at the levels low,
+medium and high, and Neon and Hydrogen also at xhigh:
+
+- Gemini 4 Carbon (`gemini-4-carbon`), which Google calls its most capable reasoning model;
+- Gemini 4 Neon (`gemini-4-neon`), in the stage "gemini-neon" of change 9;
+- Gemini 4 Hydrogen (`gemini-4-hydrogen`), the cheapest of the four;
+- Gemini 4 Argon (`gemini-4-argon`). The models page of the Antigravity documentation says it is removed
+  from the CLI on 30 Nov 2026, so it gets no stage.
+
+The CLI also lists Gemini 3.x models. The benchmark runs the newest models only, so they get no stage.
+
+| Stage | Model | Agent | Setups | Tasks | Runs | Cap |
+| --- | --- | --- | --- | --- | --- | --- |
+| gemini-hydrogen | Gemini 4 Hydrogen at the thinking level medium (`gemini-4-hydrogen-medium`) | Antigravity CLI 1.5.20, signed in with a Gemini API key | the model alone | the Opus stage's 100 | 2 | $100 |
+| gemini-carbon | Gemini 4 Carbon at the thinking level medium (`gemini-4-carbon-medium`) | Antigravity CLI 1.5.20, signed in with a Gemini API key | the model alone | the Opus stage's 100 | 1 | $130 |
+
+Everything else is as in the stage "gemini-neon", with its corrections of 29 and 30 Nov 2026: the same
+100 tasks and seed, blocks of 25 tasks, 4 trials at a time, the same agent and setup (the model alone,
+GitHub blocked, web access off in the settings and by the hook), the same watch while a stage runs, and
+the same things that its report must say. The setups are "hydrogen" and "hydrogen-2", and "carbon". All
+three Gemini stages write their records to one folder, so that the cap of $300 for Google over all
+stages counts the three together.
+
+**The level medium.** It is the level that the Antigravity documentation marks as the default ("Most
+adjustable Gemini models offer `Low`, `Medium` (default), and `High` thinking levels", read on 30 Nov
+2026). The CLI has no level of its own for a Gemini 4 model, because with no model chosen it runs another
+model (the correction of 30 Nov 2026). Each report says so in its first lines.
+
+**Prices.** From the pricing page of the Gemini API, read on 30 Nov 2026, per million tokens, with the
+model's thinking in the output and Google's own cache (implicit caching only):
+
+| Model | Input | Output | Input read from the cache |
+| --- | --- | --- | --- |
+| Gemini 4 Hydrogen | $1.50 | $7.50 | $0.075 |
+| Gemini 4 Carbon, from 1 Dec 2026 | $4.00 | $20.00 | $0.20 |
+| Gemini 4 Carbon, until 30 Nov 2026 | $2.00 | $10.00 | $0.10 |
+
+The page gives no time of day and no time zone for Carbon's change. A trial of Carbon is priced at the
+price from 1 Dec 2026, whenever it ran, so that its numbers hold after the change. Its ledger then
+counts more than Google bills for a trial that ran before the change.
+
+**Expected cost, an estimate and not a measure.** The first four trials of the stage "gemini-neon" cost
+$0.84 a trial on average at Neon's price, by the benchmark's own count from their tokens, where change 9
+had expected about $0.32. If Hydrogen and Carbon use as many tokens as Neon, a trial of Hydrogen costs
+about $0.42 and one of Carbon about $1.12, so about $84 for the 200 trials of "gemini-hydrogen" and about
+$112 for the 100 trials of "gemini-carbon". In the test with the real key below, Carbon wrote about twice
+as many output tokens as Hydrogen on the same small task.
+
+**Order.** "gemini-hydrogen" starts when "gemini-neon" has ended, on the same runner with the same key.
+"gemini-carbon" starts only when Nils says so, because with "gemini-neon" and "gemini-hydrogen" it
+would take the Google spend over the cap of $300 by the estimates above, and the stop rule below would
+then end it early. Carbon has one run and not two for the same reason. A second run, or a higher cap, is
+a change of its own.
+
+**The test with the real key, 30 Nov 2026.** One trial of the small task of the check of "gemini-neon"
+(a web search, a page read and a web search by a subagent, and the names of all tools) ran with each
+model, with the stage's agent and setup at commit `79013ad`, at 04:30 and 04:32 PST. Both showed the same
+as the check of Neon:
+
+- the web search came back refused in the session and in its subagent, each trial has two lines
+  `HOOKS_LOADED`, and no other web tool was called;
+- GitHub was blocked in the session, no command line held the key for a second, and no file held it;
+- the session names the model (`gemini-4-hydrogen-medium`, `gemini-4-carbon-medium`), in its first event
+  and in every step of the copied step records (12 and 13 steps), and the CLI is release 1.5.20 after
+  the session;
+- the session and its subagent wrote down the same 15 tools as Neon's;
+- the trial's tokens are the output's plus the subagent's record. Hydrogen: 134,019 input tokens with the
+  cache read = 103,705 of the output + 30,314 of the subagent, 4,751 output tokens, 89,445 read from the
+  cache. Carbon: 161,172 = 119,519 + 41,653, 9,538 output tokens, 111,104 read from the cache.
+
+One short session of the CLI alone with each model, with the prompt "Reply with the one word: hi", also
+named the chosen model in its first event and in its step record.
+
+**A stage stops before a block that would take it over its cap.** This holds for every stage from this
+change on. Before each block the stage runner works out the cost of the trials of the block that are not
+done yet, at the stage's mean cost per trial so far (over the trials that did not end on an error of the
+harness), and stops when that would take the stage over its cap, or a provider over its cap. Until now
+the stop rules looked only at what was already spent, so the last block could end well above the cap.
+At the rate of the first trials of "gemini-neon", its fourth block would have ended it near $168, over
+its cap of $150.
+
+"gemini-neon" runs on code from before this rule (commit `79013ad`), and it is not started again for it.
+The same rule is applied to it from outside: a script on the runner looks at its status file, and when
+its third block has ended it stops the stage if what the stage spent so far, times 4/3, is over $150.
+Its fourth block has as many trials as each block before it, so that is the rule's forecast. Its report
+then covers the 75 tasks of the first three blocks, in both runs, and says so in its first lines. If Nils
+decides before the end of the third block that the stage finishes its 100 tasks, that is written down
+here as a correction before its fourth block starts.
