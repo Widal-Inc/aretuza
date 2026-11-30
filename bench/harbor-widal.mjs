@@ -85,6 +85,21 @@ export function hooksOnly(spec, id, settings, plugin) {
   return { ...spec, id, name: `Widal.Code's hooks alone, on top of "${spec.id}"`, settings: { ...settings }, uploads: [...(spec.uploads ?? []), { from: ROOT, to: plugin }], pluginDirs: [...(spec.pluginDirs ?? []), plugin] }
 }
 
+/**
+ * The proposals of "widal advise --json" that the setup applies: each one the tool can apply itself
+ * and that is not applied yet, the first one of each action. Tools that no stage proved yet (the
+ * proposal "tools-unused-unproven") stay out, so that the setup keeps the tools the stages proved. A
+ * stage that tests them applies them with: widal apply tools-unused --all-unused
+ */
+export function toApply(proposals) {
+  const out = []
+  for (const p of proposals ?? []) {
+    if (p.notYetProven || !p.action || p.applied || out.some((a) => a.action === p.action)) continue
+    out.push(p)
+  }
+  return out
+}
+
 function widal(env, args) {
   const r = spawnSync(process.execPath, [WIDAL, ...args], { env, encoding: 'utf8', timeout: 600_000 })
   return { status: r.status, out: (r.stdout ?? '').trim(), err: (r.stderr ?? '').trim() }
@@ -122,8 +137,7 @@ function main() {
   if (adviseJson.status !== 0) throw new Error(`"widal advise --json" failed: ${adviseJson.err || adviseJson.out}`)
   const advise = JSON.parse(adviseJson.out)
   const applied = []
-  for (const p of advise.proposals ?? []) {
-    if (!p.action || p.applied || applied.some((a) => a.action === p.action)) continue
+  for (const p of toApply(advise.proposals)) {
     const r = widal(env, ['apply', p.action, ...(p.args ?? [])])
     applied.push({ proposal: p.id, action: p.action, args: p.args ?? [], saving: p.saving ?? null, share: p.share ?? null, status: r.status, said: (r.out || r.err).split('\n')[0] })
   }

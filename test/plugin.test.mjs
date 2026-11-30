@@ -214,6 +214,67 @@ test('each command of the plugin runs the tool from the plugin\'s folder and ask
   assert.ok(existsSync(join(ROOT, 'cli', 'widal.mjs')))
 })
 
+/**
+ * Is this the value of a front matter line that YAML reads as it is, with no help? A plain value must
+ * not hold ": " or " #", must not start with a sign that YAML gives a meaning to, and must not end with
+ * ":". A value in single quotes doubles any single quote inside. Claude Code reads front matter as YAML:
+ * when that fails it tries again with quotes added, and when that fails too it drops every key of the
+ * file, "disable-model-invocation" with them. A value that passes here needs neither.
+ */
+function plainYaml(value) {
+  if (value.startsWith("'")) return value.length > 1 && value.endsWith("'") && !/(^|[^'])'([^']|$)/.test(value.slice(1, -1))
+  return value.length > 0 && !/^[-?:,[\]{}#&*!|>"%@`\s]/.test(value) && !value.includes(': ') && !value.includes(' #') && !value.endsWith(':')
+}
+
+test('every command of the plugin is for the person, and stays out of the list of skills that the model sees', () => {
+  // Claude Code's documentation (https://code.claude.com/docs/en/skills, "Control who invokes a
+  // skill"): with "disable-model-invocation: true" the description is not in the model's context, and
+  // the person still runs the command with /widal:<name>. Without the key every command's name and
+  // description would be in the start of every session.
+  const files = readdirSync(join(ROOT, 'commands')).filter((f) => f.endsWith('.md'))
+  assert.equal(files.length, 10)
+  for (const file of files) {
+    const text = readFileSync(join(ROOT, 'commands', file), 'utf8')
+    const [, head] = /^---\n([\s\S]*?)\n---\n/.exec(text) ?? []
+    assert.ok(head, file)
+    const lines = head.split('\n')
+    assert.ok(lines.includes('disable-model-invocation: true'), file)
+    for (const line of lines) {
+      const [, key, value] = /^([\w-]+): (.*)$/.exec(line) ?? []
+      assert.ok(key, `${file}: "${line}" is one key and its value`)
+      assert.ok(plainYaml(value), `${file}: the value of ${key} is read by YAML as it is`)
+    }
+  }
+})
+
+test('the skill stays for the model, because the model picks it when the person asks in their own words', () => {
+  // The skill is how the model knows to run a report when the person asks what their agents spend,
+  // and that it must never read a session log itself. The commands cover what the person types.
+  const text = readFileSync(join(ROOT, 'skills', 'widal', 'SKILL.md'), 'utf8')
+  const [, head] = /^---\n([\s\S]*?)\n---\n/.exec(text) ?? []
+  assert.doesNotMatch(head, /disable-model-invocation/)
+  assert.doesNotMatch(head, /user-invocable/)
+  for (const line of head.split('\n')) {
+    const [, key, value] = /^([\w-]+): (.*)$/.exec(line) ?? []
+    assert.ok(key && plainYaml(value), line)
+  }
+  // Its name and description are in the start of every session, so they stay short.
+  const { fields } = markdown('skills', 'widal', 'SKILL.md')
+  assert.ok(fields.description.length <= 300, `${fields.description.length} characters`)
+})
+
+test('the check of a front matter value finds what YAML cannot read as it is', () => {
+  assert.equal(plainYaml('Show the latest session, with its lost caches'), true)
+  assert.equal(plainYaml('Show the latest session: its lost caches'), false)
+  assert.equal(plainYaml('true'), true)
+  assert.equal(plainYaml(`'Bash(node "\${CLAUDE_PLUGIN_ROOT}/cli/widal.mjs" session)'`), true)
+  assert.equal(plainYaml("'it's'"), false)
+  assert.equal(plainYaml("'it''s'"), true)
+  assert.equal(plainYaml('a note # here'), false)
+  assert.equal(plainYaml('*star'), false)
+  assert.equal(plainYaml(''), false)
+})
+
 test('each command line of the plugin runs in a made-up home folder and ends without an error', () => {
   for (const [name, words] of Object.entries(COMMANDS)) {
     const m = machine(`command-${name}`)

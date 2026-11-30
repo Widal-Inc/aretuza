@@ -162,7 +162,7 @@ test('the data of a proposal: its change with the arguments as a list, or none w
   const effort = (data) => data.proposals.find((p) => p.id === 'effort-lower')
   assert.deepEqual(effort(adviseData(records, { days: 30 })), {
     id: 'effort-lower', title: 'Start sessions at a lower effort', saving: effort(adviseData(records, { days: 30 })).saving, share: effort(adviseData(records, { days: 30 })).share,
-    action: 'effort-default', args: ['--level', 'medium'], applied: false, appliedAt: null, note: null,
+    action: 'effort-default', args: ['--level', 'medium'], applied: false, appliedAt: null, note: null, notYetProven: false,
   })
   // Applied: the change has a time, and the pane offers Undo for it.
   // Output above 300 tokens at $20 per million: 50 calls with 700 tokens more.

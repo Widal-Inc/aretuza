@@ -22,7 +22,7 @@ import { spawn } from 'node:child_process'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ACTIONS, applied, apply, undo } from './actions.mjs'
+import { ACTIONS, PROVEN_TOOLS, applied, apply, undo } from './actions.mjs'
 import { changeOf, judge, measureSides, proposals } from './advise.mjs'
 import { config, saveConfig } from './config.mjs'
 import { day } from './format.mjs'
@@ -31,12 +31,32 @@ import { home } from './paths.mjs'
 /**
  * The default changes, with the stage of the benchmark that proved each one. The README lists the
  * same. A change gets in here only after its own stage, never on an estimate.
+ *
+ * `tools`, for a change that leaves out tools: the only tools that the default may leave out, the
+ * ones its stage proved. "widal advise" also offers tools that no stage proved yet (its proposal
+ * "tools-unused-unproven"). The default never applies those: only the person does, with
+ * "widal apply".
  */
 export const DEFAULTS = {
   'tools-unused': {
     what: 'Leaves out the built-in tools of Claude Code that none of your sessions called',
     proof: 'Benchmark stages "current" and "confirm" (24 and 25 Nov 2026): on 199 tasks with Sonnet 5.5, 13% less cost (95% interval 21% to 4% less), and solved tasks within the margin (+1.3 points).',
+    tools: PROVEN_TOOLS,
   },
+}
+
+/**
+ * The arguments with which a default applies the proposal of the same id. A default with `tools`
+ * keeps only those tools, so that a tool no stage proved can never get in. Undefined when none is
+ * left.
+ */
+export function defaultArgs(id, proposal) {
+  const asked = proposal.args ? proposal.args.split(' ') : []
+  const only = DEFAULTS[id]?.tools
+  if (!only) return asked
+  const at = asked.indexOf('--tools')
+  const tools = (at < 0 ? [] : String(asked[at + 1] ?? '').split(',')).filter((t) => only.includes(t))
+  return tools.length ? ['--tools', tools.join(',')] : undefined
 }
 
 // A run at most once a day. The sessions of the last 30 days decide whether a change fits.
@@ -129,9 +149,10 @@ export function runDefaults(records, { bin, now = Date.now(), proposalsOf = prop
         continue
       }
       found ??= proposalsOf(records.filter((r) => r.ts >= now - PROPOSAL_DAYS * 86400e3))
-      const proposal = found.find((p) => p.id === id && p.apply)
-      if (!proposal) continue
-      apply(id, bin, now, proposal.args ? proposal.args.split(' ') : [])
+      const proposal = found.find((p) => p.id === id && p.apply && !p.notYetProven)
+      const args = proposal && defaultArgs(id, proposal)
+      if (!args) continue
+      apply(id, bin, now, args)
       const words = `Widal.Code applied "${id}": ${proposal.title.charAt(0).toLowerCase()}${proposal.title.slice(1)}. A benchmark stage proved it. It is measured on your own sessions and taken back if it does not help. Take it back yourself with: widal undo ${id}`
       state.changes[id] = { status: 'applied', at: now, checked: now }
       done.push(words)

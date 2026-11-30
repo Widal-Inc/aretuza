@@ -1,5 +1,5 @@
 ---
-description: Show the latest session: its lost caches, what filled its context, and its most expensive single pieces
+description: Show the latest session, with its lost caches, what filled its context, and its most expensive single pieces
 allowed-tools: 'Bash(node "${CLAUDE_PLUGIN_ROOT}/cli/widal.mjs" session)'
 disable-model-invocation: true
 ---
