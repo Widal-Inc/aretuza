@@ -455,7 +455,7 @@ file (`$CODEX_HOME/config.toml`) anew at the start of each session, so a change 
 be lost. So the field `beforeSession` of a setup holds shell commands that the Codex agent runs as the
 session's user right after Harbor wrote that file, with `CODEX_HOME` set and no key, and before Codex is
 signed in. The Widal.Code setup uploads this repository into the container and runs `widal connect` there,
-then a check that the file holds Widal.Code's cap on tool output (`tool_output_token_limit = 2500`). A
+then a check that the file holds Widal.Code's cap on tool output (`tool_output_token_limit = 1000`). A
 command that fails ends the trial before the session, as an error of the harness that spends nothing. The
 stage runner runs the same steps once on its own machine before the first block, with a settings file as
 Harbor writes it, and refuses to start when one fails. Each
@@ -478,13 +478,17 @@ stage file and no change of code. The key is on no command line: the AWS command
 
 The Codex stages with Widal.Code (`bench/PREREGISTRATION.md`, change 16 and its corrections of 30 Nov 2026)
 keep their files in `bench/harbor/v1-codex-widal/`: the 100 tasks of the Opus 5.5 stage, the file of setups,
-and the seven stage files that `make.sh` there writes (GPT-6.2 Sol at low, medium, high and xhigh, GPT-6.2
-Astra at low, medium and high, the plain baseline and Widal.Code in each stage), with the $2,000 of OpenAI
-spend that Nils approved over all of them. `make.sh` writes the copies of `cw-baseline` and `cw-widal` for each
-stage again, so that a change of those two reaches every stage. It also writes `dry-run.json`: both setups of
-the first stage on all 100 tasks in one block, with a made-up OpenAI key (`bench/with-made-up-openai-key.sh`),
-records of their own and a cap of $1, so that every task image shows whether it runs the setups before the
-first stage. No model answers a made-up key, so it spends nothing. On the runner, from its checkout at
+and the seven stage files that `make.sh` there writes (`codex-cap1000-<model>-<level>`: GPT-6.2 Sol at low,
+medium, high and xhigh, GPT-6.2 Astra at low, medium and high, the plain baseline and Widal.Code with its cap of
+1,000 tokens in each stage), with the $2,000 of OpenAI spend that Nils approved over all of them. The first
+stages of change 16 (`codex-widal-<model>-<level>`) ran with the cap of 2,500 tokens and stopped after their
+first block (correction of 30 Nov 2026, "a cap of 1,000 tokens"); their files are gone, their records count in no
+result, and their spend counts against the $2,000 because the new stages keep their records in the same folder.
+`make.sh` writes the copies of `cw-baseline` and `cw-widal` for each stage again, so that a change of those two
+reaches every stage. It also writes `dry-run.json` (`codex-cap1000-dry-run`): both setups of the first stage on
+all 100 tasks in one block, with a made-up OpenAI key (`bench/with-made-up-openai-key.sh`), records of their own
+(`/opt/bench/codex-cap1000-dry-run`) and a cap of $1, so that every task image shows whether it runs the setups
+before the first stage. No model answers a made-up key, so it spends nothing. On the runner, from its checkout at
 `/opt/bench/widal-code-codex-widal`: `node bench/harbor-stage.mjs --config bench/harbor/v1-codex-widal/dry-run.json`.
 To run the Codex agent's tests on Harbor's own Codex agent as well:
 `HARBOR_PYTHON=<its python> node --test test/bench-harbor-codex-setup-agent.test.mjs`.
@@ -499,12 +503,14 @@ Five fields of a stage file guard such stages:
 - `"runsAlone": true`: the stage does not start while another stage with the same records folder runs, and no
   stage starts while it runs.
 - `"codexChecks"`: after each block the runner reads the Codex trials' notes and session files
-  (`bench/codex-trials.mjs`) and stops when the capped setup did not start with its cap, or when it shows a
-  tool output longer than the cap or none that Codex cut at the cap; when the baseline had the cap, shows no
-  output longer than it, or one that Codex cut at the cap's size; when a turn of a session's main thread ran at
-  another effort level or names none; or when a session spent tokens and Harbor gave it no cost. Codex cuts
-  long outputs on its own too, at 10,000 tokens (about 40,000 bytes), so the check goes by the size of a cut
-  output: one cut at 2,500 tokens has about 10,000 bytes.
+  (`bench/codex-trials.mjs`) and stops when the capped setup did not start with its cap, or when the baseline
+  had it; when a turn of a session's main thread ran at another effort level or names none; or when a session
+  spent tokens and Harbor gave it no cost. Codex 0.171.0 keeps each tool output in its session file as the tool
+  gave it, before it cuts the model's copy, and records next to it the limit of that copy in tokens
+  (`fallback_token_limit_override`: the model's limit times 1.2, so 1,200 under a cap of 1,000 tokens). So the
+  check goes by that limit, not by the size of an output: it stops when Codex recorded no limit; when the capped
+  setup has another limit than the cap's, or no output longer than it; and when the baseline has a limit no
+  larger than the cap's, or no output longer than the cap's limit.
 - `"dryRun": true`: a dry run with a made-up key. The runner refuses it when it names a key of the key store,
   or when its command does not start with the made-up key's script of its provider, so that no real key can
   reach Harbor.

@@ -132,14 +132,15 @@
 //   runsAlone     true: the stage starts only when no other stage runs with the same "out", and no other
 //                 stage starts while it runs (see claimRun). For the stages whose blocks cost the most, so
 //                 that two blocks that run at the same time cannot take a provider over its cap.
-//   codexChecks   {"outputCap": 2500, "capped": ["<setup id>"], "effort": "low"}: after each block the runner
+//   codexChecks   {"outputCap": 1000, "capped": ["<setup id>"], "effort": "low"}: after each block the runner
 //                 reads the files of the block's Codex trials (bench/codex-trials.mjs) and stops when the note
 //                 of Codex's settings of a capped setup's session does not hold `tool_output_token_limit =
-//                 outputCap`, or another Codex setup's note holds that key; when a capped setup's sessions in
-//                 the block show an output longer than the cap, or no output that Codex cut at the cap; when
-//                 another Codex setup's show none longer than the cap, or one that Codex cut at the cap; or
-//                 when a turn of a session's main thread ran at another effort level than "effort", or names
-//                 no level (see codexBlockCheck).
+//                 outputCap`, or another Codex setup's note holds that key; when Codex recorded no limit on
+//                 tool output for a setup's sessions; when it recorded another limit than the cap's for a
+//                 capped setup, or none of that setup's outputs was longer than the cap's limit; when it
+//                 recorded a limit no larger than the cap's for another Codex setup, or none of that setup's
+//                 outputs was longer than the cap's limit; or when a turn of a session's main thread ran at
+//                 another effort level than "effort", or names no level (see codexBlockCheck).
 //   dryRun        true: a dry run with a made-up key, which no model takes, so it spends nothing. The runner
 //                 refuses such a stage when it names a key of the key store ("keyNames"), or when its command
 //                 does not start with the script of this checkout that gives Harbor the made-up key of its
@@ -153,7 +154,7 @@ import { hostname, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { APP_FILES } from '../src/app.mjs'
-import { AT_CAP_LOW, BYTES_PER_TOKEN, codexTrial, LONG_MARGIN } from './codex-trials.mjs'
+import { BYTES_PER_TOKEN, codexTrial, limitOf } from './codex-trials.mjs'
 import { importJobs, READ_CAP_LINES, readRecords, taskFile, trialFolders, trialsOf, USAGE_LIMIT_ERROR, WIDAL_NOT_CONNECTED } from './harbor.mjs'
 import { seeded } from './stats.mjs'
 
@@ -464,9 +465,10 @@ export function statusOf(records, stage, { blocksDone, blocks, stopped, codex = 
     lines.push('## Codex', '')
     if (stage.widalCodeCommit) lines.push(`The setups with Widal.Code run its commit ${stage.widalCodeCommit}${ran.length ? `, from a checkout at ${ran.join(', ')}` : ''}.`, '')
     const cap = stage.codexChecks?.outputCap
-    lines.push(`The tool outputs of the Codex sessions of block ${codex.block}, in Codex's own files. Cut: Codex cut the output. At the cap: cut to the size of the cap of ${cap ?? '?'} tokens (${cap ? `${AT_CAP_LOW * cap * BYTES_PER_TOKEN} to ${LONG_MARGIN * cap * BYTES_PER_TOKEN} bytes` : '?'}); Codex's own default of 10,000 tokens leaves about 40,000 bytes. Long: more than ${cap ? `${LONG_MARGIN * cap * BYTES_PER_TOKEN} bytes` : '1.2 times the cap'}. Turns without a level: turns of a main thread that name no effort level.`, '')
-    lines.push('| setup | sessions | tool outputs | cut | at the cap | long | largest cut, bytes | effort levels | turns without a level |', '| --- | --- | --- | --- | --- | --- | --- | --- | --- |')
-    for (const [id, c] of Object.entries(codex.setups)) lines.push(`| ${id} | ${c.sessions} | ${c.outputs} | ${c.cut} | ${c.atCap} | ${c.long} | ${c.largestCut} | ${c.efforts.join(', ') || 'none'} | ${c.noEffort} |`)
+    const capLimit = cap ? limitOf(cap) : null
+    lines.push(`The tool outputs of the Codex sessions of block ${codex.block}, in Codex's own files, which keep each output as the tool gave it. Limits: the limit that Codex cut the model's copy of the outputs to, in tokens, as it recorded it, with the number of outputs; the cap of ${cap ?? '?'} tokens gives ${capLimit ?? '?'}, and the 10,000 tokens of Codex's own list of models give 12000. Long: longer than ${capLimit ? `${capLimit} tokens (${capLimit * BYTES_PER_TOKEN} bytes)` : 'the cap\'s limit'}, so the cap cuts it. Cut by the tool: the output holds a marker of a cut that its own tool made. Turns without a level: turns of a main thread that name no effort level.`, '')
+    lines.push('| setup | sessions | tool outputs | limits | without a limit | long | cut by the tool | longest, bytes | effort levels | turns without a level |', '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |')
+    for (const [id, c] of Object.entries(codex.setups)) lines.push(`| ${id} | ${c.sessions} | ${c.outputs} | ${limitsText(c.limits) || 'none'} | ${c.noLimit} | ${c.long} | ${c.cut} | ${c.longest} | ${c.efforts.join(', ') || 'none'} | ${c.noEffort} |`)
     lines.push('')
   }
   return lines.join('\n')
@@ -794,6 +796,13 @@ export function checkHeld(stage) {
   throw new StageRefused(`The stage "${stage.name}" stopped${held.at ? ` at ${held.at}` : ''}${typeof held.blocksDone === 'number' ? ` after ${held.blocksDone} blocks` : ''}, and that stop waits for a person: ${held.why ?? 'the file that holds it cannot be read'}. Find the cause, write what was found and done in a correction of bench/PREREGISTRATION.md, and then remove ${file}. Nothing was started.`)
 }
 
+/** The limits that Codex recorded, with the number of outputs of each, in words: "1200 (31), 12000 (2)". */
+const limitsText = (limits) =>
+  Object.entries(limits)
+    .sort(([a], [b]) => Number(a) - Number(b))
+    .map(([limit, count]) => `${limit} (${count})`)
+    .join(', ')
+
 /**
  * Reads the files of a block's Codex trials (bench/codex-trials.mjs) and says whether a rule of
  * "codexChecks" fails. Only trials that ran a session count. The rules:
@@ -803,17 +812,18 @@ export function checkHeld(stage) {
  *   level fails too, and so does a session whose main thread has no turn: its level is not known;
  * - a session whose files show that it spent tokens has a cost or tokens in Harbor's result, also when it
  *   ended on an error of the harness (which the stop rule of trials without a cost does not see);
- * - the cap acted in each capped setup: no tool output of its sessions in the block is longer than the cap
- *   (LONG_MARGIN times its bytes, with room for Codex's lines above the output and the marker of the cut),
- *   and at least one was cut at the cap (a marker of Codex's cut, and AT_CAP_LOW to LONG_MARGIN times the
- *   cap's bytes). Codex cuts long outputs on its own too, at its default of 10,000 tokens, which leaves about
- *   40,000 bytes, so a cut alone does not show that the cap acted: its size does. A capped setup with an
- *   output longer than the cap, or with only cuts at another size, did not get the cap;
- * - each other Codex setup shows Codex's own limit: at least one output longer than the cap, and none cut at
- *   the cap. If it shows none longer, the cap could change nothing: the outputs were short, or Codex took a
- *   limit of its own that is no longer than the cap (from a list of models that it downloaded). If Codex cut
- *   one of its outputs at the cap, its own limit is the cap's.
- * In a dry run ("dryRun") no model answers and no tool runs, so the last two rules do not apply.
+ * - Codex recorded the limit of the model's copy of the tool outputs (bench/codex-trials.mjs): a setup whose
+ *   sessions have tool outputs and no recorded limit stops the stage, since the check cannot tell what limit
+ *   Codex used;
+ * - the cap acted in each capped setup: every limit that Codex recorded is the cap's (limitOf: the cap times
+ *   1.2, rounded up), and at least one output was longer than that limit, so the cap cut it. Codex's files
+ *   keep each output as the tool gave it, so the size of an output there does not show what the model got,
+ *   and its cut markers are the tool's own; the recorded limit does show it;
+ * - each other Codex setup shows Codex's own limit above the cap's: every limit that Codex recorded is
+ *   larger than the cap's, and at least one output was longer than the cap's limit. If Codex recorded a limit
+ *   no larger than the cap's (from a list of models that it downloaded, for example), or no output was that
+ *   long, the cap could change nothing.
+ * In a dry run ("dryRun") no model answers and no tool runs, so the last three rules do not apply.
  * Every stop waits for a person (holdStop).
  * @param {object} stage The stage, from stageOf, with "codexChecks".
  * @param {number} n The block's number, from 1.
@@ -825,13 +835,11 @@ export function codexBlockCheck(stage, n, { read = codexTrial } = {}) {
   if (!k) return null
   const capped = new Set(k.capped)
   const setups = {}
-  const longIn = {}
   const wrong = []
   for (const setup of stage.setups.filter((s) => s.agent === 'codex')) {
     const folder = join(stage.jobs, stage.name, setup.id, `block-${n}`)
-    const c = (setups[setup.id] = { sessions: 0, outputs: 0, cut: 0, atCap: 0, long: 0, longest: 0, largestCut: 0, efforts: [], noEffort: 0 })
+    const c = (setups[setup.id] = { sessions: 0, outputs: 0, cut: 0, long: 0, longest: 0, largestCut: 0, limits: {}, noLimit: 0, efforts: [], noEffort: 0 })
     const efforts = new Set()
-    longIn[setup.id] = []
     for (const trial of existsSync(folder) ? trialFolders(folder) : []) {
       const t = read(trial, { capTokens: k.outputCap })
       if (!t.ranSession) continue
@@ -839,12 +847,12 @@ export function codexBlockCheck(stage, n, { read = codexTrial } = {}) {
       c.sessions++
       c.outputs += t.outputs
       c.cut += t.cut
-      c.atCap += t.atCap ?? 0
       c.long += t.long
+      c.noLimit += t.noLimit ?? 0
       c.noEffort += t.noEffort ?? 0
       c.longest = Math.max(c.longest, t.longest ?? 0)
       c.largestCut = Math.max(c.largestCut, t.largestCut ?? 0)
-      if (t.long) longIn[setup.id].push(`${name} (${t.longest} bytes)`)
+      for (const [limit, count] of Object.entries(t.limits ?? {})) c.limits[limit] = (c.limits[limit] ?? 0) + count
       for (const e of t.efforts) efforts.add(e)
       if (!t.config) wrong.push(`${setup.id}: the trial ${name} has no note of Codex's settings`)
       else if (capped.has(setup.id) && t.config.cap !== k.outputCap) wrong.push(`${setup.id}: the trial ${name} started with tool_output_token_limit ${t.config.text ?? 'not set'}, not ${k.outputCap}`)
@@ -863,15 +871,21 @@ export function codexBlockCheck(stage, n, { read = codexTrial } = {}) {
   const stop = (why) => ({ ...found, stop: true, hold: !stage.dryRun, why })
   if (wrong.length) return stop(`the Codex files of block ${n} break a rule of the stage: ${wrong.slice(0, 3).join('; ')}${wrong.length > 3 ? `; and ${wrong.length - 3} more` : ''}`)
   if (stage.dryRun) return { ...found, stop: false }
-  const bytes = (x) => Math.round(x * k.outputCap * BYTES_PER_TOKEN)
+  const capLimit = limitOf(k.outputCap)
+  const ofCap = `${capLimit} tokens, the limit that the cap of ${k.outputCap} tokens gives (the cap and a fifth more)`
   for (const [id, c] of Object.entries(setups)) {
     if (!c.sessions) continue
+    const limits = Object.keys(c.limits).map(Number)
+    const count = (keep) => Object.entries(c.limits).filter(([limit]) => keep(Number(limit))).reduce((sum, [, x]) => sum + x, 0)
+    if (!limits.length) return stop(`the ${c.sessions} sessions of "${id}" in block ${n} have ${c.outputs} tool outputs, and Codex's files record the limit of none of them ("fallback_token_limit_override"), so the check cannot tell what limit Codex used: find out why before the stage goes on`)
     if (capped.has(id)) {
-      if (c.long) return stop(`${c.long} tool outputs of the ${c.sessions} sessions of "${id}" in block ${n} are longer than the cap of ${k.outputCap} tokens (more than ${bytes(LONG_MARGIN)} bytes: ${longIn[id].slice(0, 3).join(', ')}), so Codex did not cut them at the cap: the cap did not act on them`)
-      if (!c.atCap) return stop(`the ${c.sessions} sessions of "${id}" in block ${n} show no tool output that Codex cut at the cap of ${k.outputCap} tokens (${bytes(AT_CAP_LOW)} to ${bytes(LONG_MARGIN)} bytes; Codex cut ${c.cut} outputs${c.cut ? `, the largest to ${c.largestCut} bytes` : ''}): the cap did not act, no output was longer than it, or Codex's files do not hold the outputs as the model got them`)
+      const other = limits.filter((x) => x !== capLimit)
+      if (other.length) return stop(`Codex recorded another limit than ${ofCap} for ${count((x) => x !== capLimit)} tool outputs of the ${c.sessions} sessions of "${id}" in block ${n}: ${limitsText(Object.fromEntries(other.map((x) => [x, c.limits[x]])))} (tokens, with the number of outputs). Codex did not use the cap`)
+      if (!c.long) return stop(`the ${c.sessions} sessions of "${id}" in block ${n} show no tool output longer than ${ofCap}, so the cap cut nothing: no output was that long, or Codex's files do not hold the outputs as the tools gave them`)
     } else {
-      if (!c.long) return stop(`the ${c.sessions} sessions of "${id}" in block ${n} show no tool output longer than the cap of ${k.outputCap} tokens, so the cap could change nothing in them: find out why before the stage goes on`)
-      if (c.atCap) return stop(`Codex cut ${c.atCap} tool outputs of the ${c.sessions} sessions of "${id}" in block ${n} at the size of the cap of ${k.outputCap} tokens, which this setup does not set: Codex's own limit is the cap's, so the cap could change nothing`)
+      const low = limits.filter((x) => x <= capLimit)
+      if (low.length) return stop(`Codex recorded a limit no larger than ${ofCap} for ${count((x) => x <= capLimit)} tool outputs of the ${c.sessions} sessions of "${id}" in block ${n}, which sets no cap: ${limitsText(Object.fromEntries(low.map((x) => [x, c.limits[x]])))} (tokens, with the number of outputs). Codex's own limit is not above the cap, so the cap could change nothing`)
+      if (!c.long) return stop(`the ${c.sessions} sessions of "${id}" in block ${n} show no tool output longer than ${ofCap}, so the cap could change nothing in them: find out why before the stage goes on`)
     }
   }
   return { ...found, stop: false }
