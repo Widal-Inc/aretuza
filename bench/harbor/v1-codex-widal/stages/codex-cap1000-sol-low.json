@@ -1,11 +1,11 @@
 {
- "name": "codex-widal-sol-xhigh",
+ "name": "codex-cap1000-sol-low",
  "out": "/opt/bench/codex-widal/v1",
  "jobs": "/opt/bench/codex-widal/jobs",
  "setupsFile": "/opt/bench/widal-code-codex-widal/bench/harbor/v1-codex-widal/setups.json",
  "claudeCode": "2.1.330",
  "codex": "0.171.0",
- "widalCodeCommit": "e8920c7b2dc0979b7477d79fe7cd21168637451d",
+ "widalCodeCommit": "c1d8589dc917e93294d9a1c24e5b39b52d48ba03",
  "commands": {
   "openai": [
    "/opt/bench/harbor.sh"
@@ -17,23 +17,23 @@
  "env": {},
  "setups": [
   {
-   "id": "cw-sol-xhigh-baseline",
-   "arm": "cw-sol-xhigh-baseline",
+   "id": "cap1000-sol-low-baseline",
+   "arm": "cap1000-sol-low-baseline",
    "rep": 1,
    "model": "openai/gpt-6.2-sol",
    "provider": "openai",
    "agent": "codex"
   },
   {
-   "id": "cw-sol-xhigh-widal",
-   "arm": "cw-sol-xhigh-widal",
+   "id": "cap1000-sol-low-widal",
+   "arm": "cap1000-sol-low-widal",
    "rep": 1,
    "model": "openai/gpt-6.2-sol",
    "provider": "openai",
    "agent": "codex"
   }
  ],
- "reference": "cw-sol-xhigh-baseline",
+ "reference": "cap1000-sol-low-baseline",
  "tasks": [
   {
    "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
@@ -439,7 +439,7 @@
  "blockSize": 25,
  "seed": 20261122,
  "concurrency": 4,
- "cap": 800,
+ "cap": 70,
  "providerCaps": {
   "api": 1500,
   "bedrock": 1500,
@@ -448,12 +448,11 @@
   "subscription": 3000
  },
  "spendApproval": "Nils, 30 Nov 2026 at 17:25 PST: $2,000 of OpenAI spend over all the stages (correction of 30 Nov 2026, \"Nils approves $2,000\")",
- "runsAlone": true,
  "codexChecks": {
-  "outputCap": 2500,
+  "outputCap": 1000,
   "capped": [
-   "cw-sol-xhigh-widal"
+   "cap1000-sol-low-widal"
   ],
-  "effort": "xhigh"
+  "effort": "low"
  }
 }

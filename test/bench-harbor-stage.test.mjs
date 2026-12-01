@@ -10,7 +10,8 @@ import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { blocksOf, capStop, checkApproval, checkBeforeSession, checkCheckout, checkCodexWidalCode, checkEnv, checkHeld, checkWidalCode, claimRun, codexBlockCheck, codexWidalSetups, cleanDisk, commandsOf, DISK_CLEANUP, diskUsed, DockerNotReady, dockerReady, groupsOf, heldFile, holdStop, KEY_NAME, KEY_VARIABLE, ledgerOf, MADE_UP_KEY, openTrials, perSet, planOf, runStage, runsSetup, runWithRetry, shuffled, StageRefused, stageOf, statusOf, stopRule, togetherOf, widalConnects, widalSetups } from '../bench/harbor-stage.mjs'
 import { readRecords, WIDAL_NOT_CONNECTED } from '../bench/harbor.mjs'
-import { codexTrial } from '../bench/codex-trials.mjs'
+import { codexTrial, limitOf } from '../bench/codex-trials.mjs'
+import { codexKeeps } from '../src/actions.mjs'
 
 const dir = mkdtempSync(join(tmpdir(), 'widal-code-bench-stage-test-'))
 const tasks = Array.from({ length: 7 }, (_, i) => ({ dataset: i < 4 ? 'org/set-a' : 'org/set-b', task: `org/task-${i}` }))
@@ -768,12 +769,10 @@ test('widal connect of this checkout writes its three entries for the Antigravit
 })
 
 test('before the first block the steps of a Codex setup before its session run here, and a step that fails refuses the stage', () => {
-  // The committed Widal.Code setup of change 16 checks for the cap of Widal.Code e8920c7 (2500), which its stages pin.
-  // This checkout's widal connect sets 1000 since 30 Nov 2026, which that check refuses, so the committed stage is
-  // not run here until the next correction of change 16 registers the stages again with this checkout's cap.
-  const committed = JSON.parse(readFileSync(fileURLToPath(new URL('../bench/harbor/v1-codex-widal/stages/codex-widal-sol-low.json', import.meta.url)), 'utf8'))
+  // The committed Widal.Code setup of change 16: `widal connect` of this checkout and the check of the cap.
+  const committed = JSON.parse(readFileSync(fileURLToPath(new URL('../bench/harbor/v1-codex-widal/stages/codex-cap1000-sol-low.json', import.meta.url)), 'utf8'))
   const local = stageOf({ ...committed, setupsFile: fileURLToPath(new URL('../bench/harbor/v1-codex-widal/setups.json', import.meta.url)) })
-  assert.throws(() => checkBeforeSession(local), /^Error: The setup "cw-sol-low-widal" runs .* before its session, and it failed on this machine \(tool_output_token_limit: 1000\)\./)
+  assert.deepEqual(checkBeforeSession(local), ['The setup "cap1000-sol-low-widal": its steps before the session ran here (tool_output_token_limit: 1000).'])
 
   // The steps run with the folder of the upload in the place of its target, and each set once.
   const folder = mkdtempSync(join(dir, 'before-session-'))
@@ -950,7 +949,7 @@ const cwSetups = [
   { id: 'cw-baseline', model: 'openai/gpt-6.2-sol', provider: 'openai', agent: 'codex' },
   { id: 'cw-widal', model: 'openai/gpt-6.2-sol', provider: 'openai', agent: 'codex' },
 ]
-const cwStage = (name, over = {}) => stageOf({ ...base, name, out: join(dir, name, 'out'), jobs: join(dir, name, 'jobs'), commands: { openai: ['/x/harbor.sh'] }, env: {}, providerCaps: { openai: 5200 }, setups: cwSetups, blockSize: 7, dockerWait: 0, codexChecks: { outputCap: 2500, capped: ['cw-widal'], effort: 'low' }, ...over })
+const cwStage = (name, over = {}) => stageOf({ ...base, name, out: join(dir, name, 'out'), jobs: join(dir, name, 'jobs'), commands: { openai: ['/x/harbor.sh'] }, env: {}, providerCaps: { openai: 5200 }, setups: cwSetups, blockSize: 7, dockerWait: 0, codexChecks: { outputCap: 1000, capped: ['cw-widal'], effort: 'low' }, ...over })
 const cwRecord = (over) => record({ stage: 'unpriced', provider: 'openai', setup: 'cw-baseline', arm: 'cw-baseline', ...over })
 
 test('a Codex trial that ran and has no cost stops the stage after its block, and the forecast does not count it', () => {
@@ -990,9 +989,9 @@ test('a stage whose spend nobody has approved does not start, and an approved on
 
 test('the Codex setup with Widal.Code has its checkout checked against the stage\'s commit, as the Antigravity setups do', () => {
   // The committed stage file: the Widal.Code setup uploads the checkout that holds the file of setups.
-  const committed = JSON.parse(readFileSync(fileURLToPath(new URL('../bench/harbor/v1-codex-widal/stages/codex-widal-sol-low.json', import.meta.url)), 'utf8'))
+  const committed = JSON.parse(readFileSync(fileURLToPath(new URL('../bench/harbor/v1-codex-widal/stages/codex-cap1000-sol-low.json', import.meta.url)), 'utf8'))
   const local = stageOf({ ...committed, setupsFile: fileURLToPath(new URL('../bench/harbor/v1-codex-widal/setups.json', import.meta.url)) })
-  assert.deepEqual(codexWidalSetups(local), [{ id: 'cw-sol-low-widal', folder: resolve(fileURLToPath(new URL('..', import.meta.url))), hooks: null }], 'the baseline uploads nothing and is not checked')
+  assert.deepEqual(codexWidalSetups(local), [{ id: 'cap1000-sol-low-widal', folder: resolve(fileURLToPath(new URL('..', import.meta.url))), hooks: null }], 'the baseline uploads nothing and is not checked')
   const asked = []
   const checks = (folder, commit) => {
     asked.push([folder, commit])
@@ -1059,159 +1058,198 @@ test('a second start of a stage that runs already is refused, so that its open t
 
 /**
  * A made-up Codex trial: the note of Codex's settings and one rollout of the main thread, and maybe one of a
- * subagent. `effort` null writes a turn that names no level, and false no turn at all.
+ * subagent. `effort` null writes a turn that names no level, and false no turn at all. Each tool output line
+ * carries the limit that Codex 0.171.0 records next to it ("metadata": {"fallback_token_limit_override": N}):
+ * by default the cap's (1.2 times the cap, rounded up), or 12,000 without a cap (Codex's own 10,000 tokens);
+ * `limit` names another, and null writes no "metadata". An output written as {output, limit} has a limit of
+ * its own.
  */
-function codexFiles(trial, { task = 'org/task-0', setup = 'cw-baseline', cap = null, note = true, effort = 'low', outputs = [], subagent = null, cost = 0.5 }) {
+function codexFiles(trial, { task = 'org/task-0', setup = 'cw-baseline', cap = null, limit, note = true, effort = 'low', outputs = [], subagent = null, cost = 0.5 }) {
   const sessions = join(trial, 'agent', 'sessions', '2026', '12', '01')
   mkdirSync(sessions, { recursive: true })
   writeFileSync(join(trial, 'result.json'), JSON.stringify({ task_name: task, trial_name: trial.split('/').pop(), config: { task: { source: 'set' }, agent: { model_name: 'openai/gpt-6.2-sol', kwargs: { setup } } }, agent_result: { cost_usd: cost }, verifier_result: { rewards: { reward: 1 } }, exception_info: null }))
   if (note) writeFileSync(join(trial, 'agent', 'codex-config-at-start.toml'), `web_search = "disabled"\n${cap === null ? '' : `tool_output_token_limit = ${cap}  # Set by Widal.Code\n`}`)
+  const all = limit === undefined ? (cap === null ? 12_000 : Math.ceil(cap * 1.2)) : limit
   const tokens = { type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: 1000, cached_input_tokens: 800, output_tokens: 50 } } } }
   const turn = (level) => (level === false ? [] : [{ type: 'turn_context', payload: level === null ? { model: 'gpt-6.2-sol' } : { effort: level, model: 'gpt-6.2-sol' } }])
-  const rollout = (id, source, level, texts) => [{ type: 'session_meta', payload: { id, source } }, ...turn(level), ...texts.map((output, i) => ({ type: 'response_item', payload: { type: i % 2 ? 'custom_tool_call_output' : 'function_call_output', call_id: `c${i}`, output } })), tokens].map((e) => JSON.stringify(e)).join('\n')
+  const line = (item, i) => {
+    const own = item !== null && typeof item === 'object' && !Array.isArray(item) && 'output' in item
+    const output = own ? item.output : item
+    const n = own ? item.limit : all
+    return { timestamp: '2026-12-01T04:00:00.000Z', ordinal: i, type: 'response_item', payload: { type: i % 2 ? 'custom_tool_call_output' : 'function_call_output', call_id: `c${i}`, output }, ...(n === null ? {} : { metadata: { fallback_token_limit_override: n } }) }
+  }
+  const rollout = (id, source, level, texts) => [{ type: 'session_meta', payload: { id, source } }, ...turn(level), ...texts.map(line), tokens].map((e) => JSON.stringify(e)).join('\n')
   writeFileSync(join(sessions, 'rollout-main.jsonl'), `${rollout('main', 'exec', effort, outputs)}\n`)
   if (subagent) writeFileSync(join(sessions, 'rollout-child.jsonl'), `${rollout('child', { subagent: { thread_spawn: { parent_thread_id: 'main' } } }, subagent.effort, subagent.outputs ?? [])}\n`)
 }
 
 const LONG = 'x'.repeat(13_000)
+/** An output longer than the limit of a cap of 1,000 tokens (1,200 tokens, 4,800 bytes): 1,500 tokens. */
+const OVER = 'o'.repeat(6000)
 const CUT_TEXT = `Wall time: 0.1 seconds\nOutput:\nstart…3200 tokens truncated…end`
 
 /**
  * A tool output as Codex 0.154.0 wrote it into a rollout on 22 Nov 2026 (a real run with no cap set): a list of
- * parts, the first with the tool's lines above the output. Codex cut each long output of that run to 10,000
- * tokens, with a line of the original count, the number of lines, and the marker in place of the middle; the
- * cut outputs had 40,156 and 40,157 bytes.
+ * parts, the first with the tool's lines above the output. Code mode cut each long output of that run to the
+ * default budget of an exec call, 10,000 tokens, with a line of the original count, the number of lines, and the
+ * marker in place of the middle; the cut outputs had 40,156 and 40,157 bytes.
  */
 const codexOutput = (text) => [{ type: 'input_text', text: 'Script completed\nWall time 0.1 seconds\nOutput:\n' }, { type: 'input_text', text }]
 const cutTo = (tokens, original) => codexOutput(`Warning: truncated output (original token count: ${original})\nTotal output lines: 924\n\n${'a'.repeat(tokens * 2)}…${original - tokens} tokens truncated…${'z'.repeat(tokens * 2)}\n\nexit_code=0`)
-/** An output that Codex cut at Widal.Code's cap of 2,500 tokens: about 10,000 bytes. */
-const AT_CAP = cutTo(2500, 20033)
-/** An output that Codex cut at its own default of 10,000 tokens: about 40,000 bytes. */
+/** An output that an exec call cut at the budget the model named in its first line, 2,500 tokens: about 10,000 bytes. */
+const AT_2500 = cutTo(2500, 20033)
+/** An output that an exec call cut at its default budget of 10,000 tokens: about 40,000 bytes. */
 const AT_DEFAULT = cutTo(10_000, 20033)
+const bytesOf = (output) => Buffer.byteLength(output.map((part) => part.text).join('\n'))
 
-test("a Codex trial's files: its cap at the start, its cut and long outputs, and the effort of its main thread", () => {
-  const trial = join(mkdtempSync(join(dir, 'codex-trial-')), 'task-0__cw-widal')
-  codexFiles(trial, { cap: 2500, outputs: ['short', CUT_TEXT, [{ type: 'input_text', text: 'Output:' }, { type: 'input_text', text: LONG }], 'Warning: truncated output (original token count: 13448)'], subagent: { effort: 'xhigh', outputs: [CUT_TEXT] } })
-  const t = codexTrial(trial, { capTokens: 2500 })
-  assert.deepEqual(t.config, { cap: 2500, text: '2500' })
-  assert.equal(t.ranSession, true)
-  assert.deepEqual(t.efforts, ['low'], 'the subagent\'s level is not the main thread\'s')
-  assert.deepEqual([t.outputs, t.cut, t.long], [5, 3, 1], 'the outputs of every thread, with the subagent\'s cut one')
-  assert.equal(t.longest, 13_008)
-  // An output of 12,000 bytes is not longer than the cap with its margin (1.2 times 10,000 bytes).
-  const edge = join(mkdtempSync(join(dir, 'codex-trial-')), 'task-0__cw-baseline')
-  codexFiles(edge, { outputs: ['y'.repeat(12_000)] })
-  assert.deepEqual([codexTrial(edge, { capTokens: 2500 }).long, codexTrial(edge, { capTokens: 2500 }).config], [0, { cap: null, text: null }])
-  // A trial whose session did not start has no rollout.
-  const none = join(mkdtempSync(join(dir, 'codex-trial-')), 'task-0__x')
-  mkdirSync(join(none, 'agent'), { recursive: true })
-  assert.deepEqual(codexTrial(none), { ranSession: false, spent: false, priced: false, config: null, efforts: [], turns: 0, noEffort: 0, outputs: 0, cut: 0, atCap: 0, long: 0, longest: 0, largestCut: 0 })
-  // The trial with files spent tokens and has a cost in Harbor's result.
-  assert.deepEqual([t.spent, t.priced], [true, true])
-  // None of those cut outputs is cut at the cap: they are far shorter than what Codex keeps at 2,500 tokens.
-  assert.deepEqual([t.atCap, t.largestCut, t.turns, t.noEffort], [0, 66, 1, 0])
+test('the limit that Codex 0.171.0 records next to a tool output is the cap times 1.2, rounded up', () => {
+  assert.deepEqual([1000, 2500, 10_000, 1001, 32_000].map(limitOf), [1200, 3000, 12_000, 1202, 38_400])
+  for (const cap of [1000, 1001, 1234, 2500, 4000, 10_000, 32_000]) assert.equal(limitOf(cap), codexKeeps(cap).tokens, `${cap}`)
 })
 
-test("a Codex trial's cut outputs: one cut at the cap of 2,500 tokens and one cut at Codex's default of 10,000 are told apart by their size", () => {
+test("a Codex trial's files: its cap at the start, its outputs as the tools gave them, the limit that Codex recorded for each, and the effort of its main thread", () => {
   const trial = join(mkdtempSync(join(dir, 'codex-trial-')), 'task-0__cw-widal')
-  codexFiles(trial, { cap: 2500, outputs: [AT_CAP, AT_DEFAULT, 'short'] })
-  const t = codexTrial(trial, { capTokens: 2500 })
-  const bytes = (output) => Buffer.byteLength(output.map((part) => part.text).join('\n'))
-  assert.ok(bytes(AT_CAP) > 10_000 && bytes(AT_CAP) < 10_300, `${bytes(AT_CAP)}`)
-  assert.ok(bytes(AT_DEFAULT) > 40_000 && bytes(AT_DEFAULT) < 40_300, `${bytes(AT_DEFAULT)}`)
-  assert.deepEqual([t.outputs, t.cut, t.atCap, t.long, t.largestCut, t.longest], [3, 2, 1, 1, bytes(AT_DEFAULT), bytes(AT_DEFAULT)])
-  // The edges of "at the cap": 0.8 to 1.2 times the cap's bytes (8,000 to 12,000), the marker included.
-  const edge = join(mkdtempSync(join(dir, 'codex-trial-')), 'task-0__cw-widal')
-  const marked = (n) => `${'b'.repeat(n - 25)}…12 tokens truncated…`
-  assert.equal(Buffer.byteLength(marked(8000)), 8000)
-  codexFiles(edge, { cap: 2500, outputs: [marked(7999), marked(8000), marked(12_000), marked(12_001)] })
-  assert.deepEqual(['cut', 'atCap', 'long'].map((k) => codexTrial(edge, { capTokens: 2500 })[k]), [4, 2, 1])
+  codexFiles(trial, { cap: 1000, outputs: ['short', CUT_TEXT, [{ type: 'input_text', text: 'Output:' }, { type: 'input_text', text: LONG }], 'Warning: truncated output (original token count: 13448)'], subagent: { effort: 'xhigh', outputs: [CUT_TEXT] } })
+  const t = codexTrial(trial, { capTokens: 1000 })
+  assert.deepEqual(t.config, { cap: 1000, text: '1000' })
+  assert.equal(t.ranSession, true)
+  assert.deepEqual(t.efforts, ['low'], 'the subagent\'s level is not the main thread\'s')
+  assert.deepEqual([t.outputs, t.cut, t.long], [5, 3, 1], 'the outputs of every thread, with the subagent\'s cut one; only the long one is longer than 1,200 tokens')
+  assert.deepEqual([t.longest, t.largestCut], [13_008, 66])
+  assert.deepEqual([t.limits, t.noLimit], [{ 1200: 5 }, 0])
+  assert.deepEqual([t.spent, t.priced, t.turns, t.noEffort], [true, true, 1, 0])
+  // The edge of "long": 4,800 bytes are 1,200 tokens, the cap's limit; 4,801 bytes are 1,201 tokens.
+  const edge = join(mkdtempSync(join(dir, 'codex-trial-')), 'task-0__cw-baseline')
+  codexFiles(edge, { outputs: ['y'.repeat(4800), 'y'.repeat(4801)] })
+  const e = codexTrial(edge, { capTokens: 1000 })
+  assert.deepEqual([e.long, e.config, e.limits], [1, { cap: null, text: null }, { 12000: 2 }])
+  // Without a cap, nothing counts as long.
+  assert.equal(codexTrial(edge).long, 0)
+  // A line without "metadata", one whose limit is no whole number, and one with the limit inside the payload
+  // (where Codex does not write it) record no limit.
+  const none = join(mkdtempSync(join(dir, 'codex-trial-')), 'task-0__cw-widal')
+  codexFiles(none, { cap: 1000, outputs: [{ output: 'a', limit: null }, { output: 'b', limit: '1200' }, 'c'] })
+  const file = join(none, 'agent', 'sessions', '2026', '12', '01', 'rollout-main.jsonl')
+  const moved = readFileSync(file, 'utf8').split('\n').map((l) => (l.includes('"c2"') ? JSON.stringify({ ...JSON.parse(l), metadata: undefined, payload: { ...JSON.parse(l).payload, metadata: { fallback_token_limit_override: 1200 } } }) : l))
+  writeFileSync(file, moved.join('\n'))
+  assert.deepEqual(['limits', 'noLimit', 'outputs'].map((k) => codexTrial(none, { capTokens: 1000 })[k]), [{}, 3, 3])
+  // A trial whose session did not start has no rollout.
+  const empty = join(mkdtempSync(join(dir, 'codex-trial-')), 'task-0__x')
+  mkdirSync(join(empty, 'agent'), { recursive: true })
+  assert.deepEqual(codexTrial(empty), { ranSession: false, spent: false, priced: false, config: null, efforts: [], turns: 0, noEffort: 0, outputs: 0, cut: 0, long: 0, longest: 0, largestCut: 0, limits: {}, noLimit: 0 })
   // A turn that names no level is counted, and so is a main thread with no turn.
   const level = join(mkdtempSync(join(dir, 'codex-trial-')), 'task-0__cw-widal')
-  codexFiles(level, { cap: 2500, effort: null, outputs: [AT_CAP] })
+  codexFiles(level, { cap: 1000, effort: null, outputs: [OVER] })
   assert.deepEqual(['efforts', 'turns', 'noEffort'].map((k) => codexTrial(level)[k]), [[], 1, 1])
   const noTurn = join(mkdtempSync(join(dir, 'codex-trial-')), 'task-0__cw-widal')
-  codexFiles(noTurn, { cap: 2500, effort: false, outputs: [AT_CAP], subagent: { effort: 'xhigh' } })
+  codexFiles(noTurn, { cap: 1000, effort: false, outputs: [OVER], subagent: { effort: 'xhigh' } })
   assert.deepEqual(['efforts', 'turns', 'noEffort'].map((k) => codexTrial(noTurn)[k]), [[], 0, 0], 'a subagent\'s turn is not the main thread\'s')
+})
+
+test('a cut marker in a rollout is the tool\'s own cut: outputs cut at 2,500 and at 10,000 tokens both count as long, and as cut by the tool', () => {
+  const trial = join(mkdtempSync(join(dir, 'codex-trial-')), 'task-0__cw-baseline')
+  codexFiles(trial, { outputs: [AT_2500, AT_DEFAULT, 'short'] })
+  const t = codexTrial(trial, { capTokens: 1000 })
+  assert.ok(bytesOf(AT_2500) > 10_000 && bytesOf(AT_2500) < 10_300, `${bytesOf(AT_2500)}`)
+  assert.ok(bytesOf(AT_DEFAULT) > 40_000 && bytesOf(AT_DEFAULT) < 40_300, `${bytesOf(AT_DEFAULT)}`)
+  assert.deepEqual([t.outputs, t.cut, t.long, t.largestCut, t.longest, t.limits], [3, 2, 2, bytesOf(AT_DEFAULT), bytesOf(AT_DEFAULT), { 12000: 3 }])
 })
 
 test('after a block the runner reads the Codex files and stops when a rule of "codexChecks" fails', () => {
   const s = cwStage('codex-check')
   const block = (n) => join(s.jobs, s.name, '{setup}', `block-${n}`, 'job-1')
   const write = (n, setup, over = {}) => codexFiles(join(block(n).replace('{setup}', setup), `task-0__${setup}`), { setup, ...over })
-  const bytes = (output) => Buffer.byteLength(output.map((part) => part.text).join('\n'))
-  // Block 1, the cap acting: the capped setup started with the cap, Codex cut an output at the cap and no
-  // output is longer; the baseline has no cap, and Codex cut its long output at its own default.
-  write(1, 'cw-widal', { cap: 2500, outputs: [AT_CAP, 'short'] })
+  // Block 1, the cap acting: the capped setup started with the cap, Codex recorded the cap's limit of 1,200
+  // tokens and one output was longer; the baseline has no cap, Codex recorded its own limit of 12,000 tokens,
+  // and one output was longer than 1,200 tokens.
+  write(1, 'cw-widal', { cap: 1000, outputs: [OVER, 'short'] })
   write(1, 'cw-baseline', { outputs: [AT_DEFAULT, 'short'] })
   const good = codexBlockCheck(s, 1)
   assert.equal(good.stop, false)
   assert.deepEqual(good.setups, {
-    'cw-baseline': { sessions: 1, outputs: 2, cut: 1, atCap: 0, long: 1, longest: bytes(AT_DEFAULT), largestCut: bytes(AT_DEFAULT), efforts: ['low'], noEffort: 0 },
-    'cw-widal': { sessions: 1, outputs: 2, cut: 1, atCap: 1, long: 0, longest: bytes(AT_CAP), largestCut: bytes(AT_CAP), efforts: ['low'], noEffort: 0 },
+    'cw-baseline': { sessions: 1, outputs: 2, cut: 1, long: 1, longest: bytesOf(AT_DEFAULT), largestCut: bytesOf(AT_DEFAULT), limits: { 12000: 2 }, noLimit: 0, efforts: ['low'], noEffort: 0 },
+    'cw-widal': { sessions: 1, outputs: 2, cut: 0, long: 1, longest: 6000, largestCut: 0, limits: { 1200: 2 }, noLimit: 0, efforts: ['low'], noEffort: 0 },
   })
-  // No cut at all: the capped setup shows no output cut at the cap.
-  write(2, 'cw-widal', { cap: 2500, outputs: ['short'] })
+  // No output longer than the cap's limit: the cap cut nothing.
+  write(2, 'cw-widal', { cap: 1000, outputs: ['short', 'y'.repeat(4800)] })
   write(2, 'cw-baseline', { outputs: [LONG] })
   const none = codexBlockCheck(s, 2)
-  assert.match(none.why, /^the 1 sessions of "cw-widal" in block 2 show no tool output that Codex cut at the cap of 2500 tokens \(8000 to 12000 bytes; Codex cut 0 outputs\): the cap did not act/)
+  assert.equal(none.why, 'the 1 sessions of "cw-widal" in block 2 show no tool output longer than 1200 tokens, the limit that the cap of 1000 tokens gives (the cap and a fifth more), so the cap cut nothing: no output was that long, or Codex\'s files do not hold the outputs as the tools gave them')
   assert.equal(none.hold, true, 'the stop waits for a person')
-  // The baseline shows no output longer than the cap: the cap could change nothing.
-  write(3, 'cw-widal', { cap: 2500, outputs: [AT_CAP] })
+  // The baseline shows no output longer than the cap's limit: the cap could change nothing.
+  write(3, 'cw-widal', { cap: 1000, outputs: [OVER] })
   write(3, 'cw-baseline', { outputs: ['short'] })
-  assert.match(codexBlockCheck(s, 3).why, /^the 1 sessions of "cw-baseline" in block 3 show no tool output longer than the cap of 2500 tokens/)
+  assert.match(codexBlockCheck(s, 3).why, /^the 1 sessions of "cw-baseline" in block 3 show no tool output longer than 1200 tokens, the limit that the cap of 1000 tokens gives \(the cap and a fifth more\), so the cap could change nothing in them/)
   // The capped setup started without the cap, the baseline with it, a note is missing, the level is another.
-  write(4, 'cw-widal', { cap: null, outputs: [AT_CAP] })
-  write(4, 'cw-baseline', { cap: 2500, outputs: [AT_DEFAULT] })
-  assert.match(codexBlockCheck(s, 4).why, /^the Codex files of block 4 break a rule of the stage: cw-baseline: the trial task-0__cw-baseline started with tool_output_token_limit 2500, which this setup does not set; cw-widal: the trial task-0__cw-widal started with tool_output_token_limit not set, not 2500$/)
-  write(5, 'cw-widal', { cap: 2500, outputs: [AT_CAP], note: false })
+  write(4, 'cw-widal', { cap: null, outputs: [OVER] })
+  write(4, 'cw-baseline', { cap: 1000, outputs: [AT_DEFAULT] })
+  assert.match(codexBlockCheck(s, 4).why, /^the Codex files of block 4 break a rule of the stage: cw-baseline: the trial task-0__cw-baseline started with tool_output_token_limit 1000, which this setup does not set; cw-widal: the trial task-0__cw-widal started with tool_output_token_limit not set, not 1000$/)
+  write(5, 'cw-widal', { cap: 1000, outputs: [OVER], note: false })
   write(5, 'cw-baseline', { outputs: [AT_DEFAULT], effort: 'medium' })
   assert.match(codexBlockCheck(s, 5).why, /cw-baseline: the trial task-0__cw-baseline ran at the effort level medium, not low; cw-widal: the trial task-0__cw-widal has no note of Codex's settings/)
   // A session that spent tokens and has no cost and no tokens in Harbor's result (a subagent without a count):
   // its spend is in no cap.
-  write(7, 'cw-widal', { cap: 2500, outputs: [AT_CAP], cost: null })
+  write(7, 'cw-widal', { cap: 1000, outputs: [OVER], cost: null })
   write(7, 'cw-baseline', { outputs: [AT_DEFAULT] })
   assert.match(codexBlockCheck(s, 7).why, /cw-widal: the trial task-0__cw-widal spent tokens and Harbor gave it no cost and no tokens, so its spend is in no cap$/)
   // A trial that started no session is not read, and a block with no session has nothing to check.
   mkdirSync(join(block(6).replace('{setup}', 'cw-widal'), 'task-0__cw-widal', 'agent'), { recursive: true })
   writeFileSync(join(block(6).replace('{setup}', 'cw-widal'), 'task-0__cw-widal', 'result.json'), JSON.stringify({ task_name: 'org/task-0', trial_name: 'task-0__cw-widal' }))
   assert.equal(codexBlockCheck(s, 6).stop, false)
-  // Only Codex's default cut: the note says 2500, and the capped setup's long output was cut at 10,000 tokens.
-  // That cut alone passed before; its size shows that the cap did not act.
-  write(8, 'cw-widal', { cap: 2500, outputs: [AT_DEFAULT, 'short'] })
+  // The note says 1000, but Codex cut the model's copies at its own 12,000 tokens (a profile or -c won, for
+  // example): Codex did not use the cap.
+  write(8, 'cw-widal', { cap: 1000, limit: 12_000, outputs: [OVER, 'short'] })
   write(8, 'cw-baseline', { outputs: [AT_DEFAULT] })
-  assert.equal(`${codexBlockCheck(s, 8).why}`, `1 tool outputs of the 1 sessions of "cw-widal" in block 8 are longer than the cap of 2500 tokens (more than 12000 bytes: task-0__cw-widal (${bytes(AT_DEFAULT)} bytes)), so Codex did not cut them at the cap: the cap did not act on them`)
-  // A cut of another size than the cap's, and no long output: not a cut at the cap either.
-  write(9, 'cw-widal', { cap: 2500, outputs: [CUT_TEXT, 'short'] })
-  write(9, 'cw-baseline', { outputs: [AT_DEFAULT] })
-  assert.match(codexBlockCheck(s, 9).why, /^the 1 sessions of "cw-widal" in block 9 show no tool output that Codex cut at the cap of 2500 tokens \(8000 to 12000 bytes; Codex cut 1 outputs, the largest to 66 bytes\)/)
-  // The baseline shows the default: Codex cut one of its outputs at the cap's size, so its own limit is the cap's.
-  write(10, 'cw-widal', { cap: 2500, outputs: [AT_CAP] })
-  write(10, 'cw-baseline', { outputs: [AT_DEFAULT, AT_CAP] })
-  assert.match(codexBlockCheck(s, 10).why, /^Codex cut 1 tool outputs of the 1 sessions of "cw-baseline" in block 10 at the size of the cap of 2500 tokens, which this setup does not set: Codex's own limit is the cap's/)
+  assert.equal(codexBlockCheck(s, 8).why, 'Codex recorded another limit than 1200 tokens, the limit that the cap of 1000 tokens gives (the cap and a fifth more) for 2 tool outputs of the 1 sessions of "cw-widal" in block 8: 12000 (2) (tokens, with the number of outputs). Codex did not use the cap')
+  // One output of the capped setup at another limit is enough to stop it, and the stop names only that one.
+  write(13, 'cw-widal', { cap: 1000, outputs: [OVER, { output: 'short', limit: 3000 }] })
+  write(13, 'cw-baseline', { outputs: [AT_DEFAULT] })
+  assert.match(codexBlockCheck(s, 13).why, /^Codex recorded another limit than 1200 tokens, .* for 1 tool outputs of the 1 sessions of "cw-widal" in block 13: 3000 \(1\) \(tokens, with the number of outputs\)\. Codex did not use the cap$/)
+  // The block that stopped the first stages on 30 Nov 2026: the baseline holds outputs that their exec call cut
+  // at 2,500 tokens. With the limit that Codex records, the check passes when Codex's own limit is 2,500 tokens
+  // (3,000 recorded) or 10,000 (12,000 recorded): both are above the cap's.
+  write(9, 'cw-widal', { cap: 1000, outputs: [OVER, AT_2500] })
+  write(9, 'cw-baseline', { limit: 3000, outputs: [AT_2500, AT_2500, AT_DEFAULT] })
+  const own = codexBlockCheck(s, 9)
+  assert.equal(own.stop, false)
+  assert.deepEqual([own.setups['cw-baseline'].cut, own.setups['cw-baseline'].limits, own.setups['cw-widal'].cut], [3, { 3000: 3 }, 1])
+  // Codex's own limit no larger than the cap's: the cap could change nothing.
+  write(10, 'cw-widal', { cap: 1000, outputs: [OVER] })
+  write(10, 'cw-baseline', { limit: 1200, outputs: [AT_DEFAULT, { output: 'short', limit: 12_000 }] })
+  assert.equal(codexBlockCheck(s, 10).why, 'Codex recorded a limit no larger than 1200 tokens, the limit that the cap of 1000 tokens gives (the cap and a fifth more) for 1 tool outputs of the 1 sessions of "cw-baseline" in block 10, which sets no cap: 1200 (1) (tokens, with the number of outputs). Codex\'s own limit is not above the cap, so the cap could change nothing')
   // A turn of the main thread that names no level, and a main thread with no turn, fail the check of the level.
-  write(11, 'cw-widal', { cap: 2500, outputs: [AT_CAP], effort: null })
+  write(11, 'cw-widal', { cap: 1000, outputs: [OVER], effort: null })
   write(11, 'cw-baseline', { outputs: [AT_DEFAULT], effort: false })
   const level = codexBlockCheck(s, 11)
   assert.equal(level.why, 'the Codex files of block 11 break a rule of the stage: cw-baseline: the main thread of the trial task-0__cw-baseline has no turn, so its effort level is not known; cw-widal: 1 of the 1 turns of the main thread of the trial task-0__cw-widal name no effort level, so its level is not known')
   assert.deepEqual([level.setups['cw-widal'].noEffort, level.setups['cw-widal'].efforts], [1, []])
+  // Codex's files record no limit at all (as Codex 0.154.0 wrote them): the check cannot tell, and stops.
+  write(12, 'cw-widal', { cap: 1000, limit: null, outputs: [OVER, 'short'] })
+  write(12, 'cw-baseline', { outputs: [AT_DEFAULT] })
+  assert.equal(codexBlockCheck(s, 12).why, 'the 1 sessions of "cw-widal" in block 12 have 2 tool outputs, and Codex\'s files record the limit of none of them ("fallback_token_limit_override"), so the check cannot tell what limit Codex used: find out why before the stage goes on')
+  // Some outputs without a limit beside others with one: counted, and no stop.
+  write(14, 'cw-widal', { cap: 1000, outputs: [OVER, { output: 'short', limit: null }] })
+  write(14, 'cw-baseline', { outputs: [AT_DEFAULT, { output: 'short', limit: null }] })
+  const some = codexBlockCheck(s, 14)
+  assert.equal(some.stop, false)
+  assert.deepEqual([some.setups['cw-widal'].noLimit, some.setups['cw-baseline'].noLimit], [1, 1])
   // A stage without "codexChecks" is not checked.
   assert.equal(codexBlockCheck(stageOf(codexStage), 1), null)
-  assert.throws(() => cwStage('codex-check', { codexChecks: { outputCap: 2500, capped: ['nobody'] } }), /"codexChecks" needs "capped": the ids of its Codex setups that set the cap \(its Codex setups: cw-baseline, cw-widal\)/)
+  assert.throws(() => cwStage('codex-check', { codexChecks: { outputCap: 1000, capped: ['nobody'] } }), /"codexChecks" needs "capped": the ids of its Codex setups that set the cap \(its Codex setups: cw-baseline, cw-widal\)/)
 })
 
 test('in a dry run the rules on tool outputs do not apply, the others do, and no stop waits for a person', () => {
   const s = cwStage('codex-dry', { dryRun: true, commands: { openai: ['/x/bench/with-made-up-openai-key.sh', '/x/harbor.sh'] } })
   const block = (n, setup) => join(s.jobs, s.name, setup, `block-${n}`, 'job-1', `task-0__${setup}`)
   // No model answered, so no tool ran: no output at all passes.
-  codexFiles(block(1, 'cw-widal'), { setup: 'cw-widal', cap: 2500 })
+  codexFiles(block(1, 'cw-widal'), { setup: 'cw-widal', cap: 1000 })
   codexFiles(block(1, 'cw-baseline'), { setup: 'cw-baseline' })
   assert.equal(codexBlockCheck(s, 1).stop, false)
   // The notes of Codex's settings and the level are checked as in a stage.
   codexFiles(block(2, 'cw-widal'), { setup: 'cw-widal', cap: null })
   codexFiles(block(2, 'cw-baseline'), { setup: 'cw-baseline' })
   const wrong = codexBlockCheck(s, 2)
-  assert.match(wrong.why, /cw-widal: the trial task-0__cw-widal started with tool_output_token_limit not set, not 2500/)
+  assert.match(wrong.why, /cw-widal: the trial task-0__cw-widal started with tool_output_token_limit not set, not 1000/)
   assert.equal(wrong.hold, false)
   holdStop(s, wrong.why, 1)
   assert.ok(!existsSync(heldFile(s)), 'a dry run keeps no stop')
@@ -1232,7 +1270,7 @@ test('a Codex stage runs its blocks with the check of the Codex files, its statu
   const s = cwStage('codex-run', { cap: 1000, widalCodeCommit: pin })
   const widal = [{ id: 'cw-widal', folder: '/opt/bench/widal-code-codex-widal', hooks: null }]
   const checks = () => 'c'.repeat(40)
-  const files = (setup) => (setup === 'cw-widal' ? { cap: 2500, outputs: [AT_CAP, 'short'] } : { outputs: [AT_DEFAULT] })
+  const files = (setup) => (setup === 'cw-widal' ? { cap: 1000, outputs: [OVER, 'short'] } : { outputs: [AT_DEFAULT] })
   const end = await runStage(s, { run: madeUpCodexHarbor(files), wait: noWait, widal, checks })
   assert.deepEqual(end, { blocks: 1, blocksDone: 1, stopped: null })
   const records = readRecords(s.out)
@@ -1242,23 +1280,23 @@ test('a Codex stage runs its blocks with the check of the Codex files, its statu
   assert.deepEqual([...new Set(of('cw-baseline').map((r) => `${r.widalCodeCommit} ${r.checkoutCommit}`))], ['undefined undefined'])
   const status = readFileSync(join(s.out, 'status-codex-run.md'), 'utf8')
   assert.match(status, new RegExp(`## Codex\\n\\nThe setups with Widal\\.Code run its commit ${pin}, from a checkout at ${'c'.repeat(40)}\\.`))
-  assert.match(status, /\| setup \| sessions \| tool outputs \| cut \| at the cap \| long \| largest cut, bytes \| effort levels \| turns without a level \|/)
-  assert.match(status, /cut to the size of the cap of 2500 tokens \(8000 to 12000 bytes\); Codex's own default of 10,000 tokens leaves about 40,000 bytes/)
-  assert.match(status, /\| cw-baseline \| 7 \| 7 \| 7 \| 0 \| 7 \| 40\d{3} \| low \| 0 \|/)
-  assert.match(status, /\| cw-widal \| 7 \| 14 \| 7 \| 7 \| 0 \| 10\d{3} \| low \| 0 \|/)
+  assert.match(status, /\| setup \| sessions \| tool outputs \| limits \| without a limit \| long \| cut by the tool \| longest, bytes \| effort levels \| turns without a level \|/)
+  assert.match(status, /the cap of 1000 tokens gives 1200, and the 10,000 tokens of Codex's own list of models give 12000\. Long: longer than 1200 tokens \(4800 bytes\), so the cap cuts it\./)
+  assert.match(status, /\| cw-baseline \| 7 \| 7 \| 12000 \(7\) \| 0 \| 7 \| 7 \| 40\d{3} \| low \| 0 \|/)
+  assert.match(status, /\| cw-widal \| 7 \| 14 \| 1200 \(14\) \| 0 \| 7 \| 0 \| 6000 \| low \| 0 \|/)
   assert.deepEqual(JSON.parse(readFileSync(join(s.out, 'ledger.json'), 'utf8')).checkouts, { 'codex-run': ['c'.repeat(40)] })
   assert.deepEqual(readdirSync(join(s.out, 'running')), [], 'the note that the stage runs is gone')
 
-  // When the capped setup's sessions show no cut output, the stage stops after the block.
+  // When no output of the capped setup's sessions is longer than the cap's limit, the stage stops after the block.
   const t = cwStage('codex-stop', { cap: 1000, blockSize: 4 })
-  const none = (setup) => (setup === 'cw-widal' ? { cap: 2500, outputs: ['short'] } : { outputs: [LONG] })
+  const none = (setup) => (setup === 'cw-widal' ? { cap: 1000, outputs: ['short'] } : { outputs: [LONG] })
   const stopped = await runStage(t, { run: madeUpCodexHarbor(none), wait: noWait })
   assert.equal(stopped.blocksDone, 1)
-  assert.match(stopped.stopped, /^the 4 sessions of "cw-widal" in block 1 show no tool output that Codex cut at the cap/)
+  assert.match(stopped.stopped, /^the 4 sessions of "cw-widal" in block 1 show no tool output longer than 1200 tokens/)
   assert.match(readFileSync(join(t.out, 'status-codex-stop.md'), 'utf8'), /Stopped: the 4 sessions of "cw-widal"/)
   // The stop holds over a restart: the stage does not start, and no Harbor command runs, until a person has
   // removed the file that holds it.
-  assert.match(JSON.parse(readFileSync(heldFile(t), 'utf8')).why, /^the 4 sessions of "cw-widal" in block 1 show no tool output that Codex cut at the cap/)
+  assert.match(JSON.parse(readFileSync(heldFile(t), 'utf8')).why, /^the 4 sessions of "cw-widal" in block 1 show no tool output longer than 1200 tokens/)
   let ran = 0
   const counted = (c) => {
     ran++
@@ -1266,7 +1304,7 @@ test('a Codex stage runs its blocks with the check of the Codex files, its statu
   }
   await assert.rejects(runStage(t, { run: counted, wait: noWait }), (error) => {
     assert.ok(error instanceof StageRefused)
-    assert.match(error.message, /^The stage "codex-stop" stopped at .* after 1 blocks, and that stop waits for a person: the 4 sessions of "cw-widal" in block 1 show no tool output that Codex cut at the cap/)
+    assert.match(error.message, /^The stage "codex-stop" stopped at .* after 1 blocks, and that stop waits for a person: the 4 sessions of "cw-widal" in block 1 show no tool output longer than 1200 tokens/)
     assert.ok(error.message.endsWith(`Find the cause, write what was found and done in a correction of bench/PREREGISTRATION.md, and then remove ${heldFile(t)}. Nothing was started.`), error.message)
     return true
   })
@@ -1275,14 +1313,14 @@ test('a Codex stage runs its blocks with the check of the Codex files, its statu
   rmSync(heldFile(t))
   const next = await runStage(t, { run: counted, wait: noWait })
   assert.ok(ran > 0)
-  assert.match(next.stopped, /in block 2 show no tool output that Codex cut at the cap/)
+  assert.match(next.stopped, /in block 2 show no tool output longer than 1200 tokens/)
 })
 
 test('a Codex trial without a cost stops the stage, and the stop holds over restarts until its cost is in its record and a person removed the stop', async () => {
   const s = cwStage('codex-unpriced', { cap: 1000, blockSize: 4 })
   // The task without a cost is one of the first block.
   const task = blocksOf(s.tasks, s.blockSize, s.seed)[0][0].task
-  const files = (setup, t) => (setup === 'cw-widal' ? { cap: 2500, outputs: [AT_CAP], cost: t === task ? null : 0.5 } : { outputs: [AT_DEFAULT] })
+  const files = (setup, t) => (setup === 'cw-widal' ? { cap: 1000, outputs: [OVER], cost: t === task ? null : 0.5 } : { outputs: [AT_DEFAULT] })
   const first = await runStage(s, { run: madeUpCodexHarbor(files), wait: noWait })
   assert.equal(first.blocksDone, 1)
   assert.equal(first.stopped.split(').')[0], `1 trials of the stage ran Codex and have no cost, so their spend is in no cap (cw-widal on ${task}`)
@@ -1301,7 +1339,7 @@ test('a Codex trial without a cost stops the stage, and the stop holds over rest
   writeFileSync(record, JSON.stringify({ ...JSON.parse(readFileSync(record, 'utf8')), cost: 0.5, costSource: 'found by a person' }))
   rmSync(heldFile(s))
   // Its first block ran no trial in this start, so its files, checked when it ran, do not stop it again.
-  const on = await runStage(s, { run: madeUpCodexHarbor((setup) => (setup === 'cw-widal' ? { cap: 2500, outputs: [AT_CAP] } : { outputs: [AT_DEFAULT] })), wait: noWait })
+  const on = await runStage(s, { run: madeUpCodexHarbor((setup) => (setup === 'cw-widal' ? { cap: 1000, outputs: [OVER] } : { outputs: [AT_DEFAULT] })), wait: noWait })
   assert.deepEqual(on, { blocks: 2, blocksDone: 2, stopped: null })
   assert.ok(!existsSync(heldFile(s)))
 })

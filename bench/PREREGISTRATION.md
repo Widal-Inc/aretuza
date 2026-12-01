@@ -2736,3 +2736,149 @@ cores) instead of an m7i.8xlarge, because the account's limit of 64 cores does n
 cores beside the small machine it also runs. The Codex dry run and `codex-widal-sol-low` started together at
 18:46 PST. The time per task is measured under this load, and each report says which stages ran beside it.
 
+## Correction, 30 Nov 2026: the first Codex stages stopped after their first block, and run again with a cap of 1,000 tokens
+
+Written on 30 Nov 2026 at about 21:00 PST, before anyone read a result of a stage of change 16: no solved share,
+no cost per setup and no saving of any Codex stage was read. Only the message of the stop and the spend so far
+were read. It changes no stage of another change.
+
+**What happened.** `codex-widal-sol-low` started at 18:46 PST and stopped after its first block on the check of the
+Codex files (point 1 of the correction after the second review). Its stop, which waits for a person: "Codex cut 2
+tool outputs of the 23 sessions of cw-sol-low-baseline in block 1 at the size of the cap of 2500 tokens, which this
+setup does not set: Codex's own limit is the cap's, so the cap could change nothing." `codex-widal-sol-medium` was
+stopped by hand for the same reason, and `codex-widal-astra-low` was finishing its first block when this was
+written. The queue of the Codex stages on benchmark runner 1 is on hold. About $45 of the $2,000 that Nils approved
+was spent by then.
+
+**What the source of Codex 0.171.0 shows** (the tag `rust-v0.171.0` of openai/codex, read on 30 Nov 2026):
+
+1. Codex's session file keeps each tool output as the tool gave it. Codex cuts only the copy that it keeps for the
+   model ("Tool output truncation applies only to live history, preserving full rollout payloads", at
+   `record_annotated_items` in `codex-rs/core/src/context_manager/history.rs`; the session file is written from the
+   uncut items in `record_prepared_conversation_items` in `codex-rs/core/src/session/mod.rs`). So the sizes that the
+   check read are not what the model got. The second review had named that risk ("A false stop is possible if
+   Codex's files keep some output longer than the model got it").
+2. Both models run Codex's code mode (`"tool_mode": "code_mode_only"` in the list of models built into 0.171.0).
+   The model writes a script that calls the tools, and the result of each script (an exec call) is first cut at
+   that call's own budget: the model may name it in the script's first line (`// @exec: {"max_output_tokens": N}`),
+   and it is 10,000 tokens otherwise (`codex-rs/code-mode-protocol/src/description.rs`,
+   `truncate_code_mode_result` in `codex-rs/core/src/tools/code_mode/mod.rs`). A shell command called from the script
+   takes a `max_output_tokens` of its own too. These are the cuts, with their markers, that the session files show.
+3. So the 2 outputs of the baseline that the check read as cut at 2,500 tokens (8,000 to 12,000 bytes, with a
+   marker) were most likely cut by their own exec call, at a budget near 2,500 tokens that the model chose. That was
+   not checked, since the files are on runner 1. Either way they do not show Codex's own limit, and the stop was a
+   false stop. The rule could not have passed the capped setup either: its session files keep its long outputs
+   uncut too.
+4. Codex's own limit on tool output is 10,000 tokens for both models in the list built into 0.171.0
+   (`codex-rs/models-manager/models.json`). With an API key, Codex 0.171.0 downloads OpenAI's list of models instead
+   (the feature `api_key_model_discovery`, stable and on by default, in `codex-rs/features/src/lib.rs`; the OpenAI
+   provider without another address supports it, `supports_api_key_models` in
+   `codex-rs/model-provider/src/models_endpoint.rs`), and keeps it in `models_cache.json` in Codex's folder. That
+   list was not read. It may give another limit, 2,500 tokens among them.
+5. Next to each tool output, on the same line of the session file, Codex 0.171.0 records the limit that it cut the
+   model's copy to, in tokens: `"metadata": {"fallback_token_limit_override": N}` (`codex-rs/history/src/lib.rs`,
+   and its test of a session line in `codex-rs/history/src/tests.rs`). N is the model's limit times 1.2, rounded up
+   (`with_serialization_allowance` in `codex-rs/utils/output-truncation/src/lib.rs`): 12,000 for the built-in
+   10,000 tokens, 3,000 for 2,500, and 1,200 under a `tool_output_token_limit` of 1,000. So the files do show which
+   limit Codex used for each output. The rollout of Codex 0.154.0 of 22 Nov 2026 has no such field.
+6. `tool_output_token_limit` replaces the model's limit (`with_config_overrides` in
+   `codex-rs/models-manager/src/model_info.rs`). It is not a maximum on top of it, so a cap above the model's own
+   limit would make Codex keep more than without it.
+
+**1. Widal.Code's cap is 1,000 tokens.** Pull request 76 (merge commit `c1d8589dc917e93294d9a1c24e5b39b52d48ba03`)
+sets `tool_output_token_limit = 1000` in `widal connect` (`CODEX_CAP_TOKENS`), so that Codex keeps at most about
+1,200 tokens, about 4,800 characters, of each output. It is below both limits that Codex's own list could give:
+10,000 tokens, and 2,500 if OpenAI's list says so. In the Codex sessions of 24 Nov 2026 and of the stopped block,
+the median tool output had 600 to 1,500 characters, which stays whole, and one output in ten had more than 6,000 to
+9,000 characters, which the cap cuts. A share of the model's own limit was considered and not taken: the setting is
+one number for every model and replaces each model's limit, and that limit is known only at run time, from the list
+that Codex downloads. 1,000 is a fixed size below every limit known. `widal apply codex-output-cap --tokens` still
+takes 1000 to 32000. The cap is not proven: these stages measure it.
+
+**2. The check of the Codex files goes by the limit that Codex recorded.** After each block, for each setup with
+sessions (`codexBlockCheck` in `bench/harbor-stage.mjs`, `bench/codex-trials.mjs`):
+
+- a setup whose tool outputs have no recorded limit at all stops the stage: the check cannot tell which limit Codex
+  used;
+- the capped setup stops the stage when Codex recorded another limit than the cap's (1,200 tokens, the cap of
+  1,000 times 1.2) for any of its outputs, since Codex then did not use the cap, or when none of its outputs is
+  longer than 1,200 tokens (4,800 bytes at 4 bytes a token), since the cap then cut nothing;
+- the baseline stops the stage when Codex recorded a limit of 1,200 tokens or less for any of its outputs, since
+  Codex's own limit is then not above the cap and the cap could change nothing, or when none of its outputs is
+  longer than 1,200 tokens.
+
+So the baseline passes when Codex's own limit is 10,000 tokens (12,000 recorded) and when it is 2,500 (3,000
+recorded). Outputs without a recorded limit beside others with one are counted in the status file and stop
+nothing. The status file shows, per setup, the limits that Codex recorded with their counts, the outputs without
+one, those longer than the cap's limit, those that hold the marker of a cut by their own tool, the longest output,
+and the effort levels. The rules on the notes of Codex's settings, the effort level and trials without a cost are as
+before, and so is the dry run, where no tool runs and the rules on tool outputs do not apply. These rules replace
+point 1 of the correction after the second review.
+
+**3. The stages, registered again.** The same seven models and levels, estimates, caps, tasks (checksum
+ea8ab6638d4f9538), seed 20261122 and blocks of 25, under new names, so that no record of the stopped stages mixes in:
+
+| Stage | Model | Effort level | Estimate | Cap | Runs alone |
+| --- | --- | --- | --- | --- | --- |
+| codex-cap1000-sol-low | `gpt-6.2-sol` | low | $42 | $70 | no |
+| codex-cap1000-sol-medium | `gpt-6.2-sol` | medium | $88 | $140 | no |
+| codex-cap1000-astra-low | `gpt-6.2-astra` | low | $116 | $180 | no |
+| codex-cap1000-sol-high | `gpt-6.2-sol` | high | $244 | $370 | no |
+| codex-cap1000-astra-medium | `gpt-6.2-astra` | medium | $244 | $370 | no |
+| codex-cap1000-sol-xhigh | `gpt-6.2-sol` | xhigh | $530 | $800 | yes |
+| codex-cap1000-astra-high | `gpt-6.2-astra` | high | $672 | $1,050 | yes |
+
+Each stage has the setups "cap1000-<model>-<level>-baseline" (the reference) and "cap1000-<model>-<level>-widal",
+copies of `cw-baseline` and `cw-widal` as before. The Widal.Code setup's check before the session now wants
+`tool_output_token_limit` at 1000, and `"codexChecks"` names `"outputCap": 1000`. Every stage pins Widal.Code at
+`"widalCodeCommit": "c1d8589dc917e93294d9a1c24e5b39b52d48ba03"`. The dry run is `codex-cap1000-dry-run`, with its
+own records folder `/opt/bench/codex-cap1000-dry-run`, since the stage runner would skip every trial that the first
+dry run finished in `/opt/bench/codex-widal-dry-run`.
+
+**4. The records and the spend of the stopped stages.** The records of `codex-widal-sol-low`, `codex-widal-sol-medium`
+and `codex-widal-astra-low` count in no result: in no stage's comparison, in no comparison across levels, and pooled
+with nothing. Their stage files and setups are removed from this repository. Their stops that wait for a person
+stay on runner 1, so they cannot start again there. The new stages write their records into the same folder,
+`/opt/bench/codex-widal/v1`, under their own stage names and setup ids, and their trials into
+`/opt/bench/codex-widal/jobs/<stage>`. Every number of a stage is taken by its own name and setups, so no old record
+mixes in. The cap for OpenAI counts every record of that folder, so it counts what the stopped stages spent. This
+correction keeps the cap at the $2,000 that Nils approved and counts that spend against it, rather than taking an
+estimate of it off the cap: the approval was for change 16 as a whole, the money was spent under it, and the stage
+runner then counts the exact sum. No more spend is asked for.
+
+**5. What that leaves.** The estimates of the seven stages add up to $1,936, and about $45 was spent before them, with
+the rest of `codex-widal-astra-low`'s first block. So the forecast rule may stop the last stage, GPT-6.2 Astra at
+high, before its last block. Such a stage is reported as stopped by the cap, with the blocks it finished, and its
+comparison uses the tasks both setups finished, as the correction "Nils approves $2,000" says.
+
+**6. Where they run.** As before, on benchmark runner 1, from its checkout at `/opt/bench/widal-code-codex-widal`,
+which must be clean and at the merge commit of this correction, or at a later commit with the same files of
+Widal.Code. The Gemini stages of change 15 keep their commit `e8920c7` on runner 2: their checkout must stay at a
+commit with those files of Widal.Code (the merge commit `25e7179` of pull request 75, or earlier), which the stage
+runner checks before each block.
+
+**Before the first new stage.** The dry run, which spends nothing. A person can also read, on runner 1 and reading
+only, two things in the stopped block's session files of `cw-sol-low-baseline`: the `fallback_token_limit_override`
+of its tool outputs (divided by 1.2, Codex's own limit with the benchmark's API key), and the first line of the exec
+calls whose outputs the check read as cut at the cap. A later correction says what they show. The check reads the
+recorded limit in every block of the new stages anyway.
+
+**Changed files.** `bench/codex-trials.mjs` (the recorded limit, outputs longer than the cap's limit),
+`bench/harbor-stage.mjs` (`codexBlockCheck` and the status file), `bench/harbor/v1-codex-widal/make.sh`,
+`setups.json`, the seven stage files written anew under their new names and `dry-run.json`, the tests, `README.md`
+and `bench/README.md`. The
+test of the stage files of change 15 no longer asks that main's files of Widal.Code be those of the Gemini stages'
+commit, which pull request 76 changed; it asks that the commit is in main's history, as the new test of these
+stages does for theirs.
+
+**Checked.** With 2 workers, on made-up session files in the format of Codex 0.171.0's source: the limit that Codex
+records is the cap times 1.2, rounded up, as `codexKeeps` in `src/actions.mjs` computes it; the check passes a block
+where the cap acts and a baseline whose own limit is 10,000 or 2,500 tokens, and stops on no recorded limit, on
+another limit in the capped setup (one output is enough), on a limit of 1,200 or less in the baseline, and on no
+output longer than the cap's limit in either; the status file; `make.sh` writes the committed files byte for byte;
+the dry run's file; and the Widal.Code setup's steps, whose check passes after `widal connect` of this checkout and
+refuses 2500 and 1001. The reader also ran on the real rollout of Codex 0.154.0 of 22 Nov 2026 (GPT-5.6 Sol at
+high, no cap set): it finds no recorded limit on any of its 36 tool outputs, so the new check would stop on such
+files, and 15 of the 36 outputs are longer than 1,200 tokens. Not checked: no session file of Codex 0.171.0 was read,
+since none is on this computer, so the field `fallback_token_limit_override` rests on Codex's source and its tests.
+No real container, no real key and no Codex session ran, and nothing was spent.

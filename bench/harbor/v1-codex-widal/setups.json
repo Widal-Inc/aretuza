@@ -27,11 +27,11 @@
    ],
    "beforeSession": [
     "node /opt/widal-code/cli/widal.mjs connect",
-    "node --input-type=module -e \"const { codexValue } = await import('/opt/widal-code/src/codex-toml.mjs'); const v = codexValue('tool_output_token_limit'); console.log('tool_output_token_limit:', v.found ? v.text : 'not set'); process.exit(v.value === 2500 ? 0 : 1)\""
+    "node --input-type=module -e \"const { codexValue } = await import('/opt/widal-code/src/codex-toml.mjs'); const v = codexValue('tool_output_token_limit'); console.log('tool_output_token_limit:', v.found ? v.text : 'not set'); process.exit(v.value === 1000 ? 0 : 1)\""
    ]
   },
   {
-   "id": "cw-sol-low-baseline",
+   "id": "cap1000-sol-low-baseline",
    "name": "The model alone, run by Codex",
    "rootInstall": [
     "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
@@ -42,7 +42,7 @@
    "effort": "low"
   },
   {
-   "id": "cw-sol-low-widal",
+   "id": "cap1000-sol-low-widal",
    "name": "The model with Widal.Code, set up with widal connect, run by Codex",
    "rootInstall": [
     "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
@@ -58,12 +58,12 @@
    ],
    "beforeSession": [
     "node /opt/widal-code/cli/widal.mjs connect",
-    "node --input-type=module -e \"const { codexValue } = await import('/opt/widal-code/src/codex-toml.mjs'); const v = codexValue('tool_output_token_limit'); console.log('tool_output_token_limit:', v.found ? v.text : 'not set'); process.exit(v.value === 2500 ? 0 : 1)\""
+    "node --input-type=module -e \"const { codexValue } = await import('/opt/widal-code/src/codex-toml.mjs'); const v = codexValue('tool_output_token_limit'); console.log('tool_output_token_limit:', v.found ? v.text : 'not set'); process.exit(v.value === 1000 ? 0 : 1)\""
    ],
    "effort": "low"
   },
   {
-   "id": "cw-sol-medium-baseline",
+   "id": "cap1000-sol-medium-baseline",
    "name": "The model alone, run by Codex",
    "rootInstall": [
     "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
@@ -74,7 +74,7 @@
    "effort": "medium"
   },
   {
-   "id": "cw-sol-medium-widal",
+   "id": "cap1000-sol-medium-widal",
    "name": "The model with Widal.Code, set up with widal connect, run by Codex",
    "rootInstall": [
     "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
@@ -90,12 +90,12 @@
    ],
    "beforeSession": [
     "node /opt/widal-code/cli/widal.mjs connect",
-    "node --input-type=module -e \"const { codexValue } = await import('/opt/widal-code/src/codex-toml.mjs'); const v = codexValue('tool_output_token_limit'); console.log('tool_output_token_limit:', v.found ? v.text : 'not set'); process.exit(v.value === 2500 ? 0 : 1)\""
+    "node --input-type=module -e \"const { codexValue } = await import('/opt/widal-code/src/codex-toml.mjs'); const v = codexValue('tool_output_token_limit'); console.log('tool_output_token_limit:', v.found ? v.text : 'not set'); process.exit(v.value === 1000 ? 0 : 1)\""
    ],
    "effort": "medium"
   },
   {
-   "id": "cw-astra-low-baseline",
+   "id": "cap1000-astra-low-baseline",
    "name": "The model alone, run by Codex",
    "rootInstall": [
     "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
@@ -106,7 +106,7 @@
    "effort": "low"
   },
   {
-   "id": "cw-astra-low-widal",
+   "id": "cap1000-astra-low-widal",
    "name": "The model with Widal.Code, set up with widal connect, run by Codex",
    "rootInstall": [
     "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
@@ -122,12 +122,12 @@
    ],
    "beforeSession": [
     "node /opt/widal-code/cli/widal.mjs connect",
-    "node --input-type=module -e \"const { codexValue } = await import('/opt/widal-code/src/codex-toml.mjs'); const v = codexValue('tool_output_token_limit'); console.log('tool_output_token_limit:', v.found ? v.text : 'not set'); process.exit(v.value === 2500 ? 0 : 1)\""
+    "node --input-type=module -e \"const { codexValue } = await import('/opt/widal-code/src/codex-toml.mjs'); const v = codexValue('tool_output_token_limit'); console.log('tool_output_token_limit:', v.found ? v.text : 'not set'); process.exit(v.value === 1000 ? 0 : 1)\""
    ],
    "effort": "low"
   },
   {
-   "id": "cw-sol-high-baseline",
+   "id": "cap1000-sol-high-baseline",
    "name": "The model alone, run by Codex",
    "rootInstall": [
     "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
@@ -138,7 +138,7 @@
    "effort": "high"
   },
   {
-   "id": "cw-sol-high-widal",
+   "id": "cap1000-sol-high-widal",
    "name": "The model with Widal.Code, set up with widal connect, run by Codex",
    "rootInstall": [
     "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
@@ -154,12 +154,12 @@
    ],
    "beforeSession": [
     "node /opt/widal-code/cli/widal.mjs connect",
-    "node --input-type=module -e \"const { codexValue } = await import('/opt/widal-code/src/codex-toml.mjs'); const v = codexValue('tool_output_token_limit'); console.log('tool_output_token_limit:', v.found ? v.text : 'not set'); process.exit(v.value === 2500 ? 0 : 1)\""
+    "node --input-type=module -e \"const { codexValue } = await import('/opt/widal-code/src/codex-toml.mjs'); const v = codexValue('tool_output_token_limit'); console.log('tool_output_token_limit:', v.found ? v.text : 'not set'); process.exit(v.value === 1000 ? 0 : 1)\""
    ],
    "effort": "high"
   },
   {
-   "id": "cw-astra-medium-baseline",
+   "id": "cap1000-astra-medium-baseline",
    "name": "The model alone, run by Codex",
    "rootInstall": [
     "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
@@ -170,7 +170,7 @@
    "effort": "medium"
   },
   {
-   "id": "cw-astra-medium-widal",
+   "id": "cap1000-astra-medium-widal",
    "name": "The model with Widal.Code, set up with widal connect, run by Codex",
    "rootInstall": [
     "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
@@ -186,12 +186,12 @@
    ],
    "beforeSession": [
     "node /opt/widal-code/cli/widal.mjs connect",
-    "node --input-type=module -e \"const { codexValue } = await import('/opt/widal-code/src/codex-toml.mjs'); const v = codexValue('tool_output_token_limit'); console.log('tool_output_token_limit:', v.found ? v.text : 'not set'); process.exit(v.value === 2500 ? 0 : 1)\""
+    "node --input-type=module -e \"const { codexValue } = await import('/opt/widal-code/src/codex-toml.mjs'); const v = codexValue('tool_output_token_limit'); console.log('tool_output_token_limit:', v.found ? v.text : 'not set'); process.exit(v.value === 1000 ? 0 : 1)\""
    ],
    "effort": "medium"
   },
   {
-   "id": "cw-sol-xhigh-baseline",
+   "id": "cap1000-sol-xhigh-baseline",
    "name": "The model alone, run by Codex",
    "rootInstall": [
     "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
@@ -202,7 +202,7 @@
    "effort": "xhigh"
   },
   {
-   "id": "cw-sol-xhigh-widal",
+   "id": "cap1000-sol-xhigh-widal",
    "name": "The model with Widal.Code, set up with widal connect, run by Codex",
    "rootInstall": [
     "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
@@ -218,12 +218,12 @@
    ],
    "beforeSession": [
     "node /opt/widal-code/cli/widal.mjs connect",
-    "node --input-type=module -e \"const { codexValue } = await import('/opt/widal-code/src/codex-toml.mjs'); const v = codexValue('tool_output_token_limit'); console.log('tool_output_token_limit:', v.found ? v.text : 'not set'); process.exit(v.value === 2500 ? 0 : 1)\""
+    "node --input-type=module -e \"const { codexValue } = await import('/opt/widal-code/src/codex-toml.mjs'); const v = codexValue('tool_output_token_limit'); console.log('tool_output_token_limit:', v.found ? v.text : 'not set'); process.exit(v.value === 1000 ? 0 : 1)\""
    ],
    "effort": "xhigh"
   },
   {
-   "id": "cw-astra-high-baseline",
+   "id": "cap1000-astra-high-baseline",
    "name": "The model alone, run by Codex",
    "rootInstall": [
     "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
@@ -234,7 +234,7 @@
    "effort": "high"
   },
   {
-   "id": "cw-astra-high-widal",
+   "id": "cap1000-astra-high-widal",
    "name": "The model with Widal.Code, set up with widal connect, run by Codex",
    "rootInstall": [
     "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
@@ -250,7 +250,7 @@
    ],
    "beforeSession": [
     "node /opt/widal-code/cli/widal.mjs connect",
-    "node --input-type=module -e \"const { codexValue } = await import('/opt/widal-code/src/codex-toml.mjs'); const v = codexValue('tool_output_token_limit'); console.log('tool_output_token_limit:', v.found ? v.text : 'not set'); process.exit(v.value === 2500 ? 0 : 1)\""
+    "node --input-type=module -e \"const { codexValue } = await import('/opt/widal-code/src/codex-toml.mjs'); const v = codexValue('tool_output_token_limit'); console.log('tool_output_token_limit:', v.found ? v.text : 'not set'); process.exit(v.value === 1000 ? 0 : 1)\""
    ],
    "effort": "high"
   }

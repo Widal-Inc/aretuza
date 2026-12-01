@@ -370,6 +370,19 @@ test('the stage file can name the file of setups where the runner reads it, and 
   assert.match(short.stderr, /"widalCodeCommit" is "eeee", which is not the full id of a commit/)
 })
 
+/**
+ * When this checkout has its history: the pinned commit of Widal.Code is a commit of main's history (an ancestor of
+ * HEAD). Main may change Widal.Code after a stage was pinned (pull request 76 did, for the Codex stages); the runner's
+ * checkout of the stage then stays at a commit with the pinned files, which the stage runner checks before each block
+ * (checkCheckout in bench/harbor-stage.mjs). So the files of HEAD are not compared with the pin here.
+ */
+function pinnedInHistory(folder, commit) {
+  const known = spawnSync('git', ['-C', folder, 'cat-file', '-t', commit], { encoding: 'utf8' })
+  if (spawnSync('git', ['-C', folder, 'rev-parse', '--git-dir']).status !== 0 || known.status !== 0) return
+  assert.equal(known.stdout.trim(), 'commit')
+  assert.equal(spawnSync('git', ['-C', folder, 'merge-base', '--is-ancestor', commit, 'HEAD']).status, 0, `${commit} is in the history of HEAD`)
+}
+
 test('the committed stage files of change 15: eleven stages, each a model and level with its baseline and Widal.Code on the 100 tasks', () => {
   const folder = fileURLToPath(new URL('../bench/harbor/v1-gemini-widal/', import.meta.url))
   const setups = JSON.parse(readFileSync(join(folder, 'setups.json'), 'utf8')).setups
@@ -410,11 +423,7 @@ test('the committed stage files of change 15: eleven stages, each a model and le
   // make.sh names that commit, and it is a commit of this repository's history when the history is here.
   const [commit] = commits
   assert.match(readFileSync(join(folder, 'make.sh'), 'utf8'), new RegExp(`\nWIDAL_CODE_COMMIT=${commit}\n`))
-  const known = spawnSync('git', ['-C', folder, 'cat-file', '-t', commit], { encoding: 'utf8' })
-  if (spawnSync('git', ['-C', folder, 'rev-parse', '--git-dir']).status === 0 && known.status === 0) {
-    assert.equal(known.stdout.trim(), 'commit')
-    assert.equal(spawnSync('git', ['-C', folder, 'diff', '--quiet', commit, 'HEAD', '--', '../../../cli', '../../../src', '../../../package.json', '../../../assets']).status, 0, 'the files of Widal.Code are those of the pinned commit')
-  }
+  pinnedInHistory(folder, commit)
 
   // The dry run: the same setups and tasks in one block, with a made-up key and records of its own.
   const dry = stageOf(JSON.parse(readFileSync(join(folder, 'dry-run.json'), 'utf8')))
@@ -517,7 +526,7 @@ test('bench/with-stored-key.sh gives the command the stored key in its environme
   assert.equal(run('OPENAI_API_KEY', '/k').status, 2)
 })
 
-test('the committed stage files of change 16 and its corrections of 30 Nov 2026: seven stages, each an OpenAI model and effort level in Codex with its baseline and Widal.Code on the 100 tasks, with the $2,000 that Nils approved', () => {
+test('the committed stage files of change 16 and its corrections of 30 Nov 2026: seven stages with the cap of 1,000 tokens, each an OpenAI model and effort level in Codex with its baseline and Widal.Code on the 100 tasks, with the $2,000 that Nils approved', () => {
   const folder = fileURLToPath(new URL('../bench/harbor/v1-codex-widal/', import.meta.url))
   const setups = JSON.parse(readFileSync(join(folder, 'setups.json'), 'utf8')).setups
   const tasks = JSON.parse(readFileSync(join(folder, 'tasks.json'), 'utf8')).tasks
@@ -528,19 +537,23 @@ test('the committed stage files of change 16 and its corrections of 30 Nov 2026:
   const caps = { sol: [70, 140, 370, 800], astra: [180, 370, 1050] }
   const files = readdirSync(join(folder, 'stages')).sort()
   // Astra at xhigh is left out by the approval of $2,000 (correction of 30 Nov 2026, "Nils approves $2,000").
-  assert.deepEqual(files, ['sol', 'astra'].flatMap((model) => levels.slice(0, caps[model].length).map((level) => `codex-widal-${model}-${level}.json`)).sort())
-  assert.deepEqual(setups.map((s) => s.id).filter((id) => id.startsWith('cw-astra-xhigh-')), [], 'no setup of Astra at xhigh is left in the file of setups')
+  assert.deepEqual(files, ['sol', 'astra'].flatMap((model) => levels.slice(0, caps[model].length).map((level) => `codex-cap1000-${model}-${level}.json`)).sort())
+  assert.deepEqual(setups.map((s) => s.id).filter((id) => id.includes('-astra-xhigh-')), [], 'no setup of Astra at xhigh is left in the file of setups')
   assert.deepEqual(setups.map((s) => s.id).filter((id) => /-(max|ultra)-/.test(id)), [], 'no setup of max or ultra is left in the file of setups')
+  // The stopped stages of the cap of 2,500 tokens (correction of 30 Nov 2026, "a cap of 1,000 tokens") are gone,
+  // with their setups, so that they cannot start again: only the two setups and the copies of the new stages.
+  assert.deepEqual(setups.map((s) => s.id).filter((id) => !/^cap1000-(sol|astra)-(low|medium|high|xhigh)-(baseline|widal)$/.test(id)), ['cw-baseline', 'cw-widal'])
+  assert.equal(setups.length, 2 + 2 * files.length)
   let total = 0
   for (const file of files) {
     const stage = stageOf(JSON.parse(readFileSync(join(folder, 'stages', file), 'utf8')))
-    const [, model, level] = /^codex-widal-(\w+)-(\w+)\.json$/.exec(file)
-    const id = `cw-${model}-${level}`
+    const [, model, level] = /^codex-cap1000-(\w+)-(\w+)\.json$/.exec(file)
+    const id = `cap1000-${model}-${level}`
     assert.equal(stage.name, file.replace(/\.json$/, ''))
     assert.deepEqual(stage.tasks, tasks, 'the same tasks in the same order, so the same blocks')
     assert.deepEqual([stage.seed, stage.blockSize, stage.concurrency], [20261122, 25, 4])
     assert.equal(stage.codex, '0.171.0')
-    assert.equal(stage.out, '/opt/bench/codex-widal/v1', 'one records folder, so that the cap for OpenAI counts the stages together')
+    assert.equal(stage.out, '/opt/bench/codex-widal/v1', 'the records folder of the stopped stages too, so that the cap for OpenAI counts what they spent')
     assert.equal(stage.setupsFile, '/opt/bench/widal-code-codex-widal/bench/harbor/v1-codex-widal/setups.json')
     assert.deepEqual(stage.commands, { openai: ['/opt/bench/harbor.sh'] })
     assert.deepEqual(stage.keyNames, { openai: '/widal-bench/openai-api-key-2026-11-30' })
@@ -555,12 +568,10 @@ test('the committed stage files of change 16 and its corrections of 30 Nov 2026:
     // The corrections of 30 Nov 2026: Nils approved $2,000, one Widal.Code for all, the costliest stages run
     // alone, and the runner reads the Codex files of each block.
     assert.match(stage.spendApproval, /^Nils, 30 Nov 2026 at 17:25 PST: \$2,000 of OpenAI spend over all the stages/)
-    assert.equal(stage.widalCodeCommit, 'e8920c7b2dc0979b7477d79fe7cd21168637451d', 'the commit of Widal.Code that the Gemini stages run too')
+    assert.equal(stage.widalCodeCommit, 'c1d8589dc917e93294d9a1c24e5b39b52d48ba03', 'the merge commit of pull request 76, whose cap is 1,000 tokens')
     assert.equal(stage.runsAlone === true, stage.cap > 500, file)
-    // The cap that Widal.Code sets at the stages' commit e8920c7. This checkout's cap is CODEX_CAP_TOKENS (1000) since
-    // 30 Nov 2026, and the stages are registered again with it in the next correction of change 16.
-    assert.deepEqual(stage.codexChecks, { outputCap: 2500, capped: [`${id}-widal`], effort: level })
-    assert.notEqual(CODEX_CAP_TOKENS, 2500)
+    assert.deepEqual(stage.codexChecks, { outputCap: CODEX_CAP_TOKENS, capped: [`${id}-widal`], effort: level })
+    assert.equal(CODEX_CAP_TOKENS, 1000)
     const [baseline, widal] = stage.setups.map((x) => setups.find((y) => y.id === x.id))
     assert.deepEqual(Object.keys(baseline).sort(), ['agentInstall', 'effort', 'id', 'name', 'rootInstall'], 'the baseline is Codex alone, as on 24 Nov 2026, with its level named')
     assert.equal(baseline.effort, level)
@@ -572,6 +583,8 @@ test('the committed stage files of change 16 and its corrections of 30 Nov 2026:
   }
   assert.equal(total, 2980)
   assert.ok(total > 2000, 'the approved cap for OpenAI is lower than the sum of the stage caps, so it stops the stages first')
+  pinnedInHistory(folder, 'c1d8589dc917e93294d9a1c24e5b39b52d48ba03')
+  assert.match(readFileSync(join(folder, 'make.sh'), 'utf8'), /\nWIDAL_CODE_COMMIT=c1d8589dc917e93294d9a1c24e5b39b52d48ba03\n/)
 })
 
 test('make.sh of the Codex stages writes the committed files byte for byte, and a change of cw-widal reaches every stage and the dry run', () => {
@@ -581,7 +594,7 @@ test('make.sh of the Codex stages writes the committed files byte for byte, and 
   const D = join('bench', 'harbor', 'v1-codex-widal')
   const committed = (name) => readFileSync(join(ROOT, D, name), 'utf8')
   const names = ['setups.json', 'dry-run.json', ...readdirSync(join(ROOT, D, 'stages')).map((f) => join('stages', f))]
-  const approval = JSON.parse(committed(join('stages', 'codex-widal-sol-low.json'))).spendApproval
+  const approval = JSON.parse(committed(join('stages', 'codex-cap1000-sol-low.json'))).spendApproval
   const make = () => spawnSync('bash', [join(copy, D, 'make.sh')], { encoding: 'utf8', env: { PATH: process.env.PATH, APPROVAL: approval } })
   const r = make()
   assert.equal(r.status, 0, r.stderr)
@@ -593,24 +606,24 @@ test('make.sh of the Codex stages writes the committed files byte for byte, and 
   writeFileSync(file, `${JSON.stringify(doc, null, 1)}\n`)
   assert.equal(make().status, 0)
   const after = JSON.parse(readFileSync(file, 'utf8')).setups
-  const widal = after.filter((x) => /^cw-.*-widal$/.test(x.id) && x.id !== 'cw-widal')
+  const widal = after.filter((x) => /^cap1000-.*-widal$/.test(x.id))
   assert.equal(widal.length, 7)
   for (const x of widal) assert.equal(x.beforeSession.at(-1), 'true', x.id)
-  for (const x of after.filter((y) => /^cw-.*-baseline$/.test(y.id))) assert.ok(!('beforeSession' in x), x.id)
-  assert.deepEqual(JSON.parse(readFileSync(join(copy, D, 'dry-run.json'), 'utf8')).setups.map((x) => x.id), ['cw-sol-low-baseline', 'cw-sol-low-widal'])
+  for (const x of after.filter((y) => /-baseline$/.test(y.id))) assert.ok(!('beforeSession' in x), x.id)
+  assert.deepEqual(JSON.parse(readFileSync(join(copy, D, 'dry-run.json'), 'utf8')).setups.map((x) => x.id), ['cap1000-sol-low-baseline', 'cap1000-sol-low-widal'])
 })
 
 test('the dry run of the Codex stages: both setups of Sol at low on the 100 tasks in one block, a made-up key, records of its own, a cap of $1', () => {
   const folder = fileURLToPath(new URL('../bench/harbor/v1-codex-widal/', import.meta.url))
-  const first = stageOf(JSON.parse(readFileSync(join(folder, 'stages', 'codex-widal-sol-low.json'), 'utf8')))
+  const first = stageOf(JSON.parse(readFileSync(join(folder, 'stages', 'codex-cap1000-sol-low.json'), 'utf8')))
   const dry = stageOf(JSON.parse(readFileSync(join(folder, 'dry-run.json'), 'utf8')))
-  assert.equal(dry.name, 'codex-widal-dry-run')
+  assert.equal(dry.name, 'codex-cap1000-dry-run')
   assert.equal(dry.dryRun, true)
   assert.deepEqual(dry.tasks, first.tasks)
   assert.equal(dry.blockSize, 100)
   assert.deepEqual(dry.setups, first.setups, 'the two setups of the first stage, as they are')
   assert.deepEqual([dry.codex, dry.widalCodeCommit, dry.setupsFile, dry.codexChecks], [first.codex, first.widalCodeCommit, first.setupsFile, first.codexChecks])
-  assert.deepEqual([dry.out, dry.jobs], ['/opt/bench/codex-widal-dry-run/v1', '/opt/bench/codex-widal-dry-run/jobs'], 'records of its own, apart from the stages\' /opt/bench/codex-widal')
+  assert.deepEqual([dry.out, dry.jobs], ['/opt/bench/codex-cap1000-dry-run/v1', '/opt/bench/codex-cap1000-dry-run/jobs'], 'records of its own, apart from the stages\' /opt/bench/codex-widal and the first dry run\'s /opt/bench/codex-widal-dry-run, whose finished trials it would skip')
   assert.deepEqual([dry.cap, dry.providerCaps.openai], [1, 1])
   assert.equal(dry.keyNames, undefined, 'no key of the key store')
   assert.deepEqual(dry.commands, { openai: ['/opt/bench/widal-code-codex-widal/bench/with-made-up-openai-key.sh', '/opt/bench/harbor.sh'] })
@@ -641,8 +654,8 @@ test('the dry run of the Codex stages: both setups of Sol at low on the 100 task
 test('the stage runner refuses a dry run that a real key could reach', () => {
   const folder = fileURLToPath(new URL('../bench/harbor/v1-codex-widal/', import.meta.url))
   const dry = JSON.parse(readFileSync(join(folder, 'dry-run.json'), 'utf8'))
-  assert.throws(() => stageOf({ ...dry, keyNames: { openai: '/widal-bench/openai-api-key-2026-11-30' } }), /The stage "codex-widal-dry-run" is a dry run \("dryRun"\), which runs with a made-up key, and it names a key of the key store \("keyNames"\)\. Leave out "keyNames"\./)
-  assert.throws(() => stageOf({ ...dry, commands: { openai: ['/opt/bench/harbor.sh'] } }), /The stage "codex-widal-dry-run" is a dry run \("dryRun"\), so its command for the provider "openai" starts with the script that gives Harbor a made-up key, bench\/with-made-up-openai-key\.sh\. It starts with "\/opt\/bench\/harbor\.sh"\./)
+  assert.throws(() => stageOf({ ...dry, keyNames: { openai: '/widal-bench/openai-api-key-2026-11-30' } }), /The stage "codex-cap1000-dry-run" is a dry run \("dryRun"\), which runs with a made-up key, and it names a key of the key store \("keyNames"\)\. Leave out "keyNames"\./)
+  assert.throws(() => stageOf({ ...dry, commands: { openai: ['/opt/bench/harbor.sh'] } }), /The stage "codex-cap1000-dry-run" is a dry run \("dryRun"\), so its command for the provider "openai" starts with the script that gives Harbor a made-up key, bench\/with-made-up-openai-key\.sh\. It starts with "\/opt\/bench\/harbor\.sh"\./)
   // The script for the Gemini key leaves an OpenAI key in the environment, so it does not do for OpenAI.
   assert.throws(() => stageOf({ ...dry, commands: { openai: ['/opt/bench/widal-code-codex-widal/bench/with-made-up-key.sh', '/opt/bench/harbor.sh'] } }), /starts with "\/opt\/bench\/widal-code-codex-widal\/bench\/with-made-up-key\.sh"/)
   assert.throws(() => stageOf({ ...dry, dryRun: 'yes' }), /"dryRun" is true or false/)
@@ -692,10 +705,7 @@ test('the options of the correction of 30 Nov 2026 go into the stage file, and t
   assert.match(other.stderr, /"codexChecks" needs "capped": the ids of its Codex setups that set the cap \(its Codex setups: cw-x-baseline, cw-x-widal\)/)
 })
 
-// The committed Codex stages pin Widal.Code e8920c7, whose cap is 2500, and their check looks for it. This checkout's
-// widal connect sets CODEX_CAP_TOKENS (1000) since 30 Nov 2026, which that check refuses, until the next correction of
-// change 16 registers the stages again with it.
-test('the steps of the Widal.Code setup before a Codex session: the check fails on Harbor\'s settings, and refuses the cap of this checkout until the stages are registered again', () => {
+test('the steps of the Widal.Code setup before a Codex session: the check fails on Harbor\'s settings, and passes after widal connect', () => {
   const steps = JSON.parse(readFileSync(fileURLToPath(new URL('../bench/harbor/v1-codex-widal/setups.json', import.meta.url)), 'utf8')).setups.find((s) => s.id === 'cw-widal').beforeSession
   assert.equal(steps.length, 2)
   assert.equal(steps[0], 'node /opt/widal-code/cli/widal.mjs connect')
@@ -711,9 +721,15 @@ test('the steps of the Widal.Code setup before a Codex session: the check fails 
   assert.equal(before.stdout, 'tool_output_token_limit: not set\n')
   const connect = step(steps[0])
   assert.equal(connect.status, 0, connect.stderr || connect.stdout)
-  assert.match(connect.stdout, new RegExp(`^Codex: set tool_output_token_limit to ${CODEX_CAP_TOKENS} in `, 'm'))
+  assert.match(connect.stdout, /^Codex: set tool_output_token_limit to 1000 in /m)
   const after = step(steps[1])
-  assert.equal(after.status, 1, 'the check looks for the 2500 of Widal.Code e8920c7')
-  assert.equal(after.stdout, `tool_output_token_limit: ${CODEX_CAP_TOKENS}\n`)
-  assert.match(readFileSync(join(codexHome, 'config.toml'), 'utf8'), new RegExp(`^web_search = "disabled"\\ntool_output_token_limit = ${CODEX_CAP_TOKENS} {2}# Set by Widal\\.Code`))
+  assert.equal(after.status, 0, after.stderr)
+  assert.equal(after.stdout, `tool_output_token_limit: ${CODEX_CAP_TOKENS}\n`, 'the check looks for the cap that widal connect sets')
+  assert.match(readFileSync(join(codexHome, 'config.toml'), 'utf8'), /^web_search = "disabled"\ntool_output_token_limit = 1000 {2}# Set by Widal\.Code/)
+  // Another value fails the check, the old cap of 2500 too.
+  for (const other of ['2500', '1001']) {
+    writeFileSync(join(codexHome, 'config.toml'), `web_search = "disabled"\ntool_output_token_limit = ${other}\n`)
+    const wrong = step(steps[1])
+    assert.deepEqual([wrong.status, wrong.stdout], [1, `tool_output_token_limit: ${other}\n`], other)
+  }
 })

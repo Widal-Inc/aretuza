@@ -1,11 +1,11 @@
 {
- "name": "codex-widal-dry-run",
- "out": "/opt/bench/codex-widal-dry-run/v1",
- "jobs": "/opt/bench/codex-widal-dry-run/jobs",
+ "name": "codex-cap1000-dry-run",
+ "out": "/opt/bench/codex-cap1000-dry-run/v1",
+ "jobs": "/opt/bench/codex-cap1000-dry-run/jobs",
  "setupsFile": "/opt/bench/widal-code-codex-widal/bench/harbor/v1-codex-widal/setups.json",
  "claudeCode": "2.1.330",
  "codex": "0.171.0",
- "widalCodeCommit": "e8920c7b2dc0979b7477d79fe7cd21168637451d",
+ "widalCodeCommit": "c1d8589dc917e93294d9a1c24e5b39b52d48ba03",
  "commands": {
   "openai": [
    "/opt/bench/widal-code-codex-widal/bench/with-made-up-openai-key.sh",
@@ -15,23 +15,23 @@
  "env": {},
  "setups": [
   {
-   "id": "cw-sol-low-baseline",
-   "arm": "cw-sol-low-baseline",
+   "id": "cap1000-sol-low-baseline",
+   "arm": "cap1000-sol-low-baseline",
    "rep": 1,
    "model": "openai/gpt-6.2-sol",
    "provider": "openai",
    "agent": "codex"
   },
   {
-   "id": "cw-sol-low-widal",
-   "arm": "cw-sol-low-widal",
+   "id": "cap1000-sol-low-widal",
+   "arm": "cap1000-sol-low-widal",
    "rep": 1,
    "model": "openai/gpt-6.2-sol",
    "provider": "openai",
    "agent": "codex"
   }
  ],
- "reference": "cw-sol-low-baseline",
+ "reference": "cap1000-sol-low-baseline",
  "tasks": [
   {
    "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
@@ -448,9 +448,9 @@
  "spendApproval": "no spend to approve: a dry run with a made-up OpenAI key that no model takes (correction of 30 Nov 2026 after the second review of change 16)",
  "dryRun": true,
  "codexChecks": {
-  "outputCap": 2500,
+  "outputCap": 1000,
   "capped": [
-   "cw-sol-low-widal"
+   "cap1000-sol-low-widal"
   ],
   "effort": "low"
  }
