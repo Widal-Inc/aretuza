@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { agyStepsOf, CODEX_REFUSAL, codexRefused, costOf, endOf, importJobs, linesRead, READ_CAP_LINES, SHELL_ERROR, WIDAL_NOT_CONNECTED, widalOf, markCost, markdown, markUsageLimit, markVerifier, readRecords, recordOf, report, sessionCost, taskFile, trialsOf, USAGE_LIMIT, usageLimitReached, verifierBlocked } from '../bench/harbor.mjs'
+import { agyEnvOf, agyStepsOf, capsWanted, CODEX_REFUSAL, codexRefused, costOf, endOf, importJobs, linesRead, READ_CAP_LINES, SHELL_ERROR, WIDAL_NOT_CONNECTED, widalOf, markCost, markdown, markUsageLimit, markVerifier, readRecords, recordOf, report, sessionCost, taskFile, trialsOf, USAGE_LIMIT, usageLimitReached, verifierBlocked } from '../bench/harbor.mjs'
 import { signTest } from '../bench/stats.mjs'
 
 const dir = mkdtempSync(join(tmpdir(), 'widal-code-bench-harbor-test-'))
@@ -635,6 +635,53 @@ test("what a trial shows of Widal.Code: each session's start with every entry an
   assert.equal(recordOf(result({ task: 't', setup: 'gw', cost: 0, error: 'AgentSetupTimeoutError' }), { widal: unconnected }).harnessError, 'AgentSetupTimeoutError')
   assert.equal(recordOf(result({ task: 't', setup: 'gw' }), { widal: { ...unconnected, connected: true } }).harnessError, null)
   assert.equal(recordOf(result({ task: 't', setup: 'gw' })).widal, undefined, 'a setup without Widal.Code has no such field')
+})
+
+// The exploratory pilot of 1 Dec 2026: the line WIDAL_AT_START states the caps, a setup that sets them is held
+// to them, and a setup with variables for the CLI keeps a note of them.
+
+test('the caps at the start of a session: stated in the line, kept in the record, and held to what the setup sets', () => {
+  const hooks = ['widal-push-gate', 'widal-output-cap', 'widal-read-cap']
+  const trial = (files) => {
+    const folder = mkdtempSync(join(dir, 'widal-caps-trial-'))
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(join(folder, path, '..'), { recursive: true })
+      writeFileSync(join(folder, path), text)
+    }
+    return folder
+  }
+  const line = (caps) => `WIDAL_AT_START hooks=widal-output-cap,widal-push-gate,widal-read-cap statusline=yes ${caps}\n`
+  assert.deepEqual(capsWanted({ folder: '/opt/widal-code', hooks, outputCap: 4000, readCap: false }), { outputcap: '4000', readcap: 'off' })
+  assert.deepEqual(capsWanted({ folder: '/opt/widal-code', hooks, readCap: 200 }), { readcap: '200' })
+  assert.equal(capsWanted({ folder: '/opt/widal-code', hooks }), null, 'a setup that sets no cap is held to none')
+  assert.equal(capsWanted(undefined), null)
+
+  // A setup that sets no cap: the line with the caps is connected, and the record keeps what the line stated.
+  const today = widalOf(trial({ 'agent/widal-check.txt': line('outputcap=10000 readcap=200').repeat(2) }), hooks)
+  assert.deepEqual(today, { starts: 2, connected: true, caps: { outputCap: 0, run: 0, cut: 0, readCap: 0 }, node: null, capsAtStart: ['outputcap=10000 readcap=200'] })
+  assert.equal(widalOf(trial({ 'agent/widal-check.txt': line('outputcap=unknown readcap=unknown') }), hooks).connected, true, 'caps that could not be read stop nothing where the setup sets none')
+
+  // A setup that sets the caps: every start must state them.
+  const wanted = { outputcap: '4000', readcap: 'off' }
+  const out4k = widalOf(trial({ 'agent/widal-check.txt': line('outputcap=4000 readcap=off').repeat(2) }), hooks, wanted)
+  assert.deepEqual(out4k, { starts: 2, connected: true, caps: { outputCap: 0, run: 0, cut: 0, readCap: 0 }, node: null, capsAtStart: ['outputcap=4000 readcap=off'], wanted })
+  const subagentOther = widalOf(trial({ 'agent/widal-check.txt': line('outputcap=4000 readcap=off') + line('outputcap=10000 readcap=200') }), hooks, wanted)
+  assert.equal(subagentOther.connected, false, 'one start with other caps is enough')
+  assert.deepEqual(subagentOther.capsAtStart, ['outputcap=4000 readcap=off', 'outputcap=10000 readcap=200'], 'every state is kept, also after the first that differs')
+  assert.equal(widalOf(trial({ 'agent/widal-check.txt': line('outputcap=unknown readcap=unknown') }), hooks, wanted).connected, false)
+  assert.equal(widalOf(trial({ 'agent/widal-check.txt': 'WIDAL_AT_START hooks=widal-output-cap,widal-push-gate,widal-read-cap statusline=yes\n' }), hooks, wanted).connected, false, 'a line without the caps does not show them')
+  assert.equal(widalOf(trial({ 'agent/widal-check.txt': line('outputcap=4000 readcap=off extra') }), hooks, wanted).connected, false)
+  assert.equal(widalOf(trial({ 'agent/widal-check.txt': 'WIDAL_AT_START hooks=widal-output-cap,widal-push-gate statusline=yes outputcap=4000 readcap=off\n' }), hooks, wanted).connected, false, 'the entries still count')
+})
+
+test('the note of the variables that a setup sets for the CLI: what was set, and what the hooks saw at each start', () => {
+  const folder = mkdtempSync(join(dir, 'agy-env-trial-'))
+  assert.equal(agyEnvOf(folder), null, 'a trial without the note')
+  mkdirSync(join(folder, 'agent'))
+  writeFileSync(join(folder, 'agent', 'agy-env.txt'), 'SET AGY_CLI_AUTO_COMPACT_OVERRIDE=40000\nAT_START AGY_CLI_AUTO_COMPACT_OVERRIDE=40000\nAT_START AGY_CLI_AUTO_COMPACT_OVERRIDE=40000\nAT_START AGY_CLI_AUTO_COMPACT_OVERRIDE=unset\n')
+  assert.deepEqual(agyEnvOf(folder), { set: ['AGY_CLI_AUTO_COMPACT_OVERRIDE=40000'], atStart: ['AGY_CLI_AUTO_COMPACT_OVERRIDE=40000', 'AGY_CLI_AUTO_COMPACT_OVERRIDE=unset'], starts: 3 })
+  assert.deepEqual(recordOf(result({ task: 't', setup: 'gp' }), { agyEnv: agyEnvOf(folder) }).agyEnv.starts, 3)
+  assert.equal(recordOf(result({ task: 't', setup: 'gp' })).agyEnv, undefined, 'a setup without variables has no such field')
 })
 
 // Codex's refusals for too little credit or too many requests (correction of 30 Nov 2026 to change 16): the

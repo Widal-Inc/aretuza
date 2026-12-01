@@ -40,10 +40,19 @@ loaded, and /logs/agent/web-refused.txt gets the name of each tool call that was
 The thinking level is part of the model's name, as the CLI lists its models (`agy models`):
 `gemini-4-neon-medium` is Gemini 4 Neon at the level medium. So a setup for this agent carries no
 "effort", and none of the fields that only Claude Code reads ("settings", "allowedTools",
-"appendSystemPrompt", "pluginDirs", "budget", "fastMode"). It carries no "env" either, because Harbor's
-agent gives a session only the variables it names itself, and no "beforeSession", a step that only the
+"appendSystemPrompt", "pluginDirs", "budget", "fastMode"), and no "beforeSession", a step that only the
 agent for Codex runs. The run would differ from what the file of setups says. The CLI has no limit on the
 spend of one session, so the stage's cap is the limit.
+
+A setup can carry "env" with one variable only, AGY_CLI_AUTO_COMPACT_OVERRIDE (AGY_ENV): the CLI reads it
+from its environment and compacts a conversation when it reaches that many tokens ("40000", "40K",
+"0.5M") or that share of the model's window ("50%"), as the CLI's changelog says. Harbor's agent gives a
+command of the CLI only the variables it names itself, so this agent adds the setup's variable to each
+command that runs the CLI (`agy models` and the session, AGY_COMMAND). Any other variable is refused: a
+key never belongs in a file of setups, and the benchmark's other settings of a session are not variables.
+Such a setup also writes /logs/agent/agy-env.txt: a line "SET <name>=<value>" before the session, and a
+line "AT_START <name>=<value>" at the start of each session and subagent, written by a hook of the CLI,
+which shows the value that the hooks see in their environment ("unset" when they see none).
 
 The version of the CLI must be named. Without one Harbor installs the newest release, and the CLI then
 updates itself while a stage runs.
@@ -97,16 +106,21 @@ A setup can also run Widal.Code in the session, with the field "widalCode":
     "widalCode": {"folder": "/opt/widal-code", "hooks": ["widal-push-gate", "widal-output-cap", "widal-read-cap"]}
 
 "folder" is where the setup uploads Widal.Code's checkout (one of its "uploads"), and "hooks" names the
-entries that `widal connect` must add to the CLI's hooks file. A person sets up Widal.Code for the CLI
-with `widal connect`, and the agent does the same in the container:
+entries that `widal connect` must add to the CLI's hooks file. Two more fields are optional and set
+Widal.Code's caps in the CLI after `widal connect`, as a person sets them: "outputCap", the cap on shell
+output in characters (`widal output-cap on --chars <n>`) or false (`widal output-cap off`), and "readCap",
+the cap on file reads in lines (`widal read-cap on --lines <n>`) or false (`widal read-cap off`). Without
+them the caps are as `widal connect` leaves them. A person sets up Widal.Code for the CLI with `widal
+connect`, and the agent does the same in the container:
 
 1. Of that checkout only the files that Widal.Code runs from are uploaded (WIDAL_APP_FILES: cli, src,
    package.json and assets, the same files as APP_FILES in src/app.mjs). The benchmark's own files
    (bench/, with the task lists and the plan), the tests, the notes and .git stay on the runner.
 2. Its hooks file gets one more entry, "bench-widal-check". At the start of each session (and of each
    subagent) its hook writes one line to /logs/agent/widal-check.txt: the entries of Widal.Code that the
-   hooks file holds then, and whether the CLI's settings name Widal.Code's status line. So each trial
-   shows that Widal.Code was connected when the session started.
+   hooks file holds then, whether the CLI's settings name Widal.Code's status line, and the two caps as
+   Widal.Code's own code reads its settings then (the size of each, or "off"). So each trial shows that
+   Widal.Code was connected when the session started, and with which caps.
 3. Widal.Code runs on Node WIDAL_NODE_VERSION (a long-term support release), in every trial, whatever Node
    the image has. The agent downloads that build from nodejs.org once into a folder on the runner
    (WIDAL_NODE_CACHE), checks its SHA-256, and uploads the file into each container, where it is
@@ -120,7 +134,9 @@ with `widal connect`, and the agent does the same in the container:
    the web-off and of the check stay next to Widal.Code's. The CLI's folder is made first, as the CLI
    makes it on its first start, because `widal connect` sets up the CLI only when that folder is there.
 5. It reads the hooks file and the settings that `widal connect` wrote. The setup fails, before the
-   session and before any spend, when one of the named entries or the status line is missing.
+   session and before any spend, when one of the named entries or the status line is missing. A setup
+   with "outputCap" or "readCap" then runs `widal output-cap` and `widal read-cap`, reads the caps as
+   Widal.Code reads them, and fails the same way when one is not as the setup says.
 6. Harbor writes the CLI's settings file again just before the session, so the agent adds the status line
    that `widal connect` wrote to those settings. After the session it copies what Widal.Code recorded of
    the session (~/.widal/antigravity, with caps.log, the notes of what each cap did) to
@@ -133,6 +149,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import shlex
 import urllib.request
 import uuid
@@ -145,7 +162,19 @@ from pydantic import Field
 from bench.harbor.setup_agent import KeysInFile, load_setup
 
 # The fields of a setup that a session of the Antigravity CLI does not read.
-NOT_READ = ("settings", "allowedTools", "appendSystemPrompt", "pluginDirs", "budget", "fastMode", "effort", "env", "beforeSession")
+NOT_READ = ("settings", "allowedTools", "appendSystemPrompt", "pluginDirs", "budget", "fastMode", "effort", "beforeSession")
+
+# The variables that a setup may set for the CLI ("env"), each with the values it takes. The CLI compacts a
+# conversation at that many tokens ("40000", "40K", "0.5M") or at that share of the model's window ("50%").
+AGY_ENV = {"AGY_CLI_AUTO_COMPACT_OVERRIDE": re.compile(r"(?:[0-9]+(?:\.[0-9]+)?[KkMm]?|[0-9]+(?:\.[0-9]+)?%)")}
+
+# A command that runs the CLI: its program "agy" as a word of its own, bare or at the end of a path. The
+# install's download (agy_cli_linux_x64.tar.gz) and the CLI's folders (~/.gemini/antigravity-cli) are not.
+AGY_COMMAND = re.compile(r"(?:^|[\s/;&|(])agy(?:\s|$)")
+
+# The note of a setup with "env", and the entry of the hooks file that adds to it at the start of a session.
+AGY_ENV_NOTE = "/logs/agent/agy-env.txt"
+AGY_ENV_ENTRY = "bench-agy-env"
 
 # The two actions of the CLI that reach the web, denied for every domain.
 WEB_DENIED = ("read_url(*)", "execute_url(*)")
@@ -176,24 +205,60 @@ SETTINGS_FILE = "~/.gemini/antigravity-cli/settings.json"
 
 # The note of a session's start in a setup with Widal.Code (see the top of this file), the entry of the
 # hooks file that writes it, and the line it writes:
-#   WIDAL_AT_START hooks=widal-output-cap,widal-push-gate,widal-read-cap statusline=yes
+#   WIDAL_AT_START hooks=widal-output-cap,widal-push-gate,widal-read-cap statusline=yes outputcap=10000 readcap=200
 # Both files are written with two spaces of indent (here and by `widal connect`), so an entry of the
-# hooks file is a line that starts with two spaces and its name in quotes.
+# hooks file is a line that starts with two spaces and its name in quotes. The caps are the size of each
+# (characters, lines) or "off", as caps_now prints them, and "unknown" when they could not be read.
 WIDAL_CHECK = "/logs/agent/widal-check.txt"
 WIDAL_CHECK_ENTRY = "bench-widal-check"
-WIDAL_AT_START = (
-    "h=$HOME/.gemini/config/hooks.json; s=$HOME/.gemini/antigravity-cli/settings.json; "
-    """found=$(grep -oE '^  "widal-[A-Za-z0-9_-]+"' "$h" 2>/dev/null | tr -d ' "' | sort | paste -sd, -); """
-    """if grep -q 'antigravity-statusline' "$s" 2>/dev/null; then line=yes; else line=no; fi; """
-    f'echo "WIDAL_AT_START hooks=${{found:-none}} statusline=$line" >> {WIDAL_CHECK}; '
-    "printf %s '{}'"
-)
 
 
-def web_off_hooks(widal_check: bool = False) -> dict[str, Any]:
+def caps_now(folder: str) -> str:
+    """The command that prints Widal.Code's two caps in the CLI, as "outputcap=<characters or off> readcap=<lines or off>".
+
+    It runs Widal.Code's own code with the pinned Node (outputCapConfig and readCapConfig in
+    src/antigravity.mjs), so that a cap the settings do not name has Widal.Code's own default, and it reads
+    the settings of the user that runs it, as the hooks of the caps do at each call.
+    """
+    module = json.dumps(f"{folder}/src/antigravity.mjs")
+    script = (
+        f"import {{ outputCapConfig, readCapConfig }} from {module}; "
+        "const o = outputCapConfig(); const r = readCapConfig(); "
+        "process.stdout.write('outputcap=' + (o.on ? o.chars : 'off') + ' readcap=' + (r.on ? r.lines : 'off'))"
+    )
+    return f"{WIDAL_NODE}/bin/node --input-type=module -e {shlex.quote(script)}"
+
+
+def widal_at_start(folder: str) -> str:
+    """The hook at the start of a session that writes the line WIDAL_AT_START, for the Widal.Code in folder."""
+    return (
+        "h=$HOME/.gemini/config/hooks.json; s=$HOME/.gemini/antigravity-cli/settings.json; "
+        """found=$(grep -oE '^  "widal-[A-Za-z0-9_-]+"' "$h" 2>/dev/null | tr -d ' "' | sort | paste -sd, -); """
+        """if grep -q 'antigravity-statusline' "$s" 2>/dev/null; then line=yes; else line=no; fi; """
+        f"caps=$({caps_now(folder)} 2>/dev/null) || caps=''; "
+        """case "$caps" in "outputcap="*" readcap="*) ;; *) caps='outputcap=unknown readcap=unknown' ;; esac; """
+        f'echo "WIDAL_AT_START hooks=${{found:-none}} statusline=$line $caps" >> {WIDAL_CHECK}; '
+        "printf %s '{}'"
+    )
+
+
+def agy_env_at_start(env: dict[str, str]) -> str:
+    """The hook at the start of a session that notes the value of each variable of the setup that the hooks see."""
+    seen = " ".join(f"{name}=${{{name}-unset}}" for name in sorted(env))
+    return f"""echo "AT_START {seen}" >> {AGY_ENV_NOTE}; printf %s '{{}}'"""
+
+
+def note_agy_env(env: dict[str, str]) -> str:
+    """The command that writes what a setup sets for the commands of the CLI into its note, before the session."""
+    text = "".join(f"SET {name}={value}\n" for name, value in sorted(env.items()))
+    return f"printf %s {shlex.quote(text)} > {AGY_ENV_NOTE}"
+
+
+def web_off_hooks(widal_folder: str | None = None, agy_env: dict[str, str] | None = None) -> dict[str, Any]:
     """The CLI's hooks file: a note when a session starts, and every call of a web tool refused.
 
-    With widal_check, also the note of Widal.Code's entries at the start of each session.
+    With widal_folder, also the note of Widal.Code's entries and caps at the start of each session; with
+    agy_env, the note of the setup's variables there.
     """
     hooks: dict[str, Any] = {
         "web-off": {
@@ -201,14 +266,16 @@ def web_off_hooks(widal_check: bool = False) -> dict[str, Any]:
             "PreToolUse": [{"matcher": WEB_TOOLS, "hooks": [{"type": "command", "command": REFUSE, "timeout": 10}]}],
         }
     }
-    if widal_check:
-        hooks[WIDAL_CHECK_ENTRY] = {"SessionStart": [{"type": "command", "command": WIDAL_AT_START, "timeout": 10}]}
+    if widal_folder is not None:
+        hooks[WIDAL_CHECK_ENTRY] = {"SessionStart": [{"type": "command", "command": widal_at_start(widal_folder), "timeout": 10}]}
+    if agy_env:
+        hooks[AGY_ENV_ENTRY] = {"SessionStart": [{"type": "command", "command": agy_env_at_start(agy_env), "timeout": 10}]}
     return hooks
 
 
-def write_hooks(widal_check: bool = False) -> str:
+def write_hooks(widal_folder: str | None = None, agy_env: dict[str, str] | None = None) -> str:
     """The command that writes the hooks file where the CLI reads it, for the user that runs the session."""
-    return f"mkdir -p ~/.gemini/config && printf %s {shlex.quote(json.dumps(web_off_hooks(widal_check), indent=2))} > {HOOKS_FILE}"
+    return f"mkdir -p ~/.gemini/config && printf %s {shlex.quote(json.dumps(web_off_hooks(widal_folder, agy_env), indent=2))} > {HOOKS_FILE}"
 
 
 WRITE_HOOKS = write_hooks()
@@ -319,6 +386,44 @@ def install_node(folder: str) -> str:
     )
 
 
+def set_caps(folder: str, widal: dict[str, Any]) -> str | None:
+    """The command, as the user of the session, that sets the caps a setup names ("outputCap", "readCap"), or None.
+
+    It runs `widal output-cap` and `widal read-cap` with the pinned Node, as a person turns them on or off,
+    and adds what they printed to the note of the setup.
+    """
+    script = shlex.quote(f"{folder}/cli/widal.mjs")
+    steps = []
+    if "outputCap" in widal:
+        steps.append("output-cap off" if widal["outputCap"] is False else f"output-cap on --chars {int(widal['outputCap'])}")
+    if "readCap" in widal:
+        steps.append("read-cap off" if widal["readCap"] is False else f"read-cap on --lines {int(widal['readCap'])}")
+    if not steps:
+        return None
+    return "set -eu; " + "; ".join(f'echo "== widal {step}" >> {WIDAL_SETUP_NOTE}; {WIDAL_NODE}/bin/node {script} {step} >> {WIDAL_SETUP_NOTE} 2>&1' for step in steps)
+
+
+def caps_wanted(widal: dict[str, Any]) -> dict[str, str]:
+    """The caps that a setup names, as the line WIDAL_AT_START states them, for example {"outputcap": "4000", "readcap": "off"}."""
+    out = {}
+    for field, word in (("outputCap", "outputcap"), ("readCap", "readcap")):
+        if field in widal:
+            out[word] = "off" if widal[field] is False else str(int(widal[field]))
+    return out
+
+
+def check_caps(text: str, widal: dict[str, Any]) -> str:
+    """The caps that caps_now printed, after a check that each cap the setup names is as it says.
+
+    Raises RuntimeError when one differs, or when the text names no caps.
+    """
+    found = dict(part.split("=", 1) for part in (text or "").split() if "=" in part)
+    wrong = [f"{word} is {found.get(word, 'not stated')}, not {want}" for word, want in caps_wanted(widal).items() if found.get(word) != want]
+    if wrong:
+        raise RuntimeError(f"Widal.Code's setup failed: after `widal output-cap` and `widal read-cap` {'; '.join(wrong)} ({(text or '').strip()!r}).")
+    return (text or "").strip()
+
+
 def connect_widal(folder: str) -> str:
     """The command, as the user of the session, that runs `widal connect` with the pinned Node."""
     script = shlex.quote(f"{folder}/cli/widal.mjs")
@@ -344,11 +449,11 @@ def widal_code_of(spec: dict[str, Any]) -> dict[str, Any] | None:
     return spec.get("widalCode")
 
 
-def status_line_of(hooks_text: str, settings_text: str, hooks: list[str]) -> dict[str, Any]:
+def status_line_of(hooks_text: str, settings_text: str, hooks: list[str], agy_env: bool = False) -> dict[str, Any]:
     """The status line that `widal connect` wrote, after a check that it added every named entry of hooks.
 
-    Raises RuntimeError when the hooks file lacks one of them, when the web-off is gone from it, or when the
-    settings name no status line of Widal.Code.
+    Raises RuntimeError when the hooks file lacks one of them, when the web-off (or, with agy_env, the note
+    of the setup's variables) is gone from it, or when the settings name no status line of Widal.Code.
     """
     try:
         found = json.loads(hooks_text)
@@ -360,7 +465,7 @@ def status_line_of(hooks_text: str, settings_text: str, hooks: list[str]) -> dic
         settings = None
     if not isinstance(found, dict):
         raise RuntimeError("Widal.Code's setup failed: the CLI's hooks file is not a JSON object after `widal connect`.")
-    missing = [name for name in ["web-off", WIDAL_CHECK_ENTRY, *hooks] if name not in found]
+    missing = [name for name in ["web-off", WIDAL_CHECK_ENTRY, *([AGY_ENV_ENTRY] if agy_env else []), *hooks] if name not in found]
     if missing:
         raise RuntimeError(f"Widal.Code's setup failed: after `widal connect` the CLI's hooks file has no entry {', '.join(missing)} (it has {', '.join(found) or 'none'}).")
     line = settings.get("statusLine") if isinstance(settings, dict) else None
@@ -370,11 +475,18 @@ def status_line_of(hooks_text: str, settings_text: str, hooks: list[str]) -> dic
 
 
 def antigravity_setup(setups: str | Path, setup: str) -> dict[str, Any]:
-    """The setup for a session of the Antigravity CLI, checked: no field that the session does not read."""
+    """The setup for a session of the Antigravity CLI, checked: no field that the session does not read, and
+    in "env" only the variables of AGY_ENV, each with a value it takes."""
     spec = load_setup(setups, setup)
     extra = [key for key in NOT_READ if key in spec]
     if extra:
         raise ValueError(f"The setup {setup!r} is run by the Antigravity CLI, which does not read {', '.join(extra)}.")
+    other = sorted(name for name in spec.get("env", {}) if name not in AGY_ENV)
+    if other:
+        raise ValueError(f"The setup {setup!r} is run by the Antigravity CLI, whose \"env\" takes only {', '.join(AGY_ENV)}, and it has {', '.join(other)}.")
+    for name, value in spec.get("env", {}).items():
+        if not AGY_ENV[name].fullmatch(value):
+            raise ValueError(f"The setup {setup!r} sets {name} to {value!r}, which is not a number of tokens (40000, 40K, 0.5M) or a share of the window (50%).")
     return spec
 
 
@@ -493,6 +605,7 @@ class AntigravitySetupAgent(KeysInFile, AntigravityCli):
     """Harbor's Antigravity agent with one setup of the benchmark on top."""
 
     options_model = AntigravitySetupAgentOptions
+    _agy_env: dict[str, str] = {}
 
     def __init__(self, *args: Any, **kwargs: Any):
         setups, setup = kwargs.get("setups"), kwargs.get("setup")
@@ -502,6 +615,8 @@ class AntigravitySetupAgent(KeysInFile, AntigravityCli):
             raise ValueError("AntigravitySetupAgent needs --ak version=<version of the Antigravity CLI>: without one the newest release is installed, and it updates itself.")
         self._spec = antigravity_setup(setups, setup)
         self._widal = widal_code_of(self._spec)
+        # The variables that the setup sets for each command of the CLI (AGY_ENV).
+        self._agy_env: dict[str, str] = dict(self._spec.get("env", {}))
         # The status line that `widal connect` wrote into the CLI's settings, read after it ran.
         self._status_line: dict[str, Any] | None = None
         super().__init__(*args, **kwargs)
@@ -518,13 +633,24 @@ class AntigravitySetupAgent(KeysInFile, AntigravityCli):
             config["statusLine"] = self._status_line
         return config
 
+    async def exec_as_agent(self, environment, command: str, env: dict[str, str] | None = None, cwd: str | None = None, timeout_sec: int | None = None) -> Any:
+        """A command as the agent's user. A command that runs the CLI (AGY_COMMAND) gets the setup's variables too.
+
+        The keys still go into the file of keys (KeysInFile, next in the order of the classes).
+        """
+        if self._agy_env and AGY_COMMAND.search(command or ""):
+            env = {**(env or {}), **self._agy_env}
+        return await super().exec_as_agent(environment, command, env=env, cwd=cwd, timeout_sec=timeout_sec)
+
     async def install(self, environment) -> None:
         await self.exec_as_root(environment, command=GITHUB_UNBLOCK)
         try:
             await super().install(environment)
         finally:
             await self.exec_as_root(environment, command=GITHUB_REBLOCK)
-        await self.exec_as_agent(environment, command=write_hooks(widal_check=self._widal is not None))
+        await self.exec_as_agent(environment, command=write_hooks(self._widal["folder"] if self._widal is not None else None, self._agy_env or None))
+        if self._agy_env:
+            await self.exec_as_agent(environment, command=note_agy_env(self._agy_env))
         await self.exec_as_root(environment, command=SAVE_HOSTS)
         for item in self._spec.get("uploads", []):
             if self._widal is not None and item["to"] == self._widal["folder"]:
@@ -558,7 +684,12 @@ class AntigravitySetupAgent(KeysInFile, AntigravityCli):
         await self.exec_as_agent(environment, command=connect_widal(folder))
         hooks = await self.exec_as_agent(environment, command=f"cat {HOOKS_FILE}")
         settings = await self.exec_as_agent(environment, command=f"cat {SETTINGS_FILE}")
-        self._status_line = status_line_of(hooks.stdout or "", settings.stdout or "", self._widal["hooks"])
+        self._status_line = status_line_of(hooks.stdout or "", settings.stdout or "", self._widal["hooks"], agy_env=bool(self._agy_env))
+        caps = set_caps(folder, self._widal)
+        if caps is not None:
+            await self.exec_as_agent(environment, command=caps)
+            found = await self.exec_as_agent(environment, command=caps_now(folder))
+            check_caps(found.stdout or "", self._widal)
 
     async def run(self, instruction: str, environment, context) -> None:
         """Runs the session, then puts back /etc/hosts as it was before the setup's block of GitHub.

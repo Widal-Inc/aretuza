@@ -2882,3 +2882,95 @@ high, no cap set): it finds no recorded limit on any of its 36 tool outputs, so 
 files, and 15 of the 36 outputs are longer than 1,200 tokens. Not checked: no session file of Codex 0.171.0 was read,
 since none is on this computer, so the field `fallback_token_limit_override` rests on Codex's source and its tests.
 No real container, no real key and no Codex session ran, and nothing was spent.
+
+## Exploratory pilot, 1 Dec 2026: variants of Widal.Code on Gemini 4 Neon at medium
+
+Written on 1 Dec 2026, before any session of the pilot ran. It changes no stage, setup, cap or record of change 15
+or 16. Its numbers come from the finished Gemini stages of change 15, read only.
+
+**What it is.** An exploratory pilot. It is not ranked, it is not pooled with any stage, and no default of
+Widal.Code is decided from it. It only picks which variant of Widal.Code gets a registered stage over all Gemini 4
+models and levels next. That stage needs a change of its own, written before it runs.
+
+**Why.** In the Antigravity CLI (`agy`), Widal.Code has two caps: shell output at 10,000 characters, and file reads
+at 200 lines. On Gemini 4 Neon at medium, per session, both setups made 34 model calls. The baseline carried 56,200
+tokens per call and Widal.Code 51,500. Tool output carried was 136,000 characters against 126,000. The cap on shell
+output cut only about 2 outputs per session. The model still asked for more than 200 lines, and after the cap
+shortened a read it read the same file again: 6.4 repeat reads per session with Widal.Code, 3.9 in the baseline.
+The registered results show no proven saving at low and medium levels (Hydrogen low +7%, Hydrogen medium -6%, Neon
+low -1%). The cost comes from the context that grows over 30 to 37 calls, and agy rarely compacts the conversation.
+agy reads `AGY_CLI_AUTO_COMPACT_OVERRIDE` from its environment and compacts a conversation at that many tokens. Its
+release 1.5.15 (23 Nov 2026) made the variable take a token count (`40000`, `40K`, `0.5M`) or a share of the window
+(`80%`), so 1.5.20, the release of change 15, has it.
+
+**The stage.** `gemini-pilot-neon-medium`: `gemini/gemini-4-neon-medium` in agy 1.5.20, one run, 25 tasks, one
+block, 4 sessions at a time per setup (20 at once). The tasks are the first block of change 15's 100 tasks, in the
+order the seed 20261122 gives them (checksum `9caa97fbc7065d68`). None of the three tasks whose images cannot run
+Widal.Code's Node (correction of 30 Nov 2026) is in that block, so none had to be replaced. The same tasks ran in
+the first block of `gemini-widal-neon-medium`.
+
+| Setup | What it runs |
+| --- | --- |
+| gp-baseline | agy alone, as gw-baseline (the reference) |
+| gp-widal | Widal.Code as in change 15 (gw-widal): shell output at 10,000 characters, reads at 200 lines |
+| gp-out4k | Widal.Code with shell output at 4,000 characters and the cap on file reads off |
+| gp-compact | gp-widal, and `AGY_CLI_AUTO_COMPACT_OVERRIDE=40000` |
+| gp-out4k-compact | gp-out4k, and `AGY_CLI_AUTO_COMPACT_OVERRIDE=40000` |
+
+The caps are set as a person sets them, after `widal connect`: `widal output-cap on --chars 4000` and `widal
+read-cap off` (fields `outputCap` and `readCap` of `widalCode`). The variable is the setup's `env`. The agent gives
+it to each command that runs agy, and refuses any other variable. Each Widal.Code setup keeps `widal-check.txt`. Its
+line at each start of a session now also states the caps as Widal.Code reads its settings then, for example
+`outputcap=4000 readcap=off`. The compaction setups also write `agy-env.txt`: the value set, and the value that
+agy's hooks saw at each start.
+
+**Widal.Code's commit.** Every trial runs `c1d8589dc917e93294d9a1c24e5b39b52d48ba03`, the merge commit of pull
+request 76. Its files for agy are the same as at `e8920c7`, the commit of change 15: pull request 76 changed only
+`src/actions.mjs` and `src/codex.mjs`, in the code of a cap for another agent, which is not in the containers. Both
+commands for the caps exist at `e8920c7` too. Pinning `e8920c7` would need a checkout without pull request 76, since the stage runner
+refuses a checkout whose files of Widal.Code differ from the pin. With `c1d8589`, a clean checkout of main runs it.
+
+**Measures.** The same as change 15, each variant against gp-baseline: the total cost, as the ratio of the totals
+over the tasks both finished, with its 95% interval from drawing the tasks again (10,000 draws, seed 1), and the
+difference in the share solved, in points, paired by task. Also, per setup: model calls per session and tokens per
+call (input tokens with the cache read, over all requests of a session and its subagents). With 25 tasks and one
+run the intervals will be wide, and the pilot proves nothing. The pick goes by the total cost against gp-baseline,
+among the variants that solved no more than one task fewer than gp-baseline. A person makes the pick and writes it
+down, with these numbers, in the change that registers the next stage.
+
+**Checks while it runs.** The checks of change 15 and its corrections hold, with three additions. A session of a
+setup that sets the caps and starts with other caps counts in no number and stops the stage
+(`WidalNotConnected`). The rule "the cap on file reads shortened no read", and the rule on reads over 200 lines,
+apply only where the read cap is on. Where it is off, the stage stops if that hook shortened a read all the same.
+The status file shows, per setup, the caps that its sessions started with and the values of the variable that
+agy's hooks saw. That value stops nothing, because whether agy gives its environment to its hooks is not known.
+Before the first block the stage runner runs `widal connect` and the commands for the caps in a home folder of its
+own, and refuses to start when the caps do not come out as the setup says.
+
+**Cost and cap.** 125 sessions. The estimate is $150: $1.20 per session, the cost per ended session of Neon at
+medium in the stopped stages of 30 Nov 2026, as change 15's table gives it. Change 15's own Neon medium stage cost
+about $2.20 per session by its first blocks, which would give about $275. The cap is $250. The stage is one block,
+so the stop at 90% of the cap and the forecast can act only after that block: the cap does not stop the block, and
+at $2.20 a session the pilot ends near $275. The cap for Google in the stage file is $250 too, within change 15's
+cap for Google of $11,250 and the $25,000 of Gemini credits. The records go to their own folder,
+`/opt/bench/gemini-pilot`, so neither ledger counts the other's spend.
+
+**Not known.** agy 1.5.21 (1 Dec 2026) fixed API key sessions that summed prompt and cache-read tokens across
+continued responses, "which inflated reported context usage and triggered premature auto-compaction". The pilot
+keeps 1.5.20, as change 15, so its compaction may start before 40,000 real tokens, and the default compaction of
+the other setups may be early in the same way. Whether a compaction shows in agy's step records, and whether agy's
+hooks see the variable, has not been seen.
+
+**How it runs.** `bench/harbor/v1-gemini-pilot/make.sh` writes the stage file and `dry-run.json` from the committed
+files. From a clean checkout of main at `/opt/bench/widal-code-gemini-pilot`, first the dry run with a made-up key,
+which spends nothing (`node bench/harbor-stage.mjs --config bench/harbor/v1-gemini-pilot/dry-run.json`), then the
+stage (`--config bench/harbor/v1-gemini-pilot/stages/gemini-pilot-neon-medium.json`). The checkout of change 15 at
+`/opt/bench/widal-code-gemini-widal` does not move. Where and beside which stages the pilot runs is left to the
+person who starts it, and the report says so.
+
+**Checked.** With 2 test workers, on the stand-in for Harbor's agent and a made-up container: the variable reaches
+`agy models` and the session and no other command, keys stay in the file of keys, other variables are refused, the
+caps run after `widal connect` and a setup fails before its session when they differ, and the stage runner's
+records, stop rules and status file for these setups. In a real shell, with this checkout's Widal.Code and with the
+files of `e8920c7`: the caps commands, and the line at a session's start before and after them. Not checked: no
+real container, no real key, no Harbor of the runner, and no session ran. Nothing was spent.

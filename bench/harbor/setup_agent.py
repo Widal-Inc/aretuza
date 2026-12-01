@@ -34,9 +34,10 @@ Fields of a setup, all optional except "id":
 - "fastMode": true runs the session in fast mode (Claude Code's --fast-mode on), which the Claude API
   offers on Claude Opus 5.5 and Claude Fable 5.2 at twice the standard price.
 - "widalCode": {"folder": <a folder of "uploads">, "hooks": [<names>]}, Widal.Code set up with
-  `widal connect` in a session of the Antigravity CLI. Only antigravity_setup_agent.py reads it, and this
-  agent and the Codex agent refuse a setup that has it. A Claude Code setup loads Widal.Code as a plugin
-  ("pluginDirs").
+  `widal connect` in a session of the Antigravity CLI, and optionally its two caps there: "outputCap" (the
+  cap on shell output in characters, 4000 to 128000, or false for off) and "readCap" (the cap on file reads
+  in lines, 100 to 2000, or false for off). Only antigravity_setup_agent.py reads it, and this agent and the
+  Codex agent refuse a setup that has it. A Claude Code setup loads Widal.Code as a plugin ("pluginDirs").
 - "beforeSession": shell commands that codex_setup_agent.py runs just before a Codex session, after Harbor
   wrote Codex's settings. Claude Code has no such step, so this agent refuses the field.
 
@@ -120,18 +121,36 @@ def load_setup(setups: str | Path, setup: str, efforts: set[str] = EFFORTS) -> d
     if "widalCode" in spec and not _widal_code_ok(spec["widalCode"], spec.get("uploads", [])):
         raise ValueError(
             f"The setup {setup!r} needs \"widalCode\" as {{\"folder\": <the folder in the container that one of its uploads goes to>, "
-            "\"hooks\": [<names of entries of the hooks file, of letters, digits, - and _>]}."
+            "\"hooks\": [<names of entries of the hooks file, of letters, digits, - and _>]}, and optionally \"outputCap\" "
+            f"(characters, {OUTPUT_CAP_CHARS[0]} to {OUTPUT_CAP_CHARS[1]}, or false) and \"readCap\" (lines, {READ_CAP_LINES[0]} to {READ_CAP_LINES[1]}, or false)."
         )
     return spec
 
 
+# The sizes that Widal.Code takes for its caps in the Antigravity CLI (`widal output-cap on --chars` and
+# `widal read-cap on --lines`, in cli/widal.mjs and src/antigravity.mjs).
+OUTPUT_CAP_CHARS = (4000, 128000)
+READ_CAP_LINES = (100, 2000)
+
+
+def _cap_ok(value: Any, sizes: tuple[int, int]) -> bool:
+    """Whether a cap of "widalCode" is false (off) or a whole number within the sizes that Widal.Code takes."""
+    if value is False:
+        return True
+    return isinstance(value, int) and not isinstance(value, bool) and sizes[0] <= value <= sizes[1]
+
+
 def _widal_code_ok(value: Any, uploads: list[Any]) -> bool:
-    """Whether "widalCode" names a folder that the setup uploads to, as a plain path, and a list of plain names."""
-    if not isinstance(value, dict) or set(value) != {"folder", "hooks"}:
+    """Whether "widalCode" names a folder that the setup uploads to, as a plain path, a list of plain names, and caps that Widal.Code takes."""
+    if not isinstance(value, dict) or not {"folder", "hooks"} <= set(value) <= {"folder", "hooks", "outputCap", "readCap"}:
         return False
     folder, hooks = value["folder"], value["hooks"]
     targets = {item.get("to") for item in uploads if isinstance(item, dict)}
     if not (isinstance(folder, str) and re.fullmatch(r"/[A-Za-z0-9_./-]+", folder) and folder in targets):
+        return False
+    if "outputCap" in value and not _cap_ok(value["outputCap"], OUTPUT_CAP_CHARS):
+        return False
+    if "readCap" in value and not _cap_ok(value["readCap"], READ_CAP_LINES):
         return False
     return isinstance(hooks, list) and all(isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9_-]+", name) for name in hooks)
 

@@ -26,7 +26,10 @@
 //   started without every entry of Widal.Code and its status line (WIDAL_NOT_CONNECTED in bench/harbor.mjs);
 //   and, once the setup has trials that count, each of its two caps on its own: its runner ran no command
 //   (the cap on shell output did not act), its hook shortened no read, or a read showed more lines than the
-//   cap on file reads lets through (capStop);
+//   cap on file reads lets through (capStop). A setup that turns the cap on file reads off ("readCap": false
+//   in "widalCode", the pilot of 1 Dec 2026) is not held to the last two, and stops when that hook shortened
+//   a read all the same. A setup that sets the caps ("outputCap", "readCap") also stops the stage when a
+//   session started with other caps than those (WIDAL_NOT_CONNECTED);
 // - before a block: the checkout of Widal.Code that the setup uploads is no longer clean, or no longer runs
 //   the commit that the stage names ("widalCodeCommit", checkCheckout), also for a Codex setup with
 //   "beforeSession";
@@ -152,10 +155,10 @@ import { spawn, spawnSync } from 'node:child_process'
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statfsSync, writeFileSync } from 'node:fs'
 import { hostname, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { APP_FILES } from '../src/app.mjs'
 import { BYTES_PER_TOKEN, codexTrial, limitOf } from './codex-trials.mjs'
-import { importJobs, READ_CAP_LINES, readRecords, taskFile, trialFolders, trialsOf, USAGE_LIMIT_ERROR, WIDAL_NOT_CONNECTED } from './harbor.mjs'
+import { capsWanted, importJobs, READ_CAP_LINES, readRecords, taskFile, trialFolders, trialsOf, USAGE_LIMIT_ERROR, WIDAL_NOT_CONNECTED } from './harbor.mjs'
 import { seeded } from './stats.mjs'
 
 const HERE = fileURLToPath(new URL('.', import.meta.url))
@@ -338,7 +341,8 @@ export function stopRule(records, stage, { blocksDone, lastBlock = [], nextTrial
   if (limited) return { stop: true, why: `the model account reached its usage limit: ${limited} of ${lastBlock.length} trials of the last block ended on that error and count in no number` }
   // A session that ran without Widal.Code connected: every later one may too, until the cause is found.
   const unconnected = lastBlock.filter((r) => r.harnessError === WIDAL_NOT_CONNECTED)
-  if (unconnected.length) return { stop: true, why: `${unconnected.length} trials of the last block (${[...new Set(unconnected.map((r) => r.setup ?? r.arm))].join(', ')}) started a session without every entry of Widal.Code and its status line (no complete line WIDAL_AT_START), and count in no number` }
+  const capsToo = unconnected.some((r) => r.widal?.wanted) ? ', or with other caps than the setup sets' : ''
+  if (unconnected.length) return { stop: true, why: `${unconnected.length} trials of the last block (${[...new Set(unconnected.map((r) => r.setup ?? r.arm))].join(', ')}) started a session without every entry of Widal.Code and its status line${capsToo} (no complete line WIDAL_AT_START), and count in no number` }
   // A Codex trial that ran and has no cost spent money that no cap and no forecast sees. All the stage's
   // records count, not only the last block's, so the stop holds after a restart until the cost is in the
   // trial's record. A dry run spends nothing, and its trials have no cost.
@@ -400,12 +404,19 @@ const total = (records, pick) => records.reduce((n, r) => n + (pick(r) ?? 0), 0)
  * Once the setup has such trials (after its first block), each cap is checked on its own: the runner of the
  * cap on shell output ran no command (agy did not run the rewritten commands, or the hook never acted), the
  * hook of the cap on file reads shortened no read, or a read showed more lines than that cap lets through
- * (agy did not apply the shortened range).
+ * (agy did not apply the shortened range). The cap on file reads is checked only where it is on: in a
+ * setup that turns it off ("readCap": false in "widalCode", so its records' `widal.wanted.readcap` is
+ * "off"), reads of any length are what the setup measures, and its hook must shorten none.
  */
 export function capStop(records, stage) {
   for (const [setup, trials] of widalTrials(records, stage)) {
     const n = `${trials.length} trials of the setup "${setup}"`
     if (total(trials, (r) => r.widal.caps?.run) === 0) return `the cap on shell output acted in none of the ${n}: Widal.Code's runner ran no command (it rewrote ${total(trials, (r) => r.widal.caps?.outputCap)})`
+    if (trials.every((r) => r.widal.wanted?.readcap === 'off')) {
+      const shortened = total(trials, (r) => r.widal.caps?.readCap)
+      if (shortened > 0) return `the cap on file reads is off in the setup "${setup}", and its hook shortened ${shortened} reads in the ${n}`
+      continue
+    }
     if (total(trials, (r) => r.widal.caps?.readCap) === 0) return `the cap on file reads shortened no read in the ${n}`
     const long = total(trials, (r) => r.agySteps?.longReads)
     if (long > 0) return `${long} reads in the ${n} showed more than ${READ_CAP_LINES} lines, so the cap on file reads did not hold for them`
@@ -446,16 +457,18 @@ export function statusOf(records, stage, { blocksDone, blocks, stopped, codex = 
       '## Antigravity CLI',
       '',
       ...(stage.widalCodeCommit ? [`The setups with Widal.Code run its commit ${stage.widalCodeCommit}.`, ''] : []),
-      `Per setup, over its trials that count: shell commands, those whose output shows that the shell could not run them, reads that name their lines, and those that showed more than ${READ_CAP_LINES} lines. For a setup with Widal.Code also the trials whose sessions all started with Widal.Code connected, and what its caps noted.`,
+      `Per setup, over its trials that count: shell commands, those whose output shows that the shell could not run them, reads that name their lines, and those that showed more than ${READ_CAP_LINES} lines. For a setup with Widal.Code also the trials whose sessions all started with Widal.Code connected, what its caps noted, and the caps its sessions started with. For a setup with variables for the CLI ("env"), the values that the CLI's hooks saw at the start of its sessions.`,
       '',
-      '| setup | trials | commands | with a shell error | reads | over the cap | Widal.Code connected | rewritten | run by the cap | cut | reads shortened |',
-      '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+      '| setup | trials | commands | with a shell error | reads | over the cap | Widal.Code connected | rewritten | run by the cap | cut | reads shortened | caps at start | variables at start |',
+      '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
       ...stage.setups.map((s) => {
         const trials = mine.filter((r) => (r.setup ?? r.arm) === s.id && !r.harnessError)
         const w = trials.filter((r) => r.widal)
         const steps = (k) => total(trials, (r) => r.agySteps?.[k])
         const cap = (k) => (w.length ? String(total(w, (r) => r.widal.caps?.[k])) : '')
-        return `| ${s.id} | ${trials.length} | ${steps('commands')} | ${steps('shellErrors')} | ${steps('reads')} | ${steps('longReads')} | ${w.length ? `${w.filter((r) => r.widal.connected).length} of ${w.length}` : ''} | ${cap('outputCap')} | ${cap('run')} | ${cap('cut')} | ${cap('readCap')} |`
+        const atStart = [...new Set(w.flatMap((r) => r.widal.capsAtStart ?? []))].join('; ')
+        const variables = [...new Set(trials.flatMap((r) => r.agyEnv?.atStart ?? []))].join('; ')
+        return `| ${s.id} | ${trials.length} | ${steps('commands')} | ${steps('shellErrors')} | ${steps('reads')} | ${steps('longReads')} | ${w.length ? `${w.filter((r) => r.widal.connected).length} of ${w.length}` : ''} | ${cap('outputCap')} | ${cap('run')} | ${cap('cut')} | ${cap('readCap')} | ${atStart} | ${variables} |`
       }),
       '',
     )
@@ -489,20 +502,38 @@ export function openTrials(stage, block) {
 }
 
 /**
+ * The commands of Widal.Code that set the caps a setup names (capsWanted in bench/harbor.mjs), as
+ * bench/harbor/antigravity_setup_agent.py runs them after `widal connect`: `widal output-cap on --chars
+ * <n>` or `widal output-cap off`, and `widal read-cap on --lines <n>` or `widal read-cap off`.
+ * @param {Record<string, string> | null | undefined} caps
+ * @returns {string[][]}
+ */
+export function capSteps(caps) {
+  const steps = []
+  if (caps?.outputcap !== undefined) steps.push(caps.outputcap === 'off' ? ['output-cap', 'off'] : ['output-cap', 'on', '--chars', caps.outputcap])
+  if (caps?.readcap !== undefined) steps.push(caps.readcap === 'off' ? ['read-cap', 'off'] : ['read-cap', 'on', '--lines', caps.readcap])
+  return steps
+}
+
+/**
  * What `widal connect` of the Widal.Code in a folder writes for the Antigravity CLI: the entries of the
  * CLI's hooks file, and whether it sets the CLI's status line. It runs on a copy of the files that the setup
  * uploads (APP_FILES), as in the container, with the Node of this process, in a home folder of its own that
- * holds the CLI's folder and nothing else. Both are removed after.
- * @returns {{status: number | null, hooks: string[], statusLine: boolean, said: string}}
+ * holds the CLI's folder and nothing else. Both are removed after. With `caps` (capsWanted), the commands
+ * that set them run after it (capSteps), and `capsNow` is what Widal.Code's own code then reads of its two
+ * caps, in the words of a line WIDAL_AT_START ("outputcap=4000 readcap=off"), with `capsSaid` the last line
+ * of a command that failed.
+ * @returns {{status: number | null, hooks: string[], statusLine: boolean, said: string, capsNow?: string | null, capsSaid?: string}}
  */
-export function widalConnects(folder, { node = process.execPath } = {}) {
+export function widalConnects(folder, { node = process.execPath, caps = null } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'widal-code-connect-'))
   try {
     const app = join(home, 'widal-code')
     mkdirSync(app)
     for (const name of APP_FILES) if (existsSync(join(folder, name))) cpSync(join(folder, name), join(app, name), { recursive: true })
     mkdirSync(join(home, '.gemini', 'antigravity-cli'), { recursive: true })
-    const r = spawnSync(node, [join(app, 'cli', 'widal.mjs'), 'connect'], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '', HOME: home }, timeout: 60_000 })
+    const env = { PATH: process.env.PATH ?? '', HOME: home }
+    const r = spawnSync(node, [join(app, 'cli', 'widal.mjs'), 'connect'], { encoding: 'utf8', env, timeout: 60_000 })
     const read = (file) => {
       try {
         return JSON.parse(readFileSync(join(home, '.gemini', file), 'utf8'))
@@ -512,7 +543,21 @@ export function widalConnects(folder, { node = process.execPath } = {}) {
     }
     const hooks = read('config/hooks.json')
     const line = read('antigravity-cli/settings.json')?.statusLine?.command
-    return { status: r.status, hooks: Object.keys(hooks ?? {}), statusLine: typeof line === 'string' && line.endsWith(' antigravity-statusline'), said: `${r.stderr || r.stdout || r.error?.message || ''}`.trim().split('\n').at(-1) ?? '' }
+    const found = { status: r.status, hooks: Object.keys(hooks ?? {}), statusLine: typeof line === 'string' && line.endsWith(' antigravity-statusline'), said: `${r.stderr || r.stdout || r.error?.message || ''}`.trim().split('\n').at(-1) ?? '' }
+    if (!caps) return found
+    let capsSaid = ''
+    for (const step of capSteps(caps)) {
+      const c = spawnSync(node, [join(app, 'cli', 'widal.mjs'), ...step], { encoding: 'utf8', env, timeout: 60_000 })
+      if (c.status !== 0) {
+        capsSaid = `widal ${step.join(' ')} ended with ${c.status ?? 'no status'}: ${`${c.stderr || c.stdout || c.error?.message || ''}`.trim().split('\n').at(-1) ?? ''}`
+        break
+      }
+    }
+    // The same reading of Widal.Code's settings as the line WIDAL_AT_START (caps_now in the agent).
+    const module = JSON.stringify(pathToFileURL(join(app, 'src', 'antigravity.mjs')).href)
+    const script = `import { outputCapConfig, readCapConfig } from ${module}; const o = outputCapConfig(); const r = readCapConfig(); process.stdout.write('outputcap=' + (o.on ? o.chars : 'off') + ' readcap=' + (r.on ? r.lines : 'off'))`
+    const now = spawnSync(node, ['--input-type=module', '-e', script], { encoding: 'utf8', env, timeout: 60_000 })
+    return { ...found, capsNow: now.status === 0 ? now.stdout.trim() : null, capsSaid }
   } finally {
     rmSync(home, { recursive: true, force: true })
   }
@@ -556,9 +601,10 @@ export function checkCheckout(folder, commit, { run = git } = {}) {
 
 /**
  * The setups of a stage that run Widal.Code in the Antigravity CLI ("widalCode"), each with the folder of
- * the checkout that it uploads (with "${setups}" filled in as bench/harbor/setup_agent.py fills it) and the
- * entries that `widal connect` must write.
- * @returns {{id: string, folder: string, hooks: string[]}[]}
+ * the checkout that it uploads (with "${setups}" filled in as bench/harbor/setup_agent.py fills it), the
+ * entries that `widal connect` must write, and for a setup that sets Widal.Code's caps ("outputCap",
+ * "readCap") those caps as a line WIDAL_AT_START states them (capsWanted in bench/harbor.mjs).
+ * @returns {{id: string, folder: string, hooks: string[], caps?: Record<string, string>}[]}
  */
 export function widalSetups(stage) {
   const setups = stage.setups.filter((s) => s.agent === 'antigravity')
@@ -571,7 +617,8 @@ export function widalSetups(stage) {
     if (!spec?.widalCode) continue
     const upload = (spec.uploads ?? []).find((u) => u.to === spec.widalCode.folder)
     if (!upload) throw new Error(`The setup "${s.id}" sets up Widal.Code from ${spec.widalCode.folder}, and none of its uploads goes there.`)
-    out.push({ id: s.id, folder: resolve(String(upload.from).replaceAll('${setups}', base)), hooks: spec.widalCode.hooks })
+    const caps = capsWanted(spec.widalCode)
+    out.push({ id: s.id, folder: resolve(String(upload.from).replaceAll('${setups}', base)), hooks: spec.widalCode.hooks, ...(caps ? { caps } : {}) })
   }
   return out
 }
@@ -671,25 +718,40 @@ export function checkBeforeSession(stage, { runs = runBeforeSession } = {}) {
 /**
  * Refuses a stage, before its first block, when a setup with Widal.Code ("widalCode") uploads a Widal.Code
  * other than the commit that the stage names ("widalCodeCommit", see checkCheckout), or one whose `widal
- * connect` does not write each entry that the setup names, or no status line of the CLI. Each folder is
- * checked once.
+ * connect` does not write each entry that the setup names, or no status line of the CLI. For a setup that
+ * sets the caps ("outputCap", "readCap"), also when the commands that set them do not leave them as the
+ * setup says, and when it sets the cap on file reads to another size than the READ_CAP_LINES that the
+ * counts of long reads go by. Each folder is checked once, and `widal connect` runs once per folder and caps.
  * @param {object} stage The stage, from stageOf.
  * @param {{connects?: Function, checks?: Function}} [options] `connects` stands in for widalConnects and
  *   `checks` for checkCheckout in a test.
- * @returns {string[]} One line per folder that was checked, for the log.
+ * @returns {string[]} One line per folder and caps that were checked, for the log.
  */
 export function checkWidalCode(stage, { connects = widalConnects, checks = checkCheckout } = {}) {
+  const heads = new Map()
   const seen = new Map()
-  for (const { id, folder, hooks } of widalSetups(stage)) {
-    if (!seen.has(folder)) seen.set(folder, { head: checks(folder, stage.widalCodeCommit), ...connects(folder) })
-    const found = seen.get(folder)
+  for (const { id, folder, hooks, caps } of widalSetups(stage)) {
+    if (caps?.readcap !== undefined && caps.readcap !== 'off' && Number(caps.readcap) !== READ_CAP_LINES) {
+      throw new Error(`The setup "${id}" sets the cap on file reads to ${caps.readcap} lines. The stage runner counts the reads that showed more than ${READ_CAP_LINES} lines (READ_CAP_LINES in bench/harbor.mjs), so it would stop such a stage for reads the cap lets through. Use ${READ_CAP_LINES} lines or false.`)
+    }
+    if (!heads.has(folder)) heads.set(folder, checks(folder, stage.widalCodeCommit))
+    const key = JSON.stringify([folder, caps ?? null])
+    if (!seen.has(key)) seen.set(key, { folder, caps, head: heads.get(folder), ...(caps ? connects(folder, { caps }) : connects(folder)) })
+    const found = seen.get(key)
     const missing = hooks.filter((name) => !found.hooks.includes(name))
     if (found.status !== 0 || missing.length || !found.statusLine) {
       const what = found.status !== 0 ? `ended with ${found.status ?? 'no status'} (${found.said})` : [missing.length ? `wrote no entry ${missing.join(', ')}` : '', found.statusLine ? '' : 'set no status line'].filter(Boolean).join(' and ')
       throw new Error(`The setup "${id}" runs the Widal.Code of ${folder}, whose \`widal connect\` ${what} for the Antigravity CLI (its entries: ${found.hooks.join(', ') || 'none'}). Start the stage from a checkout that has them.`)
     }
+    if (caps) {
+      const now = Object.fromEntries(String(found.capsNow ?? '').split(' ').map((part) => part.split('=')))
+      if (Object.entries(caps).some(([word, value]) => now[word] !== value)) {
+        const steps = capSteps(caps).map((step) => `\`widal ${step.join(' ')}\``).join(' and ')
+        throw new Error(`The setup "${id}" runs the Widal.Code of ${folder}, whose caps after ${steps} are ${found.capsNow ?? 'not known'}${found.capsSaid ? ` (${found.capsSaid})` : ''}, not ${Object.entries(caps).map(([word, value]) => `${word}=${value}`).join(' ')}. Start the stage from a checkout whose Widal.Code has these commands.`)
+      }
+    }
   }
-  return [...seen].map(([folder, found]) => `Widal.Code of ${folder}, at ${found.head} with the files of the stage's commit ${stage.widalCodeCommit}: \`widal connect\` writes ${found.hooks.join(', ')} and the status line.`)
+  return [...seen.values()].map((found) => `Widal.Code of ${found.folder}, at ${found.head} with the files of the stage's commit ${stage.widalCodeCommit}: \`widal connect\` writes ${found.hooks.join(', ')} and the status line${found.caps ? `, and ${capSteps(found.caps).map((step) => `\`widal ${step.join(' ')}\``).join(' and ')} leave ${found.capsNow}` : ''}.`)
 }
 
 /** The runner refused to start a stage before anything ran. The stage command prints the message of this error alone. */
@@ -1143,7 +1205,7 @@ async function runSetup(stage, setup, block, n, { run, wait, widal }) {
   // what each trial shows of Widal.Code.
   const w = widal.find((x) => x.id === setup.id)
   const extra = { stage: stage.name, provider: setup.provider, setup: setup.id, ...(w ? { widalCodeCommit: stage.widalCodeCommit, checkoutCommit: w.head ?? null } : {}) }
-  const into = { arm: setup.arm, rep: setup.rep, setup: runsSetup(setup.agent) ? setup.id : null, extra, widal: w ? w.hooks : null }
+  const into = { arm: setup.arm, rep: setup.rep, setup: runsSetup(setup.agent) ? setup.id : null, extra, widal: w ? w.hooks : null, widalCaps: w?.caps ?? null }
   const start = async (c, log) => {
     mkdirSync(c.folder, { recursive: true })
     const r = await runWithRetry(c, { run, wait, trials: (x) => trialsOf(x.folder, x.tasks), retries: stage.downloadRetries })

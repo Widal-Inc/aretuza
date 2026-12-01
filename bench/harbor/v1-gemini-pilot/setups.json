@@ -1,0 +1,120 @@
+{
+ "setups": [
+  {
+   "id": "gp-baseline",
+   "name": "The model alone, run by the Antigravity CLI",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ]
+  },
+  {
+   "id": "gp-widal",
+   "name": "The model with Widal.Code, set up with widal connect, run by the Antigravity CLI",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ],
+   "uploads": [
+    {
+     "from": "${setups}/../../..",
+     "to": "/opt/widal-code"
+    }
+   ],
+   "widalCode": {
+    "folder": "/opt/widal-code",
+    "hooks": [
+     "widal-push-gate",
+     "widal-output-cap",
+     "widal-read-cap"
+    ]
+   }
+  },
+  {
+   "id": "gp-out4k",
+   "name": "The model with Widal.Code, the cap on shell output at 4,000 characters and the cap on file reads off, run by the Antigravity CLI",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ],
+   "uploads": [
+    {
+     "from": "${setups}/../../..",
+     "to": "/opt/widal-code"
+    }
+   ],
+   "widalCode": {
+    "folder": "/opt/widal-code",
+    "hooks": [
+     "widal-push-gate",
+     "widal-output-cap",
+     "widal-read-cap"
+    ],
+    "outputCap": 4000,
+    "readCap": false
+   }
+  },
+  {
+   "id": "gp-compact",
+   "name": "The model with Widal.Code, and the CLI compacts a conversation at 40,000 tokens, run by the Antigravity CLI",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ],
+   "uploads": [
+    {
+     "from": "${setups}/../../..",
+     "to": "/opt/widal-code"
+    }
+   ],
+   "widalCode": {
+    "folder": "/opt/widal-code",
+    "hooks": [
+     "widal-push-gate",
+     "widal-output-cap",
+     "widal-read-cap"
+    ]
+   },
+   "env": {
+    "AGY_CLI_AUTO_COMPACT_OVERRIDE": "40000"
+   }
+  },
+  {
+   "id": "gp-out4k-compact",
+   "name": "The model with Widal.Code, the cap on shell output at 4,000 characters, the cap on file reads off, and the CLI compacts a conversation at 40,000 tokens, run by the Antigravity CLI",
+   "rootInstall": [
+    "for h in github.com api.github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com gist.github.com uploads.github.com; do echo \"0.0.0.0 $h\" >> /etc/hosts; done"
+   ],
+   "agentInstall": [
+    "{ grep -c \"0.0.0.0 .*github\" /etc/hosts; if curl -s -m 8 -o /dev/null https://github.com; then echo GITHUB_REACHABLE; else echo GITHUB_BLOCKED; fi; } > /logs/agent/network-check.txt 2>&1"
+   ],
+   "uploads": [
+    {
+     "from": "${setups}/../../..",
+     "to": "/opt/widal-code"
+    }
+   ],
+   "widalCode": {
+    "folder": "/opt/widal-code",
+    "hooks": [
+     "widal-push-gate",
+     "widal-output-cap",
+     "widal-read-cap"
+    ],
+    "outputCap": 4000,
+    "readCap": false
+   },
+   "env": {
+    "AGY_CLI_AUTO_COMPACT_OVERRIDE": "40000"
+   }
+  }
+ ]
+}

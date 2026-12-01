@@ -219,7 +219,7 @@ export const taskFile = (task) => task.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0
  *   `log` is the verifier's output, `output` the agent's output or its last part, and `session` what
  *   sessionCost read from the whole output of a Claude Code session.
  */
-export function recordOf(r, { arm, rep = 1, extra = {}, log = '', output = '', session = null, agySteps = null, widal = null } = {}) {
+export function recordOf(r, { arm, rep = 1, extra = {}, log = '', output = '', session = null, agySteps = null, widal = null, agyEnv = null } = {}) {
   const agent = r.agent_result ?? {}
   const rewards = r.verifier_result?.rewards ?? null
   const reward = rewards ? (rewards.reward ?? Object.values(rewards)[0] ?? null) : null
@@ -254,6 +254,7 @@ export function recordOf(r, { arm, rep = 1, extra = {}, log = '', output = '', s
     verifierBlocked: verifierBlocked(log),
     ...(agySteps ? { agySteps } : {}),
     ...(widal ? { widal } : {}),
+    ...(agyEnv ? { agyEnv } : {}),
     ...extra,
   }
 }
@@ -292,8 +293,9 @@ function eachLine(file, each) {
  * The error of the harness for a trial of a setup with Widal.Code whose session started without every
  * entry of Widal.Code that the setup names, or without its status line: a line WIDAL_AT_START of the
  * trial's agent/widal-check.txt that misses one, or no such line at all (change 15 and its correction of
- * 30 Nov 2026). Such a trial did not run Widal.Code as the setup says, so it counts in no number, and the
- * stage stops after its block.
+ * 30 Nov 2026). For a setup that sets Widal.Code's caps ("outputCap", "readCap" of "widalCode", the pilot
+ * of 1 Dec 2026), also a line whose caps are not the ones the setup sets. Such a trial did not run
+ * Widal.Code as the setup says, so it counts in no number, and the stage stops after its block.
  */
 export const WIDAL_NOT_CONNECTED = 'WidalNotConnected'
 
@@ -351,19 +353,43 @@ export function agyStepsOf(folder) {
 }
 
 /**
+ * A line WIDAL_AT_START: the entries of Widal.Code in the hooks file, whether the settings name its status
+ * line, and, since the pilot of 1 Dec 2026, the two caps as Widal.Code read its settings at that start (the
+ * size of each, "off", or "unknown"). A line without the caps comes from an earlier agent.
+ */
+const AT_START = /^WIDAL_AT_START hooks=(\S+) statusline=(yes|no)(?: outputcap=(\S+) readcap=(\S+))?$/
+
+/**
+ * The caps that a setup sets ("outputCap" and "readCap" of "widalCode"), as a line WIDAL_AT_START states
+ * them, for example {outputcap: '4000', readcap: 'off'}, or null when it sets neither.
+ * @param {{outputCap?: number | false, readCap?: number | false} | null | undefined} widalCode
+ */
+export function capsWanted(widalCode) {
+  const out = {}
+  for (const [field, word] of [['outputCap', 'outputcap'], ['readCap', 'readcap']]) if (widalCode && field in widalCode) out[word] = widalCode[field] === false ? 'off' : String(widalCode[field])
+  return Object.keys(out).length ? out : null
+}
+
+/**
  * What a trial of a setup with Widal.Code shows of Widal.Code (bench/harbor/antigravity_setup_agent.py):
  * the lines WIDAL_AT_START of agent/widal-check.txt, one per start of a session or subagent, and whether
- * each named every entry of `hooks` with the status line; the acts of the caps that Widal.Code noted in
- * caps.log (copied to agent/widal-records/); and the Node that ran Widal.Code (agent/widal-setup.txt).
+ * each named every entry of `hooks` with the status line, and the caps that `wanted` names (capsWanted);
+ * the acts of the caps that Widal.Code noted in caps.log (copied to agent/widal-records/); and the Node that
+ * ran Widal.Code (agent/widal-setup.txt). A trial whose lines state the caps also gets `capsAtStart`, each
+ * state of the caps that its lines name once, and a setup that sets caps gets `wanted`.
  * @param {string} folder The trial's folder.
  * @param {string[]} hooks The entries that the setup names.
+ * @param {Record<string, string> | null} [wanted] The caps that the setup sets.
  */
-export function widalOf(folder, hooks) {
+export function widalOf(folder, hooks, wanted = null) {
   const read = (path) => (existsSync(path) ? readFileSync(path, 'utf8') : '')
   const starts = read(join(folder, 'agent', 'widal-check.txt')).split('\n').filter((l) => l.startsWith('WIDAL_AT_START'))
+  const stated = new Set()
   const complete = (line) => {
-    const m = /^WIDAL_AT_START hooks=(\S+) statusline=(yes|no)$/.exec(line.trim())
-    return Boolean(m) && m[2] === 'yes' && hooks.every((h) => m[1].split(',').includes(h))
+    const m = AT_START.exec(line.trim())
+    if (m?.[3] !== undefined) stated.add(`outputcap=${m[3]} readcap=${m[4]}`)
+    const caps = { outputcap: m?.[3], readcap: m?.[4] }
+    return Boolean(m) && m[2] === 'yes' && hooks.every((h) => m[1].split(',').includes(h)) && Object.entries(wanted ?? {}).every(([word, want]) => caps[word] === want)
   }
   const caps = { outputCap: 0, run: 0, cut: 0, readCap: 0 }
   const names = { 'output-cap': 'outputCap', run: 'run', cut: 'cut', 'read-cap': 'readCap' }
@@ -374,7 +400,23 @@ export function widalOf(folder, hooks) {
     }
   }
   const node = read(join(folder, 'agent', 'widal-setup.txt')).split('\n').find((l) => l.startsWith('NODE ')) ?? null
-  return { starts: starts.length, connected: starts.length > 0 && starts.every(complete), caps, node }
+  const connected = starts.length > 0 && starts.map(complete).every(Boolean)
+  return { starts: starts.length, connected, caps, node, ...(stated.size ? { capsAtStart: [...stated] } : {}), ...(wanted ? { wanted } : {}) }
+}
+
+/**
+ * What a trial of a setup with variables for the Antigravity CLI ("env", bench/harbor/antigravity_setup_agent.py)
+ * shows in agent/agy-env.txt: the variables that the setup set ("SET" lines), and, per start of a session or
+ * subagent, the values that the CLI's hooks saw ("AT_START" lines). Null when the trial has no such note.
+ * @param {string} folder The trial's folder.
+ * @returns {{set: string[], atStart: string[], starts: number} | null} `atStart` names each line's values once.
+ */
+export function agyEnvOf(folder) {
+  const file = join(folder, 'agent', 'agy-env.txt')
+  if (!existsSync(file)) return null
+  const lines = readFileSync(file, 'utf8').split('\n').map((l) => l.trim())
+  const starts = lines.filter((l) => l.startsWith('AT_START ')).map((l) => l.slice('AT_START '.length))
+  return { set: lines.filter((l) => l.startsWith('SET ')).map((l) => l.slice('SET '.length)), atStart: [...new Set(starts)], starts: starts.length }
 }
 
 /**
@@ -467,21 +509,23 @@ const sessionFile = (folder) => join(folder, 'agent', 'claude-code.txt')
 /**
  * Reads every trial of a jobs folder and writes its record. Returns the records it wrote.
  *
- * A trial of the Antigravity CLI gets what its step records show (agyStepsOf). With `widal`, the entries
- * of Widal.Code that the trial's setup names, each trial gets what it shows of Widal.Code (widalOf), and
- * one whose session started without them ends on the error WIDAL_NOT_CONNECTED.
+ * A trial of the Antigravity CLI gets what its step records show (agyStepsOf), and the note of its setup's
+ * variables when it has one (agyEnvOf). With `widal`, the entries of Widal.Code that the trial's setup
+ * names, each trial gets what it shows of Widal.Code (widalOf), and one whose session started without them
+ * ends on the error WIDAL_NOT_CONNECTED. `widalCaps` are the caps that the setup sets (capsWanted), which
+ * each start must state too.
  *
  * With `setup`, a trial whose own setup (Harbor's agent option "setup") is another one is skipped: two
  * runs of one arm must never be filed as each other. A record of a trial that finished is never replaced
  * by one that ended on an error of the harness, so running a block again after a failure keeps what was done.
  */
-export function importJobs(jobs, out, { arm, rep = 1, setup = null, extra = {}, widal = null } = {}) {
+export function importJobs(jobs, out, { arm, rep = 1, setup = null, extra = {}, widal = null, widalCaps = null } = {}) {
   const records = []
   for (const folder of trialFolders(jobs)) {
     const result = JSON.parse(readFileSync(join(folder, 'result.json'), 'utf8'))
     const own = result.config?.agent?.kwargs?.setup
     if (setup && own && own !== setup) continue
-    const record = recordOf(result, { arm, rep, extra, log: verifierLog(folder), output: agentOutput(folder), session: sessionCost(sessionFile(folder)), agySteps: agyStepsOf(folder), widal: widal ? widalOf(folder, widal) : null })
+    const record = recordOf(result, { arm, rep, extra, log: verifierLog(folder), output: agentOutput(folder), session: sessionCost(sessionFile(folder)), agySteps: agyStepsOf(folder), widal: widal ? widalOf(folder, widal, widalCaps) : null, agyEnv: agyEnvOf(folder) })
     const dir = join(out, 'harbor', record.arm)
     const file = join(dir, `${taskFile(record.task)}-r${rep}.json`)
     if (record.harnessError && existsSync(file) && !JSON.parse(readFileSync(file, 'utf8')).harnessError) continue

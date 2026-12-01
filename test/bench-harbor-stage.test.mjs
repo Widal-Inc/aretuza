@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
-import { blocksOf, capStop, checkApproval, checkBeforeSession, checkCheckout, checkCodexWidalCode, checkEnv, checkHeld, checkWidalCode, claimRun, codexBlockCheck, codexWidalSetups, cleanDisk, commandsOf, DISK_CLEANUP, diskUsed, DockerNotReady, dockerReady, groupsOf, heldFile, holdStop, KEY_NAME, KEY_VARIABLE, ledgerOf, MADE_UP_KEY, openTrials, perSet, planOf, runStage, runsSetup, runWithRetry, shuffled, StageRefused, stageOf, statusOf, stopRule, togetherOf, widalConnects, widalSetups } from '../bench/harbor-stage.mjs'
+import { blocksOf, capSteps, capStop, checkApproval, checkBeforeSession, checkCheckout, checkCodexWidalCode, checkEnv, checkHeld, checkWidalCode, claimRun, codexBlockCheck, codexWidalSetups, cleanDisk, commandsOf, DISK_CLEANUP, diskUsed, DockerNotReady, dockerReady, groupsOf, heldFile, holdStop, KEY_NAME, KEY_VARIABLE, ledgerOf, MADE_UP_KEY, openTrials, perSet, planOf, runStage, runsSetup, runWithRetry, shuffled, StageRefused, stageOf, statusOf, stopRule, togetherOf, widalConnects, widalSetups } from '../bench/harbor-stage.mjs'
 import { readRecords, WIDAL_NOT_CONNECTED } from '../bench/harbor.mjs'
 import { codexTrial, limitOf } from '../bench/codex-trials.mjs'
 import { codexKeeps } from '../src/actions.mjs'
@@ -940,6 +940,119 @@ test('after the first block each cap of the Widal.Code setup is checked on its o
   assert.equal(capStop([w({ ...fine, run: 0 }, { harnessError: 'EnvironmentStartError' })], s), null)
   assert.equal(capStop([record({}), record({ setup: 'tool', arm: 'tool' })], s), null)
   assert.match(stopRule([w({ ...fine, readCap: 0 })], s, { blocksDone: 1 }).why, /the cap on file reads shortened no read/)
+})
+
+// The exploratory pilot of 1 Dec 2026: setups that set Widal.Code's caps, one of them with the cap on file
+// reads off, and setups with a variable for the CLI.
+
+const OUT4K = { outputcap: '4000', readcap: 'off' }
+const AT_START_OUT4K = 'WIDAL_AT_START hooks=widal-output-cap,widal-push-gate,widal-read-cap statusline=yes outputcap=4000 readcap=off\n'
+
+test('a setup with the cap on file reads off is not held to shortened reads or to reads over 200 lines, and stops when that hook shortened a read', async () => {
+  const widal = [{ id: 'tool', folder: '/x/checkout', hooks: HOOKS, caps: OUT4K }]
+  const runWith = async (name, files) => runStage(fresh(name, { setups: one, blockSize: 4, widalCodeCommit: COMMIT }), { run: madeUpHarbor([], { files }), wait: noWait, widal, checks: () => HEAD })
+  // The hook of the reads shortened none, a read showed 1,600 lines, and the hooks of the CLI saw the variable.
+  const long = (setup) => ({
+    ...agyFiles({ start: AT_START_OUT4K, caps: ['output-cap', 'run', 'cut'] })(setup),
+    'agent/antigravity-conversations/c2.jsonl': JSON.stringify({ step_index: 1, type: 'GENERIC', content: 'Showing lines 1-1600 of 5000 (a.go)\n' }),
+    ...(setup === 'tool' ? { 'agent/agy-env.txt': 'SET AGY_CLI_AUTO_COMPACT_OVERRIDE=40000\nAT_START AGY_CLI_AUTO_COMPACT_OVERRIDE=40000\n' } : {}),
+  })
+  const name = 'gp-read-off'
+  const end = await runWith(name, long)
+  assert.deepEqual(end, { blocks: 2, blocksDone: 2, stopped: null })
+  const tool = readRecords(join(dir, name, 'out')).filter((r) => r.setup === 'tool')
+  assert.equal(tool.length, 7)
+  for (const r of tool) {
+    assert.deepEqual(r.widal.wanted, OUT4K)
+    assert.deepEqual(r.widal.capsAtStart, ['outputcap=4000 readcap=off'])
+    assert.equal(r.widal.connected, true)
+    assert.equal(r.agySteps.longReads, 1)
+    assert.deepEqual(r.agyEnv, { set: ['AGY_CLI_AUTO_COMPACT_OVERRIDE=40000'], atStart: ['AGY_CLI_AUTO_COMPACT_OVERRIDE=40000'], starts: 1 })
+  }
+  const status = readFileSync(join(dir, name, 'out', 'status-pilot.md'), 'utf8')
+  assert.match(status, /\| setup \| trials \| commands \| with a shell error \| reads \| over the cap \| Widal\.Code connected \| rewritten \| run by the cap \| cut \| reads shortened \| caps at start \| variables at start \|/)
+  assert.match(status, /\| tool \| 7 \| 14 \| 7 \| 14 \| 7 \| 7 of 7 \| 7 \| 7 \| 7 \| 0 \| outputcap=4000 readcap=off \| AGY_CLI_AUTO_COMPACT_OVERRIDE=40000 \|/)
+  assert.match(status, /\| baseline \| 7 \| 14 \| 7 \| 14 \| 7 \|  \|  \|  \|  \|  \|  \|  \|/)
+
+  // The hook of the reads shortened reads all the same: the setup did not run as it says.
+  const shortened = await runWith('gp-read-off-shortened', agyFiles({ start: AT_START_OUT4K, caps: ['output-cap', 'run', 'read-cap'] }))
+  assert.equal(shortened.blocksDone, 1)
+  assert.equal(shortened.stopped, 'the cap on file reads is off in the setup "tool", and its hook shortened 4 reads in the 4 trials of the setup "tool"')
+  // The cap on shell output is still checked.
+  const noRun = await runWith('gp-read-off-no-run', agyFiles({ start: AT_START_OUT4K, caps: ['output-cap'] }))
+  assert.match(noRun.stopped, /^the cap on shell output acted in none of the 4 trials of the setup "tool"/)
+  // A session that started with other caps than the setup sets counts in no number and stops the stage.
+  const other = await runWith('gp-other-caps', agyFiles({ start: AT_START_OUT4K + AT_START.replace('statusline=yes', 'statusline=yes outputcap=10000 readcap=200'), caps: ['output-cap', 'run'] }))
+  assert.equal(other.blocksDone, 1)
+  assert.equal(other.stopped, '4 trials of the last block (tool) started a session without every entry of Widal.Code and its status line, or with other caps than the setup sets (no complete line WIDAL_AT_START), and count in no number')
+
+  // As a rule on records: the read cap is checked where it is on, and a setup is off only when all its trials say so.
+  const s = stageOf({ ...base, setups: one })
+  const w = (caps, wanted, more = {}) => record({ setup: 'tool', arm: 'tool', widal: { starts: 1, connected: true, caps, ...(wanted ? { wanted } : {}) }, agySteps: { commands: 3, shellErrors: 0, reads: 2, longReads: 2 }, ...more })
+  const ran = { outputCap: 3, run: 3, cut: 1, readCap: 0 }
+  assert.equal(capStop([w(ran, OUT4K)], s), null)
+  assert.match(capStop([w(ran, { outputcap: '4000' })], s), /the cap on file reads shortened no read/, 'a setup that leaves the read cap as it is')
+  assert.match(capStop([w({ ...ran, readCap: 1 }, null)], s), /2 reads in the 1 trials of the setup "tool" showed more than 200 lines/, 'the change 15 setup as before')
+  assert.match(capStop([w(ran, OUT4K), w(ran, null)], s), /the cap on file reads shortened no read/)
+})
+
+test('before the first block a setup that sets the caps runs their commands after widal connect, and the stage is refused when they leave other caps', () => {
+  const folder = mkdtempSync(join(dir, 'widal-caps-stage-'))
+  const setupsFile = join(folder, 'bench', 'harbor', 'stage', 'setups.json')
+  mkdirSync(join(folder, 'bench', 'harbor', 'stage'), { recursive: true })
+  const widal = (id, more = {}) => ({ id, name: 'W', uploads: [{ from: '${setups}/../../..', to: '/opt/widal-code' }], widalCode: { folder: '/opt/widal-code', hooks: ['widal-push-gate', 'widal-output-cap'], ...more } })
+  const write = (...setups) => writeFileSync(setupsFile, JSON.stringify({ setups: [{ id: 'gp-baseline', name: 'B' }, ...setups] }))
+  write(widal('gp-widal'), widal('gp-out4k', { outputCap: 4000, readCap: false }), widal('gp-out4k-compact', { outputCap: 4000, readCap: false }))
+  const gemini = (id) => ({ id, model: 'gemini/gemini-4-neon-medium', provider: 'google', agent: 'antigravity' })
+  const stage = stageOf({ ...neonStage, setupsFile, widalCodeCommit: COMMIT, setups: ['gp-baseline', 'gp-widal', 'gp-out4k', 'gp-out4k-compact'].map(gemini) })
+  assert.deepEqual(widalSetups(stage).map((w) => [w.id, w.caps ?? null]), [['gp-widal', null], ['gp-out4k', OUT4K], ['gp-out4k-compact', OUT4K]])
+  assert.deepEqual(capSteps(OUT4K), [['output-cap', 'on', '--chars', '4000'], ['read-cap', 'off']])
+  assert.deepEqual(capSteps({ readcap: '200' }), [['read-cap', 'on', '--lines', '200']])
+  assert.deepEqual(capSteps(null), [])
+
+  const asked = []
+  const connects = (capsNow, capsSaid = '') => (path, options) => {
+    asked.push([path, options?.caps ?? null])
+    return { status: 0, hooks: ['widal-push-gate', 'widal-output-cap'], statusLine: true, said: 'Widal.Code 0.3.2', ...(options?.caps ? { capsNow, capsSaid } : {}) }
+  }
+  let checked = 0
+  const checks = () => {
+    checked++
+    return HEAD
+  }
+  const lines = checkWidalCode(stage, { connects: connects('outputcap=4000 readcap=off'), checks })
+  assert.equal(checked, 1, 'the checkout is checked once')
+  assert.deepEqual(asked, [[resolve(folder), null], [resolve(folder), OUT4K]], 'widal connect runs once per folder and caps')
+  assert.deepEqual(lines, [
+    `Widal.Code of ${resolve(folder)}, at ${HEAD} with the files of the stage's commit ${COMMIT}: \`widal connect\` writes widal-push-gate, widal-output-cap and the status line.`,
+    `Widal.Code of ${resolve(folder)}, at ${HEAD} with the files of the stage's commit ${COMMIT}: \`widal connect\` writes widal-push-gate, widal-output-cap and the status line, and \`widal output-cap on --chars 4000\` and \`widal read-cap off\` leave outputcap=4000 readcap=off.`,
+  ])
+  assert.throws(() => checkWidalCode(stage, { connects: connects('outputcap=10000 readcap=200', 'widal output-cap on --chars 4000 ended with 1: unknown command'), checks }), new RegExp(`The setup "gp-out4k" runs the Widal.Code of ${resolve(folder)}, whose caps after \`widal output-cap on --chars 4000\` and \`widal read-cap off\` are outputcap=10000 readcap=200 \\(widal output-cap on --chars 4000 ended with 1: unknown command\\), not outputcap=4000 readcap=off\\.`))
+  assert.throws(() => checkWidalCode(stage, { connects: connects(null), checks }), /whose caps after .* are not known, not outputcap=4000 readcap=off/)
+
+  // A read cap of another size than the 200 lines that the counts of long reads go by is refused.
+  write(widal('gp-widal', { readCap: 400 }))
+  assert.throws(() => checkWidalCode(stageOf({ ...stage, setups: [gemini('gp-widal')] }), { connects: () => assert.fail('not asked'), checks }), /The setup "gp-widal" sets the cap on file reads to 400 lines\. The stage runner counts the reads that showed more than 200 lines/)
+})
+
+test('widal connect of this checkout and then its commands for the caps leave the caps that the pilot sets', () => {
+  const found = widalConnects(ROOT, { caps: OUT4K })
+  assert.equal(found.status, 0, found.said)
+  assert.deepEqual([found.capsNow, found.capsSaid], ['outputcap=4000 readcap=off', ''])
+  assert.deepEqual(widalConnects(ROOT, { caps: { readcap: '200' } }).capsNow, 'outputcap=10000 readcap=200', "a cap the setup does not name keeps Widal.Code's default")
+  const refused = widalConnects(ROOT, { caps: { outputcap: '3000' } })
+  assert.equal(refused.capsNow, 'outputcap=10000 readcap=200')
+  assert.match(refused.capsSaid, /^widal output-cap on --chars 3000 ended with 1: .*--chars is a whole number of characters from 4000 to 128000\./)
+  assert.ok(!('capsNow' in widalConnects(ROOT)), 'without caps nothing more runs')
+})
+
+test("the committed pilot stage passes the stage runner's check of Widal.Code with this checkout's files", () => {
+  const committed = JSON.parse(readFileSync(fileURLToPath(new URL('../bench/harbor/v1-gemini-pilot/stages/gemini-pilot-neon-medium.json', import.meta.url)), 'utf8'))
+  const local = stageOf({ ...committed, setupsFile: fileURLToPath(new URL('../bench/harbor/v1-gemini-pilot/setups.json', import.meta.url)) })
+  const lines = checkWidalCode(local, { checks: () => HEAD })
+  assert.equal(lines.length, 2)
+  assert.match(lines[1], /`widal output-cap on --chars 4000` and `widal read-cap off` leave outputcap=4000 readcap=off\.$/)
+  assert.deepEqual(widalSetups(local).map((w) => [w.id, w.caps ?? null]), [['gp-widal', null], ['gp-out4k', OUT4K], ['gp-compact', null], ['gp-out4k-compact', OUT4K]])
 })
 
 // The correction of 30 Nov 2026 to change 16: a Codex trial without a cost, the OK on the spend, the commit of
