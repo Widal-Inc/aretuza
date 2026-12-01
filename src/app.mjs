@@ -65,7 +65,7 @@ export function nodeNote(found = process.versions.node) {
 // plugin at the start of each session brings the copy to the plugin's version.
 
 /** The parts of the tool that the copy holds. The rest of the repo (tests, notes, the plugin's own files) is not needed to run it. */
-const APP_FILES = ['cli', 'src', 'package.json', 'assets']
+export const APP_FILES = ['cli', 'src', 'package.json', 'assets']
 
 /** The folder of the stable copy, and the command's file in it. */
 export const appDir = () => join(home(), 'app')

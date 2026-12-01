@@ -1,6 +1,7 @@
 // Tests for the cap on file reads in Antigravity CLI (agy), HER-555: the hook's answer for a read
 // with no range, a range under and over the limit, a StartLine without EndLine, a file that ends
-// within the cap, binary files, bad input, and the setting.
+// within the cap, binary files, bad input, the setting, both names of a file read and of its path, and
+// the note of each shortened read.
 //
 // The input of the hook is shaped as Google's page "Hooks" documents it (antigravity.google/docs,
 // read on 30 Nov 2026): toolCall with name, id and args, where read_file has Path, StartLine and
@@ -147,4 +148,34 @@ test('the setting: off, another number of lines from 100 to 2,000, through "wida
   assert.deepEqual(config().agyReadCap, { on: false, lines: 300 })
   widal('settings', 'undo')
   assert.deepEqual(config().agyReadCap, { on: true, lines: 300 })
+})
+
+test('a read is capped by either name (read_file, as the model calls it, and view_file, as agy names the step) and with either name of its path', () => {
+  assert.deepEqual(agy.READ_TOOLS, ['read_file', 'view_file'])
+  for (const name of agy.READ_TOOLS) {
+    assert.deepEqual(agy.agyReadCapHook(call({ Path: big }, name), { cfg: {} }), cut(1, 200), name)
+    assert.deepEqual(agy.agyReadCapHook(call({ AbsolutePath: big, StartLine: 301, EndLine: 800 }, name), { cfg: {} }), cut(301, 500), name)
+    assert.equal(agy.agyReadCapHook(call({ AbsolutePath: small }, name), { cfg: {} }), undefined, `${name}: a short file`)
+  }
+  // Path comes first when both are there.
+  assert.equal(agy.agyReadCapHook(call({ Path: small, AbsolutePath: big }), { cfg: {} }), undefined)
+  for (const name of ['write_file', 'view_file_outline', 'read_url_content', 'VIEW_FILE']) assert.equal(agy.agyReadCapHook(call({ Path: big }, name), { cfg: {} }), undefined, name)
+  // The entry of the hooks file matches both names, as agy's guide writes a matcher for two tools.
+  const pattern = new RegExp(`^(?:${agy.READ_TOOLS.join('|')})$`)
+  assert.deepEqual(['read_file', 'view_file', 'view_file_outline', 'run_command'].filter((n) => pattern.test(n)), ['read_file', 'view_file'])
+})
+
+test('each read that the hook shortens is noted in caps.log with its conversation, and a read left alone is not', () => {
+  const log = join(process.env.WIDAL_HOME, 'antigravity', 'caps.log')
+  const before = () => (spawnSync('sh', ['-c', `cat '${log}' 2>/dev/null`], { encoding: 'utf8' }).stdout.trim().split('\n').filter(Boolean))
+  const was = before().length
+  // The test before left the cap at 300 lines.
+  assert.deepEqual(runHook(JSON.stringify(call({ Path: big }, 'view_file'))), cut(1, 300))
+  assert.deepEqual(runHook(JSON.stringify(call({ Path: small }))), { decision: 'allow' })
+  assert.deepEqual(runHook(JSON.stringify({ ...call({ Path: big }), conversationId: 'not an id; rm -rf /' })), cut(1, 300))
+  const lines = before().slice(was)
+  assert.equal(lines.length, 2, lines.join('\n'))
+  assert.match(lines[0], /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z conv-1 read-cap$/)
+  assert.match(lines[1], /^\S+ - read-cap$/, 'an id that is not a plain id is not written')
+  assert.doesNotMatch(lines.join('\n'), /big\.ts|work/, 'nothing of the file is written')
 })

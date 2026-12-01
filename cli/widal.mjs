@@ -312,16 +312,23 @@ async function main() {
       }
       // The cap on shell output in Antigravity CLI: "allow", with the command rewritten so that
       // Widal.Code's runner cuts a long output, or with nothing changed.
+      // Each change is noted in ~/.widal/antigravity/caps.log after the answer is printed.
       if (argv[0] === 'antigravity-output-cap') {
-        const { agyOutputCapHook } = await import('../src/antigravity.mjs')
-        process.stdout.write(JSON.stringify(agyOutputCapHook(stdin()) ?? { decision: 'allow' }))
+        const { agyOutputCapHook, noteCap } = await import('../src/antigravity.mjs')
+        const input = stdin()
+        const answer = agyOutputCapHook(input)
+        process.stdout.write(JSON.stringify(answer ?? { decision: 'allow' }))
+        if (answer) noteCap('output-cap', { conv: input?.conversationId })
         return
       }
       // The cap on file reads in Antigravity CLI: "allow", with a long read shortened to its first
       // lines, or with nothing changed.
       if (argv[0] === 'antigravity-read-cap') {
-        const { agyReadCapHook } = await import('../src/antigravity.mjs')
-        process.stdout.write(JSON.stringify(agyReadCapHook(stdin()) ?? { decision: 'allow' }))
+        const { agyReadCapHook, noteCap } = await import('../src/antigravity.mjs')
+        const input = stdin()
+        const answer = agyReadCapHook(input)
+        process.stdout.write(JSON.stringify(answer ?? { decision: 'allow' }))
+        if (answer) noteCap('read-cap', { conv: input?.conversationId })
         return
       }
       if (plugin && !pluginHookRuns(argv[0])) return

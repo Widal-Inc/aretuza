@@ -333,6 +333,14 @@ test('the stage file can name the file of setups where the runner reads it, and 
   assert.ok(JSON.parse(readFileSync(setupsFile, 'utf8')).setups.some((s) => s.id === 'gw-neon-low-baseline'), 'the copy is written to --setups-file')
   assert.equal(make().status, 0)
   assert.equal(JSON.parse(readFileSync(out, 'utf8')).setupsFile, setupsFile, 'without --setups-at the stage file names --setups-file')
+  assert.ok(!('widalCodeCommit' in JSON.parse(readFileSync(out, 'utf8'))))
+
+  // --widal-code-commit names the commit of Widal.Code that every trial runs; one that is not a full id is refused.
+  assert.equal(make('--widal-code-commit', 'e'.repeat(40)).status, 0)
+  assert.equal(JSON.parse(readFileSync(out, 'utf8')).widalCodeCommit, 'e'.repeat(40))
+  const short = make('--widal-code-commit', 'eeee')
+  assert.notEqual(short.status, 0)
+  assert.match(short.stderr, /"widalCodeCommit" is "eeee", which is not the full id of a commit/)
 })
 
 test('the committed stage files of change 15: eleven stages, each a model and level with its baseline and Widal.Code on the 100 tasks', () => {
@@ -343,6 +351,7 @@ test('the committed stage files of change 15: eleven stages, each a model and le
   const expected = Object.entries(levels).flatMap(([model, list]) => list.map((level) => `gemini-widal-${model}-${level}.json`)).sort()
   assert.deepEqual(files, expected)
   let caps = 0
+  const commits = new Set()
   for (const file of files) {
     const stage = stageOf(JSON.parse(readFileSync(join(folder, 'stages', file), 'utf8')))
     const [, model, level] = /^gemini-widal-(\w+)-(\w+)\.json$/.exec(file)
@@ -364,9 +373,43 @@ test('the committed stage files of change 15: eleven stages, each a model and le
     assert.deepEqual(widal.widalCode, { folder: '/opt/widal-code', hooks: ['widal-push-gate', 'widal-output-cap', 'widal-read-cap'] })
     assert.deepEqual(widal.uploads, [{ from: '${setups}/../../..', to: '/opt/widal-code' }])
     assert.deepEqual(baseline.rootInstall, widal.rootInstall, 'the same block of GitHub')
+    // One commit of Widal.Code for all eleven stages (correction of 30 Nov 2026 to change 15).
+    assert.match(stage.widalCodeCommit, /^[0-9a-f]{40}$/, file)
+    commits.add(stage.widalCodeCommit)
     caps += stage.cap
   }
   assert.equal(caps, 11250, 'the cap for Google is the sum of the stage caps')
+  assert.equal(commits.size, 1, 'every stage runs the same commit of Widal.Code')
+  // make.sh names that commit, and it is a commit of this repository's history when the history is here.
+  const [commit] = commits
+  assert.match(readFileSync(join(folder, 'make.sh'), 'utf8'), new RegExp(`\nWIDAL_CODE_COMMIT=${commit}\n`))
+  const known = spawnSync('git', ['-C', folder, 'cat-file', '-t', commit], { encoding: 'utf8' })
+  if (spawnSync('git', ['-C', folder, 'rev-parse', '--git-dir']).status === 0 && known.status === 0) {
+    assert.equal(known.stdout.trim(), 'commit')
+    assert.equal(spawnSync('git', ['-C', folder, 'diff', '--quiet', commit, 'HEAD', '--', '../../../cli', '../../../src', '../../../package.json', '../../../assets']).status, 0, 'the files of Widal.Code are those of the pinned commit')
+  }
+
+  // The dry run: the same setups and tasks in one block, with a made-up key and records of its own.
+  const dry = stageOf(JSON.parse(readFileSync(join(folder, 'dry-run.json'), 'utf8')))
+  assert.equal(dry.name, 'gemini-widal-dry-run')
+  assert.equal(tasksSum(dry.tasks), 'ea8ab6638d4f9538')
+  assert.equal(dry.blockSize, 100)
+  assert.equal(dry.out, '/opt/bench/gemini-widal-dry-run/v1')
+  assert.equal(dry.widalCodeCommit, commit)
+  assert.deepEqual(dry.commands, { google: ['/opt/bench/widal-code-gemini-widal/bench/with-made-up-key.sh', '/opt/bench/harbor.sh'] })
+  assert.deepEqual([dry.cap, dry.providerCaps.google], [1, 1])
+  const [dryBaseline, dryWidal] = dry.setups.map((x) => setups.find((y) => y.id === x.id))
+  assert.ok(!('widalCode' in dryBaseline))
+  assert.deepEqual(dryWidal.widalCode, { folder: '/opt/widal-code', hooks: ['widal-push-gate', 'widal-output-cap', 'widal-read-cap'] })
+})
+
+test('bench/with-made-up-key.sh gives the command a made-up Gemini key and takes every other way to a key or an account away', () => {
+  const script = fileURLToPath(new URL('../bench/with-made-up-key.sh', import.meta.url))
+  const r = spawnSync(script, ['sh', '-c', 'printf "%s|%s|%s|%s" "$GEMINI_API_KEY" "${GOOGLE_API_KEY-unset}" "${AGY_ADC_AUTH-unset}" "${GOOGLE_APPLICATION_CREDENTIALS-unset}"'], { encoding: 'utf8', env: { PATH: process.env.PATH, GEMINI_API_KEY: 'AIzaTheRealKeyMustNotReachTheCommand000', GOOGLE_API_KEY: 'AIzaAnotherRealKey', AGY_ADC_AUTH: 'true', GOOGLE_APPLICATION_CREDENTIALS: '/x/creds.json' } })
+  assert.equal(r.status, 0, r.stderr)
+  const [key, ...rest] = r.stdout.split('|')
+  assert.match(key, /^AIzaMadeUpKey/)
+  assert.deepEqual(rest, ['unset', 'unset', 'unset'])
 })
 
 // Codex with Widal.Code (pre-registration, change 16).

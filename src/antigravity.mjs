@@ -37,12 +37,23 @@
 // agy has no setting for the size of a tool result, and a PostToolUse hook cannot change what the
 // model sees (the page "Hooks"), so the command itself is wrapped.
 //
-// The cap on file reads. A PreToolUse hook on "read_file" ("antigravity-read-cap") shortens a read
-// of more than 200 lines to its first 200, through "overwrite" of EndLine (and StartLine). agy puts
-// a notice that names the changed keys before the result, so the model knows that it got fewer
-// lines, and can ask for the next ones. In the benchmark's saved Gemini sessions of 30 Nov 2026,
-// read_file brought 68% to 77% of the tool output that the context carried, and run_command 23% to
-// 28%.
+// The cap on file reads. A PreToolUse hook on a file read ("antigravity-read-cap") shortens a read
+// of more than 200 lines to its first 200, through "overwrite" of EndLine (and StartLine). agy's guide
+// to hooks says that agy then puts a notice that names the changed keys before the result, so the
+// model knows that it got fewer lines, and can ask for the next ones. That notice has not been seen in
+// a session yet. In the benchmark's saved Gemini sessions of 30 Nov 2026, read_file brought 68% to 77%
+// of the tool output that the context carried, and run_command 23% to 28%.
+//
+// The name of a file read. The model calls the tool "read_file", with Path, StartLine and EndLine. The
+// guide to hooks that agy 1.5.20 carries in its program says that a matcher is matched against a tool
+// name made from the step's type, lowercased and without its prefix CORTEX_STEP_TYPE_, and a file read
+// is the step VIEW_FILE: the list of tools at the start of a session names "view_file" and no
+// "read_file". So a matcher "read_file" alone may never match. Which name, and which name of the path
+// (Path, or AbsolutePath as agy's own display of a call also reads it), the hook's input carries has
+// not been seen. So the entry matches both names, and the hook takes both, with either name of the path.
+//
+// Each change that a cap makes is noted in ~/.widal/antigravity/caps.log (noteCap in run-capped.mjs):
+// the time, the conversation id and the event, nothing of the command or the file.
 import { spawnSync } from 'node:child_process'
 import { appendFileSync, chmodSync, closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -51,7 +62,9 @@ import { fileURLToPath } from 'node:url'
 import { config, readJson, saveConfig } from './config.mjs'
 import { isReset } from './parse-antigravity.mjs'
 import { agyConfigDir, agyDir, home } from './paths.mjs'
-import { capChars, decodeCommand, encodeCommand } from './run-capped.mjs'
+import { capChars, decodeCommand, encodeCommand, noteCap } from './run-capped.mjs'
+
+export { noteCap }
 
 // agy stops a run of the status line command after 5 seconds, and turns the command off after 30
 // failed runs in a row. So git gets at most 0.8 seconds and the person's own command 3 seconds.
@@ -393,9 +406,13 @@ function fileOf(input, path) {
   return base ? resolve(base, p) : undefined
 }
 
+/** The names of a file read in agy: the tool that the model calls, and the step that runs it (see the top of this file). */
+export const READ_TOOLS = ['read_file', 'view_file']
+
 /**
  * The cap before a file read of agy (the hook "antigravity-read-cap"). Returns the JSON to print,
- * or undefined to leave the read as it is ("allow" with no change). A read of "read_file" that asks
+ * or undefined to leave the read as it is ("allow" with no change). A read (READ_TOOLS, with the file
+ * in Path or in AbsolutePath) that asks
  * for more lines than the cap, or gives no EndLine, gets EndLine set to StartLine plus the cap less
  * one (and StartLine 1 when it gave none). A read that the file itself keeps within the cap (the
  * file ends before), a binary file, and input it cannot read are left as they are. A file that the
@@ -406,9 +423,11 @@ export function agyReadCapHook(input, { cfg = config() } = {}) {
     const cap = readCapConfig(cfg)
     if (!cap.on) return undefined
     const call = input?.toolCall
-    if (call?.name !== 'read_file') return undefined
+    if (!READ_TOOLS.includes(call?.name)) return undefined
     const args = call.args
-    if (!args || typeof args !== 'object' || Array.isArray(args) || typeof args.Path !== 'string' || !args.Path) return undefined
+    if (!args || typeof args !== 'object' || Array.isArray(args)) return undefined
+    const path = [args.Path, args.AbsolutePath].find((p) => typeof p === 'string' && p)
+    if (!path) return undefined
     const hasStart = args.StartLine !== undefined && args.StartLine !== null
     const hasEnd = args.EndLine !== undefined && args.EndLine !== null
     const start = hasStart ? lineNumber(args.StartLine) : 1
@@ -419,7 +438,7 @@ export function agyReadCapHook(input, { cfg = config() } = {}) {
     const last = start + cap.lines - 1
     // When the file ends within the cap, the read brings no more lines than the cap anyway. An
     // image or another binary file is agy's to show as it does.
-    const file = fileOf(input, args.Path)
+    const file = fileOf(input, path)
     const seen = file ? linesOf(file, last) : undefined
     if (seen === 'within' || seen === 'binary') return undefined
     return { decision: 'allow', overwrite: { StartLine: start, EndLine: last } }
@@ -439,7 +458,7 @@ export const READ_HOOK_NAME = 'widal-read-cap'
 const ENTRIES = [
   [HOOK_NAME, 'antigravity-push-gate', 'run_command', 'the gate before a push'],
   [CAP_HOOK_NAME, 'antigravity-output-cap', 'run_command', 'the cap on shell output'],
-  [READ_HOOK_NAME, 'antigravity-read-cap', 'read_file', 'the cap on file reads'],
+  [READ_HOOK_NAME, 'antigravity-read-cap', READ_TOOLS.join('|'), 'the cap on file reads'],
 ]
 /** A list of names in words: "a", "a and b", "a, b and c". */
 const inWords = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0])

@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { costOf, endOf, importJobs, linesRead, markCost, markdown, markUsageLimit, markVerifier, readRecords, recordOf, report, sessionCost, taskFile, trialsOf, USAGE_LIMIT, usageLimitReached, verifierBlocked } from '../bench/harbor.mjs'
+import { agyStepsOf, costOf, endOf, importJobs, linesRead, READ_CAP_LINES, SHELL_ERROR, WIDAL_NOT_CONNECTED, widalOf, markCost, markdown, markUsageLimit, markVerifier, readRecords, recordOf, report, sessionCost, taskFile, trialsOf, USAGE_LIMIT, usageLimitReached, verifierBlocked } from '../bench/harbor.mjs'
 import { signTest } from '../bench/stats.mjs'
 
 const dir = mkdtempSync(join(tmpdir(), 'widal-code-bench-harbor-test-'))
@@ -574,4 +574,65 @@ test('of the error output of the Antigravity CLI only its own error lines are re
   assert.equal(by['g/t2'].closed, false)
   assert.equal(by['g/t3'].harnessError, null, 'another error of the CLI after it spent tokens stays the agent\'s')
   assert.equal(by['g/t3'].error, 'NonZeroAgentExitCodeError')
+})
+
+// A trial of the Antigravity CLI: what its step records show, and for a setup with Widal.Code, what it
+// shows of Widal.Code (correction of 30 Nov 2026 to change 15).
+
+test('the step records of a trial of the Antigravity CLI: shell errors among the command results, and reads over the cap', () => {
+  const folder = mkdtempSync(join(dir, 'agy-trial-'))
+  assert.equal(agyStepsOf(folder), null, 'no step records: another agent')
+  mkdirSync(join(folder, 'agent', 'antigravity-conversations'), { recursive: true })
+  const step = (content, type = 'GENERIC') => JSON.stringify({ step_index: 1, type, content })
+  const out = (text, code = 0) => `Created At: x\nCommand exited with code ${code}.\n\nCommand output:\n${text}`
+  writeFileSync(join(folder, 'agent', 'antigravity-conversations', 'main.jsonl'), [
+    step(out('ok\r\n')),
+    step(out('bash: rg: command not found\r\n', 127)),
+    step(out('sh: 1: source: not found\r\n', 127)),
+    step(out('sh: 1: Syntax error: "(" unexpected\r\n', 2)),
+    step(out('sh: 1: ${x/a/b}: Bad substitution\r\n', 2)),
+    step('Showing lines 1-200 of 900 (a.ts)\n'),
+    step('Showing lines 401-600 of 900 (a.ts)\n'),
+    // The model's own words and the call are not results: they do not count.
+    step('I will run a command that may say command not found', 'PLANNER_RESPONSE'),
+    '{"step_index": 9, "type": "GENER',
+  ].join('\n'))
+  writeFileSync(join(folder, 'agent', 'antigravity-conversations', 'sub.jsonl'), [step('Showing lines 1-1600 of 5000 (b.go)\n'), step(out('fine'))].join('\n'))
+  assert.deepEqual(agyStepsOf(folder), { commands: 6, shellErrors: 4, reads: 3, longReads: 1 })
+  assert.ok(SHELL_ERROR.test('zsh: command not found: rg'))
+  assert.ok(!SHELL_ERROR.test('3 tests passed'))
+})
+
+test("what a trial shows of Widal.Code: each session's start with every entry and the status line, the acts of its caps, its Node", async () => {
+  const { DEFAULT_LINES } = await import('../src/antigravity.mjs')
+  assert.equal(READ_CAP_LINES, DEFAULT_LINES)
+  const hooks = ['widal-push-gate', 'widal-output-cap', 'widal-read-cap']
+  const trial = (files) => {
+    const folder = mkdtempSync(join(dir, 'widal-trial-'))
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(join(folder, path, '..'), { recursive: true })
+      writeFileSync(join(folder, path), text)
+    }
+    return folder
+  }
+  const full = 'WIDAL_AT_START hooks=widal-output-cap,widal-push-gate,widal-read-cap statusline=yes\n'
+  const seen = widalOf(trial({
+    'agent/widal-check.txt': full + full,
+    'agent/widal-records/caps.log.1': 'T c1 output-cap\nT c1 run\n',
+    'agent/widal-records/caps.log': 'T c1 run\nT c1 cut\nT c2 read-cap\nT - other\nbroken\n',
+    'agent/widal-setup.txt': 'NODE /opt/widal-code-node/bin/node v24.22.3, the pinned build for Widal.Code; the PATH has no Node\n== widal connect\n',
+  }), hooks)
+  assert.deepEqual(seen, { starts: 2, connected: true, caps: { outputCap: 1, run: 2, cut: 1, readCap: 1 }, node: 'NODE /opt/widal-code-node/bin/node v24.22.3, the pinned build for Widal.Code; the PATH has no Node' })
+  // A subagent that started without the read cap, a session without the status line, and no line at all.
+  assert.equal(widalOf(trial({ 'agent/widal-check.txt': full + 'WIDAL_AT_START hooks=widal-output-cap,widal-push-gate statusline=yes\n' }), hooks).connected, false)
+  assert.equal(widalOf(trial({ 'agent/widal-check.txt': 'WIDAL_AT_START hooks=widal-output-cap,widal-push-gate,widal-read-cap statusline=no\n' }), hooks).connected, false)
+  assert.deepEqual(widalOf(trial({}), hooks), { starts: 0, connected: false, caps: { outputCap: 0, run: 0, cut: 0, readCap: 0 }, node: null })
+
+  // In the record: a trial that ran without Widal.Code connected ends on WIDAL_NOT_CONNECTED, also when it
+  // spent; an error before the session that spent nothing keeps its own name.
+  const unconnected = { starts: 1, connected: false, caps: {} }
+  assert.equal(recordOf(result({ task: 't', setup: 'gw' }), { widal: unconnected }).harnessError, WIDAL_NOT_CONNECTED)
+  assert.equal(recordOf(result({ task: 't', setup: 'gw', cost: 0, error: 'AgentSetupTimeoutError' }), { widal: unconnected }).harnessError, 'AgentSetupTimeoutError')
+  assert.equal(recordOf(result({ task: 't', setup: 'gw' }), { widal: { ...unconnected, connected: true } }).harnessError, null)
+  assert.equal(recordOf(result({ task: 't', setup: 'gw' })).widal, undefined, 'a setup without Widal.Code has no such field')
 })

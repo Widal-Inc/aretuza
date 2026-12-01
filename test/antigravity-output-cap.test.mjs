@@ -9,7 +9,7 @@
 // tests: the rewritten command is run with sh, as a shell of agy would run it. Run: node --test
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -27,7 +27,7 @@ mkdirSync(process.env.HOME, { recursive: true })
 mkdirSync(process.env.WIDAL_AGY_DIR, { recursive: true })
 
 const agy = await import('../src/antigravity.mjs')
-const { decodeCommand, encodeCommand, parseRunArgs } = await import('../src/run-capped.mjs')
+const { decodeCommand, encodeCommand, noteCap, parseRunArgs, shellFor } = await import('../src/run-capped.mjs')
 
 const BIN = fileURLToPath(new URL('../cli/widal.mjs', import.meta.url))
 const work = join(dir, 'work folder')
@@ -146,10 +146,26 @@ test('the runner keeps the folder, the input, the exit code and the person\'s sh
   assert.equal(capped('cat; echo "[done]"', { input: 'from stdin\n' }).stdout, 'from stdin\n[done]\n')
   for (const code of [0, 1, 3, 42, 127]) assert.equal(capped(`echo x; exit ${code}`).status, code)
   assert.equal(capped('no-such-program-here').status, 127)
-  // $SHELL runs the command, and /bin/sh when $SHELL is not set or not a program.
+  // $SHELL runs the command when it is a program.
   assert.equal(capped('echo "$0"', { env: { SHELL: '/bin/bash' } }).stdout, '/bin/bash\n')
-  assert.equal(capped('echo "$0"', { env: { SHELL: join(dir, 'no-such-shell') } }).stdout, '/bin/sh\n')
-  assert.equal(capped('echo "$0"', { env: { SHELL: '' } }).stdout, '/bin/sh\n')
+  // Without one, bash from the PATH runs it, as agy runs its commands where $SHELL is not set (a task's
+  // container, where Docker sets no $SHELL), so that what only bash has works with the cap as without it.
+  // /bin/sh only when the PATH has no bash.
+  const withBash = mkdtempSync(join(dir, 'bash-'))
+  symlinkSync('/bin/bash', join(withBash, 'bash'))
+  const noBash = mkdtempSync(join(dir, 'no-bash-'))
+  mkdirSync(join(noBash, 'bash'))
+  for (const SHELL of [join(dir, 'no-such-shell'), '', 'bash', withBash]) {
+    assert.equal(capped('echo "$0"', { env: { SHELL, PATH: `${noBash}:${withBash}:/usr/bin:/bin` } }).stdout, `${join(withBash, 'bash')}\n`, SHELL)
+    assert.equal(capped('echo "$0"', { env: { SHELL, PATH: noBash } }).stdout, '/bin/sh\n', SHELL)
+  }
+  const bashOnly = 'source /dev/null && [[ 1 == 1 ]] && set -o pipefail && echo {1..3} | cat && echo -e "a\\tb"'
+  const asBash = spawnSync('/bin/bash', ['-c', bashOnly], { encoding: 'utf8' }).stdout
+  assert.equal(asBash, '1 2 3\na\tb\n')
+  assert.equal(capped(bashOnly, { env: { SHELL: '', PATH: `${withBash}:/usr/bin:/bin` } }).stdout, asBash, 'the same as bash without the cap')
+  assert.equal(shellFor({ PATH: `relative:${withBash}` }), join(withBash, 'bash'), 'a folder of the PATH that is not absolute is passed over')
+  assert.equal(shellFor({ SHELL: 'relative/zsh', PATH: noBash }), '/bin/sh')
+  assert.equal(shellFor({}), '/bin/sh')
 })
 
 test('an output under the limit comes through whole, with nothing added and no file', () => {
@@ -304,7 +320,7 @@ test('connect adds the cap as its own entry next to the gate and the person\'s h
   const h = JSON.parse(readFileSync(hooks, 'utf8'))
   assert.deepEqual(Object.keys(h), ['my-linter', 'my-guard', 'widal-push-gate', 'widal-output-cap', 'widal-read-cap'])
   assert.deepEqual(h['widal-output-cap'], { PreToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: '/opt/widal/bin/widal hook antigravity-output-cap', timeout: 5 }] }] })
-  assert.deepEqual(h['widal-read-cap'], { PreToolUse: [{ matcher: 'read_file', hooks: [{ type: 'command', command: '/opt/widal/bin/widal hook antigravity-read-cap', timeout: 5 }] }] })
+  assert.deepEqual(h['widal-read-cap'], { PreToolUse: [{ matcher: 'read_file|view_file', hooks: [{ type: 'command', command: '/opt/widal/bin/widal hook antigravity-read-cap', timeout: 5 }] }] })
   assert.deepEqual({ 'my-linter': h['my-linter'], 'my-guard': h['my-guard'] }, theirs)
   assert.deepEqual(agy.connectAgy('/opt/widal/bin/widal'), ['Antigravity CLI: its status line command was already set.'])
   // An install from before the caps, with the gate only: connect adds the caps.
@@ -323,4 +339,23 @@ test('connect adds the cap as its own entry next to the gate and the person\'s h
   writeFileSync(hooks, '{ // a comment\n }')
   assert.ok(agy.connectAgy('/opt/widal/bin/widal').some((l) => /not plain JSON, so the gate before a push, the cap on shell output and the cap on file reads were not added/.test(l)))
   assert.equal(readFileSync(hooks, 'utf8'), '{ // a comment\n }')
+})
+
+test('caps.log notes each command the hook rewrote, each command the runner ran and each output it cut, and nothing of the command', () => {
+  const log = join(process.env.WIDAL_HOME, 'antigravity', 'caps.log')
+  const events = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) : [])
+  const was = events().length
+  // Through the hook, as agy runs it: a rewritten command is noted with its conversation, one left alone is not.
+  assert.equal(runHook(JSON.stringify(call({ CommandLine: 'echo secret-word' }))).decision, 'allow')
+  assert.deepEqual(runHook(JSON.stringify(call({ CommandLine: 'ls', RunPersistent: true }))), { decision: 'allow' })
+  // The runner: a short output is noted as run, a long one as run and cut.
+  assert.equal(capped('echo short').status, 0)
+  assert.equal(capped(`${process.execPath} -e "process.stdout.write('y'.repeat(30000))"`).status, 0)
+  const lines = events().slice(was)
+  assert.deepEqual(lines.map((l) => l.split(' ').slice(1).join(' ')), ['conv-1 output-cap', '- run', '- run', '- cut'])
+  for (const line of lines) assert.match(line, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z /)
+  assert.doesNotMatch(lines.join('\n'), /secret-word|short|repeat/)
+  // An event it does not know is not written, and a note never fails.
+  noteCap('other')
+  assert.equal(events().length, was + 4)
 })
