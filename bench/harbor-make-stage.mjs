@@ -65,6 +65,9 @@
 //   --setups-at     the path of the file of setups that the stage file names, when the runner reads it at
 //                   another path than --setups-file, for example in the runner's checkout of this
 //                   repository. The copies of setups are still written to --setups-file.
+//   --widal-code-commit   the full id of the commit of Widal.Code that every trial of a setup with
+//                   "widalCode" runs ("widalCodeCommit" in the stage file). The stage runner refuses a checkout
+//                   that does not run it (checkCheckout in bench/harbor-stage.mjs)
 //   --tasks-sum     the checksum that the stage's tasks must have (tasksSum: the first 16 signs of the
 //                   SHA-256 of the sorted lines "<dataset> <task>"), so that a stage that is meant to run
 //                   the same tasks as another is refused, and nothing is written, when its tasks differ
@@ -286,6 +289,7 @@ function main() {
     claudeCode: f['claude-code'] ?? '2.1.330',
     ...(f.codex ? { codex: f.codex } : {}),
     ...(typeof f.antigravity === 'string' ? { antigravity: f.antigravity } : {}),
+    ...(typeof f['widal-code-commit'] === 'string' ? { widalCodeCommit: f['widal-code-commit'] } : {}),
     commands: { [f.provider]: command },
     ...(Object.keys(keyNames).length ? { keyNames } : {}),
     env,

@@ -21,7 +21,14 @@
 //   so far, would take the stage over its cap, or a provider over its cap. The other rules look only
 //   at what was spent, so without this one the last block could end well above the cap;
 // - more than `maxHarnessErrors` (10%) of a block's trials ended on an error of the harness;
-// - a setup solved `safetyGap` (20 points) fewer tasks than the reference setup after two blocks.
+// - a setup solved `safetyGap` (20 points) fewer tasks than the reference setup after two blocks;
+// - for a setup with Widal.Code in the Antigravity CLI ("widalCode"): a trial of the block whose session
+//   started without every entry of Widal.Code and its status line (WIDAL_NOT_CONNECTED in bench/harbor.mjs);
+//   and, once the setup has trials that count, each of its two caps on its own: its runner ran no command
+//   (the cap on shell output did not act), its hook shortened no read, or a read showed more lines than the
+//   cap on file reads lets through (capStop);
+// - before a block: the checkout of Widal.Code that the setup uploads is no longer clean, or no longer runs
+//   the commit that the stage names ("widalCodeCommit", checkCheckout).
 //
 // While the stage runs it can keep the disk of the machine from filling up with Docker images
 // (`diskCleanup`, off by default).
@@ -54,7 +61,14 @@
 //                 `widal connect` must write. Before the first block the runner runs `widal connect` of the
 //                 Widal.Code that the setup uploads, in a home folder of its own, and refuses to start when
 //                 an entry or the status line is missing (checkWidalCode), so that no trial runs a
-//                 Widal.Code from before the change that the stage measures.
+//                 Widal.Code from before the change that the stage measures. Such a stage also needs
+//                 "widalCodeCommit".
+//   widalCodeCommit   the full id of the commit of Widal.Code that every trial of a setup with "widalCode"
+//                 runs. The runner refuses to start, and stops before a block, when the checkout that the
+//                 setup uploads is not a clean git checkout, does not hold that commit, or has other files of
+//                 Widal.Code (APP_FILES in src/app.mjs) than that commit. A later commit that changes only
+//                 the benchmark is allowed. Each record of such a setup keeps the commit and the checkout's
+//                 own commit, and the status file names the commit.
 //                 A Codex setup there with "beforeSession" (Widal.Code in a Codex session, run just before
 //                 the session) has its steps run once on this machine before the first block, as the
 //                 container would run them, and the runner refuses to start when one fails
@@ -98,11 +112,12 @@
 //   providerCaps  the most each provider may spend over all stages, for example {"api": 1500, "bedrock": 1500}
 //   stopAt, maxHarnessErrors, safetyGap   the stop rules (defaults 0.9, 0.1, 0.2)
 import { spawn, spawnSync } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statfsSync, writeFileSync } from 'node:fs'
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statfsSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { importJobs, readRecords, taskFile, trialsOf, USAGE_LIMIT_ERROR } from './harbor.mjs'
+import { APP_FILES } from '../src/app.mjs'
+import { importJobs, READ_CAP_LINES, readRecords, taskFile, trialsOf, USAGE_LIMIT_ERROR, WIDAL_NOT_CONNECTED } from './harbor.mjs'
 import { seeded } from './stats.mjs'
 
 const HERE = fileURLToPath(new URL('.', import.meta.url))
@@ -193,6 +208,7 @@ export function stageOf(config) {
   for (const s of byAntigravity) {
     if (!/^gemini\/[^/]+$/.test(s.model)) throw new Error(`The setup "${s.id}" is run by the Antigravity CLI, so its model is written "gemini/" and then the name the CLI lists, for example gemini/gemini-4-neon-medium. It has "${s.model}".`)
   }
+  if (c.widalCodeCommit !== undefined && !/^[0-9a-f]{40}$/.test(String(c.widalCodeCommit))) throw new Error(`The stage's "widalCodeCommit" is ${JSON.stringify(c.widalCodeCommit)}, which is not the full id of a commit (40 signs of 0 to 9 and a to f).`)
   c.reference ??= c.setups[0].id
   c.providerCaps ??= {}
   if (c.diskCleanup != null) {
@@ -243,6 +259,9 @@ export function stopRule(records, stage, { blocksDone, lastBlock = [], nextTrial
   // The usage limit comes first: every later session would end on the same error, whatever the caps say.
   const limited = lastBlock.filter((r) => r.harnessError === USAGE_LIMIT_ERROR).length
   if (limited) return { stop: true, why: `the model account reached its usage limit: ${limited} of ${lastBlock.length} trials of the last block ended on that error and count in no number` }
+  // A session that ran without Widal.Code connected: every later one may too, until the cause is found.
+  const unconnected = lastBlock.filter((r) => r.harnessError === WIDAL_NOT_CONNECTED)
+  if (unconnected.length) return { stop: true, why: `${unconnected.length} trials of the last block (${[...new Set(unconnected.map((r) => r.setup ?? r.arm))].join(', ')}) started a session without every entry of Widal.Code and its status line (no complete line WIDAL_AT_START), and count in no number` }
   const ledger = ledgerOf(records)
   const spent = ledger.stages[stage.name] ?? 0
   if (spent >= stage.stopAt * stage.cap) return { stop: true, why: `the stage spent $${spent.toFixed(2)}, ${Math.round((100 * spent) / stage.cap)}% of its cap of $${stage.cap}` }
@@ -267,6 +286,8 @@ export function stopRule(records, stage, { blocksDone, lastBlock = [], nextTrial
     const errors = lastBlock.filter((r) => r.harnessError).length
     if (errors / lastBlock.length > stage.maxHarnessErrors) return { stop: true, why: `${errors} of ${lastBlock.length} trials of the last block ended on an error of the harness` }
   }
+  const caps = capStop(records, stage)
+  if (caps) return { stop: true, why: caps }
   if (blocksDone >= 2) {
     const health = healthOf(records, stage)
     const ref = health[stage.reference]
@@ -278,6 +299,34 @@ export function stopRule(records, stage, { blocksDone, lastBlock = [], nextTrial
     }
   }
   return { stop: false }
+}
+
+/** The trials of a stage's setup with Widal.Code that count (no error of the harness), by setup. */
+function widalTrials(records, stage) {
+  const of = new Map()
+  for (const r of records) if (r.stage === stage.name && r.widal && !r.harnessError) of.set(r.setup ?? r.arm, [...(of.get(r.setup ?? r.arm) ?? []), r])
+  return of
+}
+
+/** The sum of a number over records, read with `pick`. */
+const total = (records, pick) => records.reduce((n, r) => n + (pick(r) ?? 0), 0)
+
+/**
+ * Why a setup with Widal.Code must stop, from what its trials that count show of each of its caps, or null.
+ * Once the setup has such trials (after its first block), each cap is checked on its own: the runner of the
+ * cap on shell output ran no command (agy did not run the rewritten commands, or the hook never acted), the
+ * hook of the cap on file reads shortened no read, or a read showed more lines than that cap lets through
+ * (agy did not apply the shortened range).
+ */
+export function capStop(records, stage) {
+  for (const [setup, trials] of widalTrials(records, stage)) {
+    const n = `${trials.length} trials of the setup "${setup}"`
+    if (total(trials, (r) => r.widal.caps?.run) === 0) return `the cap on shell output acted in none of the ${n}: Widal.Code's runner ran no command (it rewrote ${total(trials, (r) => r.widal.caps?.outputCap)})`
+    if (total(trials, (r) => r.widal.caps?.readCap) === 0) return `the cap on file reads shortened no read in the ${n}`
+    const long = total(trials, (r) => r.agySteps?.longReads)
+    if (long > 0) return `${long} reads in the ${n} showed more than ${READ_CAP_LINES} lines, so the cap on file reads did not hold for them`
+  }
+  return null
 }
 
 /** The status file: spend against the caps and the health of the run, without the comparison. */
@@ -305,6 +354,28 @@ export function statusOf(records, stage, { blocksDone, blocks, stopped }) {
     }),
     '',
   ]
+  // The Antigravity CLI: what the step records and Widal.Code's notes show, per setup. These are counts of
+  // the harness and of the caps, not a result.
+  const mine = records.filter((r) => r.stage === stage.name && (r.agySteps || r.widal))
+  if (mine.length) {
+    lines.push(
+      '## Antigravity CLI',
+      '',
+      ...(stage.widalCodeCommit ? [`The setups with Widal.Code run its commit ${stage.widalCodeCommit}.`, ''] : []),
+      `Per setup, over its trials that count: shell commands, those whose output shows that the shell could not run them, reads that name their lines, and those that showed more than ${READ_CAP_LINES} lines. For a setup with Widal.Code also the trials whose sessions all started with Widal.Code connected, and what its caps noted.`,
+      '',
+      '| setup | trials | commands | with a shell error | reads | over the cap | Widal.Code connected | rewritten | run by the cap | cut | reads shortened |',
+      '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+      ...stage.setups.map((s) => {
+        const trials = mine.filter((r) => (r.setup ?? r.arm) === s.id && !r.harnessError)
+        const w = trials.filter((r) => r.widal)
+        const steps = (k) => total(trials, (r) => r.agySteps?.[k])
+        const cap = (k) => (w.length ? String(total(w, (r) => r.widal.caps?.[k])) : '')
+        return `| ${s.id} | ${trials.length} | ${steps('commands')} | ${steps('shellErrors')} | ${steps('reads')} | ${steps('longReads')} | ${w.length ? `${w.filter((r) => r.widal.connected).length} of ${w.length}` : ''} | ${cap('outputCap')} | ${cap('run')} | ${cap('cut')} | ${cap('readCap')} |`
+      }),
+      '',
+    )
+  }
   return lines.join('\n')
 }
 
@@ -324,15 +395,19 @@ export function openTrials(stage, block) {
 
 /**
  * What `widal connect` of the Widal.Code in a folder writes for the Antigravity CLI: the entries of the
- * CLI's hooks file, and whether it sets the CLI's status line. It runs with the Node of this process, in a
- * home folder of its own that holds the CLI's folder and nothing else, which is removed after.
+ * CLI's hooks file, and whether it sets the CLI's status line. It runs on a copy of the files that the setup
+ * uploads (APP_FILES), as in the container, with the Node of this process, in a home folder of its own that
+ * holds the CLI's folder and nothing else. Both are removed after.
  * @returns {{status: number | null, hooks: string[], statusLine: boolean, said: string}}
  */
 export function widalConnects(folder, { node = process.execPath } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'widal-code-connect-'))
   try {
+    const app = join(home, 'widal-code')
+    mkdirSync(app)
+    for (const name of APP_FILES) if (existsSync(join(folder, name))) cpSync(join(folder, name), join(app, name), { recursive: true })
     mkdirSync(join(home, '.gemini', 'antigravity-cli'), { recursive: true })
-    const r = spawnSync(node, [join(folder, 'cli', 'widal.mjs'), 'connect'], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '', HOME: home }, timeout: 60_000 })
+    const r = spawnSync(node, [join(app, 'cli', 'widal.mjs'), 'connect'], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '', HOME: home }, timeout: 60_000 })
     const read = (file) => {
       try {
         return JSON.parse(readFileSync(join(home, '.gemini', file), 'utf8'))
@@ -346,6 +421,64 @@ export function widalConnects(folder, { node = process.execPath } = {}) {
   } finally {
     rmSync(home, { recursive: true, force: true })
   }
+}
+
+/** Runs git in a folder and gives its exit code and what it printed. */
+function git(folder, args) {
+  const r = spawnSync('git', ['-C', folder, ...args], { encoding: 'utf8', timeout: 60_000 })
+  return { code: r.status, out: (r.stdout ?? '').trim(), err: `${r.stderr ?? ''}${r.error?.message ?? ''}`.trim() }
+}
+
+/** A path with its links resolved, or the path as it is when it is not there. */
+const realOf = (path) => {
+  try {
+    return realpathSync(path)
+  } catch {
+    return resolve(path)
+  }
+}
+
+/**
+ * Checks that the checkout in `folder` runs the Widal.Code of `commit`: it is the top folder of a git
+ * checkout, nothing in it is changed or added since its last commit, it holds `commit` (it is at that commit
+ * or after it), and the files that Widal.Code runs from (APP_FILES, the files the setup uploads) are the same
+ * as at `commit`. A later commit that changes only the benchmark, its tests or the notes passes. Throws an
+ * error that says what differs. Gives the checkout's own commit.
+ * @param {{run?: Function}} [options] `run` stands in for git in a test.
+ */
+export function checkCheckout(folder, commit, { run = git } = {}) {
+  if (!/^[0-9a-f]{40}$/.test(String(commit ?? ''))) throw new Error(`A stage with a setup that runs Widal.Code needs "widalCodeCommit": the full id of the commit of Widal.Code that all its trials run. It has ${JSON.stringify(commit ?? null)}.`)
+  const top = run(folder, ['rev-parse', '--show-toplevel'])
+  if (top.code !== 0 || realOf(top.out) !== realOf(folder)) throw new Error(`The setup uploads Widal.Code from ${folder}, which is not the top folder of a git checkout (${top.err || top.out}). Start the stage from a clean checkout of this repository.`)
+  const changed = run(folder, ['status', '--porcelain', '--untracked-files=all'])
+  if (changed.code !== 0 || changed.out) throw new Error(`The checkout ${folder} has changes that are not committed (${(changed.out || changed.err).split('\n')[0]}). The setup uploads its files as they are, so start the stage from a clean checkout.`)
+  const head = run(folder, ['rev-parse', 'HEAD']).out
+  if (run(folder, ['merge-base', '--is-ancestor', commit, 'HEAD']).code !== 0) throw new Error(`The checkout ${folder} is at ${head}, which does not hold the commit ${commit} of Widal.Code that the stage names. Fetch it, and check out that commit or a later commit of main.`)
+  const diff = run(folder, ['diff', '--name-only', commit, 'HEAD', '--', ...APP_FILES])
+  if (diff.code !== 0 || diff.out) throw new Error(`The checkout ${folder} at ${head} runs another Widal.Code than the commit ${commit} that the stage names: ${(diff.out || diff.err).split('\n').slice(0, 5).join(', ')} changed since. Every trial of the stage runs the same Widal.Code, so check out that commit, or a later one that leaves those files as they are.`)
+  return head
+}
+
+/**
+ * The setups of a stage that run Widal.Code in the Antigravity CLI ("widalCode"), each with the folder of
+ * the checkout that it uploads (with "${setups}" filled in as bench/harbor/setup_agent.py fills it) and the
+ * entries that `widal connect` must write.
+ * @returns {{id: string, folder: string, hooks: string[]}[]}
+ */
+export function widalSetups(stage) {
+  const setups = stage.setups.filter((s) => s.agent === 'antigravity')
+  if (!setups.length) return []
+  const doc = JSON.parse(readFileSync(stage.setupsFile, 'utf8'))
+  const base = dirname(resolve(stage.setupsFile))
+  const out = []
+  for (const s of setups) {
+    const spec = doc.setups.find((x) => x.id === s.id)
+    if (!spec?.widalCode) continue
+    const upload = (spec.uploads ?? []).find((u) => u.to === spec.widalCode.folder)
+    if (!upload) throw new Error(`The setup "${s.id}" sets up Widal.Code from ${spec.widalCode.folder}, and none of its uploads goes there.`)
+    out.push({ id: s.id, folder: resolve(String(upload.from).replaceAll('${setups}', base)), hooks: spec.widalCode.hooks })
+  }
+  return out
 }
 
 /**
@@ -405,34 +538,26 @@ export function checkBeforeSession(stage, { runs = runBeforeSession } = {}) {
 
 /**
  * Refuses a stage, before its first block, when a setup with Widal.Code ("widalCode") uploads a Widal.Code
- * whose `widal connect` does not write each entry that the setup names, or no status line of the CLI. The
- * folder is the one of the setup's uploads that goes to "widalCode.folder", with "${setups}" filled in as
- * bench/harbor/setup_agent.py fills it. Each folder is checked once.
+ * other than the commit that the stage names ("widalCodeCommit", see checkCheckout), or one whose `widal
+ * connect` does not write each entry that the setup names, or no status line of the CLI. Each folder is
+ * checked once.
  * @param {object} stage The stage, from stageOf.
- * @param {{connects?: Function}} [options] `connects` stands in for widalConnects in a test.
+ * @param {{connects?: Function, checks?: Function}} [options] `connects` stands in for widalConnects and
+ *   `checks` for checkCheckout in a test.
  * @returns {string[]} One line per folder that was checked, for the log.
  */
-export function checkWidalCode(stage, { connects = widalConnects } = {}) {
-  const setups = stage.setups.filter((s) => s.agent === 'antigravity')
-  if (!setups.length) return []
-  const doc = JSON.parse(readFileSync(stage.setupsFile, 'utf8'))
-  const base = dirname(resolve(stage.setupsFile))
+export function checkWidalCode(stage, { connects = widalConnects, checks = checkCheckout } = {}) {
   const seen = new Map()
-  for (const s of setups) {
-    const spec = doc.setups.find((x) => x.id === s.id)
-    if (!spec?.widalCode) continue
-    const upload = (spec.uploads ?? []).find((u) => u.to === spec.widalCode.folder)
-    if (!upload) throw new Error(`The setup "${s.id}" sets up Widal.Code from ${spec.widalCode.folder}, and none of its uploads goes there.`)
-    const folder = resolve(String(upload.from).replaceAll('${setups}', base))
-    if (!seen.has(folder)) seen.set(folder, connects(folder))
+  for (const { id, folder, hooks } of widalSetups(stage)) {
+    if (!seen.has(folder)) seen.set(folder, { head: checks(folder, stage.widalCodeCommit), ...connects(folder) })
     const found = seen.get(folder)
-    const missing = spec.widalCode.hooks.filter((name) => !found.hooks.includes(name))
+    const missing = hooks.filter((name) => !found.hooks.includes(name))
     if (found.status !== 0 || missing.length || !found.statusLine) {
       const what = found.status !== 0 ? `ended with ${found.status ?? 'no status'} (${found.said})` : [missing.length ? `wrote no entry ${missing.join(', ')}` : '', found.statusLine ? '' : 'set no status line'].filter(Boolean).join(' and ')
-      throw new Error(`The setup "${s.id}" runs the Widal.Code of ${folder}, whose \`widal connect\` ${what} for the Antigravity CLI (its entries: ${found.hooks.join(', ') || 'none'}). Start the stage from a checkout that has them.`)
+      throw new Error(`The setup "${id}" runs the Widal.Code of ${folder}, whose \`widal connect\` ${what} for the Antigravity CLI (its entries: ${found.hooks.join(', ') || 'none'}). Start the stage from a checkout that has them.`)
     }
   }
-  return [...seen].map(([folder, found]) => `Widal.Code of ${folder}: \`widal connect\` writes ${found.hooks.join(', ')} and the status line.`)
+  return [...seen].map(([folder, found]) => `Widal.Code of ${folder}, at ${found.head} with the files of the stage's commit ${stage.widalCodeCommit}: \`widal connect\` writes ${found.hooks.join(', ')} and the status line.`)
 }
 
 /** The agents that run a setup of the file of setups: Claude Code (no "agent"), Codex and the Antigravity CLI. */
@@ -679,8 +804,12 @@ export async function runWithRetry(command, { run, trials, wait = sleep, retries
 }
 
 /** Runs one setup on one block: its Harbor commands, then the import of their trials. */
-async function runSetup(stage, setup, block, n, { run, wait }) {
-  const into = { arm: setup.arm, rep: setup.rep, setup: runsSetup(setup.agent) ? setup.id : null, extra: { stage: stage.name, provider: setup.provider, setup: setup.id } }
+async function runSetup(stage, setup, block, n, { run, wait, widal }) {
+  // A setup with Widal.Code: its records keep the commit of Widal.Code and the checkout's own commit, and
+  // what each trial shows of Widal.Code.
+  const w = widal.find((x) => x.id === setup.id)
+  const extra = { stage: stage.name, provider: setup.provider, setup: setup.id, ...(w ? { widalCodeCommit: stage.widalCodeCommit, checkoutCommit: w.head ?? null } : {}) }
+  const into = { arm: setup.arm, rep: setup.rep, setup: runsSetup(setup.agent) ? setup.id : null, extra, widal: w ? w.hooks : null }
   const start = async (c, log) => {
     mkdirSync(c.folder, { recursive: true })
     const r = await runWithRetry(c, { run, wait, trials: (x) => trialsOf(x.folder, x.tasks), retries: stage.downloadRetries })
@@ -734,20 +863,35 @@ export function planOf(stage) {
  *   use. A test passes made-up ones in, so that nothing here needs Harbor or Docker.
  * @returns {Promise<{blocks: number, blocksDone: number, stopped: string | null}>}
  */
-export async function runStage(stage, { run = runHarbor, program = runProgram, wait = sleep, now = Date.now, timer = every, used = diskUsed } = {}) {
+export async function runStage(stage, { run = runHarbor, program = runProgram, wait = sleep, now = Date.now, timer = every, used = diskUsed, widal = [], checks = checkCheckout } = {}) {
   const blocks = blocksOf(stage.tasks, stage.blockSize, stage.seed)
   mkdirSync(stage.out, { recursive: true })
   if (stage.dockerWait) await dockerReady({ run: program, wait, now, seconds: stage.dockerWait })
   const stopGuard = await diskGuard(stage, { program, now, timer, used })
   try {
-    return await runBlocks(stage, blocks, { run, wait })
+    return await runBlocks(stage, blocks, { run, wait, widal, checks })
   } finally {
     stopGuard()
   }
 }
 
+/**
+ * Why the checkouts of the setups with Widal.Code no longer pass checkCheckout, or null. Each setup gets the
+ * checkout's own commit (`head`), for its records.
+ */
+function checkoutStop(stage, widal, checks) {
+  for (const w of widal) {
+    try {
+      w.head = checks(w.folder, stage.widalCodeCommit)
+    } catch (error) {
+      return `the checkout of Widal.Code changed: ${error.message}`
+    }
+  }
+  return null
+}
+
 /** The blocks of a stage, one after another, with the stop rules before and after each. */
-async function runBlocks(stage, blocks, { run, wait }) {
+async function runBlocks(stage, blocks, { run, wait, widal = [], checks = checkCheckout }) {
   let stopped = null
   let blocksDone = 0
   for (const [n, block] of blocks.entries()) {
@@ -756,9 +900,16 @@ async function runBlocks(stage, blocks, { run, wait }) {
       stopped = rule.why
       break
     }
+    // Before each block, so that a checkout that changed while the stage ran (a pull after a restart, for
+    // example) never runs a block.
+    const moved = checkoutStop(stage, widal, checks)
+    if (moved) {
+      stopped = moved
+      break
+    }
     // The groups run one after another. The setups of a group run the block at the same time, each with
     // its own trials at a time.
-    for (const group of groupsOf(stage)) await Promise.all(group.setups.map((setup) => runSetup(stage, setup, block, n + 1, { run, wait })))
+    for (const group of groupsOf(stage)) await Promise.all(group.setups.map((setup) => runSetup(stage, setup, block, n + 1, { run, wait, widal })))
     blocksDone = n + 1
     const records = readRecords(stage.out)
     const names = new Set(block.map((t) => t.task))
@@ -792,7 +943,7 @@ async function main() {
   }
   for (const line of checkWidalCode(stage)) console.log(line)
   for (const line of checkBeforeSession(stage)) console.log(line)
-  const { blocks, blocksDone, stopped } = await runStage(stage).catch((error) => {
+  const { blocks, blocksDone, stopped } = await runStage(stage, { widal: widalSetups(stage) }).catch((error) => {
     // Docker that is not up is the state of the machine, so the message is printed without a stack.
     if (!(error instanceof DockerNotReady)) throw error
     console.error(error.message)

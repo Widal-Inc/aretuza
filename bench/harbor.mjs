@@ -186,7 +186,7 @@ export const taskFile = (task) => task.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0
  *   `log` is the verifier's output, `output` the agent's output or its last part, and `session` what
  *   sessionCost read from the whole output of a Claude Code session.
  */
-export function recordOf(r, { arm, rep = 1, extra = {}, log = '', output = '', session = null } = {}) {
+export function recordOf(r, { arm, rep = 1, extra = {}, log = '', output = '', session = null, agySteps = null, widal = null } = {}) {
   const agent = r.agent_result ?? {}
   const rewards = r.verifier_result?.rewards ?? null
   const reward = rewards ? (rewards.reward ?? Object.values(rewards)[0] ?? null) : null
@@ -197,7 +197,8 @@ export function recordOf(r, { arm, rep = 1, extra = {}, log = '', output = '', s
   // money ran the agent, also when the cost comes from its tokens (Codex reports none). A trial that
   // ended at the usage limit of the model account is an error of the harness whatever it spent.
   const limited = usageLimitReached(r, output)
-  const harnessError = limited ? USAGE_LIMIT_ERROR : r.exception_info && !(spend.cost > 0) ? r.exception_info.exception_type : null
+  // A session of a setup with Widal.Code that started without Widal.Code connected did not run the setup.
+  const harnessError = limited ? USAGE_LIMIT_ERROR : r.exception_info && !(spend.cost > 0) ? r.exception_info.exception_type : widal && !widal.connected ? WIDAL_NOT_CONNECTED : null
   return {
     v: 1,
     source: 'harbor',
@@ -218,6 +219,8 @@ export function recordOf(r, { arm, rep = 1, extra = {}, log = '', output = '', s
     error: limited ? USAGE_LIMIT_ERROR : (r.exception_info?.exception_type ?? null),
     harnessError,
     verifierBlocked: verifierBlocked(log),
+    ...(agySteps ? { agySteps } : {}),
+    ...(widal ? { widal } : {}),
     ...extra,
   }
 }
@@ -250,6 +253,95 @@ function eachLine(file, each) {
   } finally {
     closeSync(fd)
   }
+}
+
+/**
+ * The error of the harness for a trial of a setup with Widal.Code whose session started without every
+ * entry of Widal.Code that the setup names, or without its status line: a line WIDAL_AT_START of the
+ * trial's agent/widal-check.txt that misses one, or no such line at all (change 15 and its correction of
+ * 30 Nov 2026). Such a trial did not run Widal.Code as the setup says, so it counts in no number, and the
+ * stage stops after its block.
+ */
+export const WIDAL_NOT_CONNECTED = 'WidalNotConnected'
+
+/** How a command's output in the Antigravity CLI shows that its shell could not run it: a program or a builtin it did not know, or a syntax it did not read. */
+export const SHELL_ERROR = /command not found|: not found|syntax error|bad substitution/i
+
+/**
+ * The lines of a read that the cap on file reads lets through (DEFAULT_LINES in src/antigravity.mjs). A read
+ * that showed more did not go through the cap.
+ */
+export const READ_CAP_LINES = 200
+
+/** Every line of the files in a folder whose names end in `ending`, as JSON, to `each`. A line that is not JSON is passed over. */
+function eachRecord(dir, ending, each) {
+  if (!existsSync(dir)) return false
+  for (const name of readdirSync(dir).sort()) {
+    if (!name.endsWith(ending)) continue
+    eachLine(join(dir, name), (line) => {
+      if (!line.startsWith('{')) return
+      try {
+        each(JSON.parse(line))
+      } catch {
+        // A line cut off at the end of the session.
+      }
+    })
+  }
+  return true
+}
+
+/**
+ * What the step records of a trial of the Antigravity CLI show (agent/antigravity-conversations/*.jsonl,
+ * the main conversation and each subagent): the results of shell commands, how many of them show that the
+ * shell could not run the command (SHELL_ERROR), the results of file reads that name their lines ("Showing
+ * lines 1-200 of 900"), and how many of those showed more than READ_CAP_LINES lines. Null when the trial
+ * has no step records (another agent, or a session that never started).
+ * @param {string} folder The trial's folder.
+ */
+export function agyStepsOf(folder) {
+  const count = { commands: 0, shellErrors: 0, reads: 0, longReads: 0 }
+  const found = eachRecord(join(folder, 'agent', 'antigravity-conversations'), '.jsonl', (step) => {
+    if (step?.type !== 'GENERIC' || typeof step.content !== 'string') return
+    const text = step.content
+    const at = text.indexOf('Command output:')
+    if (at >= 0 || /Command exited with code/.test(text)) {
+      count.commands++
+      if (SHELL_ERROR.test(at >= 0 ? text.slice(at) : text)) count.shellErrors++
+    }
+    const read = /Showing lines (\d+)-(\d+) of (\d+)/.exec(text)
+    if (read) {
+      count.reads++
+      if (Number(read[2]) - Number(read[1]) + 1 > READ_CAP_LINES) count.longReads++
+    }
+  })
+  return found ? count : null
+}
+
+/**
+ * What a trial of a setup with Widal.Code shows of Widal.Code (bench/harbor/antigravity_setup_agent.py):
+ * the lines WIDAL_AT_START of agent/widal-check.txt, one per start of a session or subagent, and whether
+ * each named every entry of `hooks` with the status line; the acts of the caps that Widal.Code noted in
+ * caps.log (copied to agent/widal-records/); and the Node that ran Widal.Code (agent/widal-setup.txt).
+ * @param {string} folder The trial's folder.
+ * @param {string[]} hooks The entries that the setup names.
+ */
+export function widalOf(folder, hooks) {
+  const read = (path) => (existsSync(path) ? readFileSync(path, 'utf8') : '')
+  const starts = read(join(folder, 'agent', 'widal-check.txt')).split('\n').filter((l) => l.startsWith('WIDAL_AT_START'))
+  const complete = (line) => {
+    const m = /^WIDAL_AT_START hooks=(\S+) statusline=(yes|no)$/.exec(line.trim())
+    return Boolean(m) && m[2] === 'yes' && hooks.every((h) => m[1].split(',').includes(h))
+  }
+  const caps = { outputCap: 0, run: 0, cut: 0, readCap: 0 }
+  const names = { 'output-cap': 'outputCap', run: 'run', cut: 'cut', 'read-cap': 'readCap' }
+  for (const file of ['caps.log.1', 'caps.log']) {
+    for (const line of read(join(folder, 'agent', 'widal-records', file)).split('\n')) {
+      const key = names[line.trim().split(' ')[2]]
+      if (key) caps[key]++
+    }
+  }
+  const node = read(join(folder, 'agent', 'widal-setup.txt')).split('\n').find((l) => l.startsWith('NODE ')) ?? null
+  return { starts: starts.length, connected: starts.length > 0 && starts.every(complete), caps, node }
 }
 
 /**
@@ -342,17 +434,21 @@ const sessionFile = (folder) => join(folder, 'agent', 'claude-code.txt')
 /**
  * Reads every trial of a jobs folder and writes its record. Returns the records it wrote.
  *
+ * A trial of the Antigravity CLI gets what its step records show (agyStepsOf). With `widal`, the entries
+ * of Widal.Code that the trial's setup names, each trial gets what it shows of Widal.Code (widalOf), and
+ * one whose session started without them ends on the error WIDAL_NOT_CONNECTED.
+ *
  * With `setup`, a trial whose own setup (Harbor's agent option "setup") is another one is skipped: two
  * runs of one arm must never be filed as each other. A record of a trial that finished is never replaced
  * by one that ended on an error of the harness, so running a block again after a failure keeps what was done.
  */
-export function importJobs(jobs, out, { arm, rep = 1, setup = null, extra = {} } = {}) {
+export function importJobs(jobs, out, { arm, rep = 1, setup = null, extra = {}, widal = null } = {}) {
   const records = []
   for (const folder of trialFolders(jobs)) {
     const result = JSON.parse(readFileSync(join(folder, 'result.json'), 'utf8'))
     const own = result.config?.agent?.kwargs?.setup
     if (setup && own && own !== setup) continue
-    const record = recordOf(result, { arm, rep, extra, log: verifierLog(folder), output: agentOutput(folder), session: sessionCost(sessionFile(folder)) })
+    const record = recordOf(result, { arm, rep, extra, log: verifierLog(folder), output: agentOutput(folder), session: sessionCost(sessionFile(folder)), agySteps: agyStepsOf(folder), widal: widal ? widalOf(folder, widal) : null })
     const dir = join(out, 'harbor', record.arm)
     const file = join(dir, `${taskFile(record.task)}-r${rep}.json`)
     if (record.harnessError && existsSync(file) && !JSON.parse(readFileSync(file, 'utf8')).harnessError) continue

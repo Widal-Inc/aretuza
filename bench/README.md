@@ -345,15 +345,21 @@ benchmark does not use it. A setup for the Antigravity CLI differs from one for 
   `antigravity-tokens.json` says what was added. The CLI's database of each conversation is copied
   to the same folder, so that a report can compare its rows with the requests of the step record.
 
-A setup for the Antigravity CLI can also run Widal.Code, set up as a person sets it up: it uploads this
-repository into the container and names that folder in its field `widalCode`, with the entries that
-`widal connect` must add to the CLI's hooks file. The agent then finds or installs a Node for Widal.Code
-(Node 24.22.3, checked by its checksum, in a folder of its own, when the image has no Node 22 or newer)
-and runs `widal connect` after it has written its own hooks file. The setup fails before the session when
-an entry or the status line is missing, and the stage runner checks the same before its first block. Each
-trial notes in `widal-check.txt` which entries of Widal.Code the hooks file held when a session started.
-The Gemini stages with Widal.Code (`bench/PREREGISTRATION.md`, change 15) keep their files in
-`bench/harbor/v1-gemini-widal/`, and `make.sh` there writes their stage files.
+A setup for the Antigravity CLI can also run Widal.Code, set up as a person sets it up: it names the
+folder of this repository's checkout in its field `widalCode`, with the entries that `widal connect` must
+add to the CLI's hooks file. The agent uploads only the files Widal.Code runs from (`cli`, `src`,
+`package.json` and `assets`), unpacks the pinned Node 24.22.3 for it (downloaded once into a folder on the
+runner, checked by its checksum, and uploaded into each container), and runs `widal connect` after it has
+written its own hooks file. The setup fails before the session when an entry or the status line is missing.
+The stage file names the commit of Widal.Code that every trial runs (`widalCodeCommit`): the stage runner
+refuses to start, and stops before a block, when the checkout is not clean or runs other files of
+Widal.Code. Each trial notes in `widal-check.txt` which entries of Widal.Code the hooks file held when a
+session started, and a trial without all of them ends on the error `WidalNotConnected` and stops the stage.
+Each record keeps what the caps noted in `caps.log` and what the step records show (shell errors, reads
+over the cap), the status file shows the counts per setup, and after the first block the stage stops when
+one of the two caps did not act. The Gemini stages with Widal.Code (`bench/PREREGISTRATION.md`, change 15
+and its correction of 30 Nov 2026) keep their files in `bench/harbor/v1-gemini-widal/`, and `make.sh` there
+writes their stage files and the stage file of the dry run with a made-up key.
 
 To run the agent's tests on Harbor's own Antigravity agent as well, name the Python of an environment
 that has Harbor:

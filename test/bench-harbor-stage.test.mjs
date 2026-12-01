@@ -2,13 +2,14 @@
 // rules, the status file, the Harbor commands and the order they run in. Nothing here starts Harbor or
 // Docker: the loop of the stage runs on a made-up Harbor that writes made-up trial folders.
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { blocksOf, checkBeforeSession, checkEnv, checkWidalCode, cleanDisk, commandsOf, DISK_CLEANUP, diskUsed, DockerNotReady, dockerReady, groupsOf, KEY_NAME, KEY_VARIABLE, ledgerOf, openTrials, perSet, planOf, runStage, runsSetup, runWithRetry, shuffled, stageOf, statusOf, stopRule, togetherOf, widalConnects } from '../bench/harbor-stage.mjs'
-import { readRecords } from '../bench/harbor.mjs'
+import { spawnSync } from 'node:child_process'
+import { blocksOf, capStop, checkBeforeSession, checkCheckout, checkEnv, checkWidalCode, cleanDisk, commandsOf, DISK_CLEANUP, diskUsed, DockerNotReady, dockerReady, groupsOf, KEY_NAME, KEY_VARIABLE, ledgerOf, openTrials, perSet, planOf, runStage, runsSetup, runWithRetry, shuffled, stageOf, statusOf, stopRule, togetherOf, widalConnects, widalSetups } from '../bench/harbor-stage.mjs'
+import { readRecords, WIDAL_NOT_CONNECTED } from '../bench/harbor.mjs'
 
 const dir = mkdtempSync(join(tmpdir(), 'widal-code-bench-stage-test-'))
 const tasks = Array.from({ length: 7 }, (_, i) => ({ dataset: i < 4 ? 'org/set-a' : 'org/set-b', task: `org/task-${i}` }))
@@ -348,7 +349,7 @@ let jobs = 0
  * the command, as Harbor does. `fail` can make an attempt end with an error before any trial, and
  * `output` gives the agent's output of a trial.
  */
-function madeUpHarbor(events, { fail = () => null, output = () => null } = {}) {
+function madeUpHarbor(events, { fail = () => null, output = () => null, files = () => ({}) } = {}) {
   return async (c) => {
     const setup = c.args.find((a) => a.startsWith('setup=')).slice('setup='.length)
     events.push(`start ${setup}`)
@@ -364,6 +365,10 @@ function madeUpHarbor(events, { fail = () => null, output = () => null } = {}) {
       mkdirSync(join(trial, 'agent'), { recursive: true })
       const text = output(setup, task)
       if (text) writeFileSync(join(trial, 'agent', 'claude-code.txt'), text)
+      for (const [path, content] of Object.entries(files(setup, task))) {
+        mkdirSync(dirname(join(trial, path)), { recursive: true })
+        writeFileSync(join(trial, path), content)
+      }
       writeFileSync(join(trial, 'result.json'), JSON.stringify({
         task_name: task,
         trial_name: `${task.split('/').pop()}__${setup}`,
@@ -713,6 +718,8 @@ test('the key of a stage for the Antigravity CLI reaches Harbor in the environme
 // checks that the Widal.Code it uploads writes the entries that the setup names.
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
+const COMMIT = 'a'.repeat(40)
+const HEAD = 'b'.repeat(40)
 
 test('a stage with Widal.Code starts only when its Widal.Code writes every entry the setup names and the status line', () => {
   const folder = mkdtempSync(join(dir, 'widal-stage-'))
@@ -720,19 +727,29 @@ test('a stage with Widal.Code starts only when its Widal.Code writes every entry
   mkdirSync(join(folder, 'bench', 'harbor', 'stage'), { recursive: true })
   const widal = (id, hooks) => ({ id, name: 'W', uploads: [{ from: '${setups}/../../..', to: '/opt/widal-code' }], widalCode: { folder: '/opt/widal-code', hooks } })
   writeFileSync(setupsFile, JSON.stringify({ setups: [{ id: 'gw-baseline', name: 'B' }, widal('gw-widal', ['widal-push-gate', 'widal-output-cap'])] }))
-  const stage = stageOf({ ...neonStage, setupsFile, setups: [{ id: 'gw-baseline', model: 'gemini/gemini-4-neon-low', provider: 'google', agent: 'antigravity' }, { id: 'gw-widal', model: 'gemini/gemini-4-neon-low', provider: 'google', agent: 'antigravity' }] })
+  const stage = stageOf({ ...neonStage, setupsFile, widalCodeCommit: COMMIT, setups: [{ id: 'gw-baseline', model: 'gemini/gemini-4-neon-low', provider: 'google', agent: 'antigravity' }, { id: 'gw-widal', model: 'gemini/gemini-4-neon-low', provider: 'google', agent: 'antigravity' }] })
   const asked = []
   const connects = (hooks, more = {}) => (path) => {
     asked.push(path)
     return { status: 0, hooks, statusLine: true, said: 'Widal.Code 0.3.2', ...more }
   }
+  const checks = (path, commit) => {
+    asked.push(`checked ${path} for ${commit}`)
+    return HEAD
+  }
 
   // The folder is the upload's, with ${setups} filled in: the checkout that holds the file of setups.
-  assert.throws(() => checkWidalCode(stage, { connects: connects(['widal-push-gate']) }), new RegExp(`The setup "gw-widal" runs the Widal.Code of ${resolve(folder)}, whose \`widal connect\` wrote no entry widal-output-cap for the Antigravity CLI \\(its entries: widal-push-gate\\)\\. Start the stage from a checkout that has them\\.`))
-  assert.deepEqual(asked, [resolve(folder)])
-  assert.throws(() => checkWidalCode(stage, { connects: connects(['widal-push-gate', 'widal-output-cap'], { statusLine: false }) }), /whose `widal connect` set no status line for the Antigravity CLI/)
-  assert.throws(() => checkWidalCode(stage, { connects: connects([], { status: 1, said: "ENOENT: no such file or directory, open '/root/.claude/settings.json.1.tmp'" }) }), /whose `widal connect` ended with 1 \(ENOENT: no such file or directory/)
-  assert.deepEqual(checkWidalCode(stage, { connects: connects(['widal-push-gate', 'widal-output-cap']) }), [`Widal.Code of ${resolve(folder)}: \`widal connect\` writes widal-push-gate, widal-output-cap and the status line.`])
+  assert.deepEqual(widalSetups(stage), [{ id: 'gw-widal', folder: resolve(folder), hooks: ['widal-push-gate', 'widal-output-cap'] }])
+  assert.throws(() => checkWidalCode(stage, { connects: connects(['widal-push-gate']), checks }), new RegExp(`The setup "gw-widal" runs the Widal.Code of ${resolve(folder)}, whose \`widal connect\` wrote no entry widal-output-cap for the Antigravity CLI \\(its entries: widal-push-gate\\)\\. Start the stage from a checkout that has them\\.`))
+  assert.deepEqual(asked, [`checked ${resolve(folder)} for ${COMMIT}`, resolve(folder)], 'the commit is checked first')
+  assert.throws(() => checkWidalCode(stage, { connects: connects(['widal-push-gate', 'widal-output-cap'], { statusLine: false }), checks }), /whose `widal connect` set no status line for the Antigravity CLI/)
+  assert.throws(() => checkWidalCode(stage, { connects: connects([], { status: 1, said: "ENOENT: no such file or directory, open '/root/.claude/settings.json.1.tmp'" }), checks }), /whose `widal connect` ended with 1 \(ENOENT: no such file or directory/)
+  assert.deepEqual(checkWidalCode(stage, { connects: connects(['widal-push-gate', 'widal-output-cap']), checks }), [`Widal.Code of ${resolve(folder)}, at ${HEAD} with the files of the stage's commit ${COMMIT}: \`widal connect\` writes widal-push-gate, widal-output-cap and the status line.`])
+  // A checkout that does not run the stage's commit refuses the stage before `widal connect` runs.
+  assert.throws(() => checkWidalCode(stage, { connects: () => assert.fail('not asked'), checks: () => { throw new Error('another Widal.Code') } }), /another Widal\.Code/)
+  // Without a commit in the stage file, the stage is refused.
+  assert.throws(() => checkWidalCode({ ...stage, widalCodeCommit: undefined }, { connects: connects(['widal-push-gate', 'widal-output-cap']) }), /needs "widalCodeCommit": the full id of the commit of Widal\.Code that all its trials run/)
+  assert.throws(() => stageOf({ ...neonStage, widalCodeCommit: 'abc123' }), /"widalCodeCommit" is "abc123", which is not the full id of a commit/)
 
   // A stage with no setup of the Antigravity CLI reads no file of setups.
   assert.deepEqual(checkWidalCode(stageOf(base), { connects: () => assert.fail('not asked') }), [])
@@ -773,4 +790,152 @@ test('before the first block the steps of a Codex setup before its session run h
   assert.throws(() => checkBeforeSession(stage(['plain', 'c'])), /The setup "c" runs "false" before its session, and it failed on this machine/)
   // A stage with no Codex setup has nothing to check.
   assert.deepEqual(checkBeforeSession(stageOf({ ...base, setupsFile })), [])
+})
+
+// The correction of 30 Nov 2026 to change 15: one commit of Widal.Code for every trial, and the checks of
+// each trial and of each cap.
+
+test('a checkout runs the pinned Widal.Code: clean, at the commit or after it, with the same files of Widal.Code', () => {
+  const repo = mkdtempSync(join(dir, 'repo-'))
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'test', GIT_AUTHOR_EMAIL: 'test@example.com', GIT_COMMITTER_NAME: 'test', GIT_COMMITTER_EMAIL: 'test@example.com' }
+  const g = (...args) => {
+    const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', env })
+    assert.equal(r.status, 0, r.stderr)
+    return r.stdout.trim()
+  }
+  g('init', '-q', '-b', 'main')
+  for (const [file, text] of [['cli/widal.mjs', 'one'], ['src/a.mjs', 'one'], ['package.json', '{}'], ['bench/run.mjs', 'one']]) {
+    mkdirSync(dirname(join(repo, file)), { recursive: true })
+    writeFileSync(join(repo, file), text)
+  }
+  g('add', '-A')
+  g('commit', '-q', '-m', 'one')
+  const pin = g('rev-parse', 'HEAD')
+  writeFileSync(join(repo, 'bench/run.mjs'), 'two')
+  g('commit', '-q', '-a', '-m', 'the benchmark only')
+  const later = g('rev-parse', 'HEAD')
+  assert.equal(checkCheckout(repo, pin), later, 'a later commit that changes only the benchmark passes')
+  assert.equal(checkCheckout(repo, later), later)
+  // A file of Widal.Code changed since the commit.
+  writeFileSync(join(repo, 'src/a.mjs'), 'two')
+  g('commit', '-q', '-a', '-m', 'code')
+  assert.throws(() => checkCheckout(repo, pin), new RegExp(`runs another Widal.Code than the commit ${pin} that the stage names: src/a.mjs changed since`))
+  g('reset', '-q', '--hard', later)
+  // Not committed: a change, and a new file.
+  writeFileSync(join(repo, 'cli/widal.mjs'), 'changed')
+  assert.throws(() => checkCheckout(repo, pin), /has changes that are not committed \(M cli\/widal\.mjs\)/)
+  g('checkout', '-q', '--', 'cli/widal.mjs')
+  writeFileSync(join(repo, 'src/new.mjs'), 'new')
+  assert.throws(() => checkCheckout(repo, pin), /has changes that are not committed \(\?\? src\/new\.mjs\)/)
+  rmSync(join(repo, 'src/new.mjs'))
+  // A commit that the checkout does not hold: on another branch, or not there at all.
+  g('checkout', '-q', '-b', 'other', pin)
+  writeFileSync(join(repo, 'bench/run.mjs'), 'other')
+  g('commit', '-q', '-a', '-m', 'other')
+  const other = g('rev-parse', 'HEAD')
+  g('checkout', '-q', 'main')
+  assert.throws(() => checkCheckout(repo, other), new RegExp(`is at ${later}, which does not hold the commit ${other}`))
+  assert.throws(() => checkCheckout(repo, 'c'.repeat(40)), /does not hold the commit c{40}/)
+  // A folder inside the checkout, a folder that is no checkout, and a commit that is not a full id.
+  assert.throws(() => checkCheckout(join(repo, 'src'), pin), /is not the top folder of a git checkout/)
+  assert.throws(() => checkCheckout(mkdtempSync(join(dir, 'plain-')), pin), /is not the top folder of a git checkout/)
+  assert.throws(() => checkCheckout(repo, pin.slice(0, 12)), /needs "widalCodeCommit"/)
+})
+
+const HOOKS = ['widal-push-gate', 'widal-output-cap', 'widal-read-cap']
+const AT_START = 'WIDAL_AT_START hooks=widal-output-cap,widal-push-gate,widal-read-cap statusline=yes\n'
+/** A step record of the Antigravity CLI: the results of two commands, one of them a shell error, and of a read of 200 lines. */
+const STEPS = [
+  { step_index: 2, type: 'GENERIC', status: 'DONE', content: 'Created At: x\nCommand exited with code 0.\n\nCommand output:\nok\r\n' },
+  { step_index: 4, type: 'GENERIC', status: 'DONE', content: 'Created At: x\nCommand exited with code 127.\n\nCommand output:\nsh: 1: source: not found\r\n' },
+  { step_index: 6, type: 'GENERIC', status: 'DONE', content: 'Showing lines 1-200 of 900 (src/big.ts)\n1: ...' },
+].map((s) => JSON.stringify(s)).join('\n')
+/** The files of a trial of the Antigravity CLI, with Widal.Code's notes for the setup "tool". */
+const agyFiles = ({ start = AT_START, caps = ['output-cap', 'run', 'read-cap'] } = {}) => (setup) => ({
+  'agent/antigravity-conversations/c1.jsonl': STEPS,
+  ...(setup === 'tool' ? { 'agent/widal-check.txt': start, 'agent/widal-records/caps.log': caps.map((e) => `2026-11-30T20:00:00.000Z c1 ${e}\n`).join(''), 'agent/widal-setup.txt': 'NODE /opt/widal-code-node/bin/node v24.22.3, the pinned build for Widal.Code; the PATH has no Node\n' } : {}),
+})
+const one = [two[0], two[1]]
+
+test('a setup with Widal.Code: each record keeps the commit and what the trial shows, the status file shows the counts, and the checkout is checked before each block', async () => {
+  const s = fresh('gw-records', { setups: one, blockSize: 4, widalCodeCommit: COMMIT })
+  const asked = []
+  const checks = (folder, commit) => {
+    asked.push([folder, commit])
+    return HEAD
+  }
+  const widal = [{ id: 'tool', folder: '/x/checkout', hooks: HOOKS }]
+  const end = await runStage(s, { run: madeUpHarbor([], { files: agyFiles() }), wait: noWait, widal, checks })
+  assert.deepEqual(end, { blocks: 2, blocksDone: 2, stopped: null })
+  assert.deepEqual(asked, [['/x/checkout', COMMIT], ['/x/checkout', COMMIT]], 'once before each block')
+  const records = readRecords(s.out)
+  const tool = records.filter((r) => r.setup === 'tool')
+  assert.equal(tool.length, 7)
+  for (const r of tool) {
+    assert.equal(r.widalCodeCommit, COMMIT)
+    assert.equal(r.checkoutCommit, HEAD)
+    assert.deepEqual(r.widal, { starts: 1, connected: true, caps: { outputCap: 1, run: 1, cut: 0, readCap: 1 }, node: 'NODE /opt/widal-code-node/bin/node v24.22.3, the pinned build for Widal.Code; the PATH has no Node' })
+    assert.deepEqual(r.agySteps, { commands: 2, shellErrors: 1, reads: 1, longReads: 0 })
+    assert.equal(r.harnessError, null)
+  }
+  for (const r of records.filter((x) => x.setup === 'baseline')) {
+    assert.ok(!('widal' in r) && !('widalCodeCommit' in r), 'the baseline has no Widal.Code')
+    assert.deepEqual(r.agySteps, { commands: 2, shellErrors: 1, reads: 1, longReads: 0 })
+  }
+  const status = readFileSync(join(s.out, 'status-pilot.md'), 'utf8')
+  assert.match(status, new RegExp(`## Antigravity CLI\\n\\nThe setups with Widal.Code run its commit ${COMMIT}\\.`))
+  assert.match(status, /\| baseline \| 7 \| 14 \| 7 \| 7 \| 0 \|  \|  \|  \|  \|  \|/)
+  assert.match(status, /\| tool \| 7 \| 14 \| 7 \| 7 \| 0 \| 7 of 7 \| 7 \| 7 \| 0 \| 7 \|/)
+  assert.doesNotMatch(status.slice(status.indexOf('## Antigravity CLI')), /solved|closed|\$/i, 'no result in the counts')
+
+  // A checkout that changes while the stage runs stops it before the next block.
+  const moved = fresh('gw-moved', { setups: one, blockSize: 4, widalCodeCommit: COMMIT })
+  let calls = 0
+  const changes = () => {
+    if (++calls > 1) throw new Error('src/a.mjs changed since')
+    return HEAD
+  }
+  const stopped = await runStage(moved, { run: madeUpHarbor([], { files: agyFiles() }), wait: noWait, widal, checks: changes })
+  assert.equal(stopped.blocksDone, 1)
+  assert.equal(stopped.stopped, 'the checkout of Widal.Code changed: src/a.mjs changed since')
+})
+
+test('a session of the Widal.Code setup that started without Widal.Code connected counts in no number and stops the stage after its block', async () => {
+  const s = fresh('gw-unconnected', { setups: one, blockSize: 4, widalCodeCommit: COMMIT })
+  const widal = [{ id: 'tool', folder: '/x/checkout', hooks: HOOKS }]
+  const start = AT_START + 'WIDAL_AT_START hooks=widal-push-gate statusline=yes\n'
+  const end = await runStage(s, { run: madeUpHarbor([], { files: agyFiles({ start }) }), wait: noWait, widal, checks: () => HEAD })
+  assert.equal(end.blocksDone, 1)
+  assert.match(end.stopped, /^4 trials of the last block \(tool\) started a session without every entry of Widal\.Code and its status line \(no complete line WIDAL_AT_START\), and count in no number$/)
+  assert.deepEqual([...new Set(readRecords(s.out).filter((r) => r.setup === 'tool').map((r) => r.harnessError))], [WIDAL_NOT_CONNECTED])
+  // No line at all is the same.
+  const none = fresh('gw-no-line', { setups: one, blockSize: 4, widalCodeCommit: COMMIT })
+  const ended = await runStage(none, { run: madeUpHarbor([], { files: agyFiles({ start: '' }) }), wait: noWait, widal, checks: () => HEAD })
+  assert.match(ended.stopped, /started a session without every entry of Widal\.Code/)
+})
+
+test('after the first block each cap of the Widal.Code setup is checked on its own', async () => {
+  const widal = [{ id: 'tool', folder: '/x/checkout', hooks: HOOKS }]
+  const runWith = async (name, files) => runStage(fresh(name, { setups: one, blockSize: 4, widalCodeCommit: COMMIT }), { run: madeUpHarbor([], { files }), wait: noWait, widal, checks: () => HEAD })
+  // The hook rewrote commands, but agy never ran Widal.Code's runner.
+  const noRun = await runWith('gw-no-run', agyFiles({ caps: ['output-cap', 'output-cap', 'read-cap'] }))
+  assert.equal(noRun.blocksDone, 1)
+  assert.equal(noRun.stopped, 'the cap on shell output acted in none of the 4 trials of the setup "tool": Widal.Code\'s runner ran no command (it rewrote 8)')
+  // The runner ran, and the hook of the reads never shortened one.
+  const noRead = await runWith('gw-no-read', agyFiles({ caps: ['output-cap', 'run', 'cut'] }))
+  assert.equal(noRead.stopped, 'the cap on file reads shortened no read in the 4 trials of the setup "tool"')
+  // Both caps acted, and a read still showed more than 200 lines.
+  const long = (setup) => ({ ...agyFiles()(setup), 'agent/antigravity-conversations/c2.jsonl': JSON.stringify({ step_index: 1, type: 'GENERIC', content: 'Showing lines 1-1600 of 5000 (a.go)\n' }) })
+  const notHeld = await runWith('gw-long-read', long)
+  assert.equal(notHeld.stopped, '4 reads in the 4 trials of the setup "tool" showed more than 200 lines, so the cap on file reads did not hold for them')
+
+  // As a rule on records: trials that ended on an error of the harness do not count, and a stage without Widal.Code has nothing to check.
+  const s = stageOf({ ...base, setups: one })
+  const w = (caps, more = {}) => record({ setup: 'tool', arm: 'tool', widal: { starts: 1, connected: true, caps }, agySteps: { commands: 3, shellErrors: 0, reads: 2, longReads: 0 }, ...more })
+  const fine = { outputCap: 3, run: 3, cut: 1, readCap: 2 }
+  assert.equal(capStop([w(fine)], s), null)
+  assert.equal(capStop([w(fine), w({ ...fine, run: 0, readCap: 0 })], s), null, 'the sum over the trials counts')
+  assert.equal(capStop([w({ ...fine, run: 0 }, { harnessError: 'EnvironmentStartError' })], s), null)
+  assert.equal(capStop([record({}), record({ setup: 'tool', arm: 'tool' })], s), null)
+  assert.match(stopRule([w({ ...fine, readCap: 0 })], s, { blocksDone: 1 }).why, /the cap on file reads shortened no read/)
 })

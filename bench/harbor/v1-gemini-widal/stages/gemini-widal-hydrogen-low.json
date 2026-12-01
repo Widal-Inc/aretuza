@@ -5,6 +5,7 @@
  "setupsFile": "/opt/bench/widal-code-gemini-widal/bench/harbor/v1-gemini-widal/setups.json",
  "claudeCode": "2.1.330",
  "antigravity": "1.5.20",
+ "widalCodeCommit": "e8920c7b2dc0979b7477d79fe7cd21168637451d",
  "commands": {
   "google": [
    "/opt/bench/with-google.sh",

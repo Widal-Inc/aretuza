@@ -100,29 +100,42 @@ A setup can also run Widal.Code in the session, with the field "widalCode":
 entries that `widal connect` must add to the CLI's hooks file. A person sets up Widal.Code for the CLI
 with `widal connect`, and the agent does the same in the container:
 
-1. Its hooks file gets one more entry, "bench-widal-check". At the start of each session (and of each
+1. Of that checkout only the files that Widal.Code runs from are uploaded (WIDAL_APP_FILES: cli, src,
+   package.json and assets, the same files as APP_FILES in src/app.mjs). The benchmark's own files
+   (bench/, with the task lists and the plan), the tests, the notes and .git stay on the runner.
+2. Its hooks file gets one more entry, "bench-widal-check". At the start of each session (and of each
    subagent) its hook writes one line to /logs/agent/widal-check.txt: the entries of Widal.Code that the
    hooks file holds then, and whether the CLI's settings name Widal.Code's status line. So each trial
    shows that Widal.Code was connected when the session started.
-2. Widal.Code needs Node 22 or newer. When the image has one on its PATH, Widal.Code runs on it. Else the
-   agent installs Node 24.22.3 (a long-term support release) into a folder of its own, from nodejs.org,
-   checked by its checksum, and points the first line of Widal.Code's command at it. The PATH stays as it
-   is, so the session and the verifier find the image's own Node, or none, as in the baseline.
-   /logs/agent/widal-setup.txt notes which Node runs Widal.Code, and what `widal connect` printed.
-3. It runs `widal connect` as the user of the session, after the hooks file is written, so the hooks of
+3. Widal.Code runs on Node WIDAL_NODE_VERSION (a long-term support release), in every trial, whatever Node
+   the image has. The agent downloads that build from nodejs.org once into a folder on the runner
+   (WIDAL_NODE_CACHE), checks its SHA-256, and uploads the file into each container, where it is
+   unpacked into a folder of its own (WIDAL_NODE). The first line of Widal.Code's command names that
+   Node. The PATH stays as it is, so the session and the verifier find the image's own Node, or none, as
+   in the baseline, and a session that replaces the image's Node does not touch Widal.Code's. The
+   container needs only uname, tar and gzip, on x86_64 or aarch64 with glibc: an image with musl
+   (Alpine) fails the setup before the session. /logs/agent/widal-setup.txt notes which Node runs
+   Widal.Code, and what `widal connect` printed.
+4. It runs `widal connect` as the user of the session, after the hooks file is written, so the hooks of
    the web-off and of the check stay next to Widal.Code's. The CLI's folder is made first, as the CLI
    makes it on its first start, because `widal connect` sets up the CLI only when that folder is there.
-4. It reads the hooks file and the settings that `widal connect` wrote. The setup fails, before the
+5. It reads the hooks file and the settings that `widal connect` wrote. The setup fails, before the
    session and before any spend, when one of the named entries or the status line is missing.
-5. Harbor writes the CLI's settings file again just before the session, so the agent adds the status line
+6. Harbor writes the CLI's settings file again just before the session, so the agent adds the status line
    that `widal connect` wrote to those settings. After the session it copies what Widal.Code recorded of
-   the session (~/.widal/antigravity) to /logs/agent/widal-records/.
+   the session (~/.widal/antigravity, with caps.log, the notes of what each cap did) to
+   /logs/agent/widal-records/.
 """
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
+import os
 import shlex
+import urllib.request
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -200,65 +213,130 @@ def write_hooks(widal_check: bool = False) -> str:
 
 WRITE_HOOKS = write_hooks()
 
-# Widal.Code's Node when the image has no Node 22 or newer: a long-term support release from nodejs.org,
-# with the SHA-256 of each build from its SHASUMS256.txt (the build for x64 was also downloaded and summed
-# on 30 Nov 2026). It goes into a folder of its own and is not put on the PATH.
+# Widal.Code's Node: a long-term support release from nodejs.org, with the SHA-256 of each build from its
+# SHASUMS256.txt (the build for x64 was also downloaded and summed on 30 Nov 2026). It goes into a folder of
+# its own and is not put on the PATH.
 WIDAL_NODE_VERSION = "24.22.3"
 WIDAL_NODE_SUMS = {
     "x64": "061ec3e3062115705b56b51fa9cc330ab50d34b6969387d4e4b1a50c6809acc2",
     "arm64": "261af2af250dfd7e9f25cf151d1b2713a0adf8f10a9ad116c4947f68627affe8",
 }
+NODE_DIST = "https://nodejs.org/dist"
+# The folder on the runner that keeps the downloaded builds, so that each is downloaded once and not once
+# per trial.
+WIDAL_NODE_CACHE = os.environ.get("WIDAL_CODE_NODE_CACHE") or str(Path.home() / ".cache" / "widal-code-node")
+NODE_DOWNLOADS = 3
 WIDAL_NODE = "/opt/widal-code-node"
+WIDAL_NODE_UPLOAD = "/tmp/widal-code-node.tar.gz"
 WIDAL_SETUP_NOTE = "/logs/agent/widal-setup.txt"
+# The files of a checkout that Widal.Code runs from: the same as APP_FILES in src/app.mjs.
+WIDAL_APP_FILES = ("cli", "src", "package.json", "assets")
 # What Widal.Code recorded of the session, copied next to the session's output.
 WIDAL_RECORDS = "widal-records"
 COPY_WIDAL_RECORDS = f"if [ -d ~/.widal/antigravity ]; then mkdir -p /logs/agent/{WIDAL_RECORDS} && cp -R ~/.widal/antigravity/. /logs/agent/{WIDAL_RECORDS}/; fi; true"
 
+# The command, as root, that names the build of Node for the container (x64 or arm64) on its last line, or
+# fails when the container cannot run it.
+NODE_ARCH = (
+    "case $(uname -m) in x86_64) arch=x64;; aarch64|arm64) arch=arm64;; "
+    """*) echo "Widal.Code's Node has no build for $(uname -m)" >&2; exit 1;; esac; """
+    """case "$(ldd --version 2>&1 || true)" in *[Mm][Uu][Ss][Ll]*) libc=musl;; *) libc=glibc;; esac; """
+    """if [ -f /etc/alpine-release ] || [ "$libc" = musl ]; then echo "Widal.Code's Node is a build for glibc, and this image uses musl" >&2; exit 1; fi; """
+    """for p in tar gzip; do command -v $p > /dev/null || { echo "Widal.Code's Node needs $p in the image" >&2; exit 1; }; done; """
+    'echo "WIDAL_NODE_ARCH=$arch"'
+)
+
+
+def node_file(arch: str) -> str:
+    """The name of the pinned build of Node for arch, as nodejs.org names it."""
+    return f"node-v{WIDAL_NODE_VERSION}-linux-{arch}.tar.gz"
+
+
+def sha256_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as file:
+        for part in iter(lambda: file.read(1 << 20), b""):
+            digest.update(part)
+    return digest.hexdigest()
+
+
+def cached_node(arch: str) -> Path:
+    """The pinned build of Node for arch in the runner's cache (WIDAL_NODE_CACHE), checked by its SHA-256.
+
+    A build that is not there, or whose checksum differs, is downloaded from NODE_DIST, at most NODE_DOWNLOADS
+    times, into a file of its own that takes the place of the old one only when its checksum is right. So
+    trials that start at the same time never read half a file. Raises RuntimeError when no download gives
+    the right checksum.
+    """
+    if arch not in WIDAL_NODE_SUMS:
+        raise RuntimeError(f"Widal.Code's Node has no build for {arch}.")
+    folder = Path(WIDAL_NODE_CACHE)
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / node_file(arch)
+    want = WIDAL_NODE_SUMS[arch]
+    if target.is_file() and sha256_of(target) == want:
+        return target
+    url = f"{NODE_DIST}/v{WIDAL_NODE_VERSION}/{node_file(arch)}"
+    why = "no download"
+    for _ in range(NODE_DOWNLOADS):
+        part = folder / f".{target.name}.{uuid.uuid4().hex}.part"
+        try:
+            with urllib.request.urlopen(url, timeout=300) as answer, part.open("wb") as out:
+                for chunk in iter(lambda: answer.read(1 << 20), b""):
+                    out.write(chunk)
+            got = sha256_of(part)
+            if got == want:
+                os.replace(part, target)
+                return target
+            why = f"the file had the checksum {got}"
+        except OSError as error:
+            why = str(error)
+        finally:
+            part.unlink(missing_ok=True)
+    raise RuntimeError(f"Widal.Code's Node could not be downloaded from {url} with the checksum {want}: {why}.")
+
 
 def install_node(folder: str) -> str:
-    """The command, as root, that finds the Node that runs Widal.Code, or installs one, and notes which.
+    """The command, as root, that unpacks the pinned Node uploaded to WIDAL_NODE_UPLOAD and notes it.
 
-    The image's own Node runs Widal.Code when it is 22 or newer. Else Node WIDAL_NODE_VERSION is installed
-    into WIDAL_NODE, checked by its checksum, and the first line of Widal.Code's command names it, so that
-    every command of Widal.Code (its status line, its hooks, and the commands its cap rewrites) runs on it
-    while the PATH stays as the image has it.
+    The build goes into WIDAL_NODE, and the first line of Widal.Code's command names it, so that every command
+    of Widal.Code (its status line, its hooks, and the commands its cap rewrites) runs on it while the PATH
+    stays as the image has it.
     """
     script = shlex.quote(f"{folder}/cli/widal.mjs")
-    cases = " ".join(f"{machine}) arch={arch}; sum={WIDAL_NODE_SUMS[arch]};;" for machine, arch in (("x86_64", "x64"), ("aarch64|arm64", "arm64")))
-    url = f"https://nodejs.org/dist/v{WIDAL_NODE_VERSION}/node-v{WIDAL_NODE_VERSION}-linux-$arch.tar.gz"
     return (
         "set -eu; "
         # The user of the session adds what `widal connect` printed to the same note.
         f'note={WIDAL_SETUP_NOTE}; touch "$note"; chmod 666 "$note"; '
-        "found=$(command -v node 2>/dev/null || true); major=0; "
-        """if [ -n "$found" ]; then major=$("$found" -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0); fi; """
-        """if [ "$major" -ge 22 ] 2>/dev/null; then echo "NODE $found $("$found" --version), the image's own" >> "$note"; exit 0; fi; """
-        f"case $(uname -m) in {cases} "
-        """*) echo "Widal.Code's Node has no build for $(uname -m)" >&2; exit 1;; esac; """
-        """case "$(ldd --version 2>&1 || true)" in *[Mm][Uu][Ss][Ll]*) libc=musl;; *) libc=glibc;; esac; """
-        """if [ -f /etc/alpine-release ] || [ "$libc" = musl ]; then echo "Widal.Code's Node is a build for glibc, and this image uses musl" >&2; exit 1; fi; """
-        """tmp=$(mktemp -d); """
-        f'curl -fsSL "{url}" -o "$tmp/node.tar.gz"; '
-        """echo "$sum  $tmp/node.tar.gz" | sha256sum -c - > /dev/null; """
+        "found=$(command -v node 2>/dev/null || true); "
         f"mkdir -p {WIDAL_NODE}; "
-        f'tar -xzf "$tmp/node.tar.gz" -C {WIDAL_NODE} --strip-components=1; '
+        f"tar -xzf {WIDAL_NODE_UPLOAD} -C {WIDAL_NODE} --strip-components=1; rm -f {WIDAL_NODE_UPLOAD}; "
         # The first line is replaced through a copy that is written back with cat, so that the file keeps its
         # owner and its mode.
+        "tmp=$(mktemp -d); "
         f'{{ echo "#!{WIDAL_NODE}/bin/node"; tail -n +2 {script}; }} > "$tmp/first"; cat "$tmp/first" > {script}; rm -rf "$tmp"; '
-        f'''echo "NODE {WIDAL_NODE}/bin/node $({WIDAL_NODE}/bin/node --version), installed for Widal.Code; the PATH has ${{found:-no Node}}${{found:+ at major version $major}}" >> "$note"'''
+        f'echo "NODE {WIDAL_NODE}/bin/node $({WIDAL_NODE}/bin/node --version), the pinned build for Widal.Code; the PATH has ${{found:-no Node}}" >> "$note"'
     )
 
 
 def connect_widal(folder: str) -> str:
-    """The command, as the user of the session, that runs `widal connect` with the Node install_node found."""
+    """The command, as the user of the session, that runs `widal connect` with the pinned Node."""
     script = shlex.quote(f"{folder}/cli/widal.mjs")
     return (
         "set -eu; "
         "mkdir -p ~/.gemini/antigravity-cli; "
-        f'node={WIDAL_NODE}/bin/node; [ -x "$node" ] || node=$(command -v node); '
         f'echo "== widal connect" >> {WIDAL_SETUP_NOTE}; '
-        f'"$node" {script} connect >> {WIDAL_SETUP_NOTE} 2>&1'
+        f"{WIDAL_NODE}/bin/node {script} connect >> {WIDAL_SETUP_NOTE} 2>&1"
     )
+
+
+def arch_of(output: str) -> str:
+    """The build of Node that NODE_ARCH named on its last line."""
+    lines = [line.strip() for line in (output or "").splitlines() if line.strip()]
+    arch = lines[-1].removeprefix("WIDAL_NODE_ARCH=") if lines and lines[-1].startswith("WIDAL_NODE_ARCH=") else ""
+    if arch not in WIDAL_NODE_SUMS:
+        raise RuntimeError(f"Widal.Code's setup failed: the container named no build of Node ({output!r}).")
+    return arch
 
 
 def widal_code_of(spec: dict[str, Any]) -> dict[str, Any] | None:
@@ -449,7 +527,10 @@ class AntigravitySetupAgent(KeysInFile, AntigravityCli):
         await self.exec_as_agent(environment, command=write_hooks(widal_check=self._widal is not None))
         await self.exec_as_root(environment, command=SAVE_HOSTS)
         for item in self._spec.get("uploads", []):
-            await environment.upload_dir(item["from"], item["to"])
+            if self._widal is not None and item["to"] == self._widal["folder"]:
+                await self._upload_widal(environment, item["from"], item["to"])
+            else:
+                await environment.upload_dir(item["from"], item["to"])
         for command in self._spec.get("rootInstall", []):
             await self.exec_as_root(environment, command=command)
         for command in self._spec.get("agentInstall", []):
@@ -457,9 +538,22 @@ class AntigravitySetupAgent(KeysInFile, AntigravityCli):
         if self._widal is not None:
             await self._connect_widal(environment)
 
+    async def _upload_widal(self, environment, source: str, target: str) -> None:
+        """Uploads the files of Widal.Code's checkout that it runs from (WIDAL_APP_FILES), and nothing else of it."""
+        await self.exec_as_root(environment, command=f"mkdir -p {shlex.quote(target)}")
+        for name in WIDAL_APP_FILES:
+            path = Path(source) / name
+            if path.is_dir():
+                await environment.upload_dir(str(path), f"{target}/{name}")
+            elif path.is_file():
+                await environment.upload_file(str(path), f"{target}/{name}")
+
     async def _connect_widal(self, environment) -> None:
         """Sets up Widal.Code in the CLI as `widal connect` does for a person, and checks what it wrote."""
         folder = self._widal["folder"]
+        found = await self.exec_as_root(environment, command=NODE_ARCH)
+        build = await asyncio.to_thread(cached_node, arch_of(found.stdout or ""))
+        await environment.upload_file(str(build), WIDAL_NODE_UPLOAD)
         await self.exec_as_root(environment, command=install_node(folder))
         await self.exec_as_agent(environment, command=connect_widal(folder))
         hooks = await self.exec_as_agent(environment, command=f"cat {HOOKS_FILE}")

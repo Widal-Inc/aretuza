@@ -2195,3 +2195,183 @@ together with the spend and the errors. If the session files of the Widal.Code s
 cut output, the stage is stopped until it is known why: no output was longer than the cap, or the cap did not
 act. If one of these checks does not hold, the stages do not start or go on, and a correction here says what
 changes.
+
+## Correction, 30 Nov 2026: what a review of change 15 found, before any of its sessions ran
+
+This correction was written before any session of the stages of change 15 ran, and before anyone read a
+result of a Gemini stage. A review of change 15 found three problems that could bias every one of its
+stages, and several smaller ones. This correction says what changes. It changes no task, setup name, cap,
+measure or records folder of change 15, and nothing of change 16.
+
+**The shell of the cap on shell output.** The cap runs each command of the Antigravity CLI through
+Widal.Code's runner. The runner used `$SHELL`, else `/bin/sh`. In a task's container `$SHELL` is not set:
+Harbor starts each command with `bash -c`, which does not export it, and Docker sets none. So the runner
+would have run every command with `/bin/sh`, which is dash on Debian and Ubuntu images. The CLI itself runs
+its commands with bash there. In the sessions with a real key of 30 Nov 2026, in a Debian container
+(`debian:bookworm-slim`), the CLI described its tool to the model as "Operating System: linux. Shell: bash",
+and its database of each conversation named the shell "bash" in its settings and in each command it ran.
+A command that uses what only bash has (`source`, `[[ ]]`, `set -o pipefail`, `{1..3}`, `echo -e`) would
+then have failed in the Widal.Code setup only. Since commit `e8920c7` the runner uses `$SHELL`, else bash
+from the PATH, else `/bin/sh`. Tests run such commands under the cap and with bash alone, and compare the
+output. Not known: whether the CLI starts bash with options or a setup script of its own. The runner's bash
+gets the same environment, but not functions or aliases that only the CLI's shell knows.
+
+One more difference stays, because it is part of the cap as a person gets it. The CLI runs a command in a
+terminal: the outputs in its step records end their lines with `\r\n`, as a terminal writes them. Under the
+cap the command writes into a pipe, as the README says. A program that looks for a terminal can print other
+text there (`ls` without `-l` prints one name per line, and progress bars and colours are left out).
+
+Each record of a trial of the CLI now counts the results of shell commands in its step records, and those
+whose output shows that the shell could not run the command ("command not found", ": not found", "syntax
+error", "bad substitution"). The status file shows both counts per setup, for the baseline and for the
+Widal.Code setup.
+
+**The cap on file reads, and the name `view_file`.** The CLI 1.5.20 carries a guide to hooks in its own
+program. It says that a matcher is matched against a tool name made from the step's type, lowercased and
+without its prefix `CORTEX_STEP_TYPE_`, and it gives the example `"run_command\|view_file"`. A file read is
+the step `VIEW_FILE`: the list of tools at the start of a session names `view_file` and no `read_file`,
+while the model calls the tool `read_file`. So the entry `widal-read-cap`, which matched `read_file` alone,
+may never have matched, and the cap on file reads may never have acted. Since commit `e8920c7` the entry
+matches `read_file|view_file`, and the hook acts on both names and takes the file from `Path` or
+`AbsolutePath`. Which name, and which name of the path, the hook's input carries has not been seen yet.
+
+Change 15 says that "the CLI tells the model that the range was changed". That is what the CLI's guide to
+hooks says (the result of a call whose arguments a hook rewrote "is prefixed with a notice telling the agent
+that a hook rewrote them"). Nobody has seen that notice in a session yet.
+
+**Each cap is checked on its own.** Since commit `e8920c7` Widal.Code notes each act of a cap in
+`~/.widal/antigravity/caps.log`: the time, the conversation id and the event, nothing of the command or
+the file. The agent copies it to the trial's `widal-records/`. Each record of the Widal.Code setup keeps
+how many commands the hook rewrote, how many the runner ran, how many outputs it cut and how many reads the
+hook shortened. Each record of the CLI also keeps how many read results in its step records name their lines
+("Showing lines 1-200 of 900", the CLI's own words for a read), and how many of those showed more than 200
+lines. Whether every read result names its lines is not known. A count of no reads means that the count
+found none, and the step records are read by a person.
+
+The stage runner stops a stage once its Widal.Code setup has trials that count (after the first block),
+and before any later block, when one of these holds:
+
+- Widal.Code's runner ran no command: the CLI did not run the rewritten commands, or the hook never acted.
+- The hook of the cap on file reads shortened no read.
+- A read of the Widal.Code setup showed more than 200 lines: the CLI did not apply the shortened range.
+
+This replaces the sentence of change 15 "If no command or read of the Widal.Code setup was changed in its
+first block, the stage is stopped", which stopped a stage only when neither cap acted.
+
+**The first stage runs alone.** `gemini-widal-hydrogen-low` runs first and alone. No other stage of change
+15 starts before a person has read its first block (50 sessions, about $10 by the estimate below) and has
+written down in the record of the run what it showed: the counts of the status file; in the step records
+of a few trials of the Widal.Code setup, a shortened read with the CLI's notice and a cut output with
+Widal.Code's line; the commands with a shell error in both setups, side by side; whether Widal.Code's status
+line wrote records in `widal-records/`; the push commands and how each ended; and any tool or instruction
+in the step records that came from `~/.claude`. If one of these does not hold, no other stage starts, and a
+correction here says what changes. After that, at most four stages run at the same time, as change 15 says.
+
+**A session without Widal.Code connected stops the stage.** The stage runner reads `widal-check.txt` of each
+trial of the Widal.Code setup when it imports the trial. A trial with no line `WIDAL_AT_START`, or with a
+line that lacks `widal-push-gate`, `widal-output-cap`, `widal-read-cap` or `statusline=yes`, ends on the
+error of the harness `WidalNotConnected`. It counts in no number, the report lists it, and the stage stops
+after its block. This was a script on the runner, outside this repository, and is now part of the stage
+runner (`bench/harbor.mjs` and `bench/harbor-stage.mjs`).
+
+**One commit of Widal.Code for all eleven stages.** Change 15 let the runner's checkout be "at the merge
+commit of this change or later", and nothing checked it. So the eleven stages could have run different
+versions of Widal.Code over several days, and no record would show it. Now every stage file names one
+commit, `e8920c7b2dc0979b7477d79fe7cd21168637451d` (`widalCodeCommit`, written by `make.sh`). It is the
+commit of this correction that carries its changes to Widal.Code. The stage runner refuses to start, and
+stops before a block, when the checkout that the setup uploads is not the top folder of a git checkout, has
+a change that is not committed or a file that git does not track, does not hold that commit, or has other
+files of Widal.Code (`cli`, `src`, `package.json` and `assets`) than that commit. A later commit of main that
+changes only the benchmark, its tests or the notes passes, so that a fix of the harness does not change what
+is measured. Each record of the Widal.Code setup keeps the commit and the commit that the checkout was at,
+and the status file names the commit. The runner's checkout must be at the merge commit of this correction
+or later, because the checks are part of it.
+
+**What reaches the container.** The setup now uploads only the files that Widal.Code runs from: `cli`,
+`src`, `package.json` and `assets`, the files of Widal.Code's own stable copy (`APP_FILES` in
+`src/app.mjs`). The benchmark (`bench/`, with the task lists and this plan), the tests, the notes and
+`.git` stay on the runner. `widal connect` also writes Claude Code's settings into `~/.claude/settings.json`
+in the container, its hooks and its status line, as it does for a person. The CLI's program names what it
+can take over from Claude Code: MCP servers, skills, commands, agents, `CLAUDE.md` and installed plugins.
+`widal connect` writes none of those, so the CLI has nothing of Widal.Code to take from there. The reading
+of the first block checks it.
+
+**Widal.Code's Node.** Widal.Code now always runs on the pinned Node 24.22.3, whatever Node the image has.
+Before, it ran on the image's own Node when that was 22 or newer, so its Node changed from task to task, and
+a session that replaced the image's Node could break the hooks. The agent downloads the pinned build once
+into a folder on the runner, checks its SHA-256, and uploads the file into each container, where it is
+unpacked into a folder of its own. So about 1,100 trials no longer each download 50 MB from nodejs.org. The
+container needs only `uname`, `tar` and `gzip`, on x86_64 or aarch64 with glibc. An image with musl
+(Alpine), another processor or no `tar` fails the setup before the session. Only the build for x64 was
+downloaded and summed. The checksum of the build for arm64 comes from nodejs.org's `SHASUMS256.txt`, whose
+signature was not checked.
+
+**A dry run on all 100 tasks before the first stage.** Change 15 ran both setups on four tasks with a made-up
+key before the first stage. That run now covers all 100 tasks: `bench/harbor/v1-gemini-widal/dry-run.json`
+runs both setups on the 100 tasks in one block, through `bench/with-made-up-key.sh`, which gives Harbor a
+made-up key and takes every other key and Google account out of its environment. No model answers a made-up
+key, so nothing is spent. Its records go to a folder of their own (`/opt/bench/gemini-widal-dry-run`). It
+shows for each task image whether the setup of the Widal.Code setup installs, and whether the sessions of
+both setups start with the notes `HOOKS_LOADED` and, for the Widal.Code setup, `WIDAL_AT_START` with all
+three entries. A task whose image cannot run the Widal.Code setup would fail again at every start of a
+stage, as an error of the harness, and could stop a block for good. So each such task is listed in a
+correction before the first block, and is left out of all eleven stages, in both setups, through a task list
+without it and its new checksum. The agent's tests run on the runner with its own Harbor first
+(`HARBOR_PYTHON=<its python> node --test test/bench-harbor-antigravity-setup-agent.test.mjs`). They passed
+on Harbor 0.27.0's own agent on a Mac, with a made-up container, including a case with the Widal.Code setup.
+
+**Estimates.** Change 15 gave no source for its cost per session. Those numbers are the benchmark's own count
+of the sessions that had ended when the stages of changes 11 and 12 were stopped. By the record of the run,
+those were 39 sessions of Neon, 71 of Hydrogen and 14 of Carbon at the level medium, and 199 together in the
+eight stages at the other levels, with no count per stage recorded. These are the sessions that ended first,
+which tend to be shorter. The correction "every Gemini stage runs once" read other numbers at 07:09 PST,
+higher for some levels. Each estimate now takes the higher of the two:
+
+| Stage | Change 15 | Read at 07:09 PST | Estimate per session | Estimate of the stage | Cap |
+| --- | --- | --- | --- | --- | --- |
+| gemini-widal-hydrogen-low | $0.21 | $0.20 | $0.21 | $42 | $100 |
+| gemini-widal-hydrogen-medium | $0.42 | $0.43 | $0.43 | $86 | $200 |
+| gemini-widal-hydrogen-high | $1.45 | $1.29 | $1.45 | $290 | $600 |
+| gemini-widal-hydrogen-xhigh | $3.60 | $3.77 | $3.77 | $754 | $1,450 |
+| gemini-widal-neon-low | $0.55 | $0.55 | $0.55 | $110 | $250 |
+| gemini-widal-neon-medium | $1.20 | $1.22 | $1.22 | $244 | $500 |
+| gemini-widal-neon-high | $2.58 | $2.60 | $2.60 | $520 | $1,050 |
+| gemini-widal-neon-xhigh | $4.42 | $5.95 | $5.95 | $1,190 | $1,800 |
+| gemini-widal-carbon-low | $4.29 | $3.73 | $4.29 | $858 | $1,750 |
+| gemini-widal-carbon-medium | $4.44 | $4.52 | $4.52 | $904 | $1,800 |
+| gemini-widal-carbon-high | $4.33 | $5.10 | $5.10 | $1,020 | $1,750 |
+| All eleven | | | | $6,018 | $11,250 |
+
+The caps stay as they are. Each is at least 1.5 times its new estimate (the least is Neon at xhigh, 1.51
+times). If a stage costs much more than its estimate, the stop at 90% of its cap or the forecast before a
+block ends it early. Every setup runs every task of a block before the next block starts, so a stage that
+stops early leaves complete pairs on fewer tasks, and its report says on how many. `src/prices.mjs` records
+that Google's pricing page named no higher price for long prompts for Gemini 4 Neon, Hydrogen and Carbon
+(read on 29 and 30 Nov 2026), so the ledger, which prices the sum of a trial's tokens, is not lower than the
+bill for that reason.
+
+**The usage limit and the one key.** All stages share one Gemini key. At most four stages run at the same
+time, so at most 32 sessions use the key at once (4 sessions at a time for each of two setups), and 8 while
+`gemini-widal-hydrogen-low` runs alone. A session that the API refuses counts as the usage limit: an error
+of the harness that counts in no number, whose spend stays in the ledger and counts against the caps. The
+stage stops after its block, and starts again no sooner than 15 minutes later. Each trial that ended at the
+usage limit then runs again.
+
+**Argon.** At 04:24 PST on 30 Nov 2026, `agy models` (release 1.5.20) still listed `gemini-4-argon-low`,
+`-medium` and `-high`. Change 10 left Argon out because the CLI's documentation said it leaves the CLI that
+day, and Widal.Code knows no price for it, so the ledger could not count its cost. Nils asked for every model
+and level, and Argon is the one Gemini 4 model in that list without a stage. Before the first stage, `agy
+models` runs on the runner. If Argon is still listed, Nils decides whether it gets stages, which would need
+its price and a change of their own.
+
+**Stop times, and text that is replaced.** The record of the run (step 37) gives 07:18 PST on 30 Nov 2026 as
+the time when all eleven Gemini stages of changes 11 and 12 were stopped, with 323 sessions ended. The
+correction "every Gemini stage runs once" gives 07:15 PST for the stop of the eight stages at the levels low,
+high and xhigh, and says that the three stages at the level medium "go on ... as the model baselines". That
+sentence is replaced: the three stages at medium were stopped too, on Nils's word, at 07:18 PST by the
+record, because they measured nothing of Widal.Code. Neither time was checked against the runner's logs. The
+"merge commit of this change" that change 15 names is `0eeb785` (pull request 67).
+
+**What the checks of a pull request run.** The checks on a pull request of this repository are CodeQL only.
+No test runs there. The tests of change 15 and of this correction ran on a Mac, with 2 test workers, and not
+on the Linux runner.
