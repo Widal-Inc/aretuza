@@ -5,6 +5,7 @@
  "setupsFile": "/opt/bench/widal-code-codex-widal/bench/harbor/v1-codex-widal/setups.json",
  "claudeCode": "2.1.330",
  "codex": "0.171.0",
+ "widalCodeCommit": "e8920c7b2dc0979b7477d79fe7cd21168637451d",
  "commands": {
   "openai": [
    "/opt/bench/harbor.sh"
@@ -442,8 +443,17 @@
  "providerCaps": {
   "api": 1500,
   "bedrock": 1500,
-  "openai": 18000,
+  "openai": 5200,
   "google": 300,
   "subscription": 3000
+ },
+ "spendApproval": "pending",
+ "runsAlone": true,
+ "codexChecks": {
+  "outputCap": 2500,
+  "capped": [
+   "cw-sol-xhigh-widal"
+  ],
+  "effort": "xhigh"
  }
 }

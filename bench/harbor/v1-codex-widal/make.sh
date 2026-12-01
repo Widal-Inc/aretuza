@@ -1,6 +1,7 @@
 #!/bin/bash
-# Makes the twelve stage files of the Codex stages with Widal.Code (bench/PREREGISTRATION.md, change 16) from
-# committed files, and adds the copies of the two setups for each stage to setups.json:
+# Makes the stage files of the Codex stages with Widal.Code (bench/PREREGISTRATION.md, change 16 and its
+# correction of 30 Nov 2026) from committed files, and adds the copies of the two setups for each stage to
+# setups.json:
 #
 #   bench/harbor/v1-codex-widal/make.sh
 #
@@ -9,11 +10,22 @@
 # reference) and Codex with Widal.Code ("cw-<model>-<level>-widal"), which runs `widal connect` just before the
 # session and checks that Codex's settings then hold Widal.Code's cap on tool output.
 #
+# Eight stages are registered: low, medium, high and xhigh for both models. The levels max and ultra are not:
+# their estimates are made again from the measured cost of the xhigh stages, in a later correction that a person
+# approves (correction of 30 Nov 2026).
+#
 # The stage files name the runner's paths: the records in /opt/bench/codex-widal, Harbor's script
 # /opt/bench/harbor.sh, and this file of setups in the runner's checkout at /opt/bench/widal-code-codex-widal.
-# The setup with Widal.Code uploads that checkout, so the stage runs the Widal.Code of the commit the checkout is
-# at. The OpenAI key is read by its name in the benchmark's key store ("keyNames" in the stage file, read by
-# bench/with-stored-key.sh), /widal-bench/openai-api-key-2026-11-30 unless KEY_NAME names another.
+# The setup with Widal.Code uploads that checkout. Its Widal.Code must be that of WIDAL_CODE_COMMIT, and the
+# stage runner refuses a checkout with changes or with other files of Widal.Code ("widalCodeCommit"). The OpenAI key is
+# read by its name in the benchmark's key store ("keyNames" in the stage file, read by bench/with-stored-key.sh),
+# /widal-bench/openai-api-key-2026-11-30 unless KEY_NAME names another.
+#
+# The stages wait for a person's OK on their spend: the stage files say "spendApproval": "pending", and the stage
+# runner refuses to start them. Once a person has approved, a correction says so, and this script runs again with
+# APPROVAL set to who approved and when, for example:
+#
+#   APPROVAL="<who>, <date>, correction of <date>" bench/harbor/v1-codex-widal/make.sh
 #
 # It starts no session and spends nothing. Run it again after a change of these files, and commit what it wrote.
 set -eu
@@ -21,8 +33,20 @@ cd "$(dirname "$0")/../../.."
 D=bench/harbor/v1-codex-widal
 RUNNER_CHECKOUT=/opt/bench/widal-code-codex-widal
 KEY_NAME=${KEY_NAME:-/widal-bench/openai-api-key-2026-11-30}
-OPENAI_CAP=18000
+APPROVAL=${APPROVAL:-pending}
+# The commit of Widal.Code that every stage runs: the same as the Gemini stages of change 15 run (its correction
+# of 30 Nov 2026), so that one checkout of main serves both. The merge commit of the correction of 30 Nov 2026 to
+# change 16 changed only the benchmark, so it has the same files of Widal.Code (APP_FILES in src/app.mjs).
+WIDAL_CODE_COMMIT=e8920c7b2dc0979b7477d79fe7cd21168637451d
+# The most OpenAI may spend over these stages: the sum of their caps, rounded up, so that the stages together
+# reach it only when each of them has reached its own cap.
+OPENAI_CAP=5200
+# Codex's cap on tool output that `widal connect` sets, in tokens (CODEX_CAP_TOKENS in src/actions.mjs).
+OUTPUT_CAP=2500
+# A stage whose cap is above this runs alone ("runsAlone"): its blocks cost the most.
+ALONE_ABOVE=500
 mkdir -p "$D/stages"
+total=0
 # model, level, the estimate of the stage and its cap, in dollars at OpenAI's list prices, in the order in which
 # the stages run: the cheapest first. Change 16 says how each estimate was made. A cap is at least 1.5 times its
 # estimate.
@@ -32,11 +56,16 @@ while read -r model level estimate cap; do
     echo "The cap of $name (\$$cap) is less than 1.5 times its estimate (\$$estimate)." >&2
     exit 1
   fi
+  total=$((total + cap))
+  alone=()
+  if [ "$cap" -gt "$ALONE_ABOVE" ]; then alone=(--runs-alone); fi
   node bench/harbor-make-stage.mjs --name "$name" --tasks "$D/tasks.json" --tasks-sum ea8ab6638d4f9538 \
     --setups "cw-$model-$level-baseline=cw-baseline,cw-$model-$level-widal=cw-widal" \
     --model "openai/gpt-6.2-$model" --provider openai --agent codex --codex 0.171.0 --effort "$level" \
     --cap "$cap" --openai-cap "$OPENAI_CAP" --concurrency 4 --block-size 25 --base /opt/bench/codex-widal \
     --command /opt/bench/harbor.sh --key-name "$KEY_NAME" \
+    --spend-approval "$APPROVAL" --widal-code-commit "$WIDAL_CODE_COMMIT" ${alone[@]+"${alone[@]}"} \
+    --output-cap "$OUTPUT_CAP" --capped "cw-$model-$level-widal" \
     --setups-file "$D/setups.json" --setups-at "$RUNNER_CHECKOUT/$D/setups.json" --out "$D/stages/$name.json"
 done <<'STAGES'
 sol low 42 70
@@ -47,8 +76,8 @@ astra medium 244 370
 sol xhigh 530 800
 astra high 672 1050
 astra xhigh 1462 2200
-sol max 1500 2250
-sol ultra 1500 2250
-astra max 4142 6250
-astra ultra 4142 6250
 STAGES
+if [ "$total" -gt "$OPENAI_CAP" ]; then
+  echo "The caps of the stages add up to \$$total, more than the cap for OpenAI (\$$OPENAI_CAP)." >&2
+  exit 1
+fi

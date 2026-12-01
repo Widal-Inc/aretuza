@@ -11,8 +11,8 @@
 // writes one record per trial to <folder>/harbor/<arm>/<task>-r<rep>.json. The arm is the setup
 // that the trial ran (Harbor's agent option "setup"), or --arm. A trial that ended on an error of
 // the harness, not of the agent, is kept with that error and counts in no total. A trial that ended
-// because the model account reached its usage limit, or had too little credit left, is such an error,
-// with the name "UsageLimitReached".
+// because the model account reached its usage limit, or had too little credit left, or refused too many
+// requests (Codex, see CODEX_REFUSAL), is such an error, with the name "UsageLimitReached".
 //
 // "report" sets each arm against the baseline on the tasks that both finished without such an
 // error: the share of tasks solved, the cost and the time, each with a 95% interval, and a sign
@@ -36,7 +36,7 @@ import { cost as callCost } from '../src/prices.mjs'
 import { closedShare, clusteredRatio, clusteredSolvedDifference, holm, repeatNoise, taskSignTest } from './stats.mjs'
 
 /** Every folder under `root` that holds a result.json of a trial, at any depth. */
-function trialFolders(root) {
+export function trialFolders(root) {
   const out = []
   const walk = (dir) => {
     for (const name of readdirSync(dir)) {
@@ -97,6 +97,38 @@ function verifierLog(folder) {
  */
 export const USAGE_LIMIT = /specified API usage limits|usage limits? (is |are |was |were )?reached|hit your (usage )?limit|(5-hour|five-hour|weekly|session|opus|sonnet) limit (is |was )?reached|ApiUsageLimitError|ApiRateLimitError|credit balance is too low|AGY_ERROR:.*RESOURCE_EXHAUSTED/i
 
+/**
+ * How Codex says that the OpenAI account refused a turn for too little credit or too many requests
+ * (correction of 30 Nov 2026 to change 16). Codex 0.171.0 ends such a turn with a line "turn.failed"
+ * whose message is "Quota exceeded. Check your plan and billing details." (the API's codes
+ * insufficient_quota, credit_balance_exhausted and the spend limits of an organization or a project),
+ * "exceeded retry limit, last status: 429 Too Many Requests" (after its own retries), or "rate limit
+ * exceeded: ..." (a refusal inside the stream, after its retries). The API's own codes are matched too.
+ *
+ * This is read in the lines "turn.failed" only, and so in Codex's output only: no other agent writes
+ * them. Codex also writes a line "error" when it retries a request, and a session can still end well
+ * after it, so a line "error" alone is no refusal. A bare 429 in Claude Code's output is not matched
+ * either (see USAGE_LIMIT). Harbor's Codex agent names most of these refusals itself
+ * (ApiUsageLimitError, ApiRateLimitError), which USAGE_LIMIT matches, but only when Codex ends with an
+ * error code.
+ */
+export const CODEX_REFUSAL = /quota exceeded|insufficient_quota|credit_balance_exhausted|spend_limit_exceeded|exceeded retry limit, last status: 429|too many requests|rate[ _]limit[ _]exceeded|usage_limit_reached/i
+
+/** Whether a line "turn.failed" of Codex, among the lines `endOf` kept, says that the account refused the turn. */
+export function codexRefused(ends) {
+  for (const line of String(ends ?? '').split('\n')) {
+    if (!line.startsWith('{')) continue
+    let event
+    try {
+      event = JSON.parse(line)
+    } catch {
+      continue
+    }
+    if (event.type === 'turn.failed' && CODEX_REFUSAL.test(String(event.error?.message ?? ''))) return true
+  }
+  return false
+}
+
 /** The name of the error of the harness for a trial that ended at the usage limit of the model account. */
 export const USAGE_LIMIT_ERROR = 'UsageLimitReached'
 
@@ -151,7 +183,8 @@ export function endOf(output) {
  */
 export function usageLimitReached(r, output = '') {
   const e = r.exception_info
-  return USAGE_LIMIT.test(`${e?.exception_type ?? ''}\n${e?.exception_message ?? ''}\n${endOf(output)}`)
+  const ends = endOf(output)
+  return USAGE_LIMIT.test(`${e?.exception_type ?? ''}\n${e?.exception_message ?? ''}\n${ends}`) || codexRefused(ends)
 }
 
 /** The last part of a file, from the start of a line: a session's output can be many megabytes. */

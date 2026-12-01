@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { agyStepsOf, costOf, endOf, importJobs, linesRead, READ_CAP_LINES, SHELL_ERROR, WIDAL_NOT_CONNECTED, widalOf, markCost, markdown, markUsageLimit, markVerifier, readRecords, recordOf, report, sessionCost, taskFile, trialsOf, USAGE_LIMIT, usageLimitReached, verifierBlocked } from '../bench/harbor.mjs'
+import { agyStepsOf, CODEX_REFUSAL, codexRefused, costOf, endOf, importJobs, linesRead, READ_CAP_LINES, SHELL_ERROR, WIDAL_NOT_CONNECTED, widalOf, markCost, markdown, markUsageLimit, markVerifier, readRecords, recordOf, report, sessionCost, taskFile, trialsOf, USAGE_LIMIT, usageLimitReached, verifierBlocked } from '../bench/harbor.mjs'
 import { signTest } from '../bench/stats.mjs'
 
 const dir = mkdtempSync(join(tmpdir(), 'widal-code-bench-harbor-test-'))
@@ -635,4 +635,46 @@ test("what a trial shows of Widal.Code: each session's start with every entry an
   assert.equal(recordOf(result({ task: 't', setup: 'gw', cost: 0, error: 'AgentSetupTimeoutError' }), { widal: unconnected }).harnessError, 'AgentSetupTimeoutError')
   assert.equal(recordOf(result({ task: 't', setup: 'gw' }), { widal: { ...unconnected, connected: true } }).harnessError, null)
   assert.equal(recordOf(result({ task: 't', setup: 'gw' })).widal, undefined, 'a setup without Widal.Code has no such field')
+})
+
+// Codex's refusals for too little credit or too many requests (correction of 30 Nov 2026 to change 16): the
+// texts of Codex 0.171.0 (codex-rs/protocol/src/error.rs), in the line "turn.failed" with which `codex exec
+// --json` ends a turn that failed.
+const codexLine = (type, message) => JSON.stringify(type === 'turn.failed' ? { type, error: { message } } : { type, message })
+const QUOTA = 'Quota exceeded. Check your plan and billing details.'
+const RETRIES = 'exceeded retry limit, last status: 429 Too Many Requests, request id: req_123'
+
+test("Codex's refusals for too little credit or too many requests count as the usage limit", () => {
+  for (const message of [QUOTA, RETRIES, 'rate limit exceeded: Rate limit reached for gpt-6.2-astra on tokens per min (TPM)', 'insufficient_quota', 'credit_balance_exhausted', 'organization_spend_limit_exceeded', 'project_spend_limit_exceeded', 'rate_limit_exceeded']) {
+    assert.ok(CODEX_REFUSAL.test(message), message)
+    const output = [codexLine('item.completed', 'I read the file.'), codexLine('turn.failed', message)].join('\n')
+    assert.equal(codexRefused(endOf(output)), true, message)
+    assert.equal(usageLimitReached({}, output), true, message)
+  }
+  // The session spent tokens before the account refused it: it is an error of the harness, which runs again
+  // and counts in no number, and its cost still counts in the ledger.
+  const r = recordOf(
+    { task_name: 't1', trial_name: 't1__cw', config: { agent: { model_name: 'openai/gpt-6.2-astra', kwargs: { setup: 'cw-astra-high-widal' } } }, agent_result: { cost_usd: 1.25, n_input_tokens: 400_000, n_cache_tokens: 300_000, n_output_tokens: 9_000 }, verifier_result: { rewards: { reward: 0 } }, exception_info: { exception_type: 'NonZeroAgentExitCodeError', exception_message: 'Command failed (exit 1): codex exec' } },
+    { output: codexLine('turn.failed', QUOTA) },
+  )
+  assert.deepEqual([r.harnessError, r.error, r.cost, r.closed], ['UsageLimitReached', 'UsageLimitReached', 1.25, false])
+  // Harbor's Codex agent names the refusal itself when Codex ends with an error code, which counts too.
+  for (const type of ['ApiUsageLimitError', 'ApiRateLimitError']) assert.equal(usageLimitReached({ exception_info: { exception_type: type, exception_message: `Command failed (exit 1): codex exec\nstdout: ${codexLine('turn.failed', RETRIES)}` } }), true, type)
+})
+
+test("a Codex retry that is followed by a good end, a bare 429 of Claude Code, and other failed turns are not the usage limit", () => {
+  // Codex writes a line "error" while it retries, and the session can end well after it.
+  const retried = [codexLine('error', 'Reconnecting... 2/5 (rate limit exceeded: Rate limit reached for gpt-6.2-sol)'), codexLine('item.completed', 'done'), JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 10 } })].join('\n')
+  assert.equal(codexRefused(endOf(retried)), false)
+  assert.equal(usageLimitReached({}, retried), false)
+  // The words in the model's text or a tool's output are not read.
+  const quoted = [JSON.stringify({ type: 'item.completed', item: { type: 'command_execution', aggregated_output: QUOTA } }), JSON.stringify({ type: 'turn.completed' })].join('\n')
+  assert.equal(usageLimitReached({}, quoted), false)
+  // Claude Code's bare 429 is not matched, as before.
+  assert.ok(!USAGE_LIMIT.test('API Error: 429 rate limit'))
+  assert.equal(usageLimitReached({}, JSON.stringify({ type: 'result', is_error: true, result: 'API Error: 429 rate limit' })), false)
+  // Another failed turn of Codex stays the agent's.
+  for (const message of ["Codex ran out of room in the model's context window. Start a new thread or clear earlier history before retrying.", 'Selected model is at capacity. Please try a different model.', 'stream disconnected before completion: Incomplete response returned, reason: content_filter']) {
+    assert.equal(usageLimitReached({}, codexLine('turn.failed', message)), false, message)
+  }
 })

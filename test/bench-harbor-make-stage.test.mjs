@@ -490,16 +490,18 @@ test('bench/with-stored-key.sh gives the command the stored key in its environme
   assert.equal(run('OPENAI_API_KEY', '/k').status, 2)
 })
 
-test('the committed stage files of change 16: twelve stages, each an OpenAI model and effort level in Codex with its baseline and Widal.Code on the 100 tasks', () => {
+test('the committed stage files of change 16 and its correction of 30 Nov 2026: eight stages, each an OpenAI model and effort level in Codex with its baseline and Widal.Code on the 100 tasks, waiting for an OK on their spend', () => {
   const folder = fileURLToPath(new URL('../bench/harbor/v1-codex-widal/', import.meta.url))
   const setups = JSON.parse(readFileSync(join(folder, 'setups.json'), 'utf8')).setups
   const tasks = JSON.parse(readFileSync(join(folder, 'tasks.json'), 'utf8')).tasks
   assert.equal(tasks.length, 100)
   assert.equal(tasksSum(tasks), 'ea8ab6638d4f9538')
-  const levels = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra']
-  const caps = { sol: [70, 140, 370, 800, 2250, 2250], astra: [180, 370, 1050, 2200, 6250, 6250] }
+  // max and ultra are not registered until their estimates are made from the measured xhigh stages.
+  const levels = ['low', 'medium', 'high', 'xhigh']
+  const caps = { sol: [70, 140, 370, 800], astra: [180, 370, 1050, 2200] }
   const files = readdirSync(join(folder, 'stages')).sort()
   assert.deepEqual(files, ['sol', 'astra'].flatMap((model) => levels.map((level) => `codex-widal-${model}-${level}.json`)).sort())
+  assert.deepEqual(setups.map((s) => s.id).filter((id) => /-(max|ultra)-/.test(id)), [], 'no setup of max or ultra is left in the file of setups')
   let total = 0
   for (const file of files) {
     const stage = stageOf(JSON.parse(readFileSync(join(folder, 'stages', file), 'utf8')))
@@ -509,7 +511,7 @@ test('the committed stage files of change 16: twelve stages, each an OpenAI mode
     assert.deepEqual(stage.tasks, tasks, 'the same tasks in the same order, so the same blocks')
     assert.deepEqual([stage.seed, stage.blockSize, stage.concurrency], [20261122, 25, 4])
     assert.equal(stage.codex, '0.171.0')
-    assert.equal(stage.out, '/opt/bench/codex-widal/v1', 'one records folder, so that the cap for OpenAI counts the twelve stages together')
+    assert.equal(stage.out, '/opt/bench/codex-widal/v1', 'one records folder, so that the cap for OpenAI counts the stages together')
     assert.equal(stage.setupsFile, '/opt/bench/widal-code-codex-widal/bench/harbor/v1-codex-widal/setups.json')
     assert.deepEqual(stage.commands, { openai: ['/opt/bench/harbor.sh'] })
     assert.deepEqual(stage.keyNames, { openai: '/widal-bench/openai-api-key-2026-11-30' })
@@ -520,7 +522,13 @@ test('the committed stage files of change 16: twelve stages, each an OpenAI mode
     ])
     assert.equal(stage.reference, `${id}-baseline`)
     assert.equal(stage.cap, caps[model][levels.indexOf(level)], file)
-    assert.equal(stage.providerCaps.openai, 18000)
+    assert.equal(stage.providerCaps.openai, 5200)
+    // The correction of 30 Nov 2026: nobody has approved the spend yet, one Widal.Code for all, the costliest
+    // stages run alone, and the runner reads the Codex files of each block.
+    assert.equal(stage.spendApproval, 'pending')
+    assert.equal(stage.widalCodeCommit, 'e8920c7b2dc0979b7477d79fe7cd21168637451d', 'the commit of Widal.Code that the Gemini stages run too')
+    assert.equal(stage.runsAlone === true, stage.cap > 500, file)
+    assert.deepEqual(stage.codexChecks, { outputCap: CODEX_CAP_TOKENS, capped: [`${id}-widal`], effort: level })
     const [baseline, widal] = stage.setups.map((x) => setups.find((y) => y.id === x.id))
     assert.deepEqual(Object.keys(baseline).sort(), ['agentInstall', 'effort', 'id', 'name', 'rootInstall'], 'the baseline is Codex alone, as on 24 Nov 2026, with its level named')
     assert.equal(baseline.effort, level)
@@ -530,7 +538,38 @@ test('the committed stage files of change 16: twelve stages, each an OpenAI mode
     assert.deepEqual([baseline.rootInstall, baseline.agentInstall], [widal.rootInstall, widal.agentInstall], 'the same block of GitHub and its check')
     total += stage.cap
   }
-  assert.equal(total, 22180)
+  assert.equal(total, 5180)
+  assert.ok(total <= 5200, 'the stages together reach the cap for OpenAI only when each has reached its own')
+})
+
+test('the options of the correction of 30 Nov 2026 go into the stage file, and the runner checks them', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'widal-make-codex-checks-'))
+  const tasks = join(folder, 'tasks.json')
+  writeFileSync(tasks, JSON.stringify(list(3)))
+  const setupsFile = join(folder, 'setups.json')
+  writeFileSync(setupsFile, JSON.stringify({ setups: [{ id: 'cw-baseline', name: 'B' }, { id: 'cw-widal', name: 'W', beforeSession: ['true'] }] }))
+  const out = join(folder, 'stage.json')
+  const make = (...more) =>
+    spawnSync(process.execPath, [fileURLToPath(new URL('../bench/harbor-make-stage.mjs', import.meta.url)), '--name', 'cw-x', '--tasks', tasks, '--model', 'openai/gpt-6.2-sol', '--provider', 'openai', '--agent', 'codex', '--effort', 'high', '--cap', '10', '--out', out, '--setups-file', setupsFile, '--base', folder, '--setups', 'cw-x-baseline=cw-baseline,cw-x-widal=cw-widal', ...more], { encoding: 'utf8' })
+  const pin = 'e8920c7b2dc0979b7477d79fe7cd21168637451d'
+  const r = make('--spend-approval', 'pending', '--widal-code-commit', pin, '--runs-alone', '--output-cap', '2500', '--capped', 'cw-x-widal')
+  assert.equal(r.status, 0, r.stderr)
+  const stage = JSON.parse(readFileSync(out, 'utf8'))
+  assert.equal(stage.spendApproval, 'pending')
+  assert.equal(stage.widalCodeCommit, pin)
+  assert.equal(stage.runsAlone, true)
+  assert.deepEqual(stage.codexChecks, { outputCap: 2500, capped: ['cw-x-widal'], effort: 'high' })
+  // Without the options, none of the fields.
+  assert.equal(make().status, 0)
+  const plain = JSON.parse(readFileSync(out, 'utf8'))
+  assert.deepEqual(['spendApproval', 'widalCodeCommit', 'runsAlone', 'codexChecks'].filter((key) => key in plain), [])
+  // A short commit, or a capped setup that is not one of the stage's, is refused, and nothing is written.
+  const short = make('--widal-code-commit', 'e8920c7')
+  assert.notEqual(short.status, 0)
+  assert.match(short.stderr, /"widalCodeCommit" is "e8920c7", which is not the full id of a commit/)
+  const other = make('--output-cap', '2500', '--capped', 'cw-y-widal')
+  assert.notEqual(other.status, 0)
+  assert.match(other.stderr, /"codexChecks" needs "capped": the ids of its Codex setups that set the cap \(its Codex setups: cw-x-baseline, cw-x-widal\)/)
 })
 
 test('the steps of the Widal.Code setup before a Codex session: the check fails on Harbor\'s settings, and passes after widal connect', () => {

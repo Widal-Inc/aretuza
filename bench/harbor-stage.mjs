@@ -28,7 +28,14 @@
 //   (the cap on shell output did not act), its hook shortened no read, or a read showed more lines than the
 //   cap on file reads lets through (capStop);
 // - before a block: the checkout of Widal.Code that the setup uploads is no longer clean, or no longer runs
-//   the commit that the stage names ("widalCodeCommit", checkCheckout).
+//   the commit that the stage names ("widalCodeCommit", checkCheckout), also for a Codex setup with
+//   "beforeSession";
+// - a trial of a Codex setup in the block ran and has no cost: its spend is in no cap and no forecast
+//   (Harbor leaves the cost of a Codex session empty when one of its subagents has no count of tokens);
+// - with "codexChecks", the files of the block's Codex trials break a rule (see codexBlockCheck).
+//
+// The forecast takes the mean over the trials that have a cost, so a trial without one does not make
+// the mean smaller.
 //
 // While the stage runs it can keep the disk of the machine from filling up with Docker images
 // (`diskCleanup`, off by default).
@@ -63,12 +70,13 @@
 //                 an entry or the status line is missing (checkWidalCode), so that no trial runs a
 //                 Widal.Code from before the change that the stage measures. Such a stage also needs
 //                 "widalCodeCommit".
-//   widalCodeCommit   the full id of the commit of Widal.Code that every trial of a setup with "widalCode"
-//                 runs. The runner refuses to start, and stops before a block, when the checkout that the
-//                 setup uploads is not a clean git checkout, does not hold that commit, or has other files of
-//                 Widal.Code (APP_FILES in src/app.mjs) than that commit. A later commit that changes only
-//                 the benchmark is allowed. Each record of such a setup keeps the commit and the checkout's
-//                 own commit, and the status file names the commit.
+//   widalCodeCommit   the full id of the commit of Widal.Code that every trial of a setup with "widalCode",
+//                 or of a Codex setup with "beforeSession" (codexWidalSetups), runs. The runner refuses to
+//                 start, and stops before a block, when the checkout that the setup uploads is not a clean
+//                 git checkout, does not hold that commit, or has other files of Widal.Code (APP_FILES in
+//                 src/app.mjs) than that commit. A later commit that changes only the benchmark is allowed.
+//                 Each record of such a setup keeps the commit and the checkout's own commit, the status file
+//                 names the commit, and the ledger lists the checkout's commits per stage ("checkouts").
 //                 A Codex setup there with "beforeSession" (Widal.Code in a Codex session, run just before
 //                 the session) has its steps run once on this machine before the first block, as the
 //                 container would run them, and the runner refuses to start when one fails
@@ -111,13 +119,26 @@
 //   cap           the most the stage may spend, in dollars
 //   providerCaps  the most each provider may spend over all stages, for example {"api": 1500, "bedrock": 1500}
 //   stopAt, maxHarnessErrors, safetyGap   the stop rules (defaults 0.9, 0.1, 0.2)
+//   spendApproval "pending" while nobody has approved the stage's spend: the runner then refuses to start
+//                 it (--plan still works). Once a person has approved it, a correction of the plan says so,
+//                 and this names who approved and when. Without the field, nothing is checked.
+//   runsAlone     true: the stage starts only when no other stage runs with the same "out", and no other
+//                 stage starts while it runs (see claimRun). For the stages whose blocks cost the most, so
+//                 that two blocks that run at the same time cannot take a provider over its cap.
+//   codexChecks   {"outputCap": 2500, "capped": ["<setup id>"], "effort": "low"}: after each block the runner
+//                 reads the files of the block's Codex trials (bench/codex-trials.mjs) and stops when the note
+//                 of Codex's settings of a capped setup's session does not hold `tool_output_token_limit =
+//                 outputCap`, or another Codex setup's note holds that key; when a capped setup's sessions in
+//                 the block show no output that Codex cut, or another Codex setup's show none longer than the
+//                 cap; or when the main thread of a session ran at another effort level than "effort".
 import { spawn, spawnSync } from 'node:child_process'
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statfsSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statfsSync, writeFileSync } from 'node:fs'
+import { hostname, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { APP_FILES } from '../src/app.mjs'
-import { importJobs, READ_CAP_LINES, readRecords, taskFile, trialsOf, USAGE_LIMIT_ERROR, WIDAL_NOT_CONNECTED } from './harbor.mjs'
+import { codexTrial } from './codex-trials.mjs'
+import { importJobs, READ_CAP_LINES, readRecords, taskFile, trialFolders, trialsOf, USAGE_LIMIT_ERROR, WIDAL_NOT_CONNECTED } from './harbor.mjs'
 import { seeded } from './stats.mjs'
 
 const HERE = fileURLToPath(new URL('.', import.meta.url))
@@ -209,6 +230,15 @@ export function stageOf(config) {
     if (!/^gemini\/[^/]+$/.test(s.model)) throw new Error(`The setup "${s.id}" is run by the Antigravity CLI, so its model is written "gemini/" and then the name the CLI lists, for example gemini/gemini-4-neon-medium. It has "${s.model}".`)
   }
   if (c.widalCodeCommit !== undefined && !/^[0-9a-f]{40}$/.test(String(c.widalCodeCommit))) throw new Error(`The stage's "widalCodeCommit" is ${JSON.stringify(c.widalCodeCommit)}, which is not the full id of a commit (40 signs of 0 to 9 and a to f).`)
+  if (c.spendApproval !== undefined && (typeof c.spendApproval !== 'string' || !c.spendApproval.trim())) throw new Error('The stage option "spendApproval" is "pending", or the name of the person who approved the stage\'s spend and when.')
+  if (c.runsAlone !== undefined && typeof c.runsAlone !== 'boolean') throw new Error('The stage option "runsAlone" is true or false.')
+  if (c.codexChecks != null) {
+    const k = c.codexChecks
+    const codex = new Set(c.setups.filter((s) => s.agent === 'codex').map((s) => s.id))
+    if (!(Number.isInteger(k.outputCap) && k.outputCap > 0)) throw new Error('The stage option "codexChecks" needs "outputCap": the cap on tool output in tokens that the capped setups set.')
+    if (!Array.isArray(k.capped) || !k.capped.length || k.capped.some((id) => !codex.has(id))) throw new Error(`The stage option "codexChecks" needs "capped": the ids of its Codex setups that set the cap (its Codex setups: ${[...codex].join(', ') || 'none'}).`)
+    if (k.effort !== undefined && (typeof k.effort !== 'string' || !k.effort)) throw new Error('The stage option "codexChecks" has an "effort" that is not the name of a level.')
+  }
   c.reference ??= c.setups[0].id
   c.providerCaps ??= {}
   if (c.diskCleanup != null) {
@@ -222,12 +252,17 @@ export function stageOf(config) {
 
 /** Spend per provider, per stage, and per stage and provider, from the records' reported cost. */
 export function ledgerOf(records) {
-  const ledger = { total: 0, providers: {}, stages: {} }
+  const ledger = { total: 0, providers: {}, stages: {}, checkouts: {} }
   for (const r of records) {
     const cost = r.cost ?? 0
     ledger.total += cost
     if (r.provider) ledger.providers[r.provider] = (ledger.providers[r.provider] ?? 0) + cost
     if (r.stage) ledger.stages[r.stage] = (ledger.stages[r.stage] ?? 0) + cost
+    // Which commits of the checkout ran the trials of the stage's setups with Widal.Code (checkCheckout).
+    if (r.stage && r.checkoutCommit) {
+      const seen = (ledger.checkouts[r.stage] ??= [])
+      if (!seen.includes(r.checkoutCommit)) seen.push(r.checkoutCommit)
+    }
   }
   return ledger
 }
@@ -262,6 +297,10 @@ export function stopRule(records, stage, { blocksDone, lastBlock = [], nextTrial
   // A session that ran without Widal.Code connected: every later one may too, until the cause is found.
   const unconnected = lastBlock.filter((r) => r.harnessError === WIDAL_NOT_CONNECTED)
   if (unconnected.length) return { stop: true, why: `${unconnected.length} trials of the last block (${[...new Set(unconnected.map((r) => r.setup ?? r.arm))].join(', ')}) started a session without every entry of Widal.Code and its status line (no complete line WIDAL_AT_START), and count in no number` }
+  // A Codex trial that ran and has no cost spent money that no cap and no forecast sees.
+  const codex = new Set(stage.setups.filter((s) => s.agent === 'codex').map((s) => s.id))
+  const unpriced = lastBlock.filter((r) => !r.harnessError && typeof r.cost !== 'number' && codex.has(r.setup ?? r.arm))
+  if (unpriced.length) return { stop: true, why: `${unpriced.length} of ${lastBlock.length} trials of the last block ran Codex and have no cost, so their spend is in no cap (${unpriced.slice(0, 3).map((r) => `${r.setup ?? r.arm} on ${r.task}`).join(', ')}). Find their cost before the stage goes on` }
   const ledger = ledgerOf(records)
   const spent = ledger.stages[stage.name] ?? 0
   if (spent >= stage.stopAt * stage.cap) return { stop: true, why: `the stage spent $${spent.toFixed(2)}, ${Math.round((100 * spent) / stage.cap)}% of its cap of $${stage.cap}` }
@@ -270,8 +309,9 @@ export function stopRule(records, stage, { blocksDone, lastBlock = [], nextTrial
     if (used >= stage.stopAt * cap) return { stop: true, why: `the provider "${provider}" spent $${used.toFixed(2)}, ${Math.round((100 * used) / cap)}% of its cap of $${cap}` }
   }
   // The forecast of the next block, from the trials of this stage that did not end on an error of the
-  // harness (such a trial is run again, and its cost is in what was spent).
-  const counted = records.filter((r) => r.stage === stage.name && !r.harnessError).length
+  // harness (such a trial is run again, and its cost is in what was spent) and that have a cost (one
+  // without a cost would make the mean smaller than what was spent per trial).
+  const counted = records.filter((r) => r.stage === stage.name && !r.harnessError && typeof r.cost === 'number').length
   if (nextTrials > 0 && counted > 0) {
     const ahead = (nextTrials * spent) / counted
     const per = `${nextTrials} trials of the next block, at $${(spent / counted).toFixed(2)} a trial so far,`
@@ -330,7 +370,7 @@ export function capStop(records, stage) {
 }
 
 /** The status file: spend against the caps and the health of the run, without the comparison. */
-export function statusOf(records, stage, { blocksDone, blocks, stopped }) {
+export function statusOf(records, stage, { blocksDone, blocks, stopped, codex = null }) {
   const ledger = ledgerOf(records)
   const health = healthOf(records, stage)
   const money = (x) => `$${(x ?? 0).toFixed(2)}`
@@ -375,6 +415,15 @@ export function statusOf(records, stage, { blocksDone, blocks, stopped }) {
       }),
       '',
     )
+  }
+  if (codex) {
+    const ran = ledger.checkouts[stage.name] ?? []
+    lines.push('## Codex', '')
+    if (stage.widalCodeCommit) lines.push(`The setups with Widal.Code run its commit ${stage.widalCodeCommit}${ran.length ? `, from a checkout at ${ran.join(', ')}` : ''}.`, '')
+    lines.push(`The tool outputs of the Codex sessions of block ${codex.block}, in Codex's own files (cut: Codex cut the output; long: more than the cap of ${stage.codexChecks?.outputCap ?? '?'} tokens).`, '')
+    lines.push('| setup | sessions | tool outputs | cut | long | effort levels |', '| --- | --- | --- | --- | --- | --- |')
+    for (const [id, c] of Object.entries(codex.setups)) lines.push(`| ${id} | ${c.sessions} | ${c.outputs} | ${c.cut} | ${c.long} | ${c.efforts.join(', ') || 'none'} |`)
+    lines.push('')
   }
   return lines.join('\n')
 }
@@ -482,6 +531,43 @@ export function widalSetups(stage) {
 }
 
 /**
+ * The Codex setups of a stage that set up Widal.Code before the session ("beforeSession"), each with the folder
+ * of the checkout that it uploads to the place that its steps name (with "${setups}" filled in as
+ * bench/harbor/setup_agent.py fills it). `hooks` is null: a Codex session writes no line WIDAL_AT_START, and
+ * the check of its files is codexBlockCheck. The stage runner checks these checkouts as those of widalSetups
+ * (checkCheckout), and their records keep the commit (correction of 30 Nov 2026 to change 16).
+ * @returns {{id: string, folder: string, hooks: null}[]}
+ */
+export function codexWidalSetups(stage) {
+  const setups = stage.setups.filter((s) => s.agent === 'codex')
+  if (!setups.length) return []
+  const doc = JSON.parse(readFileSync(stage.setupsFile, 'utf8'))
+  const base = dirname(resolve(stage.setupsFile))
+  const out = []
+  for (const s of setups) {
+    const spec = doc.setups.find((x) => x.id === s.id)
+    if (!spec?.beforeSession?.length) continue
+    const upload = (spec.uploads ?? []).find((u) => spec.beforeSession.some((step) => step.includes(String(u.to))))
+    if (upload) out.push({ id: s.id, folder: resolve(String(upload.from).replaceAll('${setups}', base)), hooks: null })
+  }
+  return out
+}
+
+/**
+ * Refuses a stage, before its first block, when a Codex setup that sets up Widal.Code uploads a checkout that
+ * does not run the commit the stage names ("widalCodeCommit", checkCheckout). Such a stage needs the field.
+ * Each folder is checked once.
+ * @param {object} stage The stage, from stageOf.
+ * @param {{checks?: Function}} [options] `checks` stands in for checkCheckout in a test.
+ * @returns {string[]} One line per folder that was checked, for the log.
+ */
+export function checkCodexWidalCode(stage, { checks = checkCheckout } = {}) {
+  const seen = new Map()
+  for (const { folder } of codexWidalSetups(stage)) if (!seen.has(folder)) seen.set(folder, checks(folder, stage.widalCodeCommit))
+  return [...seen].map(([folder, head]) => `Widal.Code of ${folder}, for Codex: at ${head}, with the files of the stage's commit ${stage.widalCodeCommit}.`)
+}
+
+/**
  * Runs the steps of a Codex setup's "beforeSession" in order, on this machine, as the container runs them
  * just before a session: in a home folder of its own, with a Codex folder that holds the settings file as
  * Harbor writes it (web search off), in CODEX_HOME. The folder is removed after.
@@ -558,6 +644,129 @@ export function checkWidalCode(stage, { connects = widalConnects, checks = check
     }
   }
   return [...seen].map(([folder, found]) => `Widal.Code of ${folder}, at ${found.head} with the files of the stage's commit ${stage.widalCodeCommit}: \`widal connect\` writes ${found.hooks.join(', ')} and the status line.`)
+}
+
+/** The runner refused to start a stage before anything ran. The stage command prints the message of this error alone. */
+export class StageRefused extends Error {}
+
+/**
+ * Refuses a stage whose spend nobody has approved yet ("spendApproval": "pending").
+ * @param {object} stage The stage, from stageOf.
+ * @returns {string[]} One line for the log when the stage names an approval.
+ */
+export function checkApproval(stage) {
+  if (stage.spendApproval === undefined) return []
+  if (stage.spendApproval.trim().toLowerCase() === 'pending') {
+    const provider = stage.setups[0].provider
+    const over = stage.providerCaps[provider] === undefined ? '' : `, and $${stage.providerCaps[provider]} for the provider "${provider}" over all stages`
+    throw new StageRefused(`The stage "${stage.name}" waits for a person's OK on its spend (its cap is $${stage.cap}${over}). Record the OK in a correction of bench/PREREGISTRATION.md, write who approved and when into the stage file's "spendApproval", and commit it. Nothing was started.`)
+  }
+  return [`The stage's spend was approved: ${stage.spendApproval}.`]
+}
+
+/** Whether a process of this machine runs: a signal 0 checks it and does nothing else. */
+function running(pid) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return error.code === 'EPERM'
+  }
+}
+
+/**
+ * Notes that a stage runs, in <out>/running/<stage>.json, and refuses to start when that would break
+ * "runsAlone": when this stage runs alone and another stage with the same "out" runs, or when another
+ * stage that runs alone runs. A note of a process that has ended, on this machine, is removed. A note of
+ * another machine counts as running.
+ * @param {object} stage The stage, from stageOf.
+ * @param {{pid?: number, host?: string, alive?: Function, now?: Function}} [options] For a test.
+ * @returns {Function} The function that removes the note.
+ */
+export function claimRun(stage, { pid = process.pid, host = hostname(), alive = running, now = Date.now } = {}) {
+  const dir = join(stage.out, 'running')
+  mkdirSync(dir, { recursive: true })
+  const others = []
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith('.json') || name === `${stage.name}.json`) continue
+    const file = join(dir, name)
+    let note
+    try {
+      note = JSON.parse(readFileSync(file, 'utf8'))
+    } catch {
+      continue
+    }
+    if (note.host === host && !alive(note.pid)) {
+      rmSync(file, { force: true })
+      continue
+    }
+    others.push(note)
+  }
+  const blocking = others.filter((o) => stage.runsAlone || o.alone)
+  if (blocking.length) {
+    const o = blocking[0]
+    const why = stage.runsAlone ? `"${stage.name}" runs alone` : `"${o.stage}" runs alone`
+    throw new StageRefused(`The stage ${why}, and "${o.stage}" runs now (process ${o.pid} on ${o.host}, since ${o.started}). Start this stage when it has ended. If it has ended and its note is still there, remove ${join(dir, `${o.stage}.json`)}.`)
+  }
+  const file = join(dir, `${stage.name}.json`)
+  writeFileSync(file, `${JSON.stringify({ stage: stage.name, pid, host, alone: stage.runsAlone === true, started: new Date(now()).toISOString() })}\n`)
+  return () => rmSync(file, { force: true })
+}
+
+/**
+ * Reads the files of a block's Codex trials (bench/codex-trials.mjs) and says whether a rule of
+ * "codexChecks" fails. Only trials that ran a session count. The rules:
+ * - the note of Codex's settings of each session of a capped setup holds `tool_output_token_limit` at the
+ *   cap, and that of each session of another Codex setup does not hold the key;
+ * - the main thread of each session ran at the stage's effort level;
+ * - a session whose files show that it spent tokens has a cost or tokens in Harbor's result, also when it
+ *   ended on an error of the harness (which the stop rule of trials without a cost does not see);
+ * - in the block, the sessions of each capped setup show at least one output that Codex cut, and those of
+ *   each other Codex setup at least one output longer than the cap. If the capped setup shows none, the
+ *   cap did not act, or the files do not hold the outputs as the model got them. If the other setup shows
+ *   none, the cap could change nothing: the outputs were short, or Codex took a limit of its own that is
+ *   no longer than the cap (from a list of models that it downloaded).
+ * @param {object} stage The stage, from stageOf, with "codexChecks".
+ * @param {number} n The block's number, from 1.
+ * @param {{read?: Function}} [options] `read` stands in for codexTrial in a test.
+ * @returns {null | {stop: boolean, why?: string, block: number, setups: Record<string, object>}} null without "codexChecks".
+ */
+export function codexBlockCheck(stage, n, { read = codexTrial } = {}) {
+  const k = stage.codexChecks
+  if (!k) return null
+  const capped = new Set(k.capped)
+  const setups = {}
+  const wrong = []
+  for (const setup of stage.setups.filter((s) => s.agent === 'codex')) {
+    const folder = join(stage.jobs, stage.name, setup.id, `block-${n}`)
+    const c = (setups[setup.id] = { sessions: 0, outputs: 0, cut: 0, long: 0, efforts: [] })
+    const efforts = new Set()
+    for (const trial of existsSync(folder) ? trialFolders(folder) : []) {
+      const t = read(trial, { capTokens: k.outputCap })
+      if (!t.ranSession) continue
+      c.sessions++
+      c.outputs += t.outputs
+      c.cut += t.cut
+      c.long += t.long
+      for (const e of t.efforts) efforts.add(e)
+      const name = trial.split('/').pop()
+      if (!t.config) wrong.push(`${setup.id}: the trial ${name} has no note of Codex's settings`)
+      else if (capped.has(setup.id) && t.config.cap !== k.outputCap) wrong.push(`${setup.id}: the trial ${name} started with tool_output_token_limit ${t.config.text ?? 'not set'}, not ${k.outputCap}`)
+      else if (!capped.has(setup.id) && t.config.text !== null) wrong.push(`${setup.id}: the trial ${name} started with tool_output_token_limit ${t.config.text}, which this setup does not set`)
+      if (k.effort && t.efforts.some((e) => e !== k.effort)) wrong.push(`${setup.id}: the trial ${name} ran at the effort level ${t.efforts.join(', ')}, not ${k.effort}`)
+      // Also a trial that ended on an error of the harness: its spend would be in no cap either.
+      if (t.spent && !t.priced) wrong.push(`${setup.id}: the trial ${name} spent tokens and Harbor gave it no cost and no tokens, so its spend is in no cap`)
+    }
+    c.efforts = [...efforts].sort()
+  }
+  const found = { block: n, setups }
+  if (wrong.length) return { ...found, stop: true, why: `the Codex files of block ${n} break a rule of the stage: ${wrong.slice(0, 3).join('; ')}${wrong.length > 3 ? `; and ${wrong.length - 3} more` : ''}` }
+  for (const [id, c] of Object.entries(setups)) {
+    if (!c.sessions) continue
+    if (capped.has(id) && !c.cut) return { ...found, stop: true, why: `the ${c.sessions} sessions of "${id}" in block ${n} show no tool output that Codex cut: the cap did not act, or Codex's files do not hold the outputs as the model got them` }
+    if (!capped.has(id) && !c.long) return { ...found, stop: true, why: `the ${c.sessions} sessions of "${id}" in block ${n} show no tool output longer than the cap of ${k.outputCap} tokens, so the cap could change nothing in them: find out why before the stage goes on` }
+  }
+  return { ...found, stop: false }
 }
 
 /** The agents that run a setup of the file of setups: Claude Code (no "agent"), Codex and the Antigravity CLI. */
@@ -856,22 +1065,30 @@ export function planOf(stage) {
  * Runs the blocks of a stage until they are done or a stop rule holds, and writes the status file and the
  * ledger after each block.
  * @param {object} stage The stage, from stageOf.
- * @param {{run?: Function, program?: Function, wait?: Function, now?: Function, timer?: Function, used?: Function}} [options]
+ * @param {{run?: Function, program?: Function, wait?: Function, now?: Function, timer?: Function, used?: Function, checkout?: object, claim?: Function, read?: Function}} [options]
  *   `run` starts one Harbor command and gives {code, output}, `program` starts `docker info` and the
  *   commands of the disk cleanup, `wait` sleeps, `now` is the clock, `timer` starts a function every so
  *   many milliseconds and gives the function that stops it, and `used` gives the percent of the disk in
- *   use. A test passes made-up ones in, so that nothing here needs Harbor or Docker.
+ *   use. `checkout` is what checkoutOf found for the checkout of the setups, which every record keeps,
+ *   `claim` notes that the stage runs (claimRun) and gives the function that removes the note, and `read`
+ *   reads a Codex trial's files (codexTrial). A test passes made-up ones in, so that nothing here needs
+ *   Harbor or Docker.
  * @returns {Promise<{blocks: number, blocksDone: number, stopped: string | null}>}
  */
-export async function runStage(stage, { run = runHarbor, program = runProgram, wait = sleep, now = Date.now, timer = every, used = diskUsed, widal = [], checks = checkCheckout } = {}) {
+export async function runStage(stage, { run = runHarbor, program = runProgram, wait = sleep, now = Date.now, timer = every, used = diskUsed, widal = [], checks = checkCheckout, claim = claimRun, read = codexTrial } = {}) {
   const blocks = blocksOf(stage.tasks, stage.blockSize, stage.seed)
   mkdirSync(stage.out, { recursive: true })
-  if (stage.dockerWait) await dockerReady({ run: program, wait, now, seconds: stage.dockerWait })
-  const stopGuard = await diskGuard(stage, { program, now, timer, used })
+  const release = claim(stage)
   try {
-    return await runBlocks(stage, blocks, { run, wait, widal, checks })
+    if (stage.dockerWait) await dockerReady({ run: program, wait, now, seconds: stage.dockerWait })
+    const stopGuard = await diskGuard(stage, { program, now, timer, used })
+    try {
+      return await runBlocks(stage, blocks, { run, wait, widal, checks, read })
+    } finally {
+      stopGuard()
+    }
   } finally {
-    stopGuard()
+    release()
   }
 }
 
@@ -891,9 +1108,14 @@ function checkoutStop(stage, widal, checks) {
 }
 
 /** The blocks of a stage, one after another, with the stop rules before and after each. */
-async function runBlocks(stage, blocks, { run, wait, widal = [], checks = checkCheckout }) {
+async function runBlocks(stage, blocks, { run, wait, widal = [], checks = checkCheckout, read = codexTrial }) {
   let stopped = null
   let blocksDone = 0
+  let codex = null
+  const status = (records, more = {}) => {
+    writeFileSync(join(stage.out, `status-${stage.name}.md`), statusOf(records, stage, { blocksDone, blocks: blocks.length, codex, ...more }))
+    writeFileSync(join(stage.out, 'ledger.json'), `${JSON.stringify(ledgerOf(records), null, 2)}\n`)
+  }
   for (const [n, block] of blocks.entries()) {
     const rule = stopRule(readRecords(stage.out), stage, { blocksDone, nextTrials: openTrials(stage, block) })
     if (rule.stop) {
@@ -914,17 +1136,19 @@ async function runBlocks(stage, blocks, { run, wait, widal = [], checks = checkC
     const records = readRecords(stage.out)
     const names = new Set(block.map((t) => t.task))
     const lastBlock = records.filter((r) => r.stage === stage.name && names.has(r.task))
-    writeFileSync(join(stage.out, `status-${stage.name}.md`), statusOf(records, stage, { blocksDone, blocks: blocks.length }))
-    writeFileSync(join(stage.out, 'ledger.json'), `${JSON.stringify(ledgerOf(records), null, 2)}\n`)
+    codex = codexBlockCheck(stage, n + 1, { read })
+    status(records)
     const after = stopRule(records, stage, { blocksDone, lastBlock })
     if (after.stop) {
       stopped = after.why
       break
     }
+    if (codex?.stop) {
+      stopped = codex.why
+      break
+    }
   }
-  const records = readRecords(stage.out)
-  writeFileSync(join(stage.out, `status-${stage.name}.md`), statusOf(records, stage, { blocksDone, blocks: blocks.length, stopped }))
-  writeFileSync(join(stage.out, 'ledger.json'), `${JSON.stringify(ledgerOf(records), null, 2)}\n`)
+  status(readRecords(stage.out), { stopped })
   return { blocks: blocks.length, blocksDone, stopped }
 }
 
@@ -941,14 +1165,22 @@ async function main() {
     console.log(planOf(stage).join('\n'))
     return
   }
-  for (const line of checkWidalCode(stage)) console.log(line)
-  for (const line of checkBeforeSession(stage)) console.log(line)
-  const { blocks, blocksDone, stopped } = await runStage(stage, { widal: widalSetups(stage) }).catch((error) => {
-    // Docker that is not up is the state of the machine, so the message is printed without a stack.
-    if (!(error instanceof DockerNotReady)) throw error
+  // A refusal before the start, or Docker that is not up, is the state of the machine or of the stage file,
+  // so its message is printed without a stack.
+  const refused = (error) => {
+    if (!(error instanceof DockerNotReady || error instanceof StageRefused)) throw error
     console.error(error.message)
     process.exit(1)
-  })
+  }
+  try {
+    for (const line of checkApproval(stage)) console.log(line)
+  } catch (error) {
+    refused(error)
+  }
+  for (const line of checkWidalCode(stage)) console.log(line)
+  for (const line of checkCodexWidalCode(stage)) console.log(line)
+  for (const line of checkBeforeSession(stage)) console.log(line)
+  const { blocks, blocksDone, stopped } = await runStage(stage, { widal: [...widalSetups(stage), ...codexWidalSetups(stage)] }).catch(refused)
   console.log(stopped ? `Stopped after ${blocksDone} of ${blocks} blocks: ${stopped}.` : `Done: ${blocks} blocks.`)
 }
 
