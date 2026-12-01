@@ -2557,3 +2557,49 @@ of a stop when the stage caps add up to more than the cap for OpenAI), its seven
 the approval, `setups.json` without the two setups of Astra at xhigh, the test of the committed stage files, and
 `bench/README.md`.
 
+## Correction, 30 Nov 2026: a fifth setup, "Widal.Code next", in the stages of change 14, and a second Claude account
+
+Written on 30 Nov 2026 at 17:45 PST. No result of change 14 has been read: while its stages run, only their
+progress, errors and spend at list prices are shown. Since 11:44 PST every stage of change 14 is stopped at the
+weekly limit of Nils's Claude plan.
+
+**Why a fifth setup.** Nils asked on 30 Nov 2026 that Widal.Code do better than leaving out unused tools. The
+saved sessions of the stages confirm, current and lean (read on 30 Nov 2026, no session ran) show where a Claude
+Code session's cost goes. With Claude Code's default settings the fixed prompt at the first call (system prompt
+and tool definitions) is about 34,000 tokens and is read again from the cache at every call: 20% to 23% of a
+Sonnet 5.5 session's cost and 27% of a Haiku 5.5 session's. The setup "widal" (the seven unused tools left out)
+brings it to about 24,000 tokens. Tool output carried in the context is only about 4% (Sonnet 5.5) to 8% (Haiku
+5.5) of cost. In 348 baseline sessions these built-in tools were never called: CronCreate, CronDelete, CronList,
+EnterWorktree, ExitWorktree, NotebookEdit, TaskCreate, TaskGet, TaskList, TaskUpdate and Skill. WebFetch was
+called in 1 to 3 sessions of each stage. Widal.Code can leave all of them out since pull request 69
+(`widal apply tools-unused --all-unused`), and they are not a default until a stage proves them.
+
+**The setup "widal-next".** The setup "widal" of this change (a copy of "cur-widal-on": its seven tools in
+`permissions.deny`, `bashOutputMaxChars` 10000, Widal.Code's plugin from the same folder), with twelve more tools
+in `permissions.deny`: WebFetch, CronCreate, CronDelete, CronList, EnterWorktree, ExitWorktree, NotebookEdit,
+TaskCreate, TaskGet, TaskList, TaskUpdate and Skill. Skill goes only because Workflow is already left out: without
+the skill tool and with Workflow present, Claude Code puts its guide for writing workflows into Workflow's
+definition, which is larger (pull request 69). The four task tools are not sent in a `claude -p` session, so
+leaving them out changes nothing there; they are listed so that the setup is what `--all-unused` applies. Kept:
+Bash, Edit, Read, Write, Grep, Glob, Monitor, TaskStop and TaskOutput.
+
+On Fable 5.2 the setup is "widal-next-fable": the same, and also effort level high. The stage fable of 25 tasks
+(29 Nov 2026) measured effort high against Claude Code's default level for Fable 5.2: 55% lower total cost (63%
+to 45% lower), solved 18 against 19 tasks. On Fable the comparison of "widal-next-fable" with "widal" therefore
+mixes the tools and the effort level, and the report says so.
+
+**How it runs and is measured.** Each stage of change 14 gets the fifth setup once on its same 100 tasks, 100
+sessions, in the same blocks; the four setups that ran keep their finished tasks, and the stage runner skips them.
+The primary measure of "widal-next" is as for every setup of this change: total cost against "baseline" with its
+95% interval, and solved tasks within the margin. A second, named comparison is "widal-next" against "widal",
+which shows what the twelve tools (and on Fable the effort level) add to the current Widal.Code. A tool joins
+Widal.Code's default only by the default rule: a stage proves the saving with an interval that excludes no saving,
+and the solved tasks stay within the margin. The caps of the stages stay as they are: they cover the fifth setup
+at the costs measured so far (Sonnet 5.5 about $0.19 a session).
+
+**A second Claude account.** From 30 Nov 2026, about 18:00 PST, the stages sign in with a subscription token of a
+second Claude account of Nils's (key store name `/widal-bench/claude-oauth-token-2`), so that Nils's own plan is
+free for his own work. The model, the Claude Code version and every setting stay the same; only the plan's limits
+differ. Sessions that already ran stay. The reports say which sessions ran on which account, by the time of the
+switch, and whether the setups differ between the two parts.
+
