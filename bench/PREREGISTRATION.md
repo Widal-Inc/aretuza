@@ -2992,3 +2992,11 @@ The measures are those of change 14 against `ts-baseline`. The named comparisons
 
 **Also held.** The stage `sub-fable` of change 14 is held so that this run has the subscription first; it starts afterwards.
 
+
+## Correction, 1 Dec 2026: a killed process is not the usage limit, whatever Harbor names it
+
+This correction was written while the Gemini stages of change 15 ran, before anyone read a result of the stages it touches.
+
+**What was seen.** `gemini-widal-carbon-low`, `gemini-widal-carbon-medium` and `gemini-widal-hydrogen-high` stopped again and again with "the model account reached its usage limit". The account had not reached it. In each case one trial of the task `Soju06__codex-lb-744` or `mozilla-ai__any-llm-1121` ran into the time limit, and Harbor killed the agent's process (exit 137). Harbor then names the failed command `ApiRateLimitError` when the text "rate limit" appears anywhere in it, and the command holds the task's prompt: both tasks are about clients that an API rate-limits. The pattern of the usage limit takes `ApiRateLimitError` (correction of 30 Nov), so the stage stopped, and every restart ran the same task again. On runner 2 this matched 12 trials, all Gemini, all exit 137, all on these two tasks. Of the 101 Claude trials that Harbor named `ApiRateLimitError`, every one ended with exit 1, as the subscription's limit does.
+
+**What changes.** When Harbor's exception says that the process was killed (`Command failed (exit 137)`), only the agent's own end lines can show the usage limit (an `AGY_ERROR` with `RESOURCE_EXHAUSTED`, Claude Code's or Codex's own refusal). Harbor's name for the exception no longer counts then. Such a trial is the agent's miss at the time limit, as any other trial that runs out of time. The checkouts of the running stages take this one change of `bench/harbor.mjs` and nothing else.
