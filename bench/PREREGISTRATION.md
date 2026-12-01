@@ -2603,3 +2603,95 @@ free for his own work. The model, the Claude Code version and every setting stay
 differ. Sessions that already ran stay. The reports say which sessions ran on which account, by the time of the
 switch, and whether the setups differ between the two parts.
 
+## Correction, 30 Nov 2026: what a second review of change 16 found, before any of its stages started
+
+Written on 30 Nov 2026, before any stage of change 16 started, before its dry run, and before any of its
+results. It changes no stage of another change, and no setup, task, cap or estimate of change 16. A second
+review found seven problems in the stop rules, the checks and the text. Each is fixed here and in the code.
+
+**The scope, restated.** Change 16 was written for twelve stages, and its text still says "every effort level
+of Codex", "all twelve", "the twelve baselines" and "these twelve stages". Since the corrections of 30 Nov 2026,
+seven stages are registered: GPT-6.2 Sol at low, medium, high and xhigh, and GPT-6.2 Astra at low, medium and
+high. Nils approved $2,000 of OpenAI spend over all of them, which is the cap for OpenAI. Wherever change 16 says
+twelve, it now means these seven: each of the seven stages is reported on its own, the comparison across levels
+is of the seven baselines with each other and of the seven Widal.Code setups with each other, and the cap for
+OpenAI counts the seven together. GPT-6.2 Astra at xhigh and the levels max and ultra are not registered.
+
+**1. The check that the cap acted (major).** The check after each block passed a capped setup when one of its
+outputs carried a marker of a cut. Codex also cuts long outputs on its own, at its default of 10,000 tokens. A
+real rollout of Codex 0.154.0 with no cap set (22 Nov 2026) holds three such cut outputs, so a block where
+Widal.Code's cap never acted could pass. The size of a cut output tells the two apart. Codex keeps the cap's
+bytes (4 bytes a token) of the start and the end, so an output cut at 2,500 tokens has about 10,000 bytes and
+one cut at the default about 40,000. The three in the real rollout had 40,156 and 40,157 bytes, each with 10,000
+tokens kept by its own count. Now, in every block:
+
+- the capped setup stops the stage when one of its tool outputs has more than 12,000 bytes (1.2 times the cap's
+  bytes, which leaves room for Codex's lines above the output and the marker), or when none was cut at the cap
+  (a marker, and 8,000 to 12,000 bytes);
+- the baseline stops the stage when none of its outputs has more than 12,000 bytes, as before, or when Codex cut
+  one of its outputs at the cap's size: Codex's own limit is then the cap's.
+
+The status file shows, per setup, the outputs cut at the cap and the size of the largest cut. On the real rollout
+of 22 Nov 2026, filed as a capped setup, the old check passed and the new one stops: 12 of its 36 outputs are
+longer than the cap, and its largest cut has 40,157 bytes. A false stop is possible if Codex's files keep some
+output longer than the model got it (for example a subagent's answer, if Codex cuts it only in the context). Such
+a stop names the trials and the sizes, costs no money, and a correction says what was found.
+
+**2. A second start of the same stage.** The stage runner skipped the note of a running stage with the stage's
+own name, so a second process could run the same open trials at the same time and pay for them twice. Now it
+refuses to start a stage whose note names a process that still runs on this machine, or another machine, and
+says which process. A note of a process that has ended is removed, as before.
+
+**3. A stop for a trial without a cost holds over a restart.** That rule (point 3 of the correction after the
+first review) looked only at the last block. It now reads all the stage's records, so after a restart it stops
+the stage before the first block, until the cost is written into the trial's record ("cost"). Every stop that
+waits for a person, this one and those of the check of the Codex files, is also kept in
+`<records folder>/stopped/<stage>.json`, and the stage runner refuses to start the stage while that file is
+there. A person finds the cause, writes it in a correction here, and removes the file. The files of a block that
+runs no trial in a start are not read again then, since they were read when the block ran. A block that runs
+again (trials that ended on an error of the harness) is read again with all its trials, so a trial that broke a
+rule is taken out of the block's folder first, as one that counts in no number.
+
+**4. The check of the effort level.** A session whose main thread named no level in its turns passed the check.
+Now a turn of the main thread without a level, or a main thread with no turn, fails the check and stops the
+stage. The status file shows the turns without a level per setup.
+
+**5. `make.sh` updates the copies of the setups.** It skipped a copy that was in `setups.json` already, so a
+change of `cw-baseline` or `cw-widal` would not have reached the stages. Now it makes each copy again from its
+setup (`--update-copies`) and writes it over when it differs. Run on a copy of the files with nothing changed,
+it leaves `setups.json` and the seven stage files byte for byte as committed, and a change of `cw-widal` reaches
+the copies of all seven stages.
+
+**6. A dry run on all 100 tasks.** As for the Gemini stages, `bench/harbor/v1-codex-widal/dry-run.json` runs the
+two setups of the first stage (GPT-6.2 Sol at low: `cw-sol-low-baseline` and `cw-sol-low-widal`) on all 100
+tasks in one block, with records of its own (`/opt/bench/codex-widal-dry-run`) and a cap of $1 for the stage and
+for OpenAI. It starts Harbor through `bench/with-made-up-openai-key.sh`, which gives Harbor a made-up OpenAI key
+and takes every other OpenAI key, account and server address out of its environment. No model answers a made-up
+key, so the dry run spends nothing, and its "spendApproval" says so. So that no real key can reach it, the stage
+runner refuses a dry run (`"dryRun": true`) that names a key of the key store, or whose command does not start
+with that script. No tool runs in a dry run, so the rules on tool outputs and on trials without a cost do not
+apply, and its stops do not wait for a person. The rules on the notes of Codex's settings and on the level do.
+It runs on the runner, from the checkout at `/opt/bench/widal-code-codex-widal`, with
+`node bench/harbor-stage.mjs --config bench/harbor/v1-codex-widal/dry-run.json`. It takes the place of the check
+on four tasks that change 16 asks for before the first stage, and covers the other 96 tasks too. A task whose
+image cannot run the Widal.Code setup is listed in a correction and left out of all seven stages, in both setups.
+
+**7. Text that was no longer true.** The root README said that the stages measure "every effort level of
+Codex". It now names the seven stages and the approved $2,000. The scope of change 16 is restated above.
+
+**Changed files.** `bench/codex-trials.mjs` (outputs cut at the cap, the size of the largest cut, turns without
+a level), `bench/harbor-stage.mjs` (the check of the Codex files, the rule of trials without a cost, the file of
+a stop that waits for a person, the refusal of a second start, the dry run), `bench/harbor-make-stage.mjs`
+(`--update-copies`, `--dry-run`), `bench/harbor/v1-codex-widal/make.sh` and the new `dry-run.json`,
+`bench/with-made-up-openai-key.sh`, their tests, `README.md` and `bench/README.md`. The seven stage files and
+`setups.json` are unchanged.
+
+**Checked.** With 2 workers, on made-up records, made-up rollouts in the format of the real one and a made-up
+Harbor: the three cases of the cap (it acts, only Codex's default cut, no cut at all) and the baseline cut at the
+cap's size; a second start refused while the first runs, and allowed after it ended; a stop for a trial without a
+cost that holds over two restarts, until the cost is in the record and the file is removed; a stop of the check
+of the files that refuses the next start without running Harbor; a turn without a level and a main thread
+without a turn; `make.sh` byte for byte, and a change of `cw-widal` that reaches every stage; the dry run's file,
+its refusals, and a made-up Harbor started by the dry run's commands from an environment with keys that look real,
+which got only the made-up key. The new check also ran on the real rollout of 22 Nov 2026. No real container, no
+real key and no Codex session ran, and nothing was spent.

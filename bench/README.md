@@ -480,10 +480,16 @@ The Codex stages with Widal.Code (`bench/PREREGISTRATION.md`, change 16 and its 
 keep their files in `bench/harbor/v1-codex-widal/`: the 100 tasks of the Opus 5.5 stage, the file of setups,
 and the seven stage files that `make.sh` there writes (GPT-6.2 Sol at low, medium, high and xhigh, GPT-6.2
 Astra at low, medium and high, the plain baseline and Widal.Code in each stage), with the $2,000 of OpenAI
-spend that Nils approved over all of them. To run the Codex agent's tests on Harbor's own Codex
-agent as well: `HARBOR_PYTHON=<its python> node --test test/bench-harbor-codex-setup-agent.test.mjs`.
+spend that Nils approved over all of them. `make.sh` writes the copies of `cw-baseline` and `cw-widal` for each
+stage again, so that a change of those two reaches every stage. It also writes `dry-run.json`: both setups of
+the first stage on all 100 tasks in one block, with a made-up OpenAI key (`bench/with-made-up-openai-key.sh`),
+records of their own and a cap of $1, so that every task image shows whether it runs the setups before the
+first stage. No model answers a made-up key, so it spends nothing. On the runner, from its checkout at
+`/opt/bench/widal-code-codex-widal`: `node bench/harbor-stage.mjs --config bench/harbor/v1-codex-widal/dry-run.json`.
+To run the Codex agent's tests on Harbor's own Codex agent as well:
+`HARBOR_PYTHON=<its python> node --test test/bench-harbor-codex-setup-agent.test.mjs`.
 
-Four fields of a stage file guard such stages:
+Five fields of a stage file guard such stages:
 
 - `"spendApproval": "pending"`: the stage runner refuses to start the stage until a person has approved its
   spend and the stage file names who approved and when.
@@ -493,13 +499,22 @@ Four fields of a stage file guard such stages:
 - `"runsAlone": true`: the stage does not start while another stage with the same records folder runs, and no
   stage starts while it runs.
 - `"codexChecks"`: after each block the runner reads the Codex trials' notes and session files
-  (`bench/codex-trials.mjs`) and stops when the capped setup did not start with its cap or Codex cut none of
-  its outputs, when the baseline had the cap or no output longer than it, when a session ran at another
-  effort level, or when a session spent tokens and Harbor gave it no cost.
+  (`bench/codex-trials.mjs`) and stops when the capped setup did not start with its cap, or when it shows a
+  tool output longer than the cap or none that Codex cut at the cap; when the baseline had the cap, shows no
+  output longer than it, or one that Codex cut at the cap's size; when a turn of a session's main thread ran at
+  another effort level or names none; or when a session spent tokens and Harbor gave it no cost. Codex cuts
+  long outputs on its own too, at 10,000 tokens (about 40,000 bytes), so the check goes by the size of a cut
+  output: one cut at 2,500 tokens has about 10,000 bytes.
+- `"dryRun": true`: a dry run with a made-up key. The runner refuses it when it names a key of the key store,
+  or when its command does not start with the made-up key's script of its provider, so that no real key can
+  reach Harbor.
 
 A trial of a Codex setup that ran and has no cost (Harbor leaves it empty when a subagent has no count of
-tokens) stops the stage after its block, and Codex's refusals for too little credit or too many requests count
-as the usage limit.
+tokens) stops the stage, also after a restart, until its cost is in its record. Codex's refusals for too little
+credit or too many requests count as the usage limit. A stop for a trial without a cost or from `"codexChecks"`
+waits for a person: the runner keeps it in `<records folder>/stopped/<stage>.json` and does not start the stage
+while that file is there. A person finds the cause, writes it in a correction of the plan, and removes the
+file. A second start of a stage that runs already is refused, so that no open trial runs twice.
 
 In version 0.1 Widal.Code proposed its changes from the baseline's own sessions. For a new task
 set, run the baseline first, point `widal advise` at the sessions Harbor kept for it (in each
