@@ -20,7 +20,7 @@ mkdirSync(process.env.HOME, { recursive: true })
 mkdirSync(process.env.CLAUDE_CONFIG_DIR, { recursive: true })
 
 const { setTop, topValue, tomlLines } = await import('../src/codex-toml.mjs')
-const { ACTIONS, apply, applied, undo } = await import('../src/actions.mjs')
+const { ACTIONS, CODEX_CAP_TOKENS, apply, applied, codexKeeps, undo } = await import('../src/actions.mjs')
 const { connectCodex, disconnectCodex } = await import('../src/codex.mjs')
 const { config } = await import('../src/config.mjs')
 
@@ -136,15 +136,17 @@ test('"apply codex-output-cap" sets the cap with a note and a backup, takes --to
   codex(before)
   const had = backups().length
   const said = apply('codex-output-cap', OWN, Date.now())
-  assert.equal(said[0], 'Set "tool_output_token_limit" to 2500 in Codex\'s config.toml. Codex keeps at most that many tokens (about 10,000 characters) of each tool\'s output in the context: the start and the end.')
+  assert.equal(said[0], 'Set "tool_output_token_limit" to 1000 in Codex\'s config.toml. Codex keeps at most about 1,200 tokens (about 4,800 characters) of each tool\'s output in the context: the start and the end.')
   assert.match(said[1], /^New Codex sessions use it\. Codex reads files with shell commands too/)
   assert.equal(said.at(-1), 'Take it back with: widal undo codex-output-cap')
-  assert.equal(read(), `# my Codex\nmodel = "gpt-6.2-sol"\n${KEY} = 2500  # ${NOTE}\n\n[mcp_servers.docs]\ncommand = "docs"\n`)
+  assert.equal(read(), `# my Codex\nmodel = "gpt-6.2-sol"\n${KEY} = 1000  # ${NOTE}\n\n[mcp_servers.docs]\ncommand = "docs"\n`)
+  assert.equal(applied()['codex-output-cap'].before.chosen, false, 'the default size, not one the person named')
   assert.equal(backups().length, had + 1, 'the file as it was is in the backup folder')
   assert.deepEqual(apply('codex-output-cap', OWN), ['codex-output-cap is already applied.'])
   // Another size: undo still goes back to what was there first.
-  apply('codex-output-cap', OWN, Date.now(), ['--tokens', '4000'])
+  assert.match(apply('codex-output-cap', OWN, Date.now(), ['--tokens', '4000'])[0], /^Set "tool_output_token_limit" to 4000 in Codex's config\.toml\. Codex keeps at most about 4,800 tokens \(about 19,200 characters\)/)
   assert.equal(topValue(read(), KEY).value, 4000)
+  assert.equal(applied()['codex-output-cap'].before.chosen, true, 'a size named with --tokens is the person\'s choice')
   for (const bad of ['999', '32001', 'abc', '2.5e3']) assert.throws(() => apply('codex-output-cap', OWN, Date.now(), ['--tokens', bad]), /--tokens is a whole number from 1000 to 32000\./, bad)
   assert.equal(undo('codex-output-cap', OWN)[0], 'codex-output-cap is taken back. Codex\'s config.toml is as it was before it. widal connect leaves the cap off until you apply it again.')
   assert.equal(read(), before)
@@ -154,7 +156,7 @@ test('"apply codex-output-cap" sets the cap with a note and a backup, takes --to
 test('"apply codex-output-cap" says what value it replaced, undo puts it back, and a value changed by hand stays', () => {
   codex(`${KEY} = 8000\n`)
   assert.deepEqual(apply('codex-output-cap', OWN)[0].split('\n'), [
-    'Set "tool_output_token_limit" to 2500 in Codex\'s config.toml. Codex keeps at most that many tokens (about 10,000 characters) of each tool\'s output in the context: the start and the end.',
+    'Set "tool_output_token_limit" to 1000 in Codex\'s config.toml. Codex keeps at most about 1,200 tokens (about 4,800 characters) of each tool\'s output in the context: the start and the end.',
     'It was 8000 before. widal undo codex-output-cap puts that back.',
   ])
   undo('codex-output-cap', OWN)
@@ -179,7 +181,7 @@ test('"apply codex-output-cap" says what value it replaced, undo puts it back, a
 test('"apply codex-output-cap" makes the file, and Codex\'s folder, when they are not there', () => {
   rmSync(process.env.CODEX_HOME, { recursive: true, force: true })
   apply('codex-output-cap', OWN)
-  assert.equal(read(), `${KEY} = 2500  # ${NOTE}\n`)
+  assert.equal(read(), `${KEY} = 1000  # ${NOTE}\n`)
   undo('codex-output-cap', OWN)
   assert.equal(read(), '')
 })
@@ -193,17 +195,17 @@ test('connect sets the cap in Codex, keeps a value of the person\'s, and leaves 
   codex('model = "x"\n')
   const said = connectCodex(OWN)
   assert.equal(said[0], 'Codex: its session logs are read as they are.')
-  assert.match(said[1], /^Codex: set tool_output_token_limit to 2500 in .*config\.toml\. Codex keeps at most about 10,000 characters of each tool's output in the context, the start and the end\. Take it back with: widal undo codex-output-cap$/)
-  assert.equal(read(), `model = "x"\n${KEY} = 2500  # ${NOTE}\n`)
-  assert.match(connectCodex(OWN)[1], /^Codex: the cap on tool output was already set \(tool_output_token_limit = 2500 in .*\)\.$/)
+  assert.match(said[1], /^Codex: set tool_output_token_limit to 1000 in .*config\.toml\. Codex keeps at most about 4,800 characters of each tool's output in the context, the start and the end\. Take it back with: widal undo codex-output-cap$/)
+  assert.equal(read(), `model = "x"\n${KEY} = 1000  # ${NOTE}\n`)
+  assert.match(connectCodex(OWN)[1], /^Codex: the cap on tool output was already set \(tool_output_token_limit = 1000 in .*\)\.$/)
   // Changed by hand: connect keeps it.
   writeFileSync(FILE, `${KEY} = 6000\n`)
-  assert.match(connectCodex(OWN)[1], /^Codex: tool_output_token_limit is 6000 in .* now, not the 2500 that Widal\.Code set\. That was kept\.$/)
+  assert.match(connectCodex(OWN)[1], /^Codex: tool_output_token_limit is 6000 in .* now, not the 1000 that Widal\.Code set\. That was kept\.$/)
   assert.equal(read(), `${KEY} = 6000\n`)
 
   // The person's own value from before: kept.
   codex(`${KEY} = 6000\n`)
-  assert.match(connectCodex(OWN)[1], /sets tool_output_token_limit to 6000 already\. Your value was kept\. Set Widal\.Code's cap of 2500 with: widal apply codex-output-cap$/)
+  assert.match(connectCodex(OWN)[1], /sets tool_output_token_limit to 6000 already\. Your value was kept\. Set Widal\.Code's cap of 1000 with: widal apply codex-output-cap$/)
   assert.equal(applied()['codex-output-cap'], undefined)
 
   // Taken back by the person: connect leaves it off, and apply turns it on again.
@@ -222,12 +224,71 @@ test('connect sets the cap in Codex, keeps a value of the person\'s, and leaves 
   assert.equal(config().codexOutputCap, undefined)
   assert.deepEqual(disconnectCodex(OWN), [], 'nothing left to take out')
   connectCodex(OWN)
-  assert.equal(topValue(read(), KEY).value, 2500)
+  assert.equal(topValue(read(), KEY).value, 1000)
   disconnectCodex(OWN)
 
   // A file that Widal.Code does not change: connect says why in one sentence, and goes on.
   codex(`${KEY} = 1\n${KEY} = 2\n`)
   assert.match(connectCodex(OWN)[1], /^Codex: the cap on tool output was not set\. "tool_output_token_limit" is written 2 times at the top of the file/)
+})
+
+test('the cap is 1,000 tokens, and Codex keeps it and a fifth more, rounded up as Codex rounds it', () => {
+  assert.equal(CODEX_CAP_TOKENS, 1000)
+  // Codex 0.171.0: with_serialization_allowance multiplies the limit by 1.2 and rounds up (f64, ceil),
+  // at 4 bytes a token. The same sums in JavaScript give the same numbers.
+  assert.deepEqual(codexKeeps(1000), { tokens: 1200, chars: 4800 })
+  assert.deepEqual(codexKeeps(2500), { tokens: 3000, chars: 12000 })
+  assert.deepEqual(codexKeeps(10000), { tokens: 12000, chars: 48000 })
+  assert.deepEqual(codexKeeps(1001), { tokens: 1202, chars: 4808 })
+  assert.match(ACTIONS['codex-output-cap'].what, /The size is 1000 tokens, .* about 4,800 characters at 1000 tokens\. .*The setting replaces the model's own limit, .* A size above the model's own limit lets Codex keep more than without the setting\.$/)
+})
+
+test('connect moves the 2500 that an earlier version set by default to 1000, keeps a size the person chose, and disconnect then puts the person\'s own value back', () => {
+  // The state that an earlier version left: the cap at its default of 2500, with no word of a choice.
+  const earlier = (tokens, value, more = {}) => {
+    codex(value === undefined ? `model = "x"\n${KEY} = ${tokens}  # ${NOTE}\n` : `model = "x"\n${KEY} = ${tokens}\n`)
+    writeFileSync(join(process.env.WIDAL_HOME, 'actions.json'), JSON.stringify({ 'codex-output-cap': { at: Date.parse('2026-11-29T12:00:00Z'), before: { value, tokens, ...more } } }))
+  }
+  mkdirSync(process.env.WIDAL_HOME, { recursive: true })
+
+  // Nothing of the person's before: connect sets 1000, says what it replaced, and disconnect takes the line out.
+  earlier(2500, undefined)
+  const said = connectCodex(OWN)
+  assert.match(said[1], /^Codex: set tool_output_token_limit to 1000 in .*config\.toml, in place of the 2500 that an earlier version of Widal\.Code set\. Codex keeps at most about 4,800 characters of each tool's output in the context, the start and the end\. Take it back with: widal undo codex-output-cap$/)
+  assert.equal(read(), `model = "x"\n${KEY} = 1000  # ${NOTE}\n`)
+  assert.deepEqual(applied()['codex-output-cap'].before, { tokens: 1000, chosen: false }, 'nothing was set before, as the earlier version kept it')
+  assert.match(connectCodex(OWN)[1], /^Codex: the cap on tool output was already set \(tool_output_token_limit = 1000 in /, 'a second connect changes nothing')
+  assert.deepEqual(disconnectCodex(OWN), ['codex-output-cap is taken back. Codex\'s config.toml is as it was before it.'])
+  assert.equal(read(), 'model = "x"\n')
+
+  // The person's own 8000 from before the earlier apply: connect sets 1000, and disconnect puts 8000 back.
+  earlier(2500, 8000)
+  assert.match(connectCodex(OWN)[1], /in place of the 2500 that an earlier version of Widal\.Code set/)
+  assert.equal(topValue(read(), KEY).value, 1000)
+  assert.deepEqual(disconnectCodex(OWN), ['codex-output-cap is taken back. Codex\'s config.toml is as it was before it.'])
+  assert.equal(read(), `model = "x"\n${KEY} = 8000\n`)
+
+  // A size the person named with --tokens stays, also when it is 2500.
+  codex('model = "x"\n')
+  apply('codex-output-cap', OWN, Date.now(), ['--tokens', '2500'])
+  assert.match(connectCodex(OWN)[1], /^Codex: the cap on tool output was already set \(tool_output_token_limit = 2500 in /)
+  assert.equal(topValue(read(), KEY).value, 2500)
+  disconnectCodex(OWN)
+  assert.equal(read(), 'model = "x"\n')
+
+  // An earlier size that was not a default (4000, named with --tokens before the choice was kept): it stays.
+  earlier(4000, undefined)
+  assert.match(connectCodex(OWN)[1], /^Codex: the cap on tool output was already set \(tool_output_token_limit = 4000 in /)
+  // The earlier default, changed by hand since: the person's value stays.
+  earlier(2500, undefined)
+  writeFileSync(FILE, `${KEY} = 3000\n`)
+  assert.match(connectCodex(OWN)[1], /^Codex: tool_output_token_limit is 3000 in .* now, not the 2500 that Widal\.Code set\. That was kept\.$/)
+  assert.equal(read(), `${KEY} = 3000\n`)
+  // Taken back by the person: it stays off, whatever an earlier version set.
+  earlier(2500, undefined)
+  undo('codex-output-cap', OWN)
+  assert.equal(connectCodex(OWN)[1], 'Codex: the cap on tool output stays off, because you took it back. Turn it on again with: widal apply codex-output-cap')
+  assert.equal(read(), 'model = "x"\n')
 })
 
 test('"widal connect" and "widal disconnect" set the cap in Codex and take it out, from the command line', () => {
@@ -239,8 +300,8 @@ test('"widal connect" and "widal disconnect" set the cap in Codex and take it ou
   const run = (...args) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env })
   const connect = run('connect')
   assert.equal(connect.status, 0, connect.stderr)
-  assert.match(connect.stdout, /^Codex: set tool_output_token_limit to 2500 in /m)
-  assert.equal(readFileSync(file, 'utf8'), `model = "gpt-6.2-sol"\n${KEY} = 2500  # ${NOTE}\n`)
+  assert.match(connect.stdout, /^Codex: set tool_output_token_limit to 1000 in /m)
+  assert.equal(readFileSync(file, 'utf8'), `model = "gpt-6.2-sol"\n${KEY} = 1000  # ${NOTE}\n`)
   assert.match(run('apply').stdout, /^ {2}codex-output-cap\n {4}Sets "tool_output_token_limit" in Codex's config\.toml/m)
   assert.match(run('doctor').stdout, /Change: codex-output-cap +applied on /)
   const disconnect = run('disconnect')
@@ -260,8 +321,8 @@ test('"widal connect" on a computer with Codex and no Claude Code sets the cap i
   const run = (...args) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env })
   const connect = run('connect')
   assert.equal(connect.status, 0, connect.stderr)
-  assert.match(connect.stdout, /^Codex: set tool_output_token_limit to 2500 in /m)
-  assert.equal(readFileSync(file, 'utf8'), `web_search = "disabled"\n${KEY} = 2500  # ${NOTE}\n`)
+  assert.match(connect.stdout, /^Codex: set tool_output_token_limit to 1000 in /m)
+  assert.equal(readFileSync(file, 'utf8'), `web_search = "disabled"\n${KEY} = 1000  # ${NOTE}\n`)
   const disconnect = run('disconnect')
   assert.equal(disconnect.status, 0, disconnect.stderr)
   assert.equal(readFileSync(file, 'utf8'), 'web_search = "disabled"\n')

@@ -557,7 +557,10 @@ test('the committed stage files of change 16 and its corrections of 30 Nov 2026:
     assert.match(stage.spendApproval, /^Nils, 30 Nov 2026 at 17:25 PST: \$2,000 of OpenAI spend over all the stages/)
     assert.equal(stage.widalCodeCommit, 'e8920c7b2dc0979b7477d79fe7cd21168637451d', 'the commit of Widal.Code that the Gemini stages run too')
     assert.equal(stage.runsAlone === true, stage.cap > 500, file)
-    assert.deepEqual(stage.codexChecks, { outputCap: CODEX_CAP_TOKENS, capped: [`${id}-widal`], effort: level })
+    // The cap that Widal.Code sets at the stages' commit e8920c7. This checkout's cap is CODEX_CAP_TOKENS (1000) since
+    // 30 Nov 2026, and the stages are registered again with it in the next correction of change 16.
+    assert.deepEqual(stage.codexChecks, { outputCap: 2500, capped: [`${id}-widal`], effort: level })
+    assert.notEqual(CODEX_CAP_TOKENS, 2500)
     const [baseline, widal] = stage.setups.map((x) => setups.find((y) => y.id === x.id))
     assert.deepEqual(Object.keys(baseline).sort(), ['agentInstall', 'effort', 'id', 'name', 'rootInstall'], 'the baseline is Codex alone, as on 24 Nov 2026, with its level named')
     assert.equal(baseline.effort, level)
@@ -689,7 +692,10 @@ test('the options of the correction of 30 Nov 2026 go into the stage file, and t
   assert.match(other.stderr, /"codexChecks" needs "capped": the ids of its Codex setups that set the cap \(its Codex setups: cw-x-baseline, cw-x-widal\)/)
 })
 
-test('the steps of the Widal.Code setup before a Codex session: the check fails on Harbor\'s settings, and passes after widal connect', () => {
+// The committed Codex stages pin Widal.Code e8920c7, whose cap is 2500, and their check looks for it. This checkout's
+// widal connect sets CODEX_CAP_TOKENS (1000) since 30 Nov 2026, which that check refuses, until the next correction of
+// change 16 registers the stages again with it.
+test('the steps of the Widal.Code setup before a Codex session: the check fails on Harbor\'s settings, and refuses the cap of this checkout until the stages are registered again', () => {
   const steps = JSON.parse(readFileSync(fileURLToPath(new URL('../bench/harbor/v1-codex-widal/setups.json', import.meta.url)), 'utf8')).setups.find((s) => s.id === 'cw-widal').beforeSession
   assert.equal(steps.length, 2)
   assert.equal(steps[0], 'node /opt/widal-code/cli/widal.mjs connect')
@@ -705,9 +711,9 @@ test('the steps of the Widal.Code setup before a Codex session: the check fails 
   assert.equal(before.stdout, 'tool_output_token_limit: not set\n')
   const connect = step(steps[0])
   assert.equal(connect.status, 0, connect.stderr || connect.stdout)
-  assert.match(connect.stdout, /^Codex: set tool_output_token_limit to 2500 in /m)
+  assert.match(connect.stdout, new RegExp(`^Codex: set tool_output_token_limit to ${CODEX_CAP_TOKENS} in `, 'm'))
   const after = step(steps[1])
-  assert.equal(after.status, 0, after.stderr)
-  assert.equal(after.stdout, `tool_output_token_limit: ${CODEX_CAP_TOKENS}\n`, 'the check looks for the cap that widal connect sets')
-  assert.match(readFileSync(join(codexHome, 'config.toml'), 'utf8'), /^web_search = "disabled"\ntool_output_token_limit = 2500 {2}# Set by Widal\.Code/)
+  assert.equal(after.status, 1, 'the check looks for the 2500 of Widal.Code e8920c7')
+  assert.equal(after.stdout, `tool_output_token_limit: ${CODEX_CAP_TOKENS}\n`)
+  assert.match(readFileSync(join(codexHome, 'config.toml'), 'utf8'), new RegExp(`^web_search = "disabled"\\ntool_output_token_limit = ${CODEX_CAP_TOKENS} {2}# Set by Widal\\.Code`))
 })

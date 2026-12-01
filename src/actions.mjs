@@ -162,16 +162,51 @@ function capChars({ chars = '10000' }) {
 
 /**
  * The key of Codex's config.toml that caps what Codex keeps of a tool's output in the context, and
- * the size that "apply codex-output-cap" sets unless --tokens names another. Codex counts 4 bytes as
- * one token here (approx_bytes_for_tokens in its codex-rs/utils/string), so 2,500 tokens are 10,000
- * characters of plain text: the size that "apply bash-output-cap" sets in Claude Code.
+ * the size that "apply codex-output-cap" sets unless --tokens names another.
+ *
+ * What Codex 0.171.0 does with it (its source, read on 30 Nov 2026):
+ * - The setting replaces the model's own limit on tool output (with_config_overrides in
+ *   codex-rs/models-manager/src/model_info.rs). It is not a maximum on top of that limit, so it saves
+ *   only when it is below it, and a larger value lets Codex keep more than without it.
+ * - The model's own limit comes from Codex's list of models: 10,000 tokens for every model in the list
+ *   built into 0.171.0 (codex-rs/models-manager/models.json). With an API key, Codex downloads OpenAI's
+ *   list instead (the feature api_key_model_discovery, on by default), which can set another limit.
+ * - Codex keeps the limit and a fifth more for the lines around an output (with_serialization_allowance
+ *   in codex-rs/utils/output-truncation/src/lib.rs), at 4 bytes a token (approx_bytes_for_tokens in
+ *   codex-rs/utils/string).
+ *
+ * 1,000 tokens is below both limits that the benchmark's Codex stages of 30 Nov 2026 had to reckon
+ * with (10,000, and 2,500 if OpenAI's list sets that). Codex then keeps at most about 1,200 tokens,
+ * about 4,800 characters: the median tool output of the benchmark's saved Codex sessions (600 to
+ * 1,500 characters) stays whole, and the long ones are cut.
  */
 export const CODEX_CAP_KEY = 'tool_output_token_limit'
-export const CODEX_CAP_TOKENS = 2500
+export const CODEX_CAP_TOKENS = 1000
+/** The sizes that earlier versions of Widal.Code set by default, which "widal connect" changes to CODEX_CAP_TOKENS. */
+const CODEX_CAP_EARLIER = [2500]
 /** The comment on the line that "apply codex-output-cap" adds to Codex's config.toml. */
 const CODEX_CAP_NOTE = 'Set by Widal.Code. Take it back with: widal undo codex-output-cap'
 
-/** The size that "apply codex-output-cap" was asked to set, in tokens: 1000 to 32000 (4,000 to 128,000 characters). */
+/**
+ * What Codex keeps of a tool's output under a cap of `tokens`: the cap and a fifth more (Codex's
+ * allowance for the lines around an output, rounded up as Codex does), and that in characters of
+ * plain text at 4 a token.
+ */
+export function codexKeeps(tokens) {
+  const kept = Math.ceil(tokens * 1.2)
+  return { tokens: kept, chars: kept * 4 }
+}
+
+/**
+ * Whether "widal connect" should move the cap that this tool applied to the current default: the
+ * person did not choose its size with --tokens, it is a size that an earlier version set by default,
+ * and Codex's config.toml still holds it.
+ */
+export function codexCapToRenew(before) {
+  return Boolean(before) && !before.chosen && CODEX_CAP_EARLIER.includes(before.tokens) && before.tokens !== CODEX_CAP_TOKENS && codexCapNow() === before.tokens
+}
+
+/** The size that "apply codex-output-cap" was asked to set, in tokens: 1000 to 32000. */
 function codexTokens({ tokens = String(CODEX_CAP_TOKENS) }) {
   if (!/^\d+$/.test(tokens) || Number(tokens) < 1000 || Number(tokens) > 32_000) throw new Error('--tokens is a whole number from 1000 to 32000.')
   return Number(tokens)
@@ -429,15 +464,17 @@ export const ACTIONS = {
     },
   },
   'codex-output-cap': {
-    what: `Sets "${CODEX_CAP_KEY}" in Codex's config.toml: how many tokens of each tool's output, a shell command's too, Codex keeps in the context. The size is ${CODEX_CAP_TOKENS} tokens (about 10,000 characters), or the one that --tokens names (1000 to 32000). Without the setting it is the limit of the model: 10,000 tokens (about 40,000 characters) for every model of Codex 0.171.0. Of a longer output Codex keeps the start and the end, and cuts out the middle.`,
+    what: `Sets "${CODEX_CAP_KEY}" in Codex's config.toml: how many tokens of each tool's output, a shell command's too, Codex keeps in the context. The size is ${CODEX_CAP_TOKENS} tokens, or the one that --tokens names (1000 to 32000). Codex keeps that and a fifth more for the lines around an output: about ${codexKeeps(CODEX_CAP_TOKENS).chars.toLocaleString('en-US')} characters at ${CODEX_CAP_TOKENS} tokens. Of a longer output it keeps the start and the end, and cuts out the middle. The setting replaces the model's own limit, which comes from Codex's list of models: 10,000 tokens for every model in the list built into Codex 0.171.0, and maybe another in the list that Codex downloads from OpenAI when it runs with an API key. A size above the model's own limit lets Codex keep more than without the setting.`,
     note: 'New Codex sessions use it. Codex reads files with shell commands too, so a long file is cut in the same way. The model then runs a command again for the part it needs, for example with grep, head, tail or sed, and each such run is a tool call. A value in a Codex profile file, in a project\'s .codex/config.toml or after -c on the command line wins over this one. Check the effect with: widal measure codex-output-cap',
     options: ['--tokens'],
     apply: (bin, args, earlier) => {
       const tokens = codexTokens(args)
+      // A size named with --tokens is the person's choice, which "widal connect" keeps (codexCapToRenew).
+      const chosen = args?.tokens !== undefined
       const value = setCodexValue(CODEX_CAP_KEY, tokens, { note: CODEX_CAP_NOTE })
       codexCapOff(false)
       // Applied before with another size: keep the first value, so that undo still goes all the way back.
-      return earlier ? { ...earlier, tokens } : { value, tokens }
+      return earlier ? { ...earlier, tokens, chosen } : { value, tokens, chosen }
     },
     undo: (before, bin, notPutBack = []) => {
       putBack({ what: `"${CODEX_CAP_KEY}" in Codex's config.toml`, now: codexCapNow(), set: before?.tokens, old: before?.value, write: () => setCodexValue(CODEX_CAP_KEY, before?.value), notPutBack })
@@ -448,7 +485,8 @@ export const ACTIONS = {
     back: "Codex's config.toml is as it was before it. widal connect leaves the cap off until you apply it again.",
     done: (args, before) => {
       const tokens = codexTokens(args)
-      const lines = [`Set "${CODEX_CAP_KEY}" to ${tokens} in Codex's config.toml. Codex keeps at most that many tokens (about ${(tokens * 4).toLocaleString('en-US')} characters) of each tool's output in the context: the start and the end.`]
+      const kept = codexKeeps(tokens)
+      const lines = [`Set "${CODEX_CAP_KEY}" to ${tokens} in Codex's config.toml. Codex keeps at most about ${kept.tokens.toLocaleString('en-US')} tokens (about ${kept.chars.toLocaleString('en-US')} characters) of each tool's output in the context: the start and the end.`]
       // A value the person had set: say what it was, and how to get it back.
       if (before?.value !== undefined) lines.push(`It was ${before.value} before. widal undo codex-output-cap puts that back.`)
       return lines.join('\n')
