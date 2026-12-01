@@ -2,14 +2,14 @@
 // the stages it refuses to write.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { CODEX_EFFORTS, addCopies, checkStage, pickTasks, providerCommand, referenceOf, setupOf, tasksSum } from '../bench/harbor-make-stage.mjs'
 import { CODEX_CAP_TOKENS } from '../src/actions.mjs'
-import { stageOf } from '../bench/harbor-stage.mjs'
+import { commandsOf, MADE_UP_KEY, stageOf } from '../bench/harbor-stage.mjs'
 
 const list = (n, dataset = 'd') => ({ tasks: Array.from({ length: n }, (_, i) => ({ dataset, task: `${dataset}/t${i}` })) })
 
@@ -43,6 +43,33 @@ test('copies of setups are written once, and a missing spec is an error', () => 
   const doc = JSON.parse(readFileSync(file, 'utf8'))
   assert.equal(doc.setups.find((s) => s.id === 'baseline-2').budget, 4)
   assert.throws(() => addCopies(file, [setupOf('x-2', { model: 'm', provider: 'api' })]), /no setup "x"/)
+})
+
+test('with --update-copies a copy that is there is made again from its spec, and a file whose copies match stays byte for byte', () => {
+  const codex = (entry) => setupOf(entry, { model: 'openai/gpt-6.2-sol', provider: 'openai', agent: 'codex' })
+  const file = join(mkdtempSync(join(tmpdir(), 'widal-make-stage-')), 'setups.json')
+  writeFileSync(file, JSON.stringify({ setups: [{ id: 'cw-baseline', name: 'B', rootInstall: ['block'] }, { id: 'cw-widal', name: 'W', rootInstall: ['block'], beforeSession: ['connect'] }] }))
+  const setups = [codex('cw-x-baseline=cw-baseline'), codex('cw-x-widal=cw-widal'), codex('cw-widal')]
+  assert.deepEqual(addCopies(file, setups, { effort: 'low' }), ['cw-x-baseline', 'cw-x-widal'])
+  const written = readFileSync(file, 'utf8')
+  // Nothing changed: nothing is written, with or without the option.
+  assert.deepEqual(addCopies(file, setups, { effort: 'low', update: true }), [])
+  assert.equal(readFileSync(file, 'utf8'), written)
+  // A change of the spec does not reach a copy that is there without the option, and does with it.
+  const doc = JSON.parse(written)
+  doc.setups[1].beforeSession = ['connect', 'check']
+  writeFileSync(file, `${JSON.stringify(doc, null, 1)}\n`)
+  assert.deepEqual(addCopies(file, setups, { effort: 'low' }), [])
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).setups.find((x) => x.id === 'cw-x-widal').beforeSession, ['connect'])
+  assert.deepEqual(addCopies(file, setups, { effort: 'low', update: true }), ['cw-x-widal'])
+  const after = JSON.parse(readFileSync(file, 'utf8')).setups
+  assert.deepEqual(after.map((x) => x.id), ['cw-baseline', 'cw-widal', 'cw-x-baseline', 'cw-x-widal'], 'the copy keeps its place in the file')
+  assert.deepEqual(after.find((x) => x.id === 'cw-x-widal'), { id: 'cw-x-widal', name: 'W, run by Codex', rootInstall: ['block'], beforeSession: ['connect', 'check'], effort: 'low' })
+  assert.deepEqual(after.find((x) => x.id === 'cw-widal').beforeSession, ['connect', 'check'], 'an id that is its own spec is never made again')
+  // A run 2 follows its arm too.
+  writeFileSync(file, JSON.stringify({ setups: [{ id: 'baseline', name: 'B', budget: 4 }, { id: 'baseline-2', name: 'B (run 2)', budget: 3 }] }))
+  assert.deepEqual(addCopies(file, [setupOf('baseline-2', { model: 'm', provider: 'api' })], { update: true }), ['baseline-2'])
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).setups[1].budget, 4)
 })
 
 test('copies can get their own budget and settings', () => {
@@ -542,6 +569,94 @@ test('the committed stage files of change 16 and its corrections of 30 Nov 2026:
   }
   assert.equal(total, 2980)
   assert.ok(total > 2000, 'the approved cap for OpenAI is lower than the sum of the stage caps, so it stops the stages first')
+})
+
+test('make.sh of the Codex stages writes the committed files byte for byte, and a change of cw-widal reaches every stage and the dry run', () => {
+  // A copy of the files that make.sh reads and runs, in a folder of its own, so that the checkout is not touched.
+  const copy = mkdtempSync(join(tmpdir(), 'widal-make-codex-'))
+  for (const name of ['bench', 'src', 'package.json']) cpSync(join(ROOT, name), join(copy, name), { recursive: true })
+  const D = join('bench', 'harbor', 'v1-codex-widal')
+  const committed = (name) => readFileSync(join(ROOT, D, name), 'utf8')
+  const names = ['setups.json', 'dry-run.json', ...readdirSync(join(ROOT, D, 'stages')).map((f) => join('stages', f))]
+  const approval = JSON.parse(committed(join('stages', 'codex-widal-sol-low.json'))).spendApproval
+  const make = () => spawnSync('bash', [join(copy, D, 'make.sh')], { encoding: 'utf8', env: { PATH: process.env.PATH, APPROVAL: approval } })
+  const r = make()
+  assert.equal(r.status, 0, r.stderr)
+  for (const name of names) assert.equal(readFileSync(join(copy, D, name), 'utf8'), committed(name), `${name} is as committed`)
+  // A change of the Widal.Code setup reaches the copy of every stage, which the dry run runs too.
+  const file = join(copy, D, 'setups.json')
+  const doc = JSON.parse(readFileSync(file, 'utf8'))
+  doc.setups.find((x) => x.id === 'cw-widal').beforeSession.push('true')
+  writeFileSync(file, `${JSON.stringify(doc, null, 1)}\n`)
+  assert.equal(make().status, 0)
+  const after = JSON.parse(readFileSync(file, 'utf8')).setups
+  const widal = after.filter((x) => /^cw-.*-widal$/.test(x.id) && x.id !== 'cw-widal')
+  assert.equal(widal.length, 7)
+  for (const x of widal) assert.equal(x.beforeSession.at(-1), 'true', x.id)
+  for (const x of after.filter((y) => /^cw-.*-baseline$/.test(y.id))) assert.ok(!('beforeSession' in x), x.id)
+  assert.deepEqual(JSON.parse(readFileSync(join(copy, D, 'dry-run.json'), 'utf8')).setups.map((x) => x.id), ['cw-sol-low-baseline', 'cw-sol-low-widal'])
+})
+
+test('the dry run of the Codex stages: both setups of Sol at low on the 100 tasks in one block, a made-up key, records of its own, a cap of $1', () => {
+  const folder = fileURLToPath(new URL('../bench/harbor/v1-codex-widal/', import.meta.url))
+  const first = stageOf(JSON.parse(readFileSync(join(folder, 'stages', 'codex-widal-sol-low.json'), 'utf8')))
+  const dry = stageOf(JSON.parse(readFileSync(join(folder, 'dry-run.json'), 'utf8')))
+  assert.equal(dry.name, 'codex-widal-dry-run')
+  assert.equal(dry.dryRun, true)
+  assert.deepEqual(dry.tasks, first.tasks)
+  assert.equal(dry.blockSize, 100)
+  assert.deepEqual(dry.setups, first.setups, 'the two setups of the first stage, as they are')
+  assert.deepEqual([dry.codex, dry.widalCodeCommit, dry.setupsFile, dry.codexChecks], [first.codex, first.widalCodeCommit, first.setupsFile, first.codexChecks])
+  assert.deepEqual([dry.out, dry.jobs], ['/opt/bench/codex-widal-dry-run/v1', '/opt/bench/codex-widal-dry-run/jobs'], 'records of its own, apart from the stages\' /opt/bench/codex-widal')
+  assert.deepEqual([dry.cap, dry.providerCaps.openai], [1, 1])
+  assert.equal(dry.keyNames, undefined, 'no key of the key store')
+  assert.deepEqual(dry.commands, { openai: ['/opt/bench/widal-code-codex-widal/bench/with-made-up-openai-key.sh', '/opt/bench/harbor.sh'] })
+  assert.match(dry.spendApproval, /^no spend to approve: a dry run with a made-up OpenAI key/)
+  assert.notEqual(dry.spendApproval.trim().toLowerCase(), 'pending', 'the runner accepts it')
+  assert.equal(MADE_UP_KEY.openai, 'with-made-up-openai-key.sh')
+
+  // The commands of the dry run, run with this checkout's script and a made-up Harbor that notes its
+  // environment, from an environment that holds keys that look real: Harbor gets the made-up key only.
+  const bin = mkdtempSync(join(tmpdir(), 'widal-dry-run-key-'))
+  const harbor = join(bin, 'harbor.sh')
+  writeFileSync(harbor, `#!/bin/sh\nprintf '%s|%s|%s|%s' "$OPENAI_API_KEY" "\${CODEX_API_KEY-unset}" "\${OPENAI_BASE_URL-unset}" "\${CODEX_HOME-unset}" > "${join(bin, 'seen')}"\n`)
+  chmodSync(harbor, 0o755)
+  const REAL = 'sk-proj-ThisStandsForTheRealKeyAndMustNeverReachHarbor0000'
+  for (const setup of dry.setups) {
+    const [c] = commandsOf(dry, setup, dry.tasks.slice(0, 1), 1)
+    assert.equal(c.program, '/opt/bench/widal-code-codex-widal/bench/with-made-up-openai-key.sh')
+    assert.ok(!c.args.join(' ').includes('sk-'), 'no key on the command line')
+    const local = c.program.replace('/opt/bench/widal-code-codex-widal', ROOT)
+    const r = spawnSync(local, [harbor, ...c.args.slice(1)], { encoding: 'utf8', env: { PATH: process.env.PATH, OPENAI_API_KEY: REAL, CODEX_API_KEY: REAL, OPENAI_BASE_URL: 'https://a-server-that-adds-a-key.example', CODEX_HOME: '/root/.codex' } })
+    assert.equal(r.status, 0, r.stderr)
+    const [key, ...rest] = readFileSync(join(bin, 'seen'), 'utf8').split('|')
+    assert.match(key, /^sk-made-up-key-of-a-dry-run/)
+    assert.deepEqual(rest, ['unset', 'unset', 'unset'])
+  }
+})
+
+test('the stage runner refuses a dry run that a real key could reach', () => {
+  const folder = fileURLToPath(new URL('../bench/harbor/v1-codex-widal/', import.meta.url))
+  const dry = JSON.parse(readFileSync(join(folder, 'dry-run.json'), 'utf8'))
+  assert.throws(() => stageOf({ ...dry, keyNames: { openai: '/widal-bench/openai-api-key-2026-11-30' } }), /The stage "codex-widal-dry-run" is a dry run \("dryRun"\), which runs with a made-up key, and it names a key of the key store \("keyNames"\)\. Leave out "keyNames"\./)
+  assert.throws(() => stageOf({ ...dry, commands: { openai: ['/opt/bench/harbor.sh'] } }), /The stage "codex-widal-dry-run" is a dry run \("dryRun"\), so its command for the provider "openai" starts with the script that gives Harbor a made-up key, bench\/with-made-up-openai-key\.sh\. It starts with "\/opt\/bench\/harbor\.sh"\./)
+  // The script for the Gemini key leaves an OpenAI key in the environment, so it does not do for OpenAI.
+  assert.throws(() => stageOf({ ...dry, commands: { openai: ['/opt/bench/widal-code-codex-widal/bench/with-made-up-key.sh', '/opt/bench/harbor.sh'] } }), /starts with "\/opt\/bench\/widal-code-codex-widal\/bench\/with-made-up-key\.sh"/)
+  assert.throws(() => stageOf({ ...dry, dryRun: 'yes' }), /"dryRun" is true or false/)
+  // A stage that is no dry run is not checked for it, as before.
+  assert.equal(stageOf({ ...dry, dryRun: undefined, commands: { openai: ['/opt/bench/harbor.sh'] } }).dryRun, undefined)
+})
+
+test('bench/with-made-up-openai-key.sh gives the command a made-up OpenAI key and takes every other way to a key, an account or a server away', () => {
+  const script = join(ROOT, 'bench', 'with-made-up-openai-key.sh')
+  const REAL = 'sk-proj-ThisStandsForTheRealKeyAndMustNeverReachTheCommand00'
+  const names = ['CODEX_API_KEY', 'OPENAI_BASE_URL', 'OPENAI_API_BASE', 'OPENAI_ORG_ID', 'OPENAI_ORGANIZATION', 'OPENAI_PROJECT', 'OPENAI_PROJECT_ID', 'AZURE_OPENAI_API_KEY', 'AZURE_OPENAI_ENDPOINT', 'CODEX_HOME']
+  const r = spawnSync(script, ['sh', '-c', `printf '%s' "$OPENAI_API_KEY"; ${names.map((n) => `printf '|%s' "\${${n}-unset}"`).join('; ')}`], { encoding: 'utf8', env: { PATH: process.env.PATH, OPENAI_API_KEY: REAL, ...Object.fromEntries(names.map((n) => [n, REAL])) } })
+  assert.equal(r.status, 0, r.stderr)
+  const [key, ...rest] = r.stdout.split('|')
+  assert.equal(key, 'sk-made-up-key-of-a-dry-run-that-no-model-takes-0000')
+  assert.deepEqual(rest, names.map(() => 'unset'))
+  assert.ok(!r.stdout.includes(REAL))
 })
 
 test('the options of the correction of 30 Nov 2026 go into the stage file, and the runner checks them', () => {

@@ -1,7 +1,9 @@
 #!/bin/bash
 # Makes the stage files of the Codex stages with Widal.Code (bench/PREREGISTRATION.md, change 16 and its
-# correction of 30 Nov 2026) from committed files, and adds the copies of the two setups for each stage to
-# setups.json:
+# corrections of 30 Nov 2026) from committed files, and writes the copies of the two setups for each stage
+# into setups.json. A copy that is there already is made again from cw-baseline or cw-widal (--update-copies),
+# so that a change of those two setups reaches every stage; when nothing changed, setups.json stays byte for
+# byte as it was:
 #
 #   bench/harbor/v1-codex-widal/make.sh
 #
@@ -28,6 +30,11 @@
 # APPROVAL set to who approved and when, for example:
 #
 #   APPROVAL="<who>, <date>, correction of <date>" bench/harbor/v1-codex-widal/make.sh
+#
+# It also writes dry-run.json: both setups of the first stage (GPT-6.2 Sol at low) on all 100 tasks in one block,
+# with a made-up OpenAI key (bench/with-made-up-openai-key.sh) that no model takes, its own records folder
+# (/opt/bench/codex-widal-dry-run) and a cap of $1. No model answers a made-up key, so the dry run spends nothing
+# and needs no approval of spend; the stage runner refuses it when a real key could reach Harbor ("dryRun").
 #
 # It starts no session and spends nothing. Run it again after a change of these files, and commit what it wrote.
 set -eu
@@ -68,7 +75,7 @@ while read -r model level estimate cap; do
     --cap "$cap" --openai-cap "$OPENAI_CAP" --concurrency 4 --block-size 25 --base /opt/bench/codex-widal \
     --command /opt/bench/harbor.sh --key-name "$KEY_NAME" \
     --spend-approval "$APPROVAL" --widal-code-commit "$WIDAL_CODE_COMMIT" ${alone[@]+"${alone[@]}"} \
-    --output-cap "$OUTPUT_CAP" --capped "cw-$model-$level-widal" \
+    --output-cap "$OUTPUT_CAP" --capped "cw-$model-$level-widal" --update-copies \
     --setups-file "$D/setups.json" --setups-at "$RUNNER_CHECKOUT/$D/setups.json" --out "$D/stages/$name.json"
 done <<'STAGES'
 sol low 42 70
@@ -82,3 +89,15 @@ STAGES
 if [ "$total" -gt "$OPENAI_CAP" ]; then
   echo "The caps of the stages add up to \$$total; the approved cap for OpenAI over all of them is \$$OPENAI_CAP and stops them first." >&2
 fi
+# The dry run: the two setups of the first stage as they are (the loop above wrote them), all 100 tasks in one
+# block, the made-up key, its own records folder, and a cap of $1, for the stage and for OpenAI, that no trial
+# can reach. It names no key of the key store, and its command starts with the script that gives Harbor the
+# made-up key and takes every other OpenAI key out of the environment.
+node bench/harbor-make-stage.mjs --name codex-widal-dry-run --tasks "$D/tasks.json" --tasks-sum ea8ab6638d4f9538 \
+  --setups cw-sol-low-baseline,cw-sol-low-widal \
+  --model openai/gpt-6.2-sol --provider openai --agent codex --codex 0.171.0 --effort low \
+  --cap 1 --openai-cap 1 --concurrency 4 --block-size 100 --base /opt/bench/codex-widal-dry-run \
+  --command "$RUNNER_CHECKOUT/bench/with-made-up-openai-key.sh,/opt/bench/harbor.sh" --dry-run \
+  --spend-approval "no spend to approve: a dry run with a made-up OpenAI key that no model takes (correction of 30 Nov 2026 after the second review of change 16)" \
+  --widal-code-commit "$WIDAL_CODE_COMMIT" --output-cap "$OUTPUT_CAP" --capped cw-sol-low-widal \
+  --setups-file "$D/setups.json" --setups-at "$RUNNER_CHECKOUT/$D/setups.json" --out "$D/dry-run.json"

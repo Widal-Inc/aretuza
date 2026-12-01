@@ -21,6 +21,10 @@
 //   --setups        setup ids (comma). An id ending in "-2" (or -3 ...) is the second (third) run of the
 //                   setup without that ending: same arm, run number 2. "id=spec" makes the setup "id"
 //                   a copy of the setup "spec" in --setups-file, written there if it is missing.
+//   --update-copies   a copy that is in --setups-file already is made again from its spec and written over
+//                   when it differs, so that a change of the spec reaches the stages. Without this option a
+//                   copy that is there stays as it is. A file whose copies match their specs stays byte for
+//                   byte as it was.
 //   --reference     the id of the stage's own baseline among --setups. The report sets every other setup
 //                   against it, and the safety rule compares with it. Without this option it is the
 //                   first setup called "baseline" or with an id that ends in "-baseline", such as
@@ -77,6 +81,9 @@
 //   --output-cap N --capped <ids>   after each block the runner reads the files of the Codex trials: the
 //                   setups named by --capped (comma) set Codex's cap on tool output to N tokens, the other
 //                   Codex setups do not, and every session runs at the level of --effort ("codexChecks")
+//   --dry-run       the stage is a dry run with a made-up key ("dryRun"): the stage runner refuses it when it
+//                   names a key of the key store, or when --command does not start with the made-up key's
+//                   script of the provider (MADE_UP_KEY in bench/harbor-stage.mjs)
 //
 // A setup with "widalCode" (Widal.Code set up with `widal connect` in a session of the Antigravity CLI,
 // see bench/harbor/antigravity_setup_agent.py) is copied for the Antigravity CLI only. The stage runner
@@ -147,15 +154,18 @@ const bareName = (name) => Object.values(RUN_BY).reduce((n, end) => (n.endsWith(
 /**
  * Makes sure every setup id of the stage has an entry in the file of setups: a run 2 copies its arm's
  * entry, and "id=spec" copies the entry "spec". A copy for Codex keeps only what Codex reads, and a copy
- * for the Antigravity CLI only what that CLI reads. Returns the ids it added. Nothing is written when a
- * copy cannot be made.
+ * for the Antigravity CLI only what that CLI reads. With `update`, a copy that is there already is made
+ * again from its spec and replaced when it differs, so that a change of a spec reaches its copies; without
+ * it, a copy that is there stays. Returns the ids it added or replaced. Nothing is written when a copy
+ * cannot be made, or when every copy is as it was.
  */
-export function addCopies(file, setups, { budget = null, settings = null, effort = null, fast = false } = {}) {
+export function addCopies(file, setups, { budget = null, settings = null, effort = null, fast = false, update = false } = {}) {
   const doc = JSON.parse(readFileSync(file, 'utf8'))
   const byId = new Map(doc.setups.map((s) => [s.id, s]))
   const added = []
   for (const s of setups) {
-    if (!runsSetup(s.agent) || byId.has(s.id)) continue
+    // An id that is its own spec is the spec itself, and is never made again.
+    if (!runsSetup(s.agent) || (byId.has(s.id) && (!update || (s.spec ?? s.arm) === s.id))) continue
     const from = byId.get(s.spec ?? s.arm)
     if (!from) throw new Error(`The file of setups has no setup "${s.spec ?? s.arm}" to copy for "${s.id}".`)
     if (from.widalCode && s.agent !== 'antigravity') throw new Error(`The setup "${s.spec ?? s.arm}" sets up Widal.Code with "widalCode", which only the Antigravity CLI runs, so it cannot be copied for "${s.id}"${s.agent ? `, run by ${s.agent}` : ', run by Claude Code'}.`)
@@ -181,7 +191,11 @@ export function addCopies(file, setups, { budget = null, settings = null, effort
       if (fast) copy.fastMode = true
       if (settings) copy.settings = { ...(copy.settings ?? {}), ...settings, env: { ...(copy.settings?.env ?? {}), ...(settings.env ?? {}) } }
     }
-    doc.setups.push(copy)
+    const there = byId.get(s.id)
+    if (there) {
+      if (JSON.stringify(there) === JSON.stringify(copy)) continue
+      doc.setups[doc.setups.indexOf(there)] = copy
+    } else doc.setups.push(copy)
     byId.set(s.id, copy)
     added.push(s.id)
   }
@@ -284,8 +298,8 @@ function main() {
   const { command, keyNames } = providerCommand(f.provider, { base, command: typeof f.command === 'string' ? f.command : null, keyName: typeof f['key-name'] === 'string' ? f['key-name'] : null })
   const setupsFile = f['setups-file'] ?? join(base, 'setups', 'setups-v1.json')
   if (existsSync(setupsFile)) {
-    const added = addCopies(setupsFile, setups, { budget: f.budget ? Number(f.budget) : null, settings: f.settings ? JSON.parse(f.settings) : null, effort: typeof f.effort === 'string' ? f.effort : null, fast: f.fast === true })
-    if (added.length) console.log(`added to ${setupsFile}: ${added.join(', ')}`)
+    const added = addCopies(setupsFile, setups, { budget: f.budget ? Number(f.budget) : null, settings: f.settings ? JSON.parse(f.settings) : null, effort: typeof f.effort === 'string' ? f.effort : null, fast: f.fast === true, update: f['update-copies'] === true })
+    if (added.length) console.log(`${f['update-copies'] === true ? 'added to or made again in' : 'added to'} ${setupsFile}: ${added.join(', ')}`)
   }
   const stage = {
     name: f.name,
@@ -311,6 +325,7 @@ function main() {
     ...(f['disk-cleanup'] ? { diskCleanup: { above: Number(f['disk-cleanup']) } } : {}),
     ...(typeof f['spend-approval'] === 'string' ? { spendApproval: f['spend-approval'] } : {}),
     ...(f['runs-alone'] === true ? { runsAlone: true } : {}),
+    ...(f['dry-run'] === true ? { dryRun: true } : {}),
     ...(typeof f['output-cap'] === 'string' ? { codexChecks: { outputCap: Number(f['output-cap']), capped: String(f.capped ?? '').split(',').filter(Boolean), ...(typeof f.effort === 'string' ? { effort: f.effort } : {}) } } : {}),
   }
   // The stage runner would refuse the file for the same reasons when the stage starts.

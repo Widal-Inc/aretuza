@@ -30,12 +30,19 @@
 // - before a block: the checkout of Widal.Code that the setup uploads is no longer clean, or no longer runs
 //   the commit that the stage names ("widalCodeCommit", checkCheckout), also for a Codex setup with
 //   "beforeSession";
-// - a trial of a Codex setup in the block ran and has no cost: its spend is in no cap and no forecast
-//   (Harbor leaves the cost of a Codex session empty when one of its subagents has no count of tokens);
+// - a trial of a Codex setup of the stage, in any block, ran and has no cost: its spend is in no cap and
+//   no forecast (Harbor leaves the cost of a Codex session empty when one of its subagents has no count of
+//   tokens). The rule reads all the stage's records, so it holds after a restart, until the cost is
+//   written into the trial's record;
 // - with "codexChecks", the files of the block's Codex trials break a rule (see codexBlockCheck).
 //
 // The forecast takes the mean over the trials that have a cost, so a trial without one does not make
 // the mean smaller.
+//
+// The last two stops wait for a person: the runner writes <out>/stopped/<stage>.json with the reason, and
+// refuses to start the stage while that file is there (checkHeld). A person finds the cause, writes it in
+// a correction of the plan, and removes the file. A second start of a stage that still runs is refused
+// too (claimRun), so that no open trial runs twice.
 //
 // While the stage runs it can keep the disk of the machine from filling up with Docker images
 // (`diskCleanup`, off by default).
@@ -129,15 +136,24 @@
 //                 reads the files of the block's Codex trials (bench/codex-trials.mjs) and stops when the note
 //                 of Codex's settings of a capped setup's session does not hold `tool_output_token_limit =
 //                 outputCap`, or another Codex setup's note holds that key; when a capped setup's sessions in
-//                 the block show no output that Codex cut, or another Codex setup's show none longer than the
-//                 cap; or when the main thread of a session ran at another effort level than "effort".
+//                 the block show an output longer than the cap, or no output that Codex cut at the cap; when
+//                 another Codex setup's show none longer than the cap, or one that Codex cut at the cap; or
+//                 when a turn of a session's main thread ran at another effort level than "effort", or names
+//                 no level (see codexBlockCheck).
+//   dryRun        true: a dry run with a made-up key, which no model takes, so it spends nothing. The runner
+//                 refuses such a stage when it names a key of the key store ("keyNames"), or when its command
+//                 does not start with the script of this checkout that gives Harbor the made-up key of its
+//                 provider (MADE_UP_KEY), so that no real key can reach Harbor. No tool runs without a model,
+//                 so the rules of "codexChecks" on tool outputs and the rule of Codex trials without a cost
+//                 do not apply (a session that spent tokens without a cost still stops it), and its stops do
+//                 not wait for a person.
 import { spawn, spawnSync } from 'node:child_process'
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statfsSync, writeFileSync } from 'node:fs'
 import { hostname, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { APP_FILES } from '../src/app.mjs'
-import { codexTrial } from './codex-trials.mjs'
+import { AT_CAP_LOW, BYTES_PER_TOKEN, codexTrial, LONG_MARGIN } from './codex-trials.mjs'
 import { importJobs, READ_CAP_LINES, readRecords, taskFile, trialFolders, trialsOf, USAGE_LIMIT_ERROR, WIDAL_NOT_CONNECTED } from './harbor.mjs'
 import { seeded } from './stats.mjs'
 
@@ -200,6 +216,29 @@ export function checkEnv(env) {
   }
 }
 
+/**
+ * The script of this checkout that gives Harbor a made-up key of each provider, for a dry run ("dryRun"). Each
+ * takes every other way to a key of its provider out of the environment first.
+ */
+export const MADE_UP_KEY = { openai: 'with-made-up-openai-key.sh', google: 'with-made-up-key.sh' }
+
+/**
+ * Refuses a dry run that a real key could reach: one that names a key of the key store (the runner would start
+ * Harbor through bench/with-stored-key.sh), or one whose command does not start with the made-up key's script of
+ * its provider. That script is the last program before Harbor, so it replaces any key of the runner's
+ * environment.
+ */
+function checkDryRun(c) {
+  if (Object.keys(c.keyNames ?? {}).length) throw new Error(`The stage "${c.name}" is a dry run ("dryRun"), which runs with a made-up key, and it names a key of the key store ("keyNames"). Leave out "keyNames".`)
+  for (const provider of new Set(c.setups.map((s) => s.provider))) {
+    const first = c.commands[provider][0]
+    const script = MADE_UP_KEY[provider]
+    if (!script || typeof first !== 'string' || first.split('/').pop() !== script) {
+      throw new Error(`The stage "${c.name}" is a dry run ("dryRun"), so its command for the provider "${provider}" starts with the script that gives Harbor a made-up key${script ? `, bench/${script}` : ' (there is none for this provider)'}. It starts with ${JSON.stringify(first ?? null)}.`)
+    }
+  }
+}
+
 /** The defaults of a stage file, filled in and checked. */
 export function stageOf(config) {
   const c = { blockSize: 25, concurrency: 2, setupTimeoutMultiplier: 5, dockerWait: 300, downloadRetries: 2, stopAt: 0.9, maxHarnessErrors: 0.1, safetyGap: 0.2, env: {}, ...config }
@@ -232,6 +271,8 @@ export function stageOf(config) {
   if (c.widalCodeCommit !== undefined && !/^[0-9a-f]{40}$/.test(String(c.widalCodeCommit))) throw new Error(`The stage's "widalCodeCommit" is ${JSON.stringify(c.widalCodeCommit)}, which is not the full id of a commit (40 signs of 0 to 9 and a to f).`)
   if (c.spendApproval !== undefined && (typeof c.spendApproval !== 'string' || !c.spendApproval.trim())) throw new Error('The stage option "spendApproval" is "pending", or the name of the person who approved the stage\'s spend and when.')
   if (c.runsAlone !== undefined && typeof c.runsAlone !== 'boolean') throw new Error('The stage option "runsAlone" is true or false.')
+  if (c.dryRun !== undefined && typeof c.dryRun !== 'boolean') throw new Error('The stage option "dryRun" is true or false.')
+  if (c.dryRun) checkDryRun(c)
   if (c.codexChecks != null) {
     const k = c.codexChecks
     const codex = new Set(c.setups.filter((s) => s.agent === 'codex').map((s) => s.id))
@@ -297,10 +338,12 @@ export function stopRule(records, stage, { blocksDone, lastBlock = [], nextTrial
   // A session that ran without Widal.Code connected: every later one may too, until the cause is found.
   const unconnected = lastBlock.filter((r) => r.harnessError === WIDAL_NOT_CONNECTED)
   if (unconnected.length) return { stop: true, why: `${unconnected.length} trials of the last block (${[...new Set(unconnected.map((r) => r.setup ?? r.arm))].join(', ')}) started a session without every entry of Widal.Code and its status line (no complete line WIDAL_AT_START), and count in no number` }
-  // A Codex trial that ran and has no cost spent money that no cap and no forecast sees.
+  // A Codex trial that ran and has no cost spent money that no cap and no forecast sees. All the stage's
+  // records count, not only the last block's, so the stop holds after a restart until the cost is in the
+  // trial's record. A dry run spends nothing, and its trials have no cost.
   const codex = new Set(stage.setups.filter((s) => s.agent === 'codex').map((s) => s.id))
-  const unpriced = lastBlock.filter((r) => !r.harnessError && typeof r.cost !== 'number' && codex.has(r.setup ?? r.arm))
-  if (unpriced.length) return { stop: true, why: `${unpriced.length} of ${lastBlock.length} trials of the last block ran Codex and have no cost, so their spend is in no cap (${unpriced.slice(0, 3).map((r) => `${r.setup ?? r.arm} on ${r.task}`).join(', ')}). Find their cost before the stage goes on` }
+  const unpriced = stage.dryRun ? [] : records.filter((r) => r.stage === stage.name && !r.harnessError && typeof r.cost !== 'number' && codex.has(r.setup ?? r.arm))
+  if (unpriced.length) return { stop: true, hold: true, why: `${unpriced.length} trials of the stage ran Codex and have no cost, so their spend is in no cap (${unpriced.slice(0, 3).map((r) => `${r.setup ?? r.arm} on ${r.task}`).join(', ')}${unpriced.length > 3 ? ', ...' : ''}). Find their cost and write it into their records ("cost") before the stage goes on` }
   const ledger = ledgerOf(records)
   const spent = ledger.stages[stage.name] ?? 0
   if (spent >= stage.stopAt * stage.cap) return { stop: true, why: `the stage spent $${spent.toFixed(2)}, ${Math.round((100 * spent) / stage.cap)}% of its cap of $${stage.cap}` }
@@ -420,9 +463,10 @@ export function statusOf(records, stage, { blocksDone, blocks, stopped, codex = 
     const ran = ledger.checkouts[stage.name] ?? []
     lines.push('## Codex', '')
     if (stage.widalCodeCommit) lines.push(`The setups with Widal.Code run its commit ${stage.widalCodeCommit}${ran.length ? `, from a checkout at ${ran.join(', ')}` : ''}.`, '')
-    lines.push(`The tool outputs of the Codex sessions of block ${codex.block}, in Codex's own files (cut: Codex cut the output; long: more than the cap of ${stage.codexChecks?.outputCap ?? '?'} tokens).`, '')
-    lines.push('| setup | sessions | tool outputs | cut | long | effort levels |', '| --- | --- | --- | --- | --- | --- |')
-    for (const [id, c] of Object.entries(codex.setups)) lines.push(`| ${id} | ${c.sessions} | ${c.outputs} | ${c.cut} | ${c.long} | ${c.efforts.join(', ') || 'none'} |`)
+    const cap = stage.codexChecks?.outputCap
+    lines.push(`The tool outputs of the Codex sessions of block ${codex.block}, in Codex's own files. Cut: Codex cut the output. At the cap: cut to the size of the cap of ${cap ?? '?'} tokens (${cap ? `${AT_CAP_LOW * cap * BYTES_PER_TOKEN} to ${LONG_MARGIN * cap * BYTES_PER_TOKEN} bytes` : '?'}); Codex's own default of 10,000 tokens leaves about 40,000 bytes. Long: more than ${cap ? `${LONG_MARGIN * cap * BYTES_PER_TOKEN} bytes` : '1.2 times the cap'}. Turns without a level: turns of a main thread that name no effort level.`, '')
+    lines.push('| setup | sessions | tool outputs | cut | at the cap | long | largest cut, bytes | effort levels | turns without a level |', '| --- | --- | --- | --- | --- | --- | --- | --- | --- |')
+    for (const [id, c] of Object.entries(codex.setups)) lines.push(`| ${id} | ${c.sessions} | ${c.outputs} | ${c.cut} | ${c.atCap} | ${c.long} | ${c.largestCut} | ${c.efforts.join(', ') || 'none'} | ${c.noEffort} |`)
     lines.push('')
   }
   return lines.join('\n')
@@ -675,10 +719,11 @@ function running(pid) {
 }
 
 /**
- * Notes that a stage runs, in <out>/running/<stage>.json, and refuses to start when that would break
- * "runsAlone": when this stage runs alone and another stage with the same "out" runs, or when another
- * stage that runs alone runs. A note of a process that has ended, on this machine, is removed. A note of
- * another machine counts as running.
+ * Notes that a stage runs, in <out>/running/<stage>.json, and refuses to start when the same stage runs
+ * already (a second process would run the same open trials at the same time and pay for them twice), or when
+ * that would break "runsAlone": when this stage runs alone and another stage with the same "out" runs, or
+ * when another stage that runs alone runs. A note of a process that has ended, on this machine, is removed.
+ * A note of another machine counts as running.
  * @param {object} stage The stage, from stageOf.
  * @param {{pid?: number, host?: string, alive?: Function, now?: Function}} [options] For a test.
  * @returns {Function} The function that removes the note.
@@ -688,7 +733,7 @@ export function claimRun(stage, { pid = process.pid, host = hostname(), alive = 
   mkdirSync(dir, { recursive: true })
   const others = []
   for (const name of readdirSync(dir)) {
-    if (!name.endsWith('.json') || name === `${stage.name}.json`) continue
+    if (!name.endsWith('.json')) continue
     const file = join(dir, name)
     let note
     try {
@@ -699,6 +744,9 @@ export function claimRun(stage, { pid = process.pid, host = hostname(), alive = 
     if (note.host === host && !alive(note.pid)) {
       rmSync(file, { force: true })
       continue
+    }
+    if (name === `${stage.name}.json` || note.stage === stage.name) {
+      throw new StageRefused(`The stage "${stage.name}" runs already (process ${note.pid} on ${note.host}, since ${note.started}). A second start would run the same open trials at the same time and pay for them twice, so nothing was started. If that process has ended and its note is still there, remove ${file}.`)
     }
     others.push(note)
   }
@@ -713,58 +761,118 @@ export function claimRun(stage, { pid = process.pid, host = hostname(), alive = 
   return () => rmSync(file, { force: true })
 }
 
+/** The file that holds a stop which waits for a person: <out>/stopped/<stage>.json. */
+export const heldFile = (stage) => join(stage.out, 'stopped', `${stage.name}.json`)
+
+/**
+ * Keeps a stop that waits for a person (a Codex trial without a cost, or a rule of "codexChecks"), so that a
+ * restart does not run the stage on (see checkHeld). A dry run's stops do not wait.
+ * @param {object} stage The stage, from stageOf.
+ * @param {string} why The reason of the stop.
+ * @param {number} blocksDone The blocks done when it stopped.
+ */
+export function holdStop(stage, why, blocksDone, { now = Date.now } = {}) {
+  if (stage.dryRun) return
+  mkdirSync(dirname(heldFile(stage)), { recursive: true })
+  writeFileSync(heldFile(stage), `${JSON.stringify({ stage: stage.name, why, blocksDone, at: new Date(now()).toISOString() }, null, 2)}\n`)
+}
+
+/**
+ * Refuses to start a stage whose last stop waits for a person (holdStop). The stop holds until a person has
+ * found its cause, written it in a correction of bench/PREREGISTRATION.md, and removed the file.
+ * @param {object} stage The stage, from stageOf.
+ */
+export function checkHeld(stage) {
+  const file = heldFile(stage)
+  if (!existsSync(file)) return
+  let held = {}
+  try {
+    held = JSON.parse(readFileSync(file, 'utf8'))
+  } catch {
+    // A file that cannot be read still holds the stop.
+  }
+  throw new StageRefused(`The stage "${stage.name}" stopped${held.at ? ` at ${held.at}` : ''}${typeof held.blocksDone === 'number' ? ` after ${held.blocksDone} blocks` : ''}, and that stop waits for a person: ${held.why ?? 'the file that holds it cannot be read'}. Find the cause, write what was found and done in a correction of bench/PREREGISTRATION.md, and then remove ${file}. Nothing was started.`)
+}
+
 /**
  * Reads the files of a block's Codex trials (bench/codex-trials.mjs) and says whether a rule of
  * "codexChecks" fails. Only trials that ran a session count. The rules:
  * - the note of Codex's settings of each session of a capped setup holds `tool_output_token_limit` at the
  *   cap, and that of each session of another Codex setup does not hold the key;
- * - the main thread of each session ran at the stage's effort level;
+ * - every turn of the main thread of each session names the stage's effort level. A turn that names no
+ *   level fails too, and so does a session whose main thread has no turn: its level is not known;
  * - a session whose files show that it spent tokens has a cost or tokens in Harbor's result, also when it
  *   ended on an error of the harness (which the stop rule of trials without a cost does not see);
- * - in the block, the sessions of each capped setup show at least one output that Codex cut, and those of
- *   each other Codex setup at least one output longer than the cap. If the capped setup shows none, the
- *   cap did not act, or the files do not hold the outputs as the model got them. If the other setup shows
- *   none, the cap could change nothing: the outputs were short, or Codex took a limit of its own that is
- *   no longer than the cap (from a list of models that it downloaded).
+ * - the cap acted in each capped setup: no tool output of its sessions in the block is longer than the cap
+ *   (LONG_MARGIN times its bytes, with room for Codex's lines above the output and the marker of the cut),
+ *   and at least one was cut at the cap (a marker of Codex's cut, and AT_CAP_LOW to LONG_MARGIN times the
+ *   cap's bytes). Codex cuts long outputs on its own too, at its default of 10,000 tokens, which leaves about
+ *   40,000 bytes, so a cut alone does not show that the cap acted: its size does. A capped setup with an
+ *   output longer than the cap, or with only cuts at another size, did not get the cap;
+ * - each other Codex setup shows Codex's own limit: at least one output longer than the cap, and none cut at
+ *   the cap. If it shows none longer, the cap could change nothing: the outputs were short, or Codex took a
+ *   limit of its own that is no longer than the cap (from a list of models that it downloaded). If Codex cut
+ *   one of its outputs at the cap, its own limit is the cap's.
+ * In a dry run ("dryRun") no model answers and no tool runs, so the last two rules do not apply.
+ * Every stop waits for a person (holdStop).
  * @param {object} stage The stage, from stageOf, with "codexChecks".
  * @param {number} n The block's number, from 1.
  * @param {{read?: Function}} [options] `read` stands in for codexTrial in a test.
- * @returns {null | {stop: boolean, why?: string, block: number, setups: Record<string, object>}} null without "codexChecks".
+ * @returns {null | {stop: boolean, hold?: boolean, why?: string, block: number, setups: Record<string, object>}} null without "codexChecks".
  */
 export function codexBlockCheck(stage, n, { read = codexTrial } = {}) {
   const k = stage.codexChecks
   if (!k) return null
   const capped = new Set(k.capped)
   const setups = {}
+  const longIn = {}
   const wrong = []
   for (const setup of stage.setups.filter((s) => s.agent === 'codex')) {
     const folder = join(stage.jobs, stage.name, setup.id, `block-${n}`)
-    const c = (setups[setup.id] = { sessions: 0, outputs: 0, cut: 0, long: 0, efforts: [] })
+    const c = (setups[setup.id] = { sessions: 0, outputs: 0, cut: 0, atCap: 0, long: 0, longest: 0, largestCut: 0, efforts: [], noEffort: 0 })
     const efforts = new Set()
+    longIn[setup.id] = []
     for (const trial of existsSync(folder) ? trialFolders(folder) : []) {
       const t = read(trial, { capTokens: k.outputCap })
       if (!t.ranSession) continue
+      const name = trial.split('/').pop()
       c.sessions++
       c.outputs += t.outputs
       c.cut += t.cut
+      c.atCap += t.atCap ?? 0
       c.long += t.long
+      c.noEffort += t.noEffort ?? 0
+      c.longest = Math.max(c.longest, t.longest ?? 0)
+      c.largestCut = Math.max(c.largestCut, t.largestCut ?? 0)
+      if (t.long) longIn[setup.id].push(`${name} (${t.longest} bytes)`)
       for (const e of t.efforts) efforts.add(e)
-      const name = trial.split('/').pop()
       if (!t.config) wrong.push(`${setup.id}: the trial ${name} has no note of Codex's settings`)
       else if (capped.has(setup.id) && t.config.cap !== k.outputCap) wrong.push(`${setup.id}: the trial ${name} started with tool_output_token_limit ${t.config.text ?? 'not set'}, not ${k.outputCap}`)
       else if (!capped.has(setup.id) && t.config.text !== null) wrong.push(`${setup.id}: the trial ${name} started with tool_output_token_limit ${t.config.text}, which this setup does not set`)
-      if (k.effort && t.efforts.some((e) => e !== k.effort)) wrong.push(`${setup.id}: the trial ${name} ran at the effort level ${t.efforts.join(', ')}, not ${k.effort}`)
+      if (k.effort) {
+        if (!t.turns) wrong.push(`${setup.id}: the main thread of the trial ${name} has no turn, so its effort level is not known`)
+        else if (t.noEffort) wrong.push(`${setup.id}: ${t.noEffort} of the ${t.turns} turns of the main thread of the trial ${name} name no effort level, so its level is not known`)
+        if (t.efforts.some((e) => e !== k.effort)) wrong.push(`${setup.id}: the trial ${name} ran at the effort level ${t.efforts.join(', ')}, not ${k.effort}`)
+      }
       // Also a trial that ended on an error of the harness: its spend would be in no cap either.
       if (t.spent && !t.priced) wrong.push(`${setup.id}: the trial ${name} spent tokens and Harbor gave it no cost and no tokens, so its spend is in no cap`)
     }
     c.efforts = [...efforts].sort()
   }
   const found = { block: n, setups }
-  if (wrong.length) return { ...found, stop: true, why: `the Codex files of block ${n} break a rule of the stage: ${wrong.slice(0, 3).join('; ')}${wrong.length > 3 ? `; and ${wrong.length - 3} more` : ''}` }
+  const stop = (why) => ({ ...found, stop: true, hold: !stage.dryRun, why })
+  if (wrong.length) return stop(`the Codex files of block ${n} break a rule of the stage: ${wrong.slice(0, 3).join('; ')}${wrong.length > 3 ? `; and ${wrong.length - 3} more` : ''}`)
+  if (stage.dryRun) return { ...found, stop: false }
+  const bytes = (x) => Math.round(x * k.outputCap * BYTES_PER_TOKEN)
   for (const [id, c] of Object.entries(setups)) {
     if (!c.sessions) continue
-    if (capped.has(id) && !c.cut) return { ...found, stop: true, why: `the ${c.sessions} sessions of "${id}" in block ${n} show no tool output that Codex cut: the cap did not act, or Codex's files do not hold the outputs as the model got them` }
-    if (!capped.has(id) && !c.long) return { ...found, stop: true, why: `the ${c.sessions} sessions of "${id}" in block ${n} show no tool output longer than the cap of ${k.outputCap} tokens, so the cap could change nothing in them: find out why before the stage goes on` }
+    if (capped.has(id)) {
+      if (c.long) return stop(`${c.long} tool outputs of the ${c.sessions} sessions of "${id}" in block ${n} are longer than the cap of ${k.outputCap} tokens (more than ${bytes(LONG_MARGIN)} bytes: ${longIn[id].slice(0, 3).join(', ')}), so Codex did not cut them at the cap: the cap did not act on them`)
+      if (!c.atCap) return stop(`the ${c.sessions} sessions of "${id}" in block ${n} show no tool output that Codex cut at the cap of ${k.outputCap} tokens (${bytes(AT_CAP_LOW)} to ${bytes(LONG_MARGIN)} bytes; Codex cut ${c.cut} outputs${c.cut ? `, the largest to ${c.largestCut} bytes` : ''}): the cap did not act, no output was longer than it, or Codex's files do not hold the outputs as the model got them`)
+    } else {
+      if (!c.long) return stop(`the ${c.sessions} sessions of "${id}" in block ${n} show no tool output longer than the cap of ${k.outputCap} tokens, so the cap could change nothing in them: find out why before the stage goes on`)
+      if (c.atCap) return stop(`Codex cut ${c.atCap} tool outputs of the ${c.sessions} sessions of "${id}" in block ${n} at the size of the cap of ${k.outputCap} tokens, which this setup does not set: Codex's own limit is the cap's, so the cap could change nothing`)
+    }
   }
   return { ...found, stop: false }
 }
@@ -1012,7 +1120,10 @@ export async function runWithRetry(command, { run, trials, wait = sleep, retries
   }
 }
 
-/** Runs one setup on one block: its Harbor commands, then the import of their trials. */
+/**
+ * Runs one setup on one block: its Harbor commands, then the import of their trials.
+ * @returns {Promise<number>} The number of Harbor commands it ran: 0 when the setup had done the block before.
+ */
 async function runSetup(stage, setup, block, n, { run, wait, widal }) {
   // A setup with Widal.Code: its records keep the commit of Widal.Code and the checkout's own commit, and
   // what each trial shows of Widal.Code.
@@ -1026,14 +1137,15 @@ async function runSetup(stage, setup, block, n, { run, wait, widal }) {
     writeFileSync(log, mask(r.output))
   }
   if (!stage.taskSetsTogether) {
-    for (const c of commandsOf(stage, setup, block, n)) {
+    const commands = commandsOf(stage, setup, block, n)
+    for (const c of commands) {
       await start(c, join(c.folder, 'harbor.log'))
       importJobs(c.folder, stage.out, into)
     }
-    return
+    return commands.length
   }
   const commands = togetherOf(commandsOf(stage, setup, block, n), stage.concurrency)
-  if (!commands.length) return
+  if (!commands.length) return 0
   await Promise.all(
     commands.map(async (c) => {
       await wait(c.delay)
@@ -1042,6 +1154,7 @@ async function runSetup(stage, setup, block, n, { run, wait, widal }) {
   )
   // Read once all task sets of the setup have ended, so that no trial that still runs is read.
   importJobs(commands[0].folder, stage.out, into)
+  return commands.length
 }
 
 /** What --plan prints: each block, its groups of setups in the order they run, and each Harbor command. */
@@ -1063,7 +1176,8 @@ export function planOf(stage) {
 
 /**
  * Runs the blocks of a stage until they are done or a stop rule holds, and writes the status file and the
- * ledger after each block.
+ * ledger after each block. A stage whose last stop waits for a person does not start (checkHeld), and
+ * neither does a stage that runs already (claimRun).
  * @param {object} stage The stage, from stageOf.
  * @param {{run?: Function, program?: Function, wait?: Function, now?: Function, timer?: Function, used?: Function, checkout?: object, claim?: Function, read?: Function}} [options]
  *   `run` starts one Harbor command and gives {code, output}, `program` starts `docker info` and the
@@ -1077,6 +1191,7 @@ export function planOf(stage) {
  */
 export async function runStage(stage, { run = runHarbor, program = runProgram, wait = sleep, now = Date.now, timer = every, used = diskUsed, widal = [], checks = checkCheckout, claim = claimRun, read = codexTrial } = {}) {
   const blocks = blocksOf(stage.tasks, stage.blockSize, stage.seed)
+  checkHeld(stage)
   mkdirSync(stage.out, { recursive: true })
   const release = claim(stage)
   try {
@@ -1119,6 +1234,7 @@ async function runBlocks(stage, blocks, { run, wait, widal = [], checks = checkC
   for (const [n, block] of blocks.entries()) {
     const rule = stopRule(readRecords(stage.out), stage, { blocksDone, nextTrials: openTrials(stage, block) })
     if (rule.stop) {
+      if (rule.hold) holdStop(stage, rule.why, blocksDone)
       stopped = rule.why
       break
     }
@@ -1131,7 +1247,8 @@ async function runBlocks(stage, blocks, { run, wait, widal = [], checks = checkC
     }
     // The groups run one after another. The setups of a group run the block at the same time, each with
     // its own trials at a time.
-    for (const group of groupsOf(stage)) await Promise.all(group.setups.map((setup) => runSetup(stage, setup, block, n + 1, { run, wait, widal })))
+    let ran = 0
+    for (const group of groupsOf(stage)) for (const count of await Promise.all(group.setups.map((setup) => runSetup(stage, setup, block, n + 1, { run, wait, widal })))) ran += count
     blocksDone = n + 1
     const records = readRecords(stage.out)
     const names = new Set(block.map((t) => t.task))
@@ -1139,12 +1256,15 @@ async function runBlocks(stage, blocks, { run, wait, widal = [], checks = checkC
     codex = codexBlockCheck(stage, n + 1, { read })
     status(records)
     const after = stopRule(records, stage, { blocksDone, lastBlock })
-    if (after.stop) {
-      stopped = after.why
-      break
-    }
-    if (codex?.stop) {
-      stopped = codex.why
+    // The files of a block that ran no trial in this start were checked when the block ran, and a stop then
+    // was held until a person removed it (checkHeld), so the same files do not stop the stage again. The
+    // status file still shows them.
+    const stops = [after, ran ? codex : null].filter((x) => x?.stop)
+    if (stops.length) {
+      // A stop that waits for a person is kept even when another rule stopped the stage too.
+      const held = stops.filter((x) => x.hold)
+      if (held.length) holdStop(stage, held.map((x) => x.why).join('; '), blocksDone)
+      stopped = stops[0].why
       break
     }
   }
