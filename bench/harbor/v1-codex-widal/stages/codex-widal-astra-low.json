@@ -443,11 +443,11 @@
  "providerCaps": {
   "api": 1500,
   "bedrock": 1500,
-  "openai": 5200,
+  "openai": 2000,
   "google": 300,
   "subscription": 3000
  },
- "spendApproval": "pending",
+ "spendApproval": "Nils, 30 Nov 2026 at 17:25 PST: $2,000 of OpenAI spend over all the stages (correction of 30 Nov 2026, \"Nils approves $2,000\")",
  "codexChecks": {
   "outputCap": 2500,
   "capped": [

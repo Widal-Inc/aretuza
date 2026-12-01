@@ -476,10 +476,11 @@ Parameter Store): `"keyNames": {"openai": "/widal-bench/openai-api-key-2026-11-3
 `GEMINI_API_KEY` or `ANTHROPIC_API_KEY`) and starts Harbor with it. So a new key needs a new name in the
 stage file and no change of code. The key is on no command line: the AWS command gets only its name.
 
-The Codex stages with Widal.Code (`bench/PREREGISTRATION.md`, change 16 and its correction of 30 Nov 2026)
+The Codex stages with Widal.Code (`bench/PREREGISTRATION.md`, change 16 and its corrections of 30 Nov 2026)
 keep their files in `bench/harbor/v1-codex-widal/`: the 100 tasks of the Opus 5.5 stage, the file of setups,
-and the eight stage files that `make.sh` there writes (GPT-6.2 Sol and GPT-6.2 Astra at low, medium, high and
-xhigh, the plain baseline and Widal.Code in each stage). To run the Codex agent's tests on Harbor's own Codex
+and the seven stage files that `make.sh` there writes (GPT-6.2 Sol at low, medium, high and xhigh, GPT-6.2
+Astra at low, medium and high, the plain baseline and Widal.Code in each stage), with the $2,000 of OpenAI
+spend that Nils approved over all of them. To run the Codex agent's tests on Harbor's own Codex
 agent as well: `HARBOR_PYTHON=<its python> node --test test/bench-harbor-codex-setup-agent.test.mjs`.
 
 Four fields of a stage file guard such stages:

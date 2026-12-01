@@ -490,7 +490,7 @@ test('bench/with-stored-key.sh gives the command the stored key in its environme
   assert.equal(run('OPENAI_API_KEY', '/k').status, 2)
 })
 
-test('the committed stage files of change 16 and its correction of 30 Nov 2026: eight stages, each an OpenAI model and effort level in Codex with its baseline and Widal.Code on the 100 tasks, waiting for an OK on their spend', () => {
+test('the committed stage files of change 16 and its corrections of 30 Nov 2026: seven stages, each an OpenAI model and effort level in Codex with its baseline and Widal.Code on the 100 tasks, with the $2,000 that Nils approved', () => {
   const folder = fileURLToPath(new URL('../bench/harbor/v1-codex-widal/', import.meta.url))
   const setups = JSON.parse(readFileSync(join(folder, 'setups.json'), 'utf8')).setups
   const tasks = JSON.parse(readFileSync(join(folder, 'tasks.json'), 'utf8')).tasks
@@ -498,9 +498,11 @@ test('the committed stage files of change 16 and its correction of 30 Nov 2026: 
   assert.equal(tasksSum(tasks), 'ea8ab6638d4f9538')
   // max and ultra are not registered until their estimates are made from the measured xhigh stages.
   const levels = ['low', 'medium', 'high', 'xhigh']
-  const caps = { sol: [70, 140, 370, 800], astra: [180, 370, 1050, 2200] }
+  const caps = { sol: [70, 140, 370, 800], astra: [180, 370, 1050] }
   const files = readdirSync(join(folder, 'stages')).sort()
-  assert.deepEqual(files, ['sol', 'astra'].flatMap((model) => levels.map((level) => `codex-widal-${model}-${level}.json`)).sort())
+  // Astra at xhigh is left out by the approval of $2,000 (correction of 30 Nov 2026, "Nils approves $2,000").
+  assert.deepEqual(files, ['sol', 'astra'].flatMap((model) => levels.slice(0, caps[model].length).map((level) => `codex-widal-${model}-${level}.json`)).sort())
+  assert.deepEqual(setups.map((s) => s.id).filter((id) => id.startsWith('cw-astra-xhigh-')), [], 'no setup of Astra at xhigh is left in the file of setups')
   assert.deepEqual(setups.map((s) => s.id).filter((id) => /-(max|ultra)-/.test(id)), [], 'no setup of max or ultra is left in the file of setups')
   let total = 0
   for (const file of files) {
@@ -522,10 +524,10 @@ test('the committed stage files of change 16 and its correction of 30 Nov 2026: 
     ])
     assert.equal(stage.reference, `${id}-baseline`)
     assert.equal(stage.cap, caps[model][levels.indexOf(level)], file)
-    assert.equal(stage.providerCaps.openai, 5200)
-    // The correction of 30 Nov 2026: nobody has approved the spend yet, one Widal.Code for all, the costliest
-    // stages run alone, and the runner reads the Codex files of each block.
-    assert.equal(stage.spendApproval, 'pending')
+    assert.equal(stage.providerCaps.openai, 2000, 'the $2,000 that Nils approved, over all the stages')
+    // The corrections of 30 Nov 2026: Nils approved $2,000, one Widal.Code for all, the costliest stages run
+    // alone, and the runner reads the Codex files of each block.
+    assert.match(stage.spendApproval, /^Nils, 30 Nov 2026 at 17:25 PST: \$2,000 of OpenAI spend over all the stages/)
     assert.equal(stage.widalCodeCommit, 'e8920c7b2dc0979b7477d79fe7cd21168637451d', 'the commit of Widal.Code that the Gemini stages run too')
     assert.equal(stage.runsAlone === true, stage.cap > 500, file)
     assert.deepEqual(stage.codexChecks, { outputCap: CODEX_CAP_TOKENS, capped: [`${id}-widal`], effort: level })
@@ -538,8 +540,8 @@ test('the committed stage files of change 16 and its correction of 30 Nov 2026: 
     assert.deepEqual([baseline.rootInstall, baseline.agentInstall], [widal.rootInstall, widal.agentInstall], 'the same block of GitHub and its check')
     total += stage.cap
   }
-  assert.equal(total, 5180)
-  assert.ok(total <= 5200, 'the stages together reach the cap for OpenAI only when each has reached its own')
+  assert.equal(total, 2980)
+  assert.ok(total > 2000, 'the approved cap for OpenAI is lower than the sum of the stage caps, so it stops the stages first')
 })
 
 test('the options of the correction of 30 Nov 2026 go into the stage file, and the runner checks them', () => {

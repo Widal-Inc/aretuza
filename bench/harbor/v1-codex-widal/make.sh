@@ -10,8 +10,10 @@
 # reference) and Codex with Widal.Code ("cw-<model>-<level>-widal"), which runs `widal connect` just before the
 # session and checks that Codex's settings then hold Widal.Code's cap on tool output.
 #
-# Eight stages are registered: low, medium, high and xhigh for both models. The levels max and ultra are not:
-# their estimates are made again from the measured cost of the xhigh stages, in a later correction that a person
+# Seven stages run: low, medium, high and xhigh for GPT-6.2 Sol, and low, medium and high for GPT-6.2 Astra.
+# Astra at xhigh (estimate $1,462) is left out, because Nils approved $2,000 of OpenAI spend over all the stages
+# (correction of 30 Nov 2026, "Nils approves $2,000"). The levels max and ultra are not registered: their
+# estimates are made again from the measured cost of the xhigh stages, in a later correction that a person
 # approves (correction of 30 Nov 2026).
 #
 # The stage files name the runner's paths: the records in /opt/bench/codex-widal, Harbor's script
@@ -38,9 +40,10 @@ APPROVAL=${APPROVAL:-pending}
 # of 30 Nov 2026), so that one checkout of main serves both. The merge commit of the correction of 30 Nov 2026 to
 # change 16 changed only the benchmark, so it has the same files of Widal.Code (APP_FILES in src/app.mjs).
 WIDAL_CODE_COMMIT=e8920c7b2dc0979b7477d79fe7cd21168637451d
-# The most OpenAI may spend over these stages: the sum of their caps, rounded up, so that the stages together
-# reach it only when each of them has reached its own cap.
-OPENAI_CAP=5200
+# The most OpenAI may spend over these stages: the $2,000 that Nils approved on 30 Nov 2026. It is lower than the
+# sum of the stages' caps, so it can stop a stage before that stage's own cap. The stages run cheapest first, and
+# the forecast rule stops a stage before a block that would take the spend over this cap.
+OPENAI_CAP=2000
 # Codex's cap on tool output that `widal connect` sets, in tokens (CODEX_CAP_TOKENS in src/actions.mjs).
 OUTPUT_CAP=2500
 # A stage whose cap is above this runs alone ("runsAlone"): its blocks cost the most.
@@ -75,9 +78,7 @@ sol high 244 370
 astra medium 244 370
 sol xhigh 530 800
 astra high 672 1050
-astra xhigh 1462 2200
 STAGES
 if [ "$total" -gt "$OPENAI_CAP" ]; then
-  echo "The caps of the stages add up to \$$total, more than the cap for OpenAI (\$$OPENAI_CAP)." >&2
-  exit 1
+  echo "The caps of the stages add up to \$$total; the approved cap for OpenAI over all of them is \$$OPENAI_CAP and stops them first." >&2
 fi
