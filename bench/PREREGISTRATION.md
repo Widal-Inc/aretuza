@@ -2523,3 +2523,37 @@ not start beside another, and no stage starts beside it; the check of the Codex 
 a good block; the records keep the checkout, and the status file and the ledger show it. `bench/codex-trials.mjs`
 also read a real rollout of Codex 0.154.0 from 22 Nov 2026 (its outputs, its cut outputs and its level). No real
 container, no real key and no Codex session ran, and nothing was spent.
+
+## Correction, 30 Nov 2026: Nils approves $2,000 of OpenAI spend for the stages of change 16
+
+Written on 30 Nov 2026 at 17:30 PST, before any stage of change 16 started and before any of its results.
+
+**The approval.** The review of change 16 found that nobody had approved its OpenAI spend, which is paid from
+the benchmark's OpenAI key and not from credits. Asked with the estimates (about $3,400 for eight stages, with
+caps adding up to $5,180, and about $11,000 more for the levels max and ultra), Nils answered on 30 Nov 2026 at
+about 17:25 PST: "let try capping it for codex at 2000". So the cap for OpenAI over all the stages of change 16
+is now $2,000, and every stage file names that approval in "spendApproval".
+
+**Which stages.** The stages run cheapest first, in the order of the table of change 16. By the estimates, the
+first seven add up to $1,936: GPT-6.2 Sol at low, medium, high and xhigh, and GPT-6.2 Astra at low, medium and
+high. `codex-widal-astra-xhigh` (estimate $1,462) is left out: it alone would take most of the approved sum, and
+it could not finish beside the others. Its stage file and its two setups are removed. It, max and ultra can come
+back only in a later correction that a person approves, with estimates from the measured cost of the stages that
+ran.
+
+**What the lower cap means.** The caps of the seven stages add up to $2,980, more than the $2,000 for OpenAI. So
+the cap for OpenAI can stop a stage before that stage reaches its own cap, and the forecast rule of change 10
+stops a stage before a block that would take the spend over $2,000. Each stage's own cap stays as it was (at
+least 1.5 times its estimate). A stage that the cap for OpenAI stops is reported as stopped by the cap, with the
+blocks it finished; its comparison is made on the tasks both setups finished, as for any stage that a cap stops.
+
+**What is still checked before the first stage.** As the correction after the review says: the check in real
+containers with a made-up key, the level of the stages of change 2, and the key itself. Nobody can read the key's
+balance or its limits from the benchmark runner; a refusal for credit or for too many requests counts as the usage
+limit (correction after the review, point 2), so it spends nothing more and counts in no number.
+
+**Changed files.** `bench/harbor/v1-codex-widal/make.sh` (the cap for OpenAI, the list of stages, a note instead
+of a stop when the stage caps add up to more than the cap for OpenAI), its seven stage files written again with
+the approval, `setups.json` without the two setups of Astra at xhigh, the test of the committed stage files, and
+`bench/README.md`.
+
