@@ -1262,7 +1262,12 @@ test('a Codex stage runs its blocks with the check of the Codex files, its statu
     ran++
     return madeUpCodexHarbor(none)(c)
   }
-  await assert.rejects(runStage(t, { run: counted, wait: noWait }), (error) => error instanceof StageRefused && new RegExp(`^The stage "codex-stop" stopped at .* after 1 blocks, and that stop waits for a person: the 4 sessions of "cw-widal" in block 1 show no tool output .*Find the cause, write what was found and done in a correction of bench/PREREGISTRATION\.md, and then remove ${heldFile(t).replaceAll('.', '\\.')}\. Nothing was started\.$`).test(error.message))
+  await assert.rejects(runStage(t, { run: counted, wait: noWait }), (error) => {
+    assert.ok(error instanceof StageRefused)
+    assert.match(error.message, /^The stage "codex-stop" stopped at .* after 1 blocks, and that stop waits for a person: the 4 sessions of "cw-widal" in block 1 show no tool output that Codex cut at the cap/)
+    assert.ok(error.message.endsWith(`Find the cause, write what was found and done in a correction of bench/PREREGISTRATION.md, and then remove ${heldFile(t)}. Nothing was started.`), error.message)
+    return true
+  })
   assert.equal(ran, 0)
   assert.deepEqual(readdirSync(join(t.out, 'running')), [], 'a refused start leaves no note that the stage runs')
   rmSync(heldFile(t))
