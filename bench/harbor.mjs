@@ -184,8 +184,17 @@ export function endOf(output) {
 export function usageLimitReached(r, output = '') {
   const e = r.exception_info
   const ends = endOf(output)
-  return USAGE_LIMIT.test(`${e?.exception_type ?? ''}\n${e?.exception_message ?? ''}\n${ends}`) || codexRefused(ends)
+  if (USAGE_LIMIT.test(ends) || codexRefused(ends)) return true
+  // A process that was killed (exit 137, the time limit of the trial) did not stop at a usage limit, whatever
+  // Harbor names the exception: Harbor matches "rate limit" anywhere in the failed command, and the command
+  // holds the task's prompt (correction of 1 Dec 2026: two Gemini stages stopped on a task about a client
+  // that GitHub rate-limited). Only the agent's own lines, read above, count then.
+  if (KILLED.test(e?.exception_message ?? '')) return false
+  return USAGE_LIMIT.test(`${e?.exception_type ?? ''}\n${e?.exception_message ?? ''}`)
 }
+
+/** How Harbor's exception says that the agent's process was killed from outside (signal 9). */
+export const KILLED = /^Command failed \(exit 137\)/
 
 /** The last part of a file, from the start of a line: a session's output can be many megabytes. */
 function tailOf(file, bytes = 256 * 1024) {
