@@ -8,8 +8,16 @@
 // shell.
 //
 // What the runner does:
-//   - It runs the command with the person's shell ($SHELL, else /bin/sh), in the same folder and
-//     with the same environment. Its input is the runner's own input.
+//   - It runs the command with the person's shell ($SHELL), in the same folder and with the same
+//     environment. Its input is the runner's own input. Without $SHELL it runs the command with bash
+//     from the PATH, and with /bin/sh only when the PATH has no bash. agy does the same where $SHELL is
+//     not set: in the benchmark's task containers of 30 Nov 2026 (Debian, where /bin/sh is dash, and
+//     Docker sets no $SHELL) agy told its model "Shell: bash", and its record of each command named the
+//     shell "bash". So a command that uses what only bash has (source, [[ ]], {1..3}, set -o pipefail,
+//     echo -e) works with the cap as it works without it.
+//   - It notes in ~/.widal/antigravity/caps.log that it ran a command, and that it cut an output
+//     (noteCap): the time and the event, nothing of the command. So a person, and the benchmark, can
+//     see that agy ran the rewritten command.
 //   - It passes its output through as it comes, stdout to stdout and stderr to stderr, until the
 //     two together reach the limit (10,000 characters unless the hook names another number).
 //   - After the limit it shows nothing more while the command runs. It writes the whole output, from
@@ -25,7 +33,7 @@
 // it shares with agy is never made non-blocking, and nothing is lost when it exits.
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { accessSync, closeSync, constants, mkdirSync, openSync, readdirSync, rmSync, statSync, writeSync } from 'node:fs'
+import { accessSync, appendFileSync, closeSync, constants, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, writeSync } from 'node:fs'
 import { constants as os } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
@@ -74,15 +82,55 @@ export function parseRunArgs(args) {
   return { chars, command }
 }
 
-/** The person's shell, when it is a program that can run, else /bin/sh. */
-function shellOf(env) {
-  const s = env.SHELL
-  if (typeof s !== 'string' || !isAbsolute(s)) return '/bin/sh'
+/** Whether a path names a file that can run as a program. */
+function runs(path) {
   try {
-    accessSync(s, constants.X_OK)
-    return s
+    accessSync(path, constants.X_OK)
+    return statSync(path).isFile()
   } catch {
-    return '/bin/sh'
+    return false
+  }
+}
+
+/**
+ * The shell that runs a command: the person's shell ($SHELL) when it is a program that can run, else
+ * bash from the PATH (as agy runs its commands where $SHELL is not set), else /bin/sh. A folder of the
+ * PATH that is not absolute is passed over.
+ */
+export function shellFor(env = process.env) {
+  const s = env.SHELL
+  if (typeof s === 'string' && isAbsolute(s) && runs(s)) return s
+  for (const folder of String(env.PATH ?? '').split(':')) {
+    if (folder && isAbsolute(folder) && runs(join(folder, 'bash'))) return join(folder, 'bash')
+  }
+  return '/bin/sh'
+}
+
+/** The file of notes on what the caps in agy did (see noteCap). It ends in .log, so the reader of the records of agy (store.mjs) passes over it. */
+export const capsLog = () => join(home(), 'antigravity', 'caps.log')
+/** The events that noteCap writes: a command rewritten by the hook, a command run by the runner, an output cut by it, a read shortened by the hook. */
+export const CAP_EVENTS = ['output-cap', 'run', 'cut', 'read-cap']
+const CAPS_LOG_MAX = 1024 * 1024
+
+/**
+ * Notes one act of a cap in ~/.widal/antigravity/caps.log: one line with the time, the conversation id
+ * (or "-") and the event (CAP_EVENTS). Nothing of the command or the file is written. At 1 MB the file
+ * becomes caps.log.1 and a new one starts. It never fails: a note it cannot write is left out.
+ */
+export function noteCap(event, { conv, now = Date.now() } = {}) {
+  try {
+    if (!CAP_EVENTS.includes(event)) return
+    const id = typeof conv === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(conv) ? conv : '-'
+    const file = capsLog()
+    mkdirSync(join(home(), 'antigravity'), { recursive: true })
+    try {
+      if (statSync(file).size > CAPS_LOG_MAX) renameSync(file, `${file}.1`)
+    } catch {
+      // No file yet.
+    }
+    appendFileSync(file, `${new Date(now).toISOString()} ${id} ${event}\n`)
+  } catch {
+    // The cap acted all the same.
   }
 }
 
@@ -202,7 +250,7 @@ export function runCapped({ command, chars = DEFAULT_CHARS, env = process.env, d
 
     let child
     try {
-      child = spawn(shellOf(env), ['-c', command], { env, stdio: ['inherit', 'pipe', 'pipe'] })
+      child = spawn(shellFor(env), ['-c', command], { env, stdio: ['inherit', 'pipe', 'pipe'] })
     } catch (e) {
       writeAll(err, `widal run-capped: the shell did not start (${e.code ?? e.message}).\n`)
       return resolve({ code: 127, signal: null, shown: 0, total: 0 })
@@ -270,7 +318,9 @@ export async function runCappedCommand(args) {
     writeAll(2, 'widal run-capped: use "widal run-capped --chars <n> -- <the command in base64url>". Widal.Code\'s hook for Antigravity CLI writes this for you.\n')
     process.exit(2)
   }
-  const { code, signal } = await runCapped(parsed)
+  noteCap('run')
+  const { code, signal, shown, total } = await runCapped(parsed)
+  if (total > shown) noteCap('cut')
   if (signal) {
     process.kill(process.pid, signal)
     // A signal that does not end this program (SIGPIPE, which Node ignores) gives the shell's number for it.
