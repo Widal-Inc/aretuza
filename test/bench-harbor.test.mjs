@@ -278,6 +278,11 @@ test('only the agent\'s own last words count, not the model\'s text or a tool\'s
   assert.equal(usageLimitReached(exception('NonZeroAgentExitCodeError', `Command failed (exit 1): claude --print\nstdout: ${API_ERROR}\nstderr: None`)), true)
   assert.equal(usageLimitReached(exception('ApiUsageLimitError', 'Command failed (exit 1)')), true, 'Harbor names the error itself')
   assert.equal(usageLimitReached(exception('AgentTimeoutError', 'Agent execution timed out after 3000 seconds')), false)
+  // Harbor names a killed process ApiRateLimitError when the task's prompt in the command says "rate-limited".
+  const killed = exception('ApiRateLimitError', `Command failed (exit 137): agy --prompt='The client is anonymous-rate-limited with HTTP 403'`)
+  assert.equal(usageLimitReached(killed), false, 'a process killed at the time limit did not stop at a usage limit')
+  assert.equal(usageLimitReached(killed, 'AGY_ERROR: {"status":"RESOURCE_EXHAUSTED"}'), true, 'the agent\'s own line still counts')
+  assert.equal(usageLimitReached(exception('ApiRateLimitError', 'Command failed (exit 1): claude --print')), true, 'a process that ended itself keeps Harbor\'s name')
 })
 
 test('a trial that ended at the usage limit is an error of the harness, also when it spent money', () => {
