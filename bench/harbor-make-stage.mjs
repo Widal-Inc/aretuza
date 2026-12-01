@@ -66,11 +66,17 @@
 //                   another path than --setups-file, for example in the runner's checkout of this
 //                   repository. The copies of setups are still written to --setups-file.
 //   --widal-code-commit   the full id of the commit of Widal.Code that every trial of a setup with
-//                   "widalCode" runs ("widalCodeCommit" in the stage file). The stage runner refuses a checkout
+//                   "widalCode", or of a Codex setup with "beforeSession", runs ("widalCodeCommit" in the stage file). The stage runner refuses a checkout
 //                   that does not run it (checkCheckout in bench/harbor-stage.mjs)
 //   --tasks-sum     the checksum that the stage's tasks must have (tasksSum: the first 16 signs of the
 //                   SHA-256 of the sorted lines "<dataset> <task>"), so that a stage that is meant to run
 //                   the same tasks as another is refused, and nothing is written, when its tasks differ
+//   --spend-approval   "pending" while nobody has approved the stage's spend, so that the stage runner
+//                   refuses to start it; later, who approved it and when ("spendApproval")
+//   --runs-alone    the stage runs while no other stage with the same records folder runs ("runsAlone")
+//   --output-cap N --capped <ids>   after each block the runner reads the files of the Codex trials: the
+//                   setups named by --capped (comma) set Codex's cap on tool output to N tokens, the other
+//                   Codex setups do not, and every session runs at the level of --effort ("codexChecks")
 //
 // A setup with "widalCode" (Widal.Code set up with `widal connect` in a session of the Antigravity CLI,
 // see bench/harbor/antigravity_setup_agent.py) is copied for the Antigravity CLI only. The stage runner
@@ -303,6 +309,9 @@ function main() {
     providerCaps: { api: 1500, bedrock: 1500, openai: Number(f['openai-cap'] ?? 500), google: Number(f['google-cap'] ?? 300), subscription: Number(f['subscription-cap'] ?? 3000) },
     ...(f['task-sets-together'] === true ? { taskSetsTogether: true } : {}),
     ...(f['disk-cleanup'] ? { diskCleanup: { above: Number(f['disk-cleanup']) } } : {}),
+    ...(typeof f['spend-approval'] === 'string' ? { spendApproval: f['spend-approval'] } : {}),
+    ...(f['runs-alone'] === true ? { runsAlone: true } : {}),
+    ...(typeof f['output-cap'] === 'string' ? { codexChecks: { outputCap: Number(f['output-cap']), capped: String(f.capped ?? '').split(',').filter(Boolean), ...(typeof f.effort === 'string' ? { effort: f.effort } : {}) } } : {}),
   }
   // The stage runner would refuse the file for the same reasons when the stage starts.
   stageOf(stage)

@@ -2375,3 +2375,151 @@ record, because they measured nothing of Widal.Code. Neither time was checked ag
 **What the checks of a pull request run.** The checks on a pull request of this repository are CodeQL only.
 No test runs there. The tests of change 15 and of this correction ran on a Mac, with 2 test workers, and not
 on the Linux runner.
+## Correction, 30 Nov 2026: what a review of change 16 found, before any of its stages started
+
+This correction was written before any session of the stages of change 16 ran, and before anyone read a result
+of them. It changes no stage of another change. A review of change 16 found six major problems and five minor
+ones. Each is fixed here, in the plan and in the code.
+
+**The stages now.** Eight stages stay registered, in the order in which they run, the cheapest first. Their
+estimates are those of change 16:
+
+| Stage | Model | Effort level | Estimate | Cap | Runs alone |
+| --- | --- | --- | --- | --- | --- |
+| codex-widal-sol-low | `gpt-6.2-sol` | low | $42 | $70 | no |
+| codex-widal-sol-medium | `gpt-6.2-sol` | medium | $88 | $140 | no |
+| codex-widal-astra-low | `gpt-6.2-astra` | low | $116 | $180 | no |
+| codex-widal-sol-high | `gpt-6.2-sol` | high | $244 | $370 | no |
+| codex-widal-astra-medium | `gpt-6.2-astra` | medium | $244 | $370 | no |
+| codex-widal-sol-xhigh | `gpt-6.2-sol` | xhigh | $530 | $800 | yes |
+| codex-widal-astra-high | `gpt-6.2-astra` | high | $672 | $1,050 | yes |
+| codex-widal-astra-xhigh | `gpt-6.2-astra` | xhigh | $1,462 | $2,200 | yes |
+| All eight | | | $3,398 | $5,180 | |
+
+The cap for OpenAI over these stages is $5,200 (change 16 had $18,000 for twelve).
+
+**1. Nobody has approved the spend.** Change 16 asked for up to $18,000 at OpenAI, twenty times the cap of the
+OpenAI stages of change 2 ($900). The request of 30 Nov 2026 ("we have 25k credits") came right after "run
+carbon too", so those credits may be Google's and not OpenAI money. So:
+
+- No stage of change 16 starts before a person has approved its spend. Each stage file says
+  `"spendApproval": "pending"`, and the stage runner refuses to start such a stage (`--plan` still works).
+  When a person approves, a correction here says who approved, when, and which amount. Then
+  `bench/harbor/v1-codex-widal/make.sh` runs again with `APPROVAL` set to who approved and when, which goes
+  into the stage files, and that change is merged before the first stage starts.
+- The levels max and ultra leave this change (point 4), which leaves the eight stages above.
+- The cap for OpenAI is $5,200, at least the sum of the eight caps, so the stages together reach it only when
+  each has reached its own.
+
+**2. Codex's refusals for credit and rate were not counted as the usage limit.** Change 16 says that a refusal
+of the API for too little credit or too many requests counts as the usage limit. The pattern in
+`bench/harbor.mjs` did not match Codex 0.171.0's own texts. Harbor's Codex agent names most of these refusals
+itself (`ApiUsageLimitError` for "Quota exceeded.", `ApiRateLimitError` for "rate limit" and "too many
+requests"), which the pattern matches, but only when Codex ends with an error code. Now the harness also reads
+the line `turn.failed` with which Codex ends a failed turn, and counts these messages in it as the usage limit:
+"Quota exceeded. Check your plan and billing details.", "exceeded retry limit, last status: 429", "rate limit
+exceeded: ...", and the API's codes `insufficient_quota`, `credit_balance_exhausted`, the spend limits of an
+organization or a project, and `rate_limit_exceeded` (`CODEX_REFUSAL`). Only that line is read: Codex also
+writes a line "error" while it retries a request, and a session can still end well after it. A bare 429 in
+Claude Code's output still does not count. Such a trial is an error of the harness: it counts in no number, it
+runs again, its cost counts in the caps, and the stage stops after its block. A subagent that was refused
+while the main thread ended well is not seen, since no line of the main thread says so.
+
+**3. Spend that no cap saw.** Harbor's Codex agent adds the totals of a session's subagents to the trial, and
+leaves the trial's cost and tokens empty when one subagent has no count of tokens, for example one that was closed
+before its first answer (`_include_subagent_metrics` in Harbor 0.27.0). The ledger counted such a trial as $0, and
+the forecast counted it as a trial, which made the mean cost smaller. So its spend escaped every cap. Of the two
+fixes the review proposed, this correction takes the stop rule: a trial of a Codex setup that ran (no error of the
+harness) and has no cost stops the stage after its block, and the stop names the trials. The stage goes on only
+after their cost is found, and a correction here says how. That rule does not see a trial that ended on an error of
+the harness (a time limit, for example) without a cost, which runs again. So the check of the files (point 9) also
+stops the stage when a session's files show that it spent tokens and Harbor's result gives it no cost and no
+tokens. The forecast now takes the mean over the trials that have a cost, in every stage, which changes nothing
+where every trial has one. The other fix, pricing a trial from the counts of tokens in Codex's own files, was not
+built: a subagent's file starts with a copy of its parent's history and counts, which would have to be left out
+first.
+
+**4. The estimates of max and ultra were too low.** Change 16 estimated max at 2.83 times xhigh, from one
+published test of one call. In this benchmark the sessions of every Claude model cost 3.0 to 5.2 times as much
+at max as at xhigh, and ultra adds subagents whose cost is not known. With caps of 1.5 times those estimates,
+the four stages ($11,284 of the estimate of $14,682) could stop partway and buy unfinished stages. So max and
+ultra are not registered, and their stage files and setups are removed. After the xhigh stages have ended, a
+correction may register them again, with estimates from the measured cost per session at xhigh: max at least 4
+times xhigh, and ultra from a check on a few tasks or with a margin for its subagents. A person approves that
+correction and its amount before those stages start.
+
+**5. Which Widal.Code ran was neither fixed nor recorded.** The Widal.Code setup uploads the runner's checkout, and
+change 16 allowed "this change or later", so stages that run over days could run different versions. Now every
+stage names one commit, the same as the Gemini stages of change 15 run since their correction of 30 Nov 2026:
+`"widalCodeCommit": "e8920c7b2dc0979b7477d79fe7cd21168637451d"`. The stage runner checks the Codex setup's checkout
+as it checks those of the Gemini stages (`checkCheckout`), before the first block and again before each block: it
+refuses a checkout that is not the top folder of a clean git checkout, that does not hold that commit, or whose
+files of Widal.Code (`cli`, `src`, `package.json` and `assets`, the files the setup uploads and runs) differ from
+that commit's. So the checkout may be at a later commit that changes only the benchmark, as the merge commit of
+this correction does, and one checkout of main serves the Gemini and the Codex stages. If main changes Widal.Code
+later, the runner's checkout stays at a commit with this Widal.Code. The records of the Widal.Code setup keep the
+commit and the checkout's own commit (`widalCodeCommit`, `checkoutCommit`), the status file names the commit, and
+the ledger lists the checkout's commits of each stage. Another Widal.Code for these stages needs a correction here.
+
+**6. Stages that run at the same time could pass the cap for OpenAI.** Each stage forecasts only its own next
+block, so two stages at once could each take OpenAI's spend past its cap by up to a block. Two fixes. The cap
+for OpenAI is now at least the sum of the stage caps (point 1). And a stage whose cap is above $500
+(codex-widal-sol-xhigh, codex-widal-astra-high and codex-widal-astra-xhigh) runs alone (`"runsAlone": true`):
+the stage runner refuses to start it while another stage with the same records folder runs, and refuses to
+start another stage while it runs. Each running stage keeps a note in `<records folder>/running/`. The other
+five stages may run side by side, at most four stages at once as before.
+
+**7. Which list of models Codex uses (minor).** With a real key, Codex 0.171.0 can download a newer list of
+models from OpenAI, and that list sets the baseline's limit on tool output. If it gave the baseline 2,500 tokens
+or less, Widal.Code would change nothing. The check with a made-up key cannot show this, so the check after
+each block (point 9) is two-sided: the baseline's sessions must show an output longer than the cap.
+
+**8. How a trial is priced (minor).** Change 16 says that a trial is priced from its tokens at Widal.Code's list
+prices. The code takes the cost that Harbor reports (from LiteLLM's price list), and prices the tokens at
+Widal.Code's prices only when Harbor reports none. In the Codex records of 24 Nov 2026, every usable trial had a
+reported cost, 8 to 10% above Widal.Code's prices, which leaves the caps a little cautious. Each report gives the
+number of trials per source of the cost (`costSource`) in each setup.
+
+**9. The checks of the files are code now (minor).** Two rules of change 16 depended on a person reading files.
+Now the stage runner does it after each block (`"codexChecks"` in the stage file, `bench/codex-trials.mjs`). It
+reads the note of Codex's settings and Codex's own session files (the rollouts that Harbor keeps in each
+trial's `agent/sessions`) of every Codex trial of the block that started a session, and stops the stage when:
+
+- a session of the Widal.Code setup started without `tool_output_token_limit = 2500`, a session of the baseline
+  started with that key, or the note is missing;
+- the main thread of a session ran at another effort level than the stage's (`turn_context.effort`);
+- a session's files show that it spent tokens (a line `token_count`), and Harbor's result gives it no cost and
+  no tokens (point 3);
+- the Widal.Code setup's sessions of the block show no tool output that Codex cut (the marker "…N tokens
+  truncated…" or "…N chars truncated…", or "truncated output (original token count" of older versions), or the
+  baseline's show no output longer than 1.2 times the cap (12,000 bytes, at Codex's 4 bytes a token).
+
+These hold in every block, not only the first. The status file shows, per setup, the sessions, the tool outputs,
+those cut and those longer than the cap, and the effort levels. As in change 16, a trial that broke one of the
+first two rules counts in no number until the cause is found.
+
+**10. Across models and levels (minor).** The side-by-side numbers of the baselines serve only Widal.Code's choice
+or advice of an effort level (Linear HER-442). The reports present them as input for which level Widal.Code
+should set or advise, and never as a ranking of models.
+
+**11. The level of the stages of change 2 (minor).** The estimates at low use the cost per session of change 2,
+on the assumption that Codex ran at low then. That is not checked: Codex may have used a list of models from
+OpenAI with another default. Before the first stage, the person who runs the stages reads `turn_context.effort`
+in a few session files of change 2 on the runner, reading only. If it was not low, a correction here gives new
+estimates. The new stages check their own level in every session (point 9).
+
+**Before the first stage.** Still needed, in this order: a person's OK on the spend (point 1); the balance, the
+spend limit and the rate limits of the key `/widal-bench/openai-api-key-2026-11-30`, which must cover $5,200;
+the level of the stages of change 2 (point 11); and the check in real containers with a made-up key that change
+16 asks for. That check must now also show that the stage runner accepts the runner's checkout
+(`widalCodeCommit`) and that a trial's rollout is where `bench/codex-trials.mjs` reads it.
+
+**Checked.** With 2 workers, on made-up records, made-up Codex files, and a made-up Harbor: the refusals of Codex
+in a line `turn.failed` count as the usage limit, and a retry that is followed by a good end, a bare 429 of Claude
+Code and other failed turns do not; a Codex trial without a cost stops the stage and does not lower the forecast,
+and so does a session whose files show spent tokens without a cost; a stage waiting for an OK does not start; the
+Codex setup's checkout is checked against the stage's commit and its records keep it; a stage that runs alone does
+not start beside another, and no stage starts beside it; the check of the Codex files stops on each rule and passes
+a good block; the records keep the checkout, and the status file and the ledger show it. `bench/codex-trials.mjs`
+also read a real rollout of Codex 0.154.0 from 22 Nov 2026 (its outputs, its cut outputs and its level). No real
+container, no real key and no Codex session ran, and nothing was spent.

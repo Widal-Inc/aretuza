@@ -476,11 +476,29 @@ Parameter Store): `"keyNames": {"openai": "/widal-bench/openai-api-key-2026-11-3
 `GEMINI_API_KEY` or `ANTHROPIC_API_KEY`) and starts Harbor with it. So a new key needs a new name in the
 stage file and no change of code. The key is on no command line: the AWS command gets only its name.
 
-The Codex stages with Widal.Code (`bench/PREREGISTRATION.md`, change 16) keep their files in
-`bench/harbor/v1-codex-widal/`: the 100 tasks of the Opus 5.5 stage, the file of setups, and the twelve
-stage files that `make.sh` there writes (GPT-6.2 Sol and GPT-6.2 Astra at six effort levels each, the
-plain baseline and Widal.Code in each stage). To run the Codex agent's tests on Harbor's own Codex agent as
-well: `HARBOR_PYTHON=<its python> node --test test/bench-harbor-codex-setup-agent.test.mjs`.
+The Codex stages with Widal.Code (`bench/PREREGISTRATION.md`, change 16 and its correction of 30 Nov 2026)
+keep their files in `bench/harbor/v1-codex-widal/`: the 100 tasks of the Opus 5.5 stage, the file of setups,
+and the eight stage files that `make.sh` there writes (GPT-6.2 Sol and GPT-6.2 Astra at low, medium, high and
+xhigh, the plain baseline and Widal.Code in each stage). To run the Codex agent's tests on Harbor's own Codex
+agent as well: `HARBOR_PYTHON=<its python> node --test test/bench-harbor-codex-setup-agent.test.mjs`.
+
+Four fields of a stage file guard such stages:
+
+- `"spendApproval": "pending"`: the stage runner refuses to start the stage until a person has approved its
+  spend and the stage file names who approved and when.
+- `"widalCodeCommit"`: the runner checks the checkout that the Widal.Code setup uploads, as for the Gemini
+  stages: it refuses one with changes, or whose files of Widal.Code differ from that commit's. The records of
+  that setup keep the commit and the checkout's own commit.
+- `"runsAlone": true`: the stage does not start while another stage with the same records folder runs, and no
+  stage starts while it runs.
+- `"codexChecks"`: after each block the runner reads the Codex trials' notes and session files
+  (`bench/codex-trials.mjs`) and stops when the capped setup did not start with its cap or Codex cut none of
+  its outputs, when the baseline had the cap or no output longer than it, when a session ran at another
+  effort level, or when a session spent tokens and Harbor gave it no cost.
+
+A trial of a Codex setup that ran and has no cost (Harbor leaves it empty when a subagent has no count of
+tokens) stops the stage after its block, and Codex's refusals for too little credit or too many requests count
+as the usage limit.
 
 In version 0.1 Widal.Code proposed its changes from the baseline's own sessions. For a new task
 set, run the baseline first, point `widal advise` at the sessions Harbor kept for it (in each
