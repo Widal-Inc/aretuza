@@ -2695,3 +2695,44 @@ without a turn; `make.sh` byte for byte, and a change of `cw-widal` that reaches
 its refusals, and a made-up Harbor started by the dry run's commands from an environment with keys that look real,
 which got only the made-up key. The new check also ran on the real rollout of 22 Nov 2026. No real container, no
 real key and no Codex session ran, and nothing was spent.
+
+## Correction, 30 Nov 2026: the first block of `gemini-widal-hydrogen-low`, the dry run, and how the stages of changes 15 and 16 run
+
+Written on 30 Nov 2026 at 19:00 PST, after the first block of `gemini-widal-hydrogen-low` and before any stage of
+change 15 or 16 has ended. No solved share and no cost per setup has been read.
+
+**The first block, read by a person (Claude, at 18:50 PST), as the correction after the review of change 15
+asks.** 50 sessions, $9.78 at Google's list prices, no error of the harness and none of the agent in either setup.
+Widal.Code was connected at the start of 25 of 25 sessions of its setup. Shell commands: 220 in the baseline and
+221 with Widal.Code; with a shell error 12 and 11. The hook rewrote 267 commands and Widal.Code's runner ran 266
+of them; it cut 25 outputs, and each cut output shows Widal.Code's line with the file that holds the whole
+output. The read cap shortened 2 reads, which then showed exactly 200 lines, and no read of either setup showed
+more than 200. The CLI put its own notice before each changed call ("A pre-tool hook changed the arguments of
+this tool call before it ran. Changed: CommandLine", and "Changed: EndLine" for reads). Widal.Code's status line
+wrote records in all 25 sessions. No session ran a push command, and no tool or instruction came from `~/.claude`.
+So the other stages of change 15 started at 18:50 PST, at most four at a time.
+
+**The dry run.** It ran beside the first block of `gemini-widal-hydrogen-low` instead of before it, at Nils's word
+on 30 Nov 2026 ("just start the stages, dont wait"); it spends nothing and finished at about 18:45 PST. Every
+session ended at the made-up key ("API key not valid"). Widal.Code was connected in 97 of 100 tasks. In three
+tasks the step that installs Widal.Code's pinned Node failed, while the baseline's steps ran:
+
+- `cais/instance_gravitational__teleport-645afa051b65d137654fd0d2d878a700152b305a-vee9b09fb20c43af7e520f57e9239bbcf46b7113d`
+- `cais/instance_protonmail__webclients-815695401137dac2975400fc610149a16db8214b`
+- `cais/instance_protonmail__webclients-f161c10cf7d31abf82e8d64d7a99c9fac5acfa18`
+
+The stage runner cannot leave a task out of a stage. In the stages these three tasks end on an error of the
+harness in the Widal.Code setup before its session, so they spend nothing there and count in no comparison,
+which uses only the tasks that both setups finished. Their baseline sessions are paid and reported. The reports
+name the three tasks.
+
+**Where the stages run.** The stages of change 15 run on benchmark runner 2 (32 cores), beside the stages of
+change 14, which resumed at 17:35 PST on a second Claude account. A queue on the runner keeps at most four
+stages of change 15 running, in this order: Hydrogen low, Hydrogen medium, Neon low, Neon medium, Hydrogen high,
+Neon high, Carbon low, Carbon medium, Carbon high, Hydrogen xhigh, Neon xhigh. It starts a stage again 15
+minutes after the usage limit stopped it. The stages of change 16 run on benchmark runner 1 alone, so that the
+cap for OpenAI and the rule for stages that run alone hold on one machine. Runner 1 runs as an m7i.4xlarge (16
+cores) instead of an m7i.8xlarge, because the account's limit of 64 cores does not allow two machines of 32
+cores beside the small machine it also runs. The Codex dry run and `codex-widal-sol-low` started together at
+18:46 PST. The time per task is measured under this load, and each report says which stages ran beside it.
+
