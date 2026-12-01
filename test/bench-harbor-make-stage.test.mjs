@@ -7,10 +7,11 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { CODEX_EFFORTS, addCopies, checkStage, pickTasks, providerCommand, referenceOf, setupOf, tasksSum } from '../bench/harbor-make-stage.mjs'
+import { AGY_ENV, CODEX_EFFORTS, addCopies, checkStage, pickTasks, providerCommand, referenceOf, setupOf, tasksSum } from '../bench/harbor-make-stage.mjs'
 import { CODEX_CAP_TOKENS } from '../src/actions.mjs'
-import { commandsOf, MADE_UP_KEY, stageOf } from '../bench/harbor-stage.mjs'
+import { blocksOf, commandsOf, MADE_UP_KEY, stageOf } from '../bench/harbor-stage.mjs'
 
+const ROOT_DIR = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const list = (n, dataset = 'd') => ({ tasks: Array.from({ length: n }, (_, i) => ({ dataset, task: `${dataset}/t${i}` })) })
 
 test('tasks: only those that passed the oracle, never an excluded one, no duplicates', () => {
@@ -437,6 +438,108 @@ test('the committed stage files of change 15: eleven stages, each a model and le
   const [dryBaseline, dryWidal] = dry.setups.map((x) => setups.find((y) => y.id === x.id))
   assert.ok(!('widalCode' in dryBaseline))
   assert.deepEqual(dryWidal.widalCode, { folder: '/opt/widal-code', hooks: ['widal-push-gate', 'widal-output-cap', 'widal-read-cap'] })
+})
+
+// The exploratory pilot of 1 Dec 2026 (bench/harbor/v1-gemini-pilot): Widal.Code's variants on Gemini 4 Neon at medium.
+
+/** The three tasks whose images cannot run Widal.Code's Node (correction of 30 Nov 2026, "the first block of gemini-widal-hydrogen-low"). */
+const NO_NODE = [
+  'cais/instance_gravitational__teleport-645afa051b65d137654fd0d2d878a700152b305a-vee9b09fb20c43af7e520f57e9239bbcf46b7113d',
+  'cais/instance_protonmail__webclients-815695401137dac2975400fc610149a16db8214b',
+  'cais/instance_protonmail__webclients-f161c10cf7d31abf82e8d64d7a99c9fac5acfa18',
+]
+
+test('a copy for the Antigravity CLI keeps the variable that the CLI takes from "env", and no other', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'widal-make-stage-')), 'setups.json')
+  writeFileSync(file, JSON.stringify({ setups: [{ id: 'gp-compact', name: 'C', rootInstall: ['block'], env: { AGY_CLI_AUTO_COMPACT_OVERRIDE: '40000', OTHER: '1' } }, { id: 'plain', name: 'P', env: { OTHER: '1' } }] }))
+  const gemini = { model: 'gemini/gemini-4-neon-low', provider: 'google', agent: 'antigravity' }
+  assert.deepEqual(addCopies(file, [setupOf('gp2-compact=gp-compact', gemini), setupOf('gp2-plain=plain', gemini)]), ['gp2-compact', 'gp2-plain'])
+  const doc = JSON.parse(readFileSync(file, 'utf8')).setups
+  assert.deepEqual(doc.find((x) => x.id === 'gp2-compact').env, { AGY_CLI_AUTO_COMPACT_OVERRIDE: '40000' })
+  assert.ok(!('env' in doc.find((x) => x.id === 'gp2-plain')), 'no variable the CLI takes, so no "env"')
+  assert.deepEqual(AGY_ENV, ['AGY_CLI_AUTO_COMPACT_OVERRIDE'])
+})
+
+test('the committed files of the pilot: the first block of the 100 tasks, five setups made from those of change 15, one stage on Neon at medium, and its dry run', () => {
+  const folder = fileURLToPath(new URL('../bench/harbor/v1-gemini-pilot/', import.meta.url))
+  const gw = JSON.parse(readFileSync(fileURLToPath(new URL('../bench/harbor/v1-gemini-widal/setups.json', import.meta.url)), 'utf8')).setups
+  const all = JSON.parse(readFileSync(fileURLToPath(new URL('../bench/harbor/v1-gemini-widal/tasks.json', import.meta.url)), 'utf8')).tasks
+  const tasks = JSON.parse(readFileSync(join(folder, 'tasks.json'), 'utf8')).tasks
+  // The first block of change 15's stages (seed 20261122, 25 a block), without the tasks that cannot run Widal.Code's Node.
+  const first = blocksOf(all, 25, 20261122)[0]
+  assert.equal(first.filter((t) => NO_NODE.includes(t.task)).length, 0, 'none of the three is in the first block')
+  assert.deepEqual(tasks, first)
+  assert.equal(tasksSum(tasks), '9caa97fbc7065d68')
+
+  // The setups: gw-baseline and gw-widal of change 15 under new ids, and the variants of gw-widal.
+  const setups = JSON.parse(readFileSync(join(folder, 'setups.json'), 'utf8')).setups
+  const by = Object.fromEntries(setups.map((x) => [x.id, x]))
+  assert.deepEqual(Object.keys(by), ['gp-baseline', 'gp-widal', 'gp-out4k', 'gp-compact', 'gp-out4k-compact'])
+  const bare = ({ id, name, ...rest }) => rest
+  const [baseline, widal] = ['gw-baseline', 'gw-widal'].map((id) => bare(gw.find((x) => x.id === id)))
+  assert.deepEqual(bare(by['gp-baseline']), baseline)
+  assert.deepEqual(bare(by['gp-widal']), widal)
+  const out4k = { ...widal.widalCode, outputCap: 4000, readCap: false }
+  const compact = { AGY_CLI_AUTO_COMPACT_OVERRIDE: '40000' }
+  assert.deepEqual(bare(by['gp-out4k']), { ...widal, widalCode: out4k })
+  assert.deepEqual(bare(by['gp-compact']), { ...widal, env: compact })
+  assert.deepEqual(bare(by['gp-out4k-compact']), { ...widal, widalCode: out4k, env: compact })
+  assert.deepEqual(widal.widalCode, { folder: '/opt/widal-code', hooks: ['widal-push-gate', 'widal-output-cap', 'widal-read-cap'] })
+
+  // The stage.
+  assert.deepEqual(readdirSync(join(folder, 'stages')), ['gemini-pilot-neon-medium.json'])
+  const stage = stageOf(JSON.parse(readFileSync(join(folder, 'stages', 'gemini-pilot-neon-medium.json'), 'utf8')))
+  assert.equal(stage.name, 'gemini-pilot-neon-medium')
+  assert.deepEqual(stage.tasks, tasks)
+  assert.deepEqual([stage.seed, stage.blockSize, stage.concurrency], [20261122, 25, 4])
+  assert.equal(blocksOf(stage.tasks, stage.blockSize, stage.seed).length, 1, 'one block')
+  assert.equal(stage.antigravity, '1.5.20')
+  assert.equal(stage.out, '/opt/bench/gemini-pilot/v1', 'records of its own, apart from those of change 15')
+  assert.equal(stage.jobs, '/opt/bench/gemini-pilot/jobs')
+  assert.equal(stage.setupsFile, '/opt/bench/widal-code-gemini-pilot/bench/harbor/v1-gemini-pilot/setups.json', 'a checkout of its own, so that the checkout of change 15 stays where it is')
+  assert.deepEqual(stage.commands, { google: ['/opt/bench/with-google.sh', '/opt/bench/harbor.sh'] })
+  assert.deepEqual(stage.env, {})
+  assert.deepEqual(stage.setups.map((x) => [x.id, x.model, x.agent, x.rep]), Object.keys(by).map((id) => [id, 'gemini/gemini-4-neon-medium', 'antigravity', 1]))
+  assert.equal(stage.reference, 'gp-baseline')
+  assert.deepEqual([stage.cap, stage.providerCaps.google], [250, 250])
+  assert.ok(stage.providerCaps.google <= 11250, 'within the cap for Google of change 15')
+  // The pinned Widal.Code: the merge commit of pull request 76, which a clean checkout of main runs.
+  assert.equal(stage.widalCodeCommit, 'c1d8589dc917e93294d9a1c24e5b39b52d48ba03')
+  assert.match(readFileSync(join(folder, 'make.sh'), 'utf8'), /\nWIDAL_CODE_COMMIT=c1d8589dc917e93294d9a1c24e5b39b52d48ba03\n/)
+  pinnedInHistory(folder, stage.widalCodeCommit)
+  for (const key of ['spendApproval', 'runsAlone', 'dryRun', 'codexChecks', 'keyNames']) assert.ok(!(key in stage), key)
+
+  // The dry run: the same setups and tasks, a made-up key, records of its own and a cap of $1.
+  const dry = stageOf(JSON.parse(readFileSync(join(folder, 'dry-run.json'), 'utf8')))
+  assert.equal(dry.name, 'gemini-pilot-dry-run')
+  assert.deepEqual(dry.tasks, tasks)
+  assert.deepEqual(dry.setups, stage.setups)
+  assert.equal(dry.dryRun, true)
+  assert.equal(dry.out, '/opt/bench/gemini-pilot-dry-run/v1')
+  assert.deepEqual(dry.commands, { google: ['/opt/bench/widal-code-gemini-pilot/bench/with-made-up-key.sh', '/opt/bench/harbor.sh'] })
+  assert.deepEqual([dry.cap, dry.providerCaps.google], [1, 1])
+  assert.equal(dry.widalCodeCommit, stage.widalCodeCommit)
+  assert.equal(dry.setupsFile, stage.setupsFile)
+})
+
+test('make.sh of the pilot writes the committed files byte for byte and leaves the file of setups as it is', () => {
+  const copy = mkdtempSync(join(tmpdir(), 'widal-make-pilot-'))
+  for (const name of ['bench', 'src', 'package.json']) cpSync(join(ROOT_DIR, name), join(copy, name), { recursive: true })
+  const D = join('bench', 'harbor', 'v1-gemini-pilot')
+  const names = ['setups.json', 'tasks.json', 'dry-run.json', join('stages', 'gemini-pilot-neon-medium.json')]
+  const r = spawnSync('bash', [join(copy, D, 'make.sh')], { encoding: 'utf8', env: { PATH: process.env.PATH } })
+  assert.equal(r.status, 0, r.stderr)
+  for (const name of names) assert.equal(readFileSync(join(copy, D, name), 'utf8'), readFileSync(join(ROOT_DIR, D, name), 'utf8'), `${name} is as committed`)
+  // Other tasks than the checksum names: nothing is written.
+  const tasks = join(copy, D, 'tasks.json')
+  const doc = JSON.parse(readFileSync(tasks, 'utf8'))
+  writeFileSync(tasks, `${JSON.stringify({ tasks: doc.tasks.slice(1) }, null, 1)}\n`)
+  const stage = join(copy, D, 'stages', 'gemini-pilot-neon-medium.json')
+  writeFileSync(stage, 'before')
+  const refused = spawnSync('bash', [join(copy, D, 'make.sh')], { encoding: 'utf8', env: { PATH: process.env.PATH } })
+  assert.notEqual(refused.status, 0)
+  assert.match(refused.stderr, /The 24 tasks of the stage "gemini-pilot-neon-medium" have the checksum [0-9a-f]{16}, and --tasks-sum asks for 9caa97fbc7065d68/)
+  assert.equal(readFileSync(stage, 'utf8'), 'before')
 })
 
 test('bench/with-made-up-key.sh gives the command a made-up Gemini key and takes every other way to a key or an account away', () => {

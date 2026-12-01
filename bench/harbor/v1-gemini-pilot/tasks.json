@@ -1,0 +1,104 @@
+{
+ "tasks": [
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/ludo-technologies__pyscn-548"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/ivov__lisette-657"
+  },
+  {
+   "dataset": "terminal-bench/terminal-bench-2-1",
+   "task": "terminal-bench/overfull-hbox"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/kestra-io__kestra-16119"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/danny-avila__LibreChat-13166"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/Soju06__codex-lb-744"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/mvanhorn__cli-printing-press-2086"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/kubernetes-sigs__kueue-11559"
+  },
+  {
+   "dataset": "cais/swebenchpro",
+   "task": "cais/instance_gravitational__teleport-82185f232ae8974258397e121b3bc2ed0c3729ed-v626ec2a48416b10a88641359a169d99e935ff037"
+  },
+  {
+   "dataset": "terminal-bench/terminal-bench-2-1",
+   "task": "terminal-bench/regex-chess"
+  },
+  {
+   "dataset": "terminal-bench/terminal-bench-2-1",
+   "task": "terminal-bench/cobol-modernization"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/promptfoo__promptfoo-9313"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/agno-agi__agno-8148"
+  },
+  {
+   "dataset": "swe-rebench/swe-rebench-leaderboard",
+   "task": "swe-rebench/hiero-ledger__hiero-sdk-python-2007_interface"
+  },
+  {
+   "dataset": "swe-rebench/swe-rebench-leaderboard",
+   "task": "swe-rebench/conan-io__conan-19735_interface"
+  },
+  {
+   "dataset": "swe-rebench/swe-rebench-leaderboard",
+   "task": "swe-rebench/pgmpy__pgmpy-3137"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/verl-project__verl-6506"
+  },
+  {
+   "dataset": "swe-rebench/swe-rebench-leaderboard",
+   "task": "swe-rebench/unit8co__darts-3065"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/ueberdosis__tiptap-7896"
+  },
+  {
+   "dataset": "terminal-bench/terminal-bench-2-1",
+   "task": "terminal-bench/fix-git"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/livekit__agents-5944"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/nearai__ironclaw-3694"
+  },
+  {
+   "dataset": "terminal-bench/terminal-bench-2-1",
+   "task": "terminal-bench/winning-avg-corewars"
+  },
+  {
+   "dataset": "swe-rebench/swe-rebench-leaderboard",
+   "task": "swe-rebench/schemathesis__schemathesis-4087"
+  },
+  {
+   "dataset": "ibragim-badertdinov/swe-rebench-07-2026",
+   "task": "ibragim-badertdinov/floci-io__floci-1235"
+  }
+ ]
+}

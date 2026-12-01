@@ -260,7 +260,8 @@ async def main(case):
         "note": json.loads((logs / "antigravity-tokens.json").read_text()) if install_error is None else None,
         "shared": [
             issubclass(AntigravitySetupAgent, KeysInFile) and issubclass(SetupAgent, KeysInFile),
-            AntigravitySetupAgent.exec_as_agent is SetupAgent.exec_as_agent,
+            # The agent adds the setup's variables to the commands of the CLI, then hands each command to the shared code.
+            super(AntigravitySetupAgent, AntigravitySetupAgent).exec_as_agent is SetupAgent.exec_as_agent,
             AntigravitySetupAgent.exec_as_root is SetupAgent.exec_as_root,
             AntigravitySetupAgent.remove_keys is SetupAgent.remove_keys,
         ],
@@ -298,6 +299,16 @@ writeFileSync(
       { id: 'neon-widal', name: 'Gemini 4 Neon with Widal.Code', rootInstall: [BLOCK], agentInstall: [CHECK], uploads: [{ from: checkout, to: '/opt/widal-code' }], widalCode: { folder: '/opt/widal-code', hooks: ['widal-push-gate', 'widal-output-cap', 'widal-read-cap'] } },
       { id: 'widal-not-uploaded', name: 'W', uploads: [{ from: dir, to: '/opt/other' }], widalCode: { folder: '/opt/widal-code', hooks: ['widal-push-gate'] } },
       { id: 'widal-odd-hook', name: 'W', uploads: [{ from: dir, to: '/opt/widal-code' }], widalCode: { folder: '/opt/widal-code', hooks: ['widal push gate'] } },
+      // The exploratory pilot of 1 Dec 2026: a variable for the CLI, and Widal.Code's caps set after `widal connect`.
+      { id: 'neon-compact', name: 'C', rootInstall: [BLOCK], agentInstall: [CHECK], env: { AGY_CLI_AUTO_COMPACT_OVERRIDE: '40000' } },
+      { id: 'neon-widal-out4k-compact', name: 'W', rootInstall: [BLOCK], agentInstall: [CHECK], uploads: [{ from: checkout, to: '/opt/widal-code' }], widalCode: { folder: '/opt/widal-code', hooks: ['widal-push-gate', 'widal-output-cap', 'widal-read-cap'], outputCap: 4000, readCap: false }, env: { AGY_CLI_AUTO_COMPACT_OVERRIDE: '40000' } },
+      { id: 'with-env-key', name: 'K', env: { AGY_CLI_AUTO_COMPACT_OVERRIDE: '40000', GEMINI_API_KEY: 'AIzaNotHere' } },
+      { id: 'with-compact-word', name: 'K', env: { AGY_CLI_AUTO_COMPACT_OVERRIDE: 'soon' } },
+      ...['40K', '0.5M', '50%', '12.5%'].map((value, i) => ({ id: `with-compact-${i}`, name: 'K', env: { AGY_CLI_AUTO_COMPACT_OVERRIDE: value } })),
+      { id: 'widal-cap-small', name: 'W', uploads: [{ from: checkout, to: '/opt/widal-code' }], widalCode: { folder: '/opt/widal-code', hooks: ['widal-push-gate'], outputCap: 3000 } },
+      { id: 'widal-cap-true', name: 'W', uploads: [{ from: checkout, to: '/opt/widal-code' }], widalCode: { folder: '/opt/widal-code', hooks: ['widal-push-gate'], readCap: true } },
+      { id: 'widal-cap-text', name: 'W', uploads: [{ from: checkout, to: '/opt/widal-code' }], widalCode: { folder: '/opt/widal-code', hooks: ['widal-push-gate'], outputCap: '4000' } },
+      { id: 'widal-cap-other', name: 'W', uploads: [{ from: checkout, to: '/opt/widal-code' }], widalCode: { folder: '/opt/widal-code', hooks: ['widal-push-gate'], other: 1 } },
     ],
   }),
 )
@@ -541,7 +552,7 @@ test('an agent is refused for a setup the CLI would not run as written, without 
   })
   assert.equal(effort, "The setup 'with-effort' is run by the Antigravity CLI, which does not read effort.")
   assert.equal(settings, "The setup 'with-settings' is run by the Antigravity CLI, which does not read settings, budget.")
-  assert.equal(env, "The setup 'with-env' is run by the Antigravity CLI, which does not read env.")
+  assert.equal(env, 'The setup \'with-env\' is run by the Antigravity CLI, whose "env" takes only AGY_CLI_AUTO_COMPACT_OVERRIDE, and it has A.')
   assert.match(noVersion, /needs --ak version=<version of the Antigravity CLI>: without one the newest release is installed, and it updates itself\./)
   for (const [text, name] of [[google, 'google/gemini-4-neon-medium'], [bare, 'gemini-4-neon-medium'], [twoParts, 'gemini/models/gemini-4-neon-medium']]) {
     assert.equal(text, `AntigravitySetupAgent needs the model as gemini/<name the CLI lists>, for example gemini/gemini-4-neon-medium, and got '${name}'.`)
@@ -762,10 +773,15 @@ test('a setup with Widal.Code fails before the session when widal connect left o
 })
 
 test('"widalCode" is checked: a folder the setup uploads to, plain names, and only the Antigravity agent takes it', { skip: !python }, () => {
-  const [notUploaded, oddHook, fine] = run({ refusals: [{ ...NEON, setup: 'widal-not-uploaded' }, { ...NEON, setup: 'widal-odd-hook' }, NEON_WIDAL] })
+  const [notUploaded, oddHook, fine, small, yes, text, other, caps] = run({ refusals: [{ ...NEON, setup: 'widal-not-uploaded' }, { ...NEON, setup: 'widal-odd-hook' }, NEON_WIDAL, ...['widal-cap-small', 'widal-cap-true', 'widal-cap-text', 'widal-cap-other', 'neon-widal-out4k-compact'].map((setup) => ({ ...NEON, setup }))] })
   assert.match(notUploaded, /The setup 'widal-not-uploaded' needs "widalCode" as \{"folder": <the folder in the container that one of its uploads goes to>/)
   assert.match(oddHook, /The setup 'widal-odd-hook' needs "widalCode"/)
   assert.equal(fine, null)
+  // The caps: a whole number of characters from 4000 to 128000 or of lines from 100 to 2000, or false, and no other field.
+  for (const [refused, id] of [[small, 'widal-cap-small'], [yes, 'widal-cap-true'], [text, 'widal-cap-text'], [other, 'widal-cap-other']]) {
+    assert.match(refused, new RegExp(`The setup '${id}' needs "widalCode" as .*and optionally "outputCap" \\(characters, 4000 to 128000, or false\\) and "readCap" \\(lines, 100 to 2000, or false\\)\\.`))
+  }
+  assert.equal(caps, null)
   const [claude, codex] = run({ otherRefusals: [setups, 'neon-widal'] })
   assert.match(claude, /The setup 'neon-widal' has "widalCode", which only the Antigravity agent reads/)
   assert.equal(codex, "The setup 'neon-widal' is run by Codex, which does not read widalCode.")
@@ -781,7 +797,21 @@ import bench.harbor.antigravity_setup_agent as agent
 case = json.loads(sys.argv[1])
 for name, value in (case.get("patch") or {}).items():
     setattr(agent, name, value)
-out = {"install": agent.install_node(case["folder"]), "connect": agent.connect_widal(case["folder"]), "writeHooks": agent.write_hooks(True), "atStart": agent.WIDAL_AT_START, "nodeArch": agent.NODE_ARCH, "appFiles": list(agent.WIDAL_APP_FILES)}
+env = case.get("env") or {"AGY_CLI_AUTO_COMPACT_OVERRIDE": "40000"}
+out = {
+    "install": agent.install_node(case["folder"]),
+    "connect": agent.connect_widal(case["folder"]),
+    "writeHooks": agent.write_hooks(case["folder"], env),
+    "atStart": agent.widal_at_start(case["folder"]),
+    "capsNow": agent.caps_now(case["folder"]),
+    "setCaps": agent.set_caps(case["folder"], case.get("widal") or {"outputCap": 4000, "readCap": False}),
+    "noCaps": agent.set_caps(case["folder"], {}),
+    "envAtStart": agent.agy_env_at_start(env),
+    "noteEnv": agent.note_agy_env(env),
+    "agyCommand": [bool(agent.AGY_COMMAND.search(c)) for c in case.get("commands", [])],
+    "nodeArch": agent.NODE_ARCH,
+    "appFiles": list(agent.WIDAL_APP_FILES),
+}
 if case.get("cached"):
     try:
         out["cached"] = str(agent.cached_node(case["cached"]))
@@ -877,7 +907,7 @@ test("Widal.Code's Node in the container: the uploaded build unpacked into its o
   }
 })
 
-test('widal connect from this checkout keeps the hooks of the web-off and of the check, and the note at the start of a session names its entries', { skip: !python }, () => {
+test('widal connect from this checkout keeps the hooks of the web-off and of the notes, and the note at the start of a session names its entries and caps', { skip: !python }, () => {
   const home = mkdtempSync(join(dir, 'home-'))
   const logs = mkdtempSync(join(dir, 'logs-'))
   const here = (text) => text.replaceAll('/logs/agent', logs)
@@ -889,7 +919,7 @@ test('widal connect from this checkout keeps the hooks of the web-off and of the
   const env = { PATH: SYSTEM_PATH, HOME: home }
   const sh = (command) => spawnSync('sh', ['-c', here(command)], { encoding: 'utf8', env })
 
-  // Before `widal connect` the note names no entry of Widal.Code and no status line.
+  // Before `widal connect` the note names no entry of Widal.Code and no status line, and Widal.Code's own caps.
   assert.equal(sh(c.writeHooks).status, 0)
   assert.deepEqual(JSON.parse(sh(c.atStart).stdout), {})
   const connected = sh(c.connect)
@@ -897,17 +927,101 @@ test('widal connect from this checkout keeps the hooks of the web-off and of the
   assert.match(readFileSync(join(logs, 'widal-setup.txt'), 'utf8'), /== widal connect\n[^]*Antigravity CLI: added the gate before a push, the cap on shell output and the cap on file reads to its hooks\./)
 
   const hooks = JSON.parse(readFileSync(join(home, '.gemini', 'config', 'hooks.json'), 'utf8'))
-  assert.deepEqual(Object.keys(hooks), ['web-off', 'bench-widal-check', 'widal-push-gate', 'widal-output-cap', 'widal-read-cap'])
+  assert.deepEqual(Object.keys(hooks), ['web-off', 'bench-widal-check', 'bench-agy-env', 'widal-push-gate', 'widal-output-cap', 'widal-read-cap'], 'the note of the variable is kept too')
   assert.equal(hooks['web-off'].PreToolUse[0].matcher, 'search_web|read_url_content|.*browser.*', 'the web-off is kept as it was')
   assert.equal(hooks['widal-read-cap'].PreToolUse[0].matcher, 'read_file|view_file')
   const settings = JSON.parse(readFileSync(join(home, '.gemini', 'antigravity-cli', 'settings.json'), 'utf8'))
   assert.equal(settings.statusLine.command, `${home}/.widal/bin/widal antigravity-statusline`)
 
-  // The start of a session: one line per start, with every entry of Widal.Code and the status line.
+  // The start of a session: one line per start, with every entry of Widal.Code, the status line and the caps.
   assert.deepEqual(JSON.parse(sh(c.atStart).stdout), {})
-  const lines = readFileSync(join(logs, 'widal-check.txt'), 'utf8').trim().split('\n')
-  assert.equal(lines[0], 'WIDAL_AT_START hooks=none statusline=no')
-  assert.equal(lines[1], 'WIDAL_AT_START hooks=widal-output-cap,widal-push-gate,widal-read-cap statusline=yes')
+  const lines = () => readFileSync(join(logs, 'widal-check.txt'), 'utf8').trim().split('\n')
+  assert.equal(lines()[0], 'WIDAL_AT_START hooks=none statusline=no outputcap=10000 readcap=200')
+  assert.equal(lines()[1], 'WIDAL_AT_START hooks=widal-output-cap,widal-push-gate,widal-read-cap statusline=yes outputcap=10000 readcap=200')
+
+  // The caps of the pilot, set as a person sets them: the next start states them, and so does the check of the setup.
+  const set = sh(c.setCaps)
+  assert.equal(set.status, 0, set.stderr)
+  assert.match(readFileSync(join(logs, 'widal-setup.txt'), 'utf8'), /== widal output-cap on --chars 4000\nThe cap on shell output in Antigravity CLI: on, at 4,000 characters\.[^]*== widal read-cap off\nThe cap on file reads in Antigravity CLI: off\./)
+  assert.equal(sh(c.capsNow).stdout, 'outputcap=4000 readcap=off')
+  sh(c.atStart)
+  assert.equal(lines()[2], 'WIDAL_AT_START hooks=widal-output-cap,widal-push-gate,widal-read-cap statusline=yes outputcap=4000 readcap=off')
+  assert.equal(c.noCaps, null, 'a setup that names no cap runs no command for them')
+  // Caps that cannot be read (no Node there) are written as unknown, and the line is still written.
+  const lost = widalCommands({ folder: ROOT.replace(/\/$/, ''), patch: { WIDAL_NODE: join(dir, 'no-node-here') } })
+  assert.deepEqual(JSON.parse(sh(lost.atStart).stdout), {})
+  assert.equal(lines()[3], 'WIDAL_AT_START hooks=widal-output-cap,widal-push-gate,widal-read-cap statusline=yes outputcap=unknown readcap=unknown')
+})
+
+test('which commands run the CLI, and so get the variables of the setup', { skip: !python }, () => {
+  const commands = ['$HOME/.local/bin/agy models </dev/null', '$HOME/.local/bin/agy --dangerously-skip-permissions --prompt=x', 'agy --version', '. /var/tmp/.keys-of-session || exit 1; $HOME/.local/bin/agy models', 'curl -fsSL https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.20/agy_cli_linux_x64.tar.gz | tar -xz -C $HOME/.local/bin', 'mkdir -p ~/.gemini/antigravity-cli', 'chmod 755 /tmp/agy-custom', 'cat ~/.gemini/config/hooks.json']
+  assert.deepEqual(widalCommands({ folder: '/opt/widal-code', commands }).agyCommand, [true, true, true, true, false, false, false, false])
+})
+
+test('a setup with a variable for the CLI: it reaches the commands of the CLI and no other, a note says what was set, and a hook notes what the CLI\'s hooks see', { skip: !python }, () => {
+  const r = run({ agent: { ...NEON, setup: 'neon-compact' }, user: 'agent' })
+  assert.equal(r.error, null)
+  assert.deepEqual(holding(r.lines, KEY), [], 'no command line holds the key')
+  assert.equal(r.uploads[0].text, `export GEMINI_API_KEY=${KEY}\n`, 'the variable is no key, and stays out of the file of keys')
+  const withIt = r.lines.filter((l) => variablesOf(l).includes('AGY_CLI_AUTO_COMPACT_OVERRIDE'))
+  assert.deepEqual(withIt.map((l) => commandOf(l).slice(r.readKeys.length).split(' ').slice(0, 2).join(' ')), ['$HOME/.local/bin/agy models', '$HOME/.local/bin/agy --dangerously-skip-permissions'])
+  for (const line of withIt) assert.ok(line.includes('AGY_CLI_AUTO_COMPACT_OVERRIDE=40000'))
+  // The note before the session, and the hook at each start of a session or subagent.
+  const commands = r.lines.map(commandOf)
+  const note = commands.findIndex((c) => c.startsWith("printf %s 'SET ") && c.endsWith(' > /logs/agent/agy-env.txt'))
+  assert.ok(note > commands.findIndex((c) => c.includes(HOOKS_FILE)) && note < commands.findIndex((c) => c.includes('agy models')))
+  assert.ok(!r.lines[note].includes('root'))
+  const logs = mkdtempSync(join(dir, 'logs-'))
+  const here = (text) => text.replaceAll('/logs/agent', logs)
+  assert.equal(spawnSync('sh', ['-c', here(commands[note])]).status, 0)
+  const hooks = hooksOf(r.lines)
+  assert.deepEqual(Object.keys(hooks), ['web-off', 'bench-agy-env'])
+  const start = hooks['bench-agy-env'].SessionStart[0].command
+  assert.deepEqual(JSON.parse(spawnSync('sh', ['-c', here(start)], { encoding: 'utf8', env: { PATH: SYSTEM_PATH, AGY_CLI_AUTO_COMPACT_OVERRIDE: '40000' } }).stdout), {})
+  assert.deepEqual(JSON.parse(spawnSync('sh', ['-c', here(start)], { encoding: 'utf8', env: { PATH: SYSTEM_PATH } }).stdout), {})
+  assert.equal(readFileSync(join(logs, 'agy-env.txt'), 'utf8'), 'SET AGY_CLI_AUTO_COMPACT_OVERRIDE=40000\nAT_START AGY_CLI_AUTO_COMPACT_OVERRIDE=40000\nAT_START AGY_CLI_AUTO_COMPACT_OVERRIDE=unset\n')
+
+  // The baseline gives no command the variable, and writes no note.
+  const plain = run({ user: 'agent' })
+  assert.deepEqual(plain.lines.filter((l) => l.join(' ').includes('AGY_CLI_AUTO_COMPACT_OVERRIDE') || l.join(' ').includes('agy-env')), [])
+
+  // Only that variable, with a value the CLI takes.
+  const [key, word, ...values] = run({ refusals: [{ ...NEON, setup: 'with-env-key' }, { ...NEON, setup: 'with-compact-word' }, ...[0, 1, 2, 3].map((i) => ({ ...NEON, setup: `with-compact-${i}` }))] })
+  assert.equal(key, 'The setup \'with-env-key\' is run by the Antigravity CLI, whose "env" takes only AGY_CLI_AUTO_COMPACT_OVERRIDE, and it has GEMINI_API_KEY.')
+  assert.equal(word, "The setup 'with-compact-word' sets AGY_CLI_AUTO_COMPACT_OVERRIDE to 'soon', which is not a number of tokens (40000, 40K, 0.5M) or a share of the window (50%).")
+  assert.deepEqual(values, [null, null, null, null])
+})
+
+test("a setup with Widal.Code that sets the caps: their commands after widal connect, a check of them, and the session only when they are as the setup says", { skip: !python }, () => {
+  const { capsNow } = widalCommands({ folder: '/opt/widal-code' })
+  const hooks = { ...CONNECTED_HOOKS, 'bench-agy-env': { SessionStart: [] } }
+  const r = run({ agent: { ...NEON, setup: 'neon-widal-out4k-compact' }, user: 'agent', outputs: { ...connected(hooks), [capsNow]: 'outputcap=4000 readcap=off' }, patch: cacheWith() })
+  assert.equal(r.error, null)
+  const commands = r.lines.map(commandOf)
+  const at = (text) => commands.findIndex((c) => c.includes(text))
+  const set = at('output-cap on --chars 4000')
+  const order = [at('/opt/widal-code/cli/widal.mjs connect'), commands.indexOf('cat ~/.gemini/config/hooks.json'), commands.indexOf('cat ~/.gemini/antigravity-cli/settings.json'), set, commands.indexOf(capsNow), at('agy models'), at('agy --dangerously-skip-permissions')]
+  assert.ok(order.every((n) => n >= 0), JSON.stringify(order))
+  assert.deepEqual(order, [...order].sort((a, b) => a - b), 'each step after the one before')
+  assert.ok(!r.lines[set].includes('root') && !r.lines[commands.indexOf(capsNow)].includes('root'), 'as the user of the session, whose settings the hooks read')
+  assert.match(commands[set], /^set -eu; echo "== widal output-cap on --chars 4000" >> \/logs\/agent\/widal-setup\.txt; \/opt\/widal-code-node\/bin\/node \/opt\/widal-code\/cli\/widal\.mjs output-cap on --chars 4000 >> .*\/opt\/widal-code-node\/bin\/node \/opt\/widal-code\/cli\/widal\.mjs read-cap off >> /)
+  assert.deepEqual(Object.keys(hooksOf(r.lines)), ['web-off', 'bench-widal-check', 'bench-agy-env'])
+  for (const line of r.lines.filter((l) => /\bagy (models|--dangerously)/.test(commandOf(l)))) assert.ok(variablesOf(line).includes('AGY_CLI_AUTO_COMPACT_OVERRIDE'))
+
+  // Caps that are not as the setup says, a note of the variables that `widal connect` took out, and caps that could not be read.
+  const cases = [
+    [{ ...connected(hooks), [capsNow]: 'outputcap=10000 readcap=200' }, /after `widal output-cap` and `widal read-cap` outputcap is 10000, not 4000; readcap is 200, not off \('outputcap=10000 readcap=200'\)/],
+    [{ ...connected(hooks), [capsNow]: '' }, /outputcap is not stated, not 4000; readcap is not stated, not off/],
+    [{ ...connected(CONNECTED_HOOKS), [capsNow]: 'outputcap=4000 readcap=off' }, /the CLI's hooks file has no entry bench-agy-env/],
+  ]
+  for (const [outputs, why] of cases) {
+    const failed = run({ agent: { ...NEON, setup: 'neon-widal-out4k-compact' }, user: 'agent', outputs, installMayFail: true, patch: cacheWith() })
+    assert.match(failed.installError ?? '', why)
+    assert.equal(holding(failed.lines, 'agy --dangerously-skip-permissions').length, 0, 'no session started')
+  }
+  // The change 15 setup runs no command for the caps.
+  const today = run({ agent: NEON_WIDAL, user: 'agent', outputs: connected(), patch: cacheWith() })
+  assert.equal(holding(today.lines, 'output-cap').length + holding(today.lines, capsNow).length, 0)
 })
 
 test("a setup with Widal.Code on Harbor's own agent (set HARBOR_PYTHON to run it)", { skip: !harborPython }, () => {
@@ -925,4 +1039,15 @@ test("a setup with Widal.Code on Harbor's own agent (set HARBOR_PYTHON to run it
   assert.ok(settings.length >= 1)
   assert.deepEqual(settings.at(-1).statusLine, STATUS_LINE)
   assert.ok(commands.some((c) => c.includes('/logs/agent/widal-records')))
+})
+
+test("a variable for the CLI and the caps of Widal.Code on Harbor's own agent (set HARBOR_PYTHON to run it)", { skip: !harborPython }, () => {
+  const { capsNow } = widalCommands({ folder: '/opt/widal-code' })
+  const hooks = { ...CONNECTED_HOOKS, 'bench-agy-env': { SessionStart: [] } }
+  const r = run({ agent: { ...NEON, setup: 'neon-widal-out4k-compact' }, user: 'agent', outputs: { ...connected(hooks), [capsNow]: 'outputcap=4000 readcap=off' }, patch: cacheWith() }, { real: true })
+  assert.equal(r.error, null)
+  assert.deepEqual(holding(r.lines, KEY), [], 'no command line holds the key')
+  const session = r.lines.find((l) => commandOf(l).includes('agy --dangerously-skip-permissions'))
+  assert.ok(session.includes('AGY_CLI_AUTO_COMPACT_OVERRIDE=40000'), 'the session gets the variable')
+  assert.ok(r.lines.map(commandOf).some((c) => c.includes('output-cap on --chars 4000')))
 })

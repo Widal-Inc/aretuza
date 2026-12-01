@@ -345,6 +345,12 @@ benchmark does not use it. A setup for the Antigravity CLI differs from one for 
   `antigravity-tokens.json` says what was added. The CLI's database of each conversation is copied
   to the same folder, so that a report can compare its rows with the requests of the step record.
 
+A setup's `env` takes one variable only: `AGY_CLI_AUTO_COMPACT_OVERRIDE`, which tells the CLI when to
+compact a conversation (a number of tokens such as `40000`, `40K` or `0.5M`, or a share of the model's
+window such as `50%`). The agent adds it to the commands that run the CLI, and refuses any other
+variable. Such a trial keeps `agy-env.txt`: what the setup set, and at the start of each session the value
+that the CLI's hooks saw.
+
 A setup for the Antigravity CLI can also run Widal.Code, set up as a person sets it up: it names the
 folder of this repository's checkout in its field `widalCode`, with the entries that `widal connect` must
 add to the CLI's hooks file. The agent uploads only the files Widal.Code runs from (`cli`, `src`,
@@ -360,6 +366,16 @@ over the cap), the status file shows the counts per setup, and after the first b
 one of the two caps did not act. The Gemini stages with Widal.Code (`bench/PREREGISTRATION.md`, change 15
 and its correction of 30 Nov 2026) keep their files in `bench/harbor/v1-gemini-widal/`, and `make.sh` there
 writes their stage files and the stage file of the dry run with a made-up key.
+
+`widalCode` can also set the two caps after `widal connect`, as a person does: `"outputCap"` in characters
+(`widal output-cap on --chars <n>`) or `false`, and `"readCap"` in lines (`widal read-cap on --lines <n>`)
+or `false`. The line in `widal-check.txt` states the caps that each session started with
+(`outputcap=4000 readcap=off`), and a session of such a setup that started with other caps ends on
+`WidalNotConnected`. A setup with the cap on file reads off is not held to the rule that the cap shortened a
+read, and stops the stage when it shortened one all the same. The stage runner sets the caps once before the
+first block, in a home folder of its own, and refuses to start when they do not come out as the setup says.
+The exploratory pilot of 1 Dec 2026, which compares variants of Widal.Code on Gemini 4 Neon at medium, keeps
+its files in `bench/harbor/v1-gemini-pilot/`.
 
 To run the agent's tests on Harbor's own Antigravity agent as well, name the Python of an environment
 that has Harbor:

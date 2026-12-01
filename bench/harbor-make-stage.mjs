@@ -106,9 +106,16 @@ const CLAUDE_ONLY = ['settings', 'allowedTools', 'appendSystemPrompt', 'pluginDi
 /**
  * The fields of a setup that a session of the Antigravity CLI does not read
  * (bench/harbor/antigravity_setup_agent.py refuses them): Claude Code's, the effort level, which is part
- * of the model's name there, and the variables, which Harbor's agent does not pass on.
+ * of the model's name there, and the variables, which Harbor's agent does not pass on, except those of
+ * AGY_ENV.
  */
 const NOT_READ_BY_ANTIGRAVITY = [...CLAUDE_ONLY, 'effort', 'env', 'beforeSession']
+
+/**
+ * The variables that the agent of the Antigravity CLI gives each command of the CLI (AGY_ENV in
+ * bench/harbor/antigravity_setup_agent.py). A copy for the CLI keeps these of "env", and no other.
+ */
+export const AGY_ENV = ['AGY_CLI_AUTO_COMPACT_OVERRIDE']
 
 /** The tasks of the task lists that passed the oracle and are in no excluded stage. */
 export function pickTasks({ lists, passed = null, excluded = [], perSet = null, sample = null, seed = SEED }) {
@@ -181,11 +188,13 @@ export function addCopies(file, setups, { budget = null, settings = null, effort
       // left out.
       for (const key of CLAUDE_ONLY) delete copy[key]
     } else if (s.agent === 'antigravity') {
-      // The Antigravity CLI reads only the commands and uploads of a setup: the block of GitHub comes
+      // The Antigravity CLI reads only the commands, uploads and AGY_ENV variables of a setup: the block of GitHub comes
       // with the commands. Its thinking level is part of the model's name, so an effort level that was
       // asked for here would not be the one that runs.
       if (effort !== null) throw new Error(`The setup "${s.id}" is run by the Antigravity CLI, where the thinking level is part of the model's name (gemini/gemini-4-neon-medium, for example). Leave out --effort and name the level with --model.`)
       for (const key of NOT_READ_BY_ANTIGRAVITY) delete copy[key]
+      const env = Object.fromEntries(Object.entries(from.env ?? {}).filter(([name]) => AGY_ENV.includes(name)))
+      if (Object.keys(env).length) copy.env = env
     } else {
       if (budget !== null) copy.budget = budget
       if (fast) copy.fastMode = true
