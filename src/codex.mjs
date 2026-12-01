@@ -2,8 +2,10 @@
 //
 // Codex's session logs need no setup: Widal.Code reads them as they are (parse-codex.mjs). What
 // connect adds is one saving, the cap on tool output: the change "codex-output-cap" (actions.mjs),
-// which sets tool_output_token_limit in Codex's config.toml to 2,500 tokens, about 10,000
-// characters. It is the counterpart of "bash-output-cap" in Claude Code.
+// which sets tool_output_token_limit in Codex's config.toml to 1,000 tokens, so that Codex keeps
+// at most about 4,800 characters of each output. It is the counterpart of "bash-output-cap" in
+// Claude Code. The setting replaces the model's own limit, so it must be below it to save
+// (CODEX_CAP_TOKENS in actions.mjs says why 1,000).
 //
 // Why a setting and not a hook. Codex has a hook before a tool call (PreToolUse) whose answer can
 // rewrite a shell command ("updatedInput"), so a hook could run every command through a program of
@@ -15,9 +17,10 @@
 // The setting needs none of that: Codex itself cuts each output before it enters the context.
 //
 // Connect keeps what the person chose: a value of their own in config.toml stays, a value they
-// changed after Widal.Code set it stays, and after "widal undo codex-output-cap" connect leaves the
-// cap off until they apply it again.
-import { ACTIONS, CODEX_CAP_KEY, CODEX_CAP_TOKENS, applied, apply, undo } from './actions.mjs'
+// changed after Widal.Code set it stays, a size they named with --tokens stays, and after "widal
+// undo codex-output-cap" connect leaves the cap off until they apply it again. A size that an
+// earlier version of Widal.Code set by default (2,500 tokens) becomes the current one.
+import { ACTIONS, CODEX_CAP_KEY, CODEX_CAP_TOKENS, applied, apply, codexCapToRenew, codexKeeps, undo } from './actions.mjs'
 import { codexConfigFile, codexThere, codexValue } from './codex-toml.mjs'
 import { config, saveConfig } from './config.mjs'
 import { shortPath } from './paths.mjs'
@@ -36,13 +39,19 @@ export function connectCodex(bin) {
     if (config().codexOutputCap?.on === false) return [...out, `Codex: the cap on tool output stays off, because you took it back. Turn it on again with: widal apply ${ID}`]
     const state = applied()[ID]
     const now = codexValue(CODEX_CAP_KEY)
+    const keeps = `Codex keeps at most about ${codexKeeps(CODEX_CAP_TOKENS).chars.toLocaleString('en-US')} characters of each tool's output in the context, the start and the end.`
     if (state) {
+      if (codexCapToRenew(state.before)) {
+        const was = state.before.tokens
+        apply(ID, bin)
+        return [...out, `Codex: set ${CODEX_CAP_KEY} to ${CODEX_CAP_TOKENS} in ${file}, in place of the ${was} that an earlier version of Widal.Code set. ${keeps} Take it back with: widal undo ${ID}`]
+      }
       if (ACTIONS[ID].inPlace(undefined, state.before)) return [...out, `Codex: the cap on tool output was already set (${CODEX_CAP_KEY} = ${state.before.tokens} in ${file}).`]
       return [...out, `Codex: ${CODEX_CAP_KEY} is ${now.found ? now.text : 'not set'} in ${file} now, not the ${state.before.tokens} that Widal.Code set. That was kept.`]
     }
     if (now.found) return [...out, `Codex: ${file} sets ${CODEX_CAP_KEY} to ${now.text} already. Your value was kept. Set Widal.Code's cap of ${CODEX_CAP_TOKENS} with: widal apply ${ID}`]
     apply(ID, bin)
-    return [...out, `Codex: set ${CODEX_CAP_KEY} to ${CODEX_CAP_TOKENS} in ${file}. Codex keeps at most about 10,000 characters of each tool's output in the context, the start and the end. Take it back with: widal undo ${ID}`]
+    return [...out, `Codex: set ${CODEX_CAP_KEY} to ${CODEX_CAP_TOKENS} in ${file}. ${keeps} Take it back with: widal undo ${ID}`]
   } catch (e) {
     return [...out, `Codex: the cap on tool output was not set. ${e.message}`]
   }

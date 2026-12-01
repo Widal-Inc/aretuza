@@ -768,10 +768,12 @@ test('widal connect of this checkout writes its three entries for the Antigravit
 })
 
 test('before the first block the steps of a Codex setup before its session run here, and a step that fails refuses the stage', () => {
-  // The committed Widal.Code setup of change 16: `widal connect` of this checkout and the check of the cap.
+  // The committed Widal.Code setup of change 16 checks for the cap of Widal.Code e8920c7 (2500), which its stages pin.
+  // This checkout's widal connect sets 1000 since 30 Nov 2026, which that check refuses, so the committed stage is
+  // not run here until the next correction of change 16 registers the stages again with this checkout's cap.
   const committed = JSON.parse(readFileSync(fileURLToPath(new URL('../bench/harbor/v1-codex-widal/stages/codex-widal-sol-low.json', import.meta.url)), 'utf8'))
   const local = stageOf({ ...committed, setupsFile: fileURLToPath(new URL('../bench/harbor/v1-codex-widal/setups.json', import.meta.url)) })
-  assert.deepEqual(checkBeforeSession(local), ['The setup "cw-sol-low-widal": its steps before the session ran here (tool_output_token_limit: 2500).'])
+  assert.throws(() => checkBeforeSession(local), /^Error: The setup "cw-sol-low-widal" runs .* before its session, and it failed on this machine \(tool_output_token_limit: 1000\)\./)
 
   // The steps run with the folder of the upload in the place of its target, and each set once.
   const folder = mkdtempSync(join(dir, 'before-session-'))
