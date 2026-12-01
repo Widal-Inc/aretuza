@@ -2974,3 +2974,21 @@ caps run after `widal connect` and a setup fails before its session when they di
 records, stop rules and status file for these setups. In a real shell, with this checkout's Widal.Code and with the
 files of `e8920c7`: the caps commands, and the line at a session's start before and after them. Not checked: no
 real container, no real key, no Harbor of the runner, and no session ran. Nothing was spent.
+
+## Exploratory, 1 Dec 2026: Claude Code's tool search against leaving tools out, on Claude Haiku 5.5
+
+Written on 1 Dec 2026 at 04:45 PST, before any result of this run was read. It is exploratory: not ranked, no default is decided from it alone, and it picks what the next registered stage measures.
+
+**Why.** Nils asked on 1 Dec 2026 to try a search for tools in place of leaving tools out, as an educated guess, with the smaller models first. Claude Code has this built in ("tool search": tools are deferred, the model sees their names and loads a tool with `ToolSearch`). Every Claude setup of this benchmark so far sets `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1` (bench/README.md: an API organization with HIPAA settings refuses Claude Code's context management), and Claude Code's documentation says that this setting keeps tool search off and also removes context management (https://code.claude.com/docs/en/mcp.md#configure-tool-search). So every baseline so far ran without two features that a person signed in with a subscription normally has, and the savings of leaving tools out were measured against that baseline.
+
+**What runs.** Stage `sub-ts-haiku` on runner 2, Claude Haiku 5.5 on the second Claude account (correction of 30 Nov 2026 to change 14), the first 50 of the 100 tasks of change 14, one run each, four setups:
+
+- `ts-baseline`: the setup `baseline` of change 14 (experimental features off).
+- `ts-default`: the same with `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` removed and `ENABLE_TOOL_SEARCH=true`, so tool search and context management are on, as Claude Code's own default for such a person.
+- `ts-next`: the setup `widal-next` (nineteen unused tools left out, experimental features off).
+- `ts-next-default`: `widal-next` with experimental features on and tool search on.
+
+The measures are those of change 14 against `ts-baseline`. The named comparisons: `ts-default` against `ts-baseline` (what Claude Code's own features save), and `ts-next-default` against `ts-default` (what leaving tools out still adds on top of them). Cap $40 at list prices on the subscription, not billed. The setups live in `/opt/bench/setups/setups-v1.json` on the runner, as for change 14.
+
+**Also held.** The stage `sub-fable` of change 14 is held so that this run has the subscription first; it starts afterwards.
+
