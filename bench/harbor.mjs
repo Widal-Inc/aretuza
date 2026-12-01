@@ -151,8 +151,16 @@ export function endOf(output) {
  */
 export function usageLimitReached(r, output = '') {
   const e = r.exception_info
-  return USAGE_LIMIT.test(`${e?.exception_type ?? ''}\n${e?.exception_message ?? ''}\n${endOf(output)}`)
+  const ends = endOf(output)
+  if (USAGE_LIMIT.test(ends)) return true
+  // Widal-Inc/widal-code pull request 80 (correction of 1 Dec 2026), carried into this checkout alone: a
+  // process that was killed (exit 137, the time limit) did not stop at a usage limit, whatever Harbor names it.
+  if (KILLED.test(e?.exception_message ?? '')) return false
+  return USAGE_LIMIT.test(`${e?.exception_type ?? ''}\n${e?.exception_message ?? ''}`)
 }
+
+/** How Harbor's exception says that the agent's process was killed from outside (signal 9). */
+export const KILLED = /^Command failed \(exit 137\)/
 
 /** The last part of a file, from the start of a line: a session's output can be many megabytes. */
 function tailOf(file, bytes = 256 * 1024) {
