@@ -1,0 +1,112 @@
+// Tests for the sessions board ("widal ui"): how a session's state is read, how a log is read as it
+// grows, how a message is cleaned before it is typed, the board from made-up session files, and the
+// refusals of the page's server. With made-up home folders. Run: node --test
+import assert from 'node:assert/strict'
+import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+
+const dir = mkdtempSync(join(tmpdir(), 'widal-code-ui-test-'))
+process.env.HOME = join(dir, 'home-folder')
+process.env.WIDAL_HOME = join(dir, 'home')
+process.env.CLAUDE_CONFIG_DIR = join(dir, 'claude')
+process.env.CODEX_HOME = join(dir, 'codex')
+
+const { stateOf, cleanMessage, freshState, eat, readLog, board, startUi, projectDir, SESSION_ID, YOUR_TURN_HOURS } = await import('../src/ui.mjs')
+
+const now = Date.parse('2026-12-01T20:00:00Z')
+const line = (o) => JSON.stringify(o) + '\n'
+
+test('a busy session works; an idle one asks when its last message is a question, and is parked after hours', () => {
+  assert.equal(stateOf({ status: 'busy', statusUpdatedAt: now - 1000 }, null, now).state, 'working')
+  assert.equal(stateOf({ status: 'idle', statusUpdatedAt: now - 60e3 }, { lastText: 'Shall I merge it?' }, now).state, 'asks')
+  assert.equal(stateOf({ status: 'idle', statusUpdatedAt: now - 60e3 }, { lastText: 'Merged. CI is green.' }, now).state, 'yourturn')
+  assert.equal(stateOf({ status: 'idle', statusUpdatedAt: now - (YOUR_TURN_HOURS + 1) * 3600e3 }, { lastText: 'Done?' }, now).state, 'parked')
+})
+
+test('a message is one line without control characters, at most 500 characters, and never empty', () => {
+  assert.equal(cleanMessage('  go on\nand finish\u0007 '), 'go on and finish')
+  assert.equal(cleanMessage('x'.repeat(600)).length, 500)
+  assert.throws(() => cleanMessage(' \n\t '), /Type what to send/)
+})
+
+test('the log gives the title, the last prompt and answer, the steps and the files changed', () => {
+  const s = freshState()
+  eat(s, JSON.stringify({ type: 'ai-title', aiTitle: 'Fix the login' }))
+  eat(s, JSON.stringify({ type: 'user', timestamp: '2026-12-01T19:00:00Z', message: { role: 'user', content: 'Fix the login bug' } }))
+  eat(s, JSON.stringify({ type: 'assistant', timestamp: '2026-12-01T19:01:00Z', message: { model: 'claude-sonnet-5-5', content: [{ type: 'tool_use', name: 'Edit', input: { file_path: '/repo/src/login.ts' } }, { type: 'tool_use', name: 'Bash', input: { command: 'npm test', description: 'Run the tests' } }] } }))
+  eat(s, JSON.stringify({ type: 'assistant', timestamp: '2026-12-01T19:02:00Z', message: { content: [{ type: 'text', text: 'Fixed. Shall I open a pull request?' }] } }))
+  eat(s, JSON.stringify({ type: 'pr-link', prUrl: 'https://github.com/o/r/pull/7', prNumber: '7', prRepository: 'o/r' }))
+  eat(s, 'not json')
+  assert.equal(s.title, 'Fix the login')
+  assert.equal(s.lastPrompt, 'Fix the login bug')
+  assert.equal(s.lastText, 'Fixed. Shall I open a pull request?')
+  assert.equal(s.model, 'claude-sonnet-5-5')
+  assert.deepEqual(s.steps.map((x) => [x.kind, x.what]), [['edit', '/repo/src/login.ts'], ['command', 'Run the tests']])
+  assert.deepEqual([...s.files.keys()], ['/repo/src/login.ts'])
+  assert.equal(s.prs.size, 1)
+})
+
+test('a log is read again only from where it was, as it grows', () => {
+  const f = join(dir, 'grow.jsonl')
+  writeFileSync(f, line({ type: 'ai-title', aiTitle: 'First' }))
+  assert.equal(readLog(f).title, 'First')
+  appendFileSync(f, line({ type: 'ai-title', aiTitle: 'Second' }))
+  assert.equal(readLog(f).title, 'Second')
+  appendFileSync(f, '{"type":"ai-title","aiTitle":"half a li') // a line still being written
+  assert.equal(readLog(f).title, 'Second')
+})
+
+test('the board finds a running Claude Code session from its record, its log and this tool\'s numbers', async () => {
+  const cwd = join(dir, 'project')
+  mkdirSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions'), { recursive: true })
+  mkdirSync(cwd, { recursive: true })
+  mkdirSync(projectDir(cwd), { recursive: true })
+  mkdirSync(join(process.env.WIDAL_HOME, 'sessions'), { recursive: true })
+  const id = '11111111-2222-4333-8444-555555555555'
+  // This test's own process stands in for the agent, so the record belongs to a process that runs.
+  writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions', `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: id, cwd, name: 'project-1', status: 'idle', statusUpdatedAt: Date.now() - 120e3 }))
+  writeFileSync(join(projectDir(cwd), `${id}.jsonl`), line({ type: 'ai-title', aiTitle: 'Release notes' }) + line({ type: 'assistant', timestamp: new Date().toISOString(), message: { content: [{ type: 'text', text: 'Which version number do you want?' }] } }))
+  const today = new Date().toLocaleDateString('sv-SE')
+  writeFileSync(join(process.env.WIDAL_HOME, 'sessions', `${id}.json`), JSON.stringify({ day: today, cost: 5, dayStart: 2, billing: 'subscription', branch: 'user/abc-12-notes', ticket: 'ABC-12' }))
+  // A session that ran today and has ended, with its log in another project folder.
+  const gone = '99999999-2222-4333-8444-555555555555'
+  writeFileSync(join(process.env.WIDAL_HOME, 'sessions', `${gone}.json`), JSON.stringify({ day: today, cost: 1, dayStart: 0, at: Date.now() - 600e3 }))
+  writeFileSync(join(projectDir(cwd), `${gone}.jsonl`), line({ type: 'user', cwd, message: { content: 'hello' } }))
+
+  const b = await board()
+  const s = b.sessions.find((x) => x.id === id)
+  assert.ok(s, 'the running session is on the board')
+  assert.equal(s.state, 'asks')
+  assert.equal(s.name, 'project-1')
+  assert.equal(s.title, 'Release notes')
+  assert.equal(s.ticket, 'ABC-12')
+  assert.equal(s.costToday, 3)
+  const e = b.sessions.find((x) => x.id === gone)
+  assert.equal(e.state, 'ended')
+  assert.equal(e.cwd, cwd, 'the folder of an ended session comes from its log')
+  assert.equal(e.resumable, process.platform === 'darwin')
+  assert.ok(SESSION_ID.test(gone))
+})
+
+test('the page refuses calls from other sites, actions on processes that are not on the board, and bad ids', async () => {
+  const { server, url } = await startUi({ port: 0, open: false, log: false })
+  try {
+    const post = (path, body, origin = url.slice(0, -1)) => fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify(body) })
+    assert.equal((await post('api/nudge', { pid: process.pid, text: 'x' }, 'https://example.com')).status, 403)
+    const notAgent = await post('api/nudge', { pid: 1, text: 'hello' })
+    assert.equal(notAgent.status, 400)
+    assert.match((await notAgent.json()).error, /not an agent session on the board/)
+    const badId = await post('api/resume', { id: '../../etc' })
+    assert.match((await badId.json()).error, /not a session id/)
+    const stillRuns = await post('api/resume', { id: '11111111-2222-4333-8444-555555555555' })
+    assert.match((await stillRuns.json()).error, /still runs/)
+    const page = await fetch(url)
+    assert.equal(page.status, 200)
+    assert.match(await page.text(), /Widal\.Code/)
+    assert.equal((await fetch(url + '../package.json')).status, 404)
+  } finally {
+    server.close()
+  }
+})

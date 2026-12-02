@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sessions · Widal.Code</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand"><span class="mark" aria-hidden="true"></span>Widal.Code <span class="brand-sub">sessions on this Mac</span></div>
+  <div class="counts" id="counts" aria-live="polite"></div>
+  <div class="bar-right">
+    <span class="limit" id="limit"></span>
+    <label class="search"><span class="sr">Search sessions</span><input id="search" type="search" placeholder="Search  /" autocomplete="off"></label>
+    <button class="ghost" id="notify" title="Desktop notice when a session needs you">Notify me</button>
+  </div>
+</header>
+
+<main class="desk">
+  <section class="lanes" id="lanes" aria-label="Sessions"></section>
+  <aside class="detail" id="detail" aria-label="Session details" hidden></aside>
+</main>
+
+<form class="ask" id="ask">
+  <div class="ask-answer" id="ask-answer" hidden></div>
+  <div class="ask-row">
+    <input id="ask-input" placeholder="Ask about your sessions: what waits for me, which one touched the login code, why did one cost so much" autocomplete="off">
+    <button type="submit">Ask</button>
+  </div>
+  <p class="ask-note">Answered by your own Claude Code with a small model, about a cent per question. Nothing else leaves this Mac.</p>
+</form>
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<dialog id="help">
+  <h2>Keys</h2>
+  <dl>
+    <dt>j / k, arrows</dt><dd>Move between sessions</dd>
+    <dt>n</dt><dd>Next session that needs you</dd>
+    <dt>Enter</dt><dd>Open the session's details</dd>
+    <dt>g</dt><dd>Go to its terminal tab, or resume an ended session in a new tab</dd>
+    <dt>m</dt><dd>Write a message to it</dd>
+    <dt>a</dt><dd>Ask about your sessions</dd>
+    <dt>/</dt><dd>Search</dd>
+    <dt>Esc</dt><dd>Close</dd>
+  </dl>
+  <form method="dialog"><button>Close</button></form>
+</dialog>
+
+<script src="/app.js" type="module"></script>
+</body>
+</html>

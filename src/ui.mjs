@@ -1,0 +1,404 @@
+// The sessions board: `widal ui` opens a page in the browser that shows every coding agent session on
+// this computer, sorted by what needs the person, and lets them bring a session's terminal tab to the
+// front or type a one-line message into it. The page listens on 127.0.0.1 only and sends nothing
+// anywhere, except the Ask bar, which runs the person's own `claude -p` with a small model.
+//
+// Sources, all read-only: Claude Code's record of each running session (<Claude folder>/sessions/<pid>.json:
+// session id, folder, name, busy or idle), the session logs in <Claude folder>/projects, the task lists in
+// <Claude folder>/tasks, this tool's per-session records (cost, context, cache, branch, ticket), Codex's
+// logs, `ps` for each process's terminal, and AppleScript for the Terminal or iTerm2 tab that owns it.
+import { createServer } from 'node:http'
+import { execFile } from 'node:child_process'
+import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { extname, join } from 'node:path'
+import { promisify } from 'node:util'
+import { ROOT } from './app.mjs'
+import { claudeDir, codexDir, home } from './paths.mjs'
+
+const run = promisify(execFile)
+const PUBLIC = join(ROOT, 'src', 'ui')
+/** An idle session waits for its person this long, then it counts as parked. */
+export const YOUR_TURN_HOURS = 3
+const HOME = () => homedir()
+
+const readJson = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')) } catch { return null } }
+const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
+/** The folder where Claude Code keeps the logs of the sessions of a project folder. */
+export const projectDir = (cwd) => join(claudeDir(), 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'))
+const short = (s, n) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s }
+
+// ---- reading a session log incrementally (they reach 100+ MB, so only the tail first, then new bytes)
+const logs = new Map() // file -> { offset, state }
+export function freshState() {
+  return { title: null, lastPrompt: null, lastText: null, lastTextAt: null, steps: [], files: new Map(), prs: new Map(), branch: null, lastAt: null, model: null, errors: 0, partial: false }
+}
+const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
+function stepOf(name, input = {}) {
+  if (name === 'Bash') return { kind: 'command', what: short(input.description || input.command, 90), detail: short(input.command, 400) }
+  if (EDIT_TOOLS.has(name)) return { kind: 'edit', what: input.file_path || input.notebook_path || '', file: input.file_path || input.notebook_path }
+  if (name === 'Read') return { kind: 'read', what: input.file_path || '' }
+  if (name === 'Grep' || name === 'Glob') return { kind: 'search', what: short(input.pattern, 90) }
+  if (name === 'Task' || name === 'Agent') return { kind: 'subagent', what: short(input.description || input.prompt, 90) }
+  if (name === 'WebSearch' || name === 'WebFetch') return { kind: 'web', what: short(input.query || input.url, 90) }
+  return { kind: 'tool', what: short(name, 60) }
+}
+export function eat(state, line) {
+  let o
+  try { o = JSON.parse(line) } catch { return }
+  const at = o.timestamp ? Date.parse(o.timestamp) : null
+  if (at) state.lastAt = at
+  if (o.gitBranch) state.branch = o.gitBranch
+  if (o.type === 'ai-title' && o.aiTitle) state.title = o.aiTitle
+  if (o.type === 'last-prompt' && o.lastPrompt) state.lastPrompt = o.lastPrompt
+  if (o.type === 'pr-link' && o.prUrl) state.prs.set(o.prUrl, { number: o.prNumber, url: o.prUrl, repo: o.prRepository })
+  const m = o.message
+  if (!m || typeof m !== 'object') return
+  if (o.type === 'user' && typeof m.content === 'string' && !o.isSidechain && !m.content.startsWith('<')) state.lastPrompt = m.content
+  if (o.type === 'user' && Array.isArray(m.content)) {
+    for (const b of m.content) {
+      if (b?.type === 'text' && !o.isSidechain && b.text && !b.text.startsWith('<')) state.lastPrompt = b.text
+      if (b?.type === 'tool_result' && b.is_error) state.errors++
+    }
+  }
+  if (o.type === 'assistant' && Array.isArray(m.content)) {
+    if (m.model) state.model = m.model
+    for (const b of m.content) {
+      if (b?.type === 'text' && b.text && !o.isSidechain) { state.lastText = b.text; state.lastTextAt = at }
+      if (b?.type === 'tool_use') {
+        const s = { at, sub: !!o.isSidechain, ...stepOf(b.name, b.input || {}) }
+        state.steps.push(s)
+        if (state.steps.length > 400) state.steps.splice(0, state.steps.length - 400)
+        if (s.file) {
+          const f = state.files.get(s.file) || { file: s.file, edits: 0, last: 0 }
+          f.edits++; f.last = at || f.last
+          state.files.set(s.file, f)
+        }
+      }
+    }
+  }
+}
+export function readLog(file) {
+  let size
+  try { size = statSync(file).size } catch { return null }
+  let entry = logs.get(file)
+  if (!entry || size < entry.offset) {
+    entry = { offset: Math.max(0, size - 3_000_000), state: freshState(), started: false }
+    entry.state.partial = entry.offset > 0
+    logs.set(file, entry)
+  }
+  if (size > entry.offset) {
+    const fd = openSync(file, 'r')
+    try {
+      const buf = Buffer.alloc(size - entry.offset)
+      readSync(fd, buf, 0, buf.length, entry.offset)
+      let text = buf.toString('utf8')
+      // Only the very first read of a log that is longer than the tail starts inside a line.
+      const first = !entry.started && entry.offset > 0
+      const cut = text.lastIndexOf('\n')
+      if (cut < 0) return entry.state
+      text = text.slice(0, cut)
+      entry.offset += Buffer.byteLength(text, 'utf8') + 1
+      const lines = text.split('\n')
+      entry.started = true
+      if (first) lines.shift()
+      for (const line of lines) if (line) eat(entry.state, line)
+    } finally { closeSync(fd) }
+  }
+  return entry.state
+}
+
+// ---- terminals: which app and tab owns each tty (cached for 4 seconds)
+let terms = { at: 0, map: new Map() }
+async function terminals(procs) {
+  if (Date.now() - terms.at < 4000) return terms.map
+  procs = procs || await processes()
+  const runningApps = new Set([...procs.values()].map((p) => (p.command.match(/\/(Terminal|iTerm)\.app\//) || [])[1]).filter(Boolean))
+  const map = new Map()
+  const scripts = {
+    Terminal: 'set out to ""\nset sep to character id 9\ntell application "Terminal"\nrepeat with w in windows\nset i to 0\nrepeat with t in tabs of w\nset i to i + 1\nset out to out & (tty of t) & sep & (id of w) & sep & i & sep & (custom title of t) & sep & (selected of t) & linefeed\nend repeat\nend repeat\nend tell\nreturn out',
+    iTerm2: 'set out to ""\nset sep to character id 9\ntell application "iTerm2"\nrepeat with w in windows\nset i to 0\nrepeat with t in tabs of w\nset i to i + 1\nrepeat with s in sessions of t\nset out to out & (tty of s) & sep & (id of w) & sep & i & sep & (name of s) & sep & "false" & linefeed\nend repeat\nend repeat\nend repeat\nend tell\nreturn out',
+  }
+  for (const [app, script] of Object.entries(scripts)) {
+    try {
+      if (!runningApps.has(app === 'Terminal' ? 'Terminal' : 'iTerm')) continue
+      const { stdout } = await run('osascript', ['-e', script], { timeout: 4000 })
+      for (const line of stdout.split('\n')) {
+        const [tty, win, tabIndex, title, selected] = line.split('\t')
+        if (tty) map.set(tty.replace('/dev/', ''), { app, win, tab: Number(tabIndex), title: (title || '').trim(), selected: selected === 'true' })
+      }
+    } catch { /* the app is not running, or Automation is not allowed yet */ }
+  }
+  terms = { at: Date.now(), map }
+  return map
+}
+async function processes() {
+  const { stdout } = await run('ps', ['-axo', 'pid=,ppid=,tty=,stat=,lstart=,command='])
+  const out = new Map()
+  for (const line of stdout.split('\n')) {
+    const m = line.match(/^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(\w{3} \w{3}\s+\d+ [\d:]+ \d{4})\s+(.*)$/)
+    if (m) out.set(Number(m[1]), { pid: Number(m[1]), ppid: Number(m[2]), tty: m[3], stat: m[4], started: Date.parse(m[5]), command: m[6] })
+  }
+  return out
+}
+
+// ---- the sessions
+function widalRecord(id) { return readJson(join(home(), 'sessions', `${id}.json`)) }
+function currentTask(id) {
+  const dir = join(claudeDir(), 'tasks', id)
+  if (!existsSync(dir)) return null
+  let tasks = []
+  for (const f of readdirSync(dir)) if (f.endsWith('.json')) { const t = readJson(join(dir, f)); if (t) tasks.push(t) }
+  const doing = tasks.find((t) => t.status === 'in_progress')
+  return { doing: doing ? doing.activeForm || doing.subject : null, done: tasks.filter((t) => t.status === 'completed').length, total: tasks.length }
+}
+function costToday(w) {
+  if (!w) return null
+  const today = new Date().toLocaleDateString('sv-SE')
+  if (w.day !== today) return 0
+  return Math.max(0, (w.cost ?? 0) - (w.dayStart ?? 0))
+}
+/** Where a Claude Code session stands: working, asks (its last message is a question), yourturn, or parked. */
+export function stateOf(cc, log, now) {
+  if (cc.status === 'busy') return { state: 'working', since: cc.statusUpdatedAt }
+  const since = Number(cc.statusUpdatedAt || log?.lastAt || now)
+  if (now - since > YOUR_TURN_HOURS * 3600e3) return { state: 'parked', since }
+  const asks = /\?\s*$/.test((log?.lastText || '').trim())
+  return { state: asks ? 'asks' : 'yourturn', since }
+}
+
+async function claudeSessions(procs, termMap) {
+  const dir = join(claudeDir(), 'sessions')
+  if (!existsSync(dir)) return []
+  const now = Date.now()
+  const out = []
+  for (const f of readdirSync(dir)) {
+    if (!/^\d+\.json$/.test(f)) continue
+    const cc = readJson(join(dir, f))
+    if (!cc?.sessionId || !alive(Number(cc.pid))) continue
+    const proc = procs.get(Number(cc.pid))
+    const log = readLog(join(projectDir(cc.cwd), `${cc.sessionId}.jsonl`))
+    const w = widalRecord(cc.sessionId)
+    const st = stateOf(cc, log, now)
+    const term = proc && proc.tty !== '??' ? termMap.get(proc.tty) : null
+    const fg = proc && /\+/.test(proc.stat)
+    const task = currentTask(cc.sessionId)
+    out.push({
+      id: cc.sessionId, agent: 'Claude Code', pid: Number(cc.pid), name: cc.name || null, cwd: cc.cwd,
+      project: cc.cwd.split('/').slice(-1)[0], title: log?.title || null,
+      ...st, lastAt: log?.lastAt || null, startedAt: Number(cc.startedAt) || proc?.started || null,
+      branch: w?.branch || log?.branch || null, ticket: w?.ticket || null,
+      model: w?.model || log?.model || null, costToday: costToday(w), costTotal: w?.cost ?? null,
+      billing: w?.billing || null, ctx: w?.ctx ?? null, cacheUntil: w?.cacheUntil ?? null,
+      lastPrompt: short(log?.lastPrompt, 300), lastText: short(log?.lastText, 600), lastTextAt: log?.lastTextAt || null,
+      task: task?.doing || null, tasksDone: task?.done ?? null, tasksTotal: task?.total ?? null,
+      files: [...(log?.files.values() || [])].sort((a, b) => b.last - a.last).slice(0, 40),
+      filesCount: log?.files.size || 0, prs: [...(log?.prs.values() || [])].slice(-3), errors: log?.errors || 0,
+      lastStep: log?.steps.at(-1) || null, partial: !!log?.partial,
+      tty: proc?.tty || null, terminal: term ? { app: term.app, title: term.title, tab: term.tab } : null, foreground: !!fg,
+      resume: `claude --resume ${cc.sessionId}`,
+    })
+  }
+  return out
+}
+
+// Codex keeps one log per session under ~/.codex/sessions/YYYY/MM/DD. A running Codex process is
+// matched to the newest log in its folder.
+async function codexSessions(procs, termMap) {
+  const root = join(codexDir(), 'sessions')
+  const codexProcs = [...procs.values()].filter((p) => /(^|\/)codex( |$)/.test(p.command) && !/app-server|helper/i.test(p.command))
+  if (!existsSync(root) || !codexProcs.length) return []
+  const day = new Date()
+  const files = []
+  for (let back = 0; back < 3; back++) {
+    const d = new Date(day - back * 864e5)
+    const dir = join(root, String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'))
+    if (existsSync(dir)) for (const f of readdirSync(dir)) if (f.endsWith('.jsonl')) files.push(join(dir, f))
+  }
+  const out = []
+  for (const p of codexProcs) {
+    let cwd = null
+    try { const { stdout } = await run('lsof', ['-a', '-p', String(p.pid), '-d', 'cwd', '-Fn']); cwd = stdout.split('\n').find((l) => l.startsWith('n'))?.slice(1) } catch {}
+    const newest = files.map((f) => ({ f, m: statSync(f).mtimeMs })).sort((a, b) => b.m - a.m).find(({ f }) => !cwd || readFileSync(f, 'utf8').slice(0, 4000).includes(cwd))
+    const mt = newest?.m || null
+    const term = p.tty !== '??' ? termMap.get(p.tty) : null
+    out.push({
+      id: `codex-${p.pid}`, agent: 'Codex', pid: p.pid, name: null, cwd, project: cwd ? cwd.split('/').slice(-1)[0] : 'Codex',
+      title: null, state: mt && Date.now() - mt < 60e3 ? 'working' : 'yourturn', since: mt, lastAt: mt,
+      branch: null, ticket: null, model: null, costToday: null, files: [], filesCount: 0, prs: [], steps: [],
+      tty: p.tty, terminal: term ? { app: term.app, title: term.title, tab: term.tab } : null, foreground: /\+/.test(p.stat),
+      resume: 'codex resume',
+    })
+  }
+  return out
+}
+
+// The log of a session whose process has ended, found once among the project folders, and the folder
+// the session ran in (every line of a Claude Code log names it).
+const found = new Map()
+function logOf(id) {
+  if (found.has(id)) return found.get(id)
+  const root = join(claudeDir(), 'projects')
+  let hit = null
+  if (existsSync(root)) for (const d of readdirSync(root)) { const f = join(root, d, `${id}.jsonl`); if (existsSync(f)) { hit = f; break } }
+  found.set(id, hit)
+  return hit
+}
+function cwdOf(file) {
+  if (!file) return null
+  try {
+    const fd = openSync(file, 'r')
+    const buf = Buffer.alloc(65536)
+    const n = readSync(fd, buf, 0, buf.length, 0)
+    closeSync(fd)
+    for (const line of buf.toString('utf8', 0, n).split('\n')) { const m = line.match(/"cwd":"((?:[^"\\]|\\.)*)"/); if (m) return JSON.parse(`"${m[1]}"`) }
+  } catch {}
+  return null
+}
+
+// Sessions that ran today but whose process has ended, from this tool's records.
+function endedToday(liveIds) {
+  const dir = join(home(), 'sessions')
+  if (!existsSync(dir)) return []
+  const today = new Date().toLocaleDateString('sv-SE')
+  const out = []
+  for (const f of readdirSync(dir)) {
+    const id = f.replace(/\.json$/, '')
+    if (liveIds.has(id)) continue
+    const w = readJson(join(dir, f))
+    if (!w || w.day !== today) continue
+    const file = logOf(id)
+    const log = file ? readLog(file) : null
+    const cwd = cwdOf(file)
+    out.push({ id, agent: 'Claude Code', state: 'ended', since: w.callAt || w.at, lastAt: w.callAt || w.at, cwd, project: cwd ? cwd.split('/').slice(-1)[0] : w.project?.split('/').slice(-1)[0], title: log?.title || null, branch: w.branch, ticket: w.ticket, model: w.model, costToday: costToday(w), billing: w.billing, lastPrompt: short(log?.lastPrompt, 300), lastText: short(log?.lastText, 600), files: [...(log?.files.values() || [])].sort((a, b) => b.last - a.last).slice(0, 40), filesCount: log?.files.size || 0, prs: [...(log?.prs.values() || [])].slice(-3), resume: `claude --resume ${id}`, resumable: process.platform === 'darwin' && !!cwd && existsSync(cwd) })
+  }
+  return out
+}
+
+/** Every session the board shows, with the plan's limits. */
+export async function board() {
+  const procs = await processes()
+  const termMap = await terminals(procs)
+  const live = [...await claudeSessions(procs, termMap), ...await codexSessions(procs, termMap)]
+  const ended = endedToday(new Set(live.map((s) => s.id)))
+  const limits = readJson(join(home(), 'limits.json'))
+  return { at: Date.now(), sessions: [...live, ...ended], limits }
+}
+
+function detail(id) {
+  for (const [file, entry] of logs) {
+    if (file.endsWith(`${id}.jsonl`)) {
+      const s = entry.state
+      return { id, steps: s.steps.slice(-200), files: [...s.files.values()].sort((a, b) => b.last - a.last), partial: s.partial, lastPrompt: s.lastPrompt, lastText: s.lastText }
+    }
+  }
+  return { id, steps: [], files: [] }
+}
+
+// ---- actions on a terminal tab. The tab is found by the process's tty, never by a title.
+async function tabOf(pid) {
+  // Only an agent session that is on the board, never any other process.
+  const onBoard = (await board()).sessions.some((s) => s.pid === Number(pid) && s.state !== 'ended')
+  if (!onBoard) throw new Error('That process is not an agent session on the board.')
+  const procs = await processes()
+  const p = procs.get(Number(pid))
+  if (!p || p.tty === '??') throw new Error('This session has no terminal: it may run in an editor or the desktop app.')
+  terms.at = 0
+  const t = (await terminals(procs)).get(p.tty)
+  if (!t) throw new Error(`No Terminal or iTerm2 tab owns ${p.tty}. Is it in another terminal app, or has Automation not been allowed yet?`)
+  return { p, t, tty: `/dev/${p.tty}` }
+}
+async function focus(pid) {
+  const { t, tty } = await tabOf(pid)
+  const script = t.app === 'Terminal'
+    ? 'on run argv\ntell application "Terminal"\nrepeat with w in windows\nrepeat with t in tabs of w\nif tty of t is item 1 of argv then\nset selected of t to true\nset index of w to 1\nactivate\nreturn "ok"\nend if\nend repeat\nend repeat\nend tell\nreturn "none"\nend run'
+    : 'on run argv\ntell application "iTerm2"\nrepeat with w in windows\nrepeat with t in tabs of w\nrepeat with s in sessions of t\nif tty of s is item 1 of argv then\nselect w\ntell t to select\ntell s to select\nactivate\nreturn "ok"\nend if\nend repeat\nend repeat\nend repeat\nend tell\nreturn "none"\nend run'
+  const { stdout } = await run('osascript', ['-e', script, tty], { timeout: 5000 })
+  if (stdout.trim() !== 'ok') throw new Error('The tab was not found any more.')
+  return { app: t.app, title: t.title }
+}
+/** A message as it is typed: one line without control characters, at most 500 characters. */
+export function cleanMessage(text) {
+  text = String(text ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 500)
+  if (!text) throw new Error('Type what to send first.')
+  return text
+}
+async function nudge(pid, text) {
+  text = cleanMessage(text)
+  const { p, t, tty } = await tabOf(pid)
+  // Only type into a tab whose foreground process is this agent, never into a shell.
+  if (!/\+/.test(p.stat)) throw new Error('The agent is not the foreground program of its tab, so nothing was typed.')
+  const script = t.app === 'Terminal'
+    ? 'on run argv\ntell application "Terminal"\nrepeat with w in windows\nrepeat with t in tabs of w\nif tty of t is item 1 of argv then\ndo script (item 2 of argv) in t\nreturn "ok"\nend if\nend repeat\nend repeat\nend tell\nreturn "none"\nend run'
+    : 'on run argv\ntell application "iTerm2"\nrepeat with w in windows\nrepeat with t in tabs of w\nrepeat with s in sessions of t\nif tty of s is item 1 of argv then\ntell s to write text (item 2 of argv)\nreturn "ok"\nend if\nend repeat\nend repeat\nend repeat\nend tell\nreturn "none"\nend run'
+  const { stdout } = await run('osascript', ['-e', script, tty, text], { timeout: 5000 })
+  if (stdout.trim() !== 'ok') throw new Error('The tab was not found any more.')
+  return { app: t.app, sent: text }
+}
+
+// ---- Resume a session whose process has ended: a new terminal tab in its folder runs `claude --resume`.
+export const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+async function resume(id) {
+  if (!SESSION_ID.test(String(id))) throw new Error('That is not a session id.')
+  const s = (await board()).sessions.find((x) => x.id === id)
+  if (!s) throw new Error('That session is not on the board.')
+  if (s.state !== 'ended') throw new Error('That session still runs: use Go to tab.')
+  if (!s.cwd || !existsSync(s.cwd)) throw new Error('The folder the session ran in is not there any more.')
+  const procs = await processes()
+  const apps = new Set([...procs.values()].map((p) => (p.command.match(/\/(Terminal|iTerm)\.app\//) || [])[1]).filter(Boolean))
+  const app = apps.has('Terminal') || !apps.has('iTerm') ? 'Terminal' : 'iTerm2'
+  const script = app === 'Terminal'
+    ? 'on run argv\ntell application "Terminal"\ndo script ("cd " & quoted form of (item 1 of argv) & " && claude --resume " & (item 2 of argv))\nactivate\nend tell\nreturn "ok"\nend run'
+    : 'on run argv\ntell application "iTerm2"\nset w to (create window with default profile)\ntell current session of w to write text ("cd " & quoted form of (item 1 of argv) & " && claude --resume " & (item 2 of argv))\nactivate\nend tell\nreturn "ok"\nend run'
+  await run('osascript', ['-e', script, s.cwd, id], { timeout: 8000 })
+  return { app }
+}
+
+// ---- Ask: the person's own Claude Code answers from a summary of the board. A few cents per question.
+async function ask(question) {
+  const b = await board()
+  const brief = b.sessions.map((s) => ({ name: s.name || s.project, agent: s.agent, state: s.state, minutes: s.since ? Math.round((Date.now() - s.since) / 60e3) : null, title: s.title, project: s.project, branch: s.branch, ticket: s.ticket, task: s.task, asked: s.lastPrompt, lastMessage: s.lastText, files: (s.files || []).slice(0, 12).map((f) => f.file.replace(HOME(), '~')), prs: (s.prs || []).map((p) => p.url), costTodayUSD: s.costToday && Math.round(s.costToday * 100) / 100 }))
+  const prompt = `You answer questions about the AI coding agent sessions on this person's computer. Answer in plain, short sentences, name sessions by their name, and say when the data does not tell. States: working, asks (waits for an answer to a question), yourturn (finished a turn, waits), parked (idle more than ${YOUR_TURN_HOURS} hours), ended (ran today, process gone).\n\nSESSIONS (JSON):\n${JSON.stringify(brief)}\n\nQUESTION: ${String(question).slice(0, 1000)}`
+  const { stdout } = await run('claude', ['-p', '--model', 'claude-haiku-5-5', '--output-format', 'json', '--tools', '', '--strict-mcp-config', '--setting-sources', 'local', '--no-session-persistence', prompt], { cwd: '/tmp', timeout: 120000, maxBuffer: 4e6 })
+  const r = JSON.parse(stdout)
+  return { answer: r.result, cost: r.total_cost_usd }
+}
+
+// ---- HTTP
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' }
+const send = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) }
+const body = (req) => new Promise((ok) => { let d = ''; req.on('data', (c) => (d += c)); req.on('end', () => { try { ok(JSON.parse(d || '{}')) } catch { ok({}) } }) })
+
+/**
+ * Starts the board on 127.0.0.1 and opens it in the browser.
+ * @param {{port?: number, open?: boolean, log?: boolean}} [options] Port 0 picks a free one.
+ */
+export async function startUi({ port = 4777, open = true, log = true } = {}) {
+  const server = createServer(async (req, res) => {
+    // Only this computer's own pages may call the actions.
+    const origin = req.headers.origin
+    if (req.method === 'POST' && origin && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin)) return send(res, 403, { error: 'refused' })
+    const url = new URL(req.url, 'http://x')
+    try {
+      if (url.pathname === '/api/board') return send(res, 200, await board())
+      if (url.pathname.startsWith('/api/session/')) return send(res, 200, detail(decodeURIComponent(url.pathname.slice(13))))
+      if (req.method === 'POST' && url.pathname === '/api/focus') return send(res, 200, await focus((await body(req)).pid))
+      if (req.method === 'POST' && url.pathname === '/api/nudge') { const b = await body(req); return send(res, 200, await nudge(b.pid, b.text)) }
+      if (req.method === 'POST' && url.pathname === '/api/resume') return send(res, 200, await resume((await body(req)).id))
+      if (req.method === 'POST' && url.pathname === '/api/ask') return send(res, 200, await ask((await body(req)).question))
+      const file = join(PUBLIC, url.pathname === '/' ? 'index.html' : url.pathname.replace(/\.\./g, ''))
+      if (existsSync(file) && statSync(file).isFile()) { res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'text/plain' }); return res.end(readFileSync(file)) }
+      send(res, 404, { error: 'not found' })
+    } catch (e) {
+      send(res, 400, { error: e.message })
+    }
+  })
+  await new Promise((ok, bad) => { server.once('error', bad); server.listen(port, '127.0.0.1', ok) })
+  const url = `http://127.0.0.1:${server.address().port}/`
+  if (log) console.log(`The sessions board runs at ${url}\nIt shows the agent sessions on this computer and refreshes every 3 seconds. Ctrl-C stops it.`)
+  if (open) {
+    const opener = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? null : 'xdg-open'
+    if (opener) execFile(opener, [url], () => {})
+  }
+  return { server, url }
+}

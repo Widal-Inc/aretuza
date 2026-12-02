@@ -730,6 +730,43 @@ Without a ticket: 101k tokens, $0.21, 1 session.
 
 A ticket is 2 to 6 letters, a dash and a number, standing alone in the branch name: `user/abc-322-login` gives ABC-322. Words such as `fix` or `release` are not ticket keys.
 
+## The sessions board
+
+`widal ui` opens a page in your browser that shows every agent session on this computer, sorted by what needs you. It answers three questions without a look through every terminal: which session waits for you, what each one is doing, and where it runs.
+
+```
+widal ui
+```
+
+It prints the address, http://127.0.0.1:4777, and opens it. `--port 5000` takes another port, and `--no-open` does not open the browser. Ctrl-C stops it. The page listens on this computer only.
+
+**What it shows.** It reads the sessions again every 3 seconds.
+
+| Part | What it shows |
+|---|---|
+| Needs you | Sessions that finished a turn or ask a question in the last 3 hours, the longest wait first. Each one shows what the session said last (the question when it asks one), its branch, the files it changed, its cost today, the minutes its cache stays warm, its pull requests and the terminal it runs in. |
+| Working | Sessions that work now, one line each, with the step or task they are on. |
+| Parked | Sessions that have been idle for more than 3 hours. They still run. |
+| Ended today | Sessions that ran today and whose program has ended. |
+| Details | Click a session, or press Enter: its steps with their times, the files it changed, and the last messages both ways. |
+| Ask | A question in plain words at the bottom, such as "what waits for me". Your own Claude Code answers it with Claude Haiku from a summary of the board (`claude -p`), at about a tenth of a cent to a cent a question. |
+
+**What it can do.**
+
+- **Go to tab** brings the Terminal or iTerm2 tab that runs the session to the front.
+- **Write a message** types one line into that tab and sends it with Return, as if you typed it. Quick buttons send "Continue.", a status question, or "Yes, go ahead.". A session that works gets the message in its queue.
+- **Resume in a new tab** starts a session that has ended again: a new terminal tab in the session's folder runs `claude --resume` with its id.
+- **Copy resume** copies that command.
+- **Notify me** sends a desktop notice when a session starts to need you. The browser tab shows how many do.
+
+Keys: `j` and `k` or the arrows move between sessions, `n` goes to the next one that needs you, `Enter` opens the details, `g` goes to the tab (or resumes an ended session), `m` writes a message, `/` searches, `a` asks, `Esc` closes, `?` lists the keys.
+
+**How it finds a session and its tab.** Claude Code keeps a file for each running session, `<Claude folder>/sessions/<process id>.json`, with the session's id, folder, name and whether it is busy or idle. `ps` gives the terminal the process runs in, and AppleScript finds the Terminal or iTerm2 tab that owns that terminal. A tab is never found by its title. What a session did comes from the newest 3 MB of its log, read again as it grows. Codex sessions are found from the running `codex` programs and their logs.
+
+**Safety.** A message is typed only into the tab of an agent session that is on the board, and only while the agent is the program in front in that tab, never into a shell. It is one line of at most 500 characters. The page refuses calls from any other web page. What a session wrote is shown as text, never run as part of the page. The first time you use Go to tab or Write a message, macOS asks whether your terminal may control Terminal or iTerm2: allow it once.
+
+**Where it works.** macOS, with sessions in Terminal or iTerm2. On Linux the board shows the sessions, but Go to tab, Write a message and Resume need AppleScript and are off. Sessions inside an editor or the desktop app have no terminal tab, so their buttons are off.
+
 ## More than one account
 
 A person can use more than one account: a work and a personal Claude account, two organisations, Codex on a ChatGPT plan. Widal.Code keeps them apart: the spend of each, and the plan's limits of each.
@@ -1138,6 +1175,7 @@ Claude Code's settings are in `~/.claude/settings.json`. The tool changes that f
 
 Not tested:
 
+- **The sessions board (`widal ui`) was tested on one Mac on 1 Dec 2026,** with five Claude Code sessions in Terminal: each found its tab, Go to tab brought a test session's tab to the front, a message typed through the board reached a test session, which answered, and Resume started an ended test session again in a new tab. Not tried yet: Codex and Antigravity CLI sessions on the board, iTerm2, and Linux.
 - **The tool has run on one machine only,** a Mac. One machine is not evidence.
 - **The limit was tested live on 2026-11-12,** in small sessions without a person (print mode), next to another hook that approves every tool call, and in the mode that skips permission prompts:
   - `warn`: Claude Code showed the notice, and the tool call ran.
