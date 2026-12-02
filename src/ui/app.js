@@ -264,7 +264,7 @@ function room(s) {
   const open = (s.actions || []).filter((a) => !a.done).length
   const meta = [`${WAIT_WORD[s.state] || s.state} ${ago(s.since || s.lastAt)}`, money(s) && `${money(s)} today`, s.state !== 'ended' && cacheLeft(s)].filter(Boolean).join(' · ')
   return `<article class="room st-${esc(s.state)}${ui.selected === s.id ? ' sel' : ''}${ui.arrived.has(s.id) ? ' arrived' : ''}" data-id="${esc(s.id)}" data-agent="${esc(s.agent)}" tabindex="-1" aria-label="${esc(`${label(s)}: ${WAIT_WORD[s.state] || s.state}. ${roomWhat(s)}`)}">
-    ${need ? `<p class="bubble">${esc(bubbleOf(s))}</p>` : ''}
+    ${need ? `<p class="bubble"><span>${esc(bubbleOf(s))}</span></p>` : ''}
     <canvas data-room data-state="${esc(s.state)}" data-agent="${esc(s.agent)}" data-seed="${esc(s.id)}" data-cache="${cacheMinutes(s)}" width="48" height="36" aria-hidden="true"></canvas>
     <div class="plate">
       <b class="plate-title">${esc(cleanTitle(s.title) || label(s))}</b>
@@ -272,6 +272,15 @@ function room(s) {
       <span class="meta">${open ? `<span class="todo-chip">${open} for you</span> ` : ''}${esc([s.title ? label(s) : '', meta].filter(Boolean).join(' · '))}</span>
     </div>
   </article>`
+}
+// A hint shows in full and stands above its room, outside the flow of the page. So the floor is told
+// how tall its tallest hint is, and keeps that much room above every row (--hint in tower.css).
+function fitHints() {
+  for (const rooms of document.querySelectorAll('.f-needs .rooms')) {
+    const tallest = Math.max(0, ...[...rooms.querySelectorAll('.bubble')].map((b) => b.offsetHeight))
+    if (tallest) rooms.style.setProperty('--hint', `${tallest}px`)
+    else rooms.style.removeProperty('--hint')
+  }
 }
 function floor(cls, title, list, empty) {
   if (!list.length && !empty) return ''
@@ -330,6 +339,10 @@ function detailPanel() {
   if (!s) { el.hidden = true; $('.desk').classList.remove('with-detail'); return }
   el.hidden = false
   $('.desk').classList.add('with-detail')
+  // The board reads the details again every few seconds. While the person types in a form of this
+  // panel, the panel is left as it is: writing it again would take the cursor out of the form.
+  const typed = typedForm()
+  if (typed && el.contains(typed) && (typed.dataset.nudge || typed.dataset.split) === s.id) return
   const d = ui.detail?.id === s.id ? ui.detail : null
   if (ui.tab === 'requests' && !(s.threads || []).length && !s.summary) ui.tab = 'timeline'
   const facts = [
@@ -355,6 +368,10 @@ function detailPanel() {
   } else {
     body = `<p class="msg-label">You asked last</p><div class="msg">${esc(d?.lastPrompt || s.lastPrompt || '')}</div><p class="msg-label">It said last</p><div class="msg">${esc(d?.lastText || s.lastText || '')}</div>`
   }
+  // The list shows the message form in the session's card. A room of the tower has no place for it, so
+  // there the form is in this panel. The panel is written again at every tab change, and a message
+  // that is being written keeps its text.
+  const written = el.querySelector(`form[data-nudge="${CSS.escape(s.id)}"] input`)?.value || ''
   el.innerHTML = `
     <button data-act="close" class="ghost close" aria-label="Close details" title="Close (Esc)">×</button>
     <h3>${esc(label(s))}</h3><p class="sub">${esc(s.title || '')}</p>
@@ -365,6 +382,7 @@ function detailPanel() {
       <button data-act="nudge" data-id="${esc(s.id)}" ${s.terminal && s.foreground ? '' : 'disabled'}>Write a message</button>`}
       <button data-act="copy" data-id="${esc(s.id)}" class="ghost" title="${esc(s.resume || '')}">Copy resume</button>
     </div>
+    ${ui.view === 'tower' ? nudgeBox(s) : ''}
     ${ui.sent.get(s.id) ? `<p class="sent">Sent “${esc(ui.sent.get(s.id).text)}” ${esc(ago(ui.sent.get(s.id).at))} ago</p>` : ''}
     ${s.summary ? `${summaryBlock(s)}<p class="sum-meta">Summary ${esc(ago(s.summary.at))} ago, $${(s.summary.cost || 0).toFixed(4)} <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it again</button></p>` : (s.agent === 'Claude Code' && ui.board?.summaries?.on ? `<p class="sum-meta">The summary comes within a minute. <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it now</button></p>` : '')}
     ${(s.actions || []).length ? `<p class="msg-label">For you</p>${cardTodos(s)}` : ''}
@@ -372,17 +390,23 @@ function detailPanel() {
     <div class="tabs" role="tablist">${[['requests', 'Requests'], ['timeline', 'Steps'], ['files', 'Files'], ['messages', 'Messages']].map(([k, v]) => `<button role="tab" data-tab="${k}" aria-selected="${ui.tab === k}">${v}</button>`).join('')}</div>
     ${d?.partial || s.partial ? '<p class="partial">Long log: only its newest part is read, so older steps and files are not shown.</p>' : ''}
     ${body}`
+  const input = written && el.querySelector('form.nudge input')
+  if (input) input.value = written
 }
 
+/** The form the person types in. A form that was sent or closed is not typed in any more, even while it still has the focus. */
+function typedForm() {
+  const f = document.activeElement?.closest?.('form.nudge, form.split')
+  if (!f) return null
+  return (f.matches('form.split') ? ui.splitOpen === `${f.dataset.split}|${f.dataset.key}` : ui.nudgeOpen === f.dataset.nudge) ? f : null
+}
 function draw() {
-  const active = document.activeElement
-  const typing = active && active.closest && active.closest('form.nudge, form.split')
   // Never redraw the lanes under a message being typed; the header and the details still update.
-  if (typing) { header(); detailPanel(); return }
+  if (typedForm()) { header(); detailPanel(); return }
   if (ui.view === 'tower') {
     const html = towerView()
     // The rooms keep their animation between polls: they are redrawn only when something changed.
-    if (html !== ui.towerHtml) { $('#lanes').innerHTML = html; ui.towerHtml = html; mountTower($('#lanes'), { paused: !ui.motion }); const sp = $('.spire'); if (sp) paintSpire(sp) }
+    if (html !== ui.towerHtml) { $('#lanes').innerHTML = html; ui.towerHtml = html; mountTower($('#lanes'), { paused: !ui.motion }); fitHints(); const sp = $('.spire'); if (sp) paintSpire(sp) }
   } else {
     ui.towerHtml = null
     $('#lanes').innerHTML = lanes()
@@ -455,6 +479,8 @@ async function focusTab(id) {
   try { const r = await post('/api/focus', { pid: s.pid }); toast(`Opened in ${r.app}: ${label(s)}`) } catch (e) { toast(e.message, true) }
 }
 function select(id, open = false) {
+  // In the tower the message form is in the details panel, so it closes when the panel shows another session.
+  if (ui.view === 'tower' && ui.nudgeOpen && ui.nudgeOpen !== id) ui.nudgeOpen = null
   ui.selected = id
   if (open) { ui.tab = ui.tab || 'timeline'; loadDetail() }
   draw()
@@ -486,7 +512,7 @@ document.addEventListener('click', (e) => {
     if (a === 'summarize') { toast('Writing the summary…'); post('/api/summarize', { id }).then(() => refresh()).catch((err) => toast(err.message, true)) }
     if (a === 'nudge') { ui.selected = id; ui.nudgeOpen = ui.nudgeOpen === id ? null : id; draw() }
     if (a === 'open') select(id, true)
-    if (a === 'close') { ui.selected = null; draw() }
+    if (a === 'close') { ui.selected = null; if (ui.view === 'tower') ui.nudgeOpen = null; draw() }
     if (a === 'copy') { navigator.clipboard?.writeText(byId(id)?.resume || ''); toast('Resume command copied') }
     return
   }

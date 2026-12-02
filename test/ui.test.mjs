@@ -283,3 +283,34 @@ test('no click on the page is caught by an attribute that the page body carries'
   assert.ok(bodyKeys.includes('motion') && bodyKeys.includes('view'))
   for (const key of bodyKeys) assert.ok(!app.includes(`closest('[data-${key}]')`), `a click handler matches data-${key}, which the body carries, so every click would match it`)
 })
+
+test('the hint above a room shows in full: no line limit on its padded box, and the floor keeps room for the tallest hint', async () => {
+  const { readFileSync } = await import('node:fs')
+  const css = readFileSync(new URL('../src/ui/tower.css', import.meta.url), 'utf8')
+  const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8')
+  // The body of the rule that starts a line with this selector.
+  const rule = (selector) => { const at = css.indexOf(`\n${selector} {`); return at < 0 ? '' : css.slice(at, css.indexOf('}', at)) }
+  // A line limit on a box with padding shows a part of the next line in the padding, and "overflow: hidden" cuts the tail off.
+  assert.ok(rule('.bubble'), 'the hint has a rule in tower.css')
+  assert.ok(!/line-clamp|overflow:\s*hidden/.test(rule('.bubble')), 'the hint box itself has no line limit')
+  const lines = Number(rule('.bubble > span').match(/-webkit-line-clamp:\s*(\d+)/)?.[1])
+  assert.ok(lines >= 6, 'the text holds an instruction of 16 words and "(and 2 more)", which is five lines')
+  assert.ok(app.includes('<p class="bubble"><span>'), 'the page puts the text in its own element')
+  // The hint stands outside the flow of the page, so the page measures it and the floor keeps the room.
+  assert.ok(/padding-top:[^;]*var\(--hint/.test(rule('.f-needs .rooms')) && /row-gap:[^;]*var\(--hint/.test(rule('.f-needs .rooms')))
+  assert.ok(app.includes("setProperty('--hint'") && /mountTower\([^\n]*fitHints\(\)/.test(app), 'the room is measured after every drawing of the tower')
+})
+
+test('the tower view has a place for the message form, and a form that is typed in is never written over', async () => {
+  const { readFileSync } = await import('node:fs')
+  const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8')
+  const between = (from, to) => app.slice(app.indexOf(from), app.indexOf(to, app.indexOf(from)))
+  const panel = between('function detailPanel()', '\nfunction typedForm()')
+  const tower = between('function room(s)', '\nfunction header()')
+  // A room of the tower holds no form, so "Write a message" needs the form in the details panel.
+  assert.ok(!tower.includes('nudgeBox('), 'a room of the tower draws no message form')
+  assert.ok(panel.includes("ui.view === 'tower' ? nudgeBox(s) : ''"), 'the details panel draws it in the tower view')
+  // The details are read again every few seconds: the panel stays as it is while a form in it is typed in.
+  assert.ok(/const typed = typedForm\(\)\s*\n\s*if \(typed && el\.contains\(typed\)[^\n]*\) return/.test(panel))
+  assert.ok(panel.indexOf('typedForm()') < panel.indexOf('el.innerHTML ='), 'the check comes before the panel is written')
+})
