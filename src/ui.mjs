@@ -16,6 +16,7 @@ import { extname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { ROOT } from './app.mjs'
 import { claudeDir, codexDir, home } from './paths.mjs'
+import { hubView } from './hub.mjs'
 
 const run = promisify(execFile)
 const PUBLIC = join(ROOT, 'src', 'ui')
@@ -324,7 +325,9 @@ export async function board() {
   const live = [...await claudeSessions(procs, termMap), ...await codexSessions(procs, termMap)]
   const ended = endedToday(new Set(live.map((s) => s.id)))
   const limits = readJson(join(home(), 'limits.json'))
-  const sessions = [...live, ...ended]
+  // The person's sessions on a Widal.Factory hub, when this computer is connected to one (hub.mjs).
+  const hub = process.env.WIDAL_UI_HUB === '0' ? { connected: false, sessions: [] } : hubView()
+  const sessions = [...live, ...ended, ...hub.sessions]
   for (const s of sessions) {
     const c = summaryCache().items[s.id]
     if (c) s.summary = c
@@ -337,7 +340,7 @@ export async function board() {
   }
   queueSummaries(sessions)
   if (process.env.WIDAL_UI_CI !== '0') refreshCi(sessions)
-  return { at: Date.now(), sessions, limits, summaries: summaryStatus(), ci: ciView(sessions) }
+  return { at: Date.now(), sessions, limits, summaries: summaryStatus(), ci: ciView(sessions), hub: { connected: hub.connected, url: hub.url || null, at: hub.at || null, error: hub.error || null } }
 }
 
 function detail(id) {
@@ -675,7 +678,7 @@ function markAction(id, key, done) {
 /** The action items of one session: from its summary, or from its last message. */
 function actionsOf(s) {
   // A summary written before the action items has no list: the line of the message stands in until it is written again.
-  const texts = s.summary?.asks?.length ? s.summary.asks : Array.isArray(s.summary?.asks) ? [] : asksFromText(s.lastText)
+  const texts = Array.isArray(s.asks) ? s.asks : s.summary?.asks?.length ? s.summary.asks : Array.isArray(s.summary?.asks) ? [] : asksFromText(s.lastText)
   const m = actionMarks()[s.id] || {}
   return texts.map((text) => { const key = itemKey(text); return { key, text, done: !!m[key]?.done } })
 }

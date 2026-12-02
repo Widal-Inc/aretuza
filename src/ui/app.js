@@ -319,6 +319,8 @@ function header() {
   $('#counts').innerHTML = `${todo ? `<span class="needs"><b>${todo}</b> for you</span>` : ''}<span class="needs"><b>${needs}</b> ${needs === 1 ? 'needs' : 'need'} you</span><span><b>${n((s) => s.state === 'working' || s.state === 'background')}</b> working</span><span><b>${n((s) => s.state === 'parked')}</b> parked</span>`
   const lim = Object.values(ui.board?.limits || {}).filter((l) => l?.five).sort((a, b) => (b.five.at || 0) - (a.five.at || 0))[0]
   $('#limit').textContent = lim ? `5-hour limit ${lim.five.pct}% · week ${lim.week?.pct ?? '?'}%` : ''
+  const hub = ui.board?.hub
+  if (hub?.connected && hub.error) $('#limit').textContent += `${lim ? ' · ' : ''}Factory hub: not read (${hub.error})`
   const sm = ui.board?.summaries
   if (sm) { const b = $('#summaries'); b.setAttribute('aria-pressed', String(sm.on)); b.textContent = sm.on ? `Summaries on${sm.costToday ? `, $${sm.costToday.toFixed(2)} today` : ''}` : 'Summaries off' }
   document.title = needs ? `(${needs}) Sessions · Widal.Code` : 'Sessions · Widal.Code'
@@ -358,12 +360,12 @@ function detailPanel() {
   el.innerHTML = `
     <button data-act="close" class="ghost close" aria-label="Close details" title="Close (Esc)">×</button>
     <h3>${esc(label(s))}</h3><p class="sub">${esc(s.title || '')}</p>
-    <div class="row-actions">
-      ${s.state === 'ended'
+"    <div class="row-actions">
+      ${s.hub ? `<a class="button-link" href="${esc(s.hubUrl)}" target="_blank" rel="noopener noreferrer">Open on the hub</a>` : s.state === 'ended'
         ? `<button data-act="resume" data-id="${esc(s.id)}" ${s.resumable ? '' : 'disabled'}>Resume in a new tab</button>`
         : `<button data-act="focus" data-id="${esc(s.id)}" ${s.terminal ? '' : 'disabled'}>Go to tab</button>
       <button data-act="nudge" data-id="${esc(s.id)}" ${s.terminal && s.foreground ? '' : 'disabled'}>Write a message</button>`}
-      <button data-act="copy" data-id="${esc(s.id)}" class="ghost" title="${esc(s.resume || '')}">Copy resume</button>
+      ${s.hub ? '' : `<button data-act="copy" data-id="${esc(s.id)}" class="ghost" title="${esc(s.resume || '')}">Copy resume</button>`}
     </div>
     ${ui.sent.get(s.id) ? `<p class="sent">Sent “${esc(ui.sent.get(s.id).text)}” ${esc(ago(ui.sent.get(s.id).at))} ago</p>` : ''}
     ${s.summary ? `${summaryBlock(s)}<p class="sum-meta">Summary ${esc(ago(s.summary.at))} ago, $${(s.summary.cost || 0).toFixed(4)} <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it again</button></p>` : (s.agent === 'Claude Code' && ui.board?.summaries?.on ? `<p class="sum-meta">The summary comes within a minute. <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it now</button></p>` : '')}

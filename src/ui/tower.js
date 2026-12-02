@@ -18,6 +18,7 @@ const ROBES = {
   'Claude Code': ['#6a4fd8', '#4b35a6', '#c9b8ff'],
   Codex: ['#14957a', '#0c6a56', '#9fe6d4'],
   'Antigravity CLI': ['#2f6fe4', '#2150b0', '#b5ccff'],
+  'Widal.Factory': ['#c2652a', '#8f461b', '#ffd2a8'],
 }
 const HATS = [['#3b3f8f', '#2a2d6b'], ['#7a2f4f', '#5a2039'], ['#2f5f4f', '#21453a'], ['#6b4a2e', '#4f361f'], ['#4a4a5a', '#343442'], ['#8a5a1f', '#664215']]
 const BANDS = ['#e8c45a', '#d9d9e6', '#e07a5f', '#7bd389', '#8fc7ff', '#f2a7d0']

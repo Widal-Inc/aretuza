@@ -51,6 +51,8 @@ const USAGE = `widal: what your AI coding agents spend, and what the money pays 
   widal top [--once]             every agent session on this computer now, drawn again every 2 seconds (q ends it)
   widal ui [--no-open]           the sessions board in your browser: what waits for you, each session's tab (--port to change 4777)
   widal start <task>             a new Claude Code session in a new terminal tab with your task (--model, --effort, --dir)
+  widal hub connect <address>    show your sessions on a Widal.Factory hub on the board (asks for the token from its My agents page)
+  widal hub                      whether this computer is connected to a hub; widal hub disconnect forgets the token
   widal top --once --no-names    the same once, without the names of tasks
   widal top --once --json        the same once as data, for the pane in Claude Code (tasks only while names are on)
   widal refresh-today            work out today's numbers for the status line and "widal top" (the status line runs it)
@@ -449,6 +451,7 @@ async function main() {
     const r = await launch({ cwd: typeof dir === 'string' ? resolve(dir) : process.cwd(), args, prompt: task })
     return console.log(`Started a new Claude Code session in ${r.app}${task ? ' with your task' : ''}${args.length ? `, with ${args.join(' ')}` : ''}.`)
   }
+  if (cmd === 'hub') return hubCommand(argv)
   if (cmd === 'ui') {
     const port = flag('--port')
     if (port !== undefined && !/^\d+$/.test(String(port))) throw new Error('--port takes a number, for example --port 4777')
@@ -1001,3 +1004,51 @@ main().catch((e) => {
   console.error(`widal: ${e.message}`)
   process.exitCode = 1
 })
+
+/** `widal hub connect <address>`, `widal hub disconnect` and `widal hub`: the board's link to a person's Widal.Factory hub. */
+async function hubCommand(args) {
+  const hub = await import('../src/hub.mjs')
+  const sub = args[0]
+  if (sub === 'disconnect') {
+    const h = hub.readHub()
+    hub.forgetHub()
+    return console.log(h ? `Forgot the token for ${h.url}. The board no longer shows your Factory sessions. To make the token useless, revoke it on the hub's My agents page.` : 'This computer is not connected to a hub.')
+  }
+  if (sub === 'connect') {
+    const url = hub.hubAddress(args[1])
+    const token = (process.env.WIDAL_HUB_TOKEN || (process.stdin.isTTY ? await hiddenPrompt('Paste the token from the hub\'s My agents page (it is not shown): ') : await readStdin())).trim()
+    if (!hub.HUB_TOKEN.test(token)) throw new Error('That is not a token of the hub: it starts with whub_. Make one on the hub\'s My agents page.')
+    const list = await hub.fetchHubSessions({ url, token })
+    hub.saveHub(url, token)
+    return console.log(`Connected to ${url}: ${list.length} ${list.length === 1 ? 'session' : 'sessions'} of yours there now. The board (widal ui) shows them. The token is kept in ${hub.hubFile()}, readable by you only.`)
+  }
+  if (sub && sub !== 'status') throw new Error('widal hub takes connect <address>, disconnect, or nothing.')
+  const h = hub.readHub()
+  if (!h) return console.log('This computer is not connected to a Widal.Factory hub. Make a token on the hub\'s My agents page, then run widal hub connect <the hub\'s address>.')
+  try {
+    const list = await hub.fetchHubSessions(h)
+    console.log(`Connected to ${h.url} since ${new Date(h.savedAt).toLocaleDateString()}: ${list.length} ${list.length === 1 ? 'session' : 'sessions'} of yours there now.`)
+  } catch (e) { console.log(`Connected to ${h.url}, but: ${e.message}`) }
+}
+function readStdin() {
+  return new Promise((ok) => { let d = ''; process.stdin.on('data', (c) => (d += c)); process.stdin.on('end', () => ok(d)) })
+}
+/** Asks for a line without showing what is typed. */
+function hiddenPrompt(question) {
+  return new Promise((ok) => {
+    process.stdout.write(question)
+    const stdin = process.stdin
+    let text = ''
+    stdin.setRawMode(true); stdin.resume(); stdin.setEncoding('utf8')
+    const done = () => { stdin.setRawMode(false); stdin.pause(); stdin.removeListener('data', onData); process.stdout.write('\n'); ok(text) }
+    const onData = (chunk) => {
+      for (const ch of chunk) {
+        if (ch === '\r' || ch === '\n') return done()
+        if (ch === '\u0003') { process.stdout.write('\n'); process.exit(130) }
+        if (ch === '\u007f') text = text.slice(0, -1)
+        else text += ch
+      }
+    }
+    stdin.on('data', onData)
+  })
+}
