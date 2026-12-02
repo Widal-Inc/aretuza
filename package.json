@@ -1,6 +1,6 @@
 {
   "name": "@widal/widal-code",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "private": true,
   "description": "Shows what your AI coding agents spend, and helps to spend less.",
   "license": "MIT",
