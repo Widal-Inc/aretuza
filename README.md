@@ -6,7 +6,7 @@ Widal.Code shows what the AI coding agents on your machine spend, and what the s
 
 The project is called Widal.Code. Its command is `widal`, and its folder on your machine is `~/.widal`.
 
-Status: version 0.6.1, started on 2026-11-12. So far it has run on macOS only. No dependencies, Node 22 or newer. Made by Widal, Inc. Free and open source under the MIT licence (see "Licence").
+Status: version 0.6.2, started on 2026-11-12. So far it has run on macOS only. No dependencies, Node 22 or newer. Made by Widal, Inc. Free and open source under the MIT licence (see "Licence").
 
 ## All your sessions on one page
 
@@ -729,7 +729,7 @@ It prints the address, http://127.0.0.1:4777, and opens it. `--port 5000` takes 
 | Details | Click a session, or press Enter: all its threads of requests with their state, its steps with their times, the files it changed, and the last messages both ways. |
 | Ask | A question in plain words at the bottom, such as "what waits for me". Your own Claude Code answers it with Claude Haiku from a summary of the board (`claude -p`), at about a tenth of a cent to a cent a question. |
 
-**The tower.** The page opens as a tower and remembers the view you chose. Each room shows the session's task, what it does or needs now, how long it has been in that state, its cost today and the minutes its cache stays warm. Only what needs you moves noticeably: the lantern of a session that asks you a question pulses, and its speech bubble bobs for a few seconds when it arrives. Working mages move a little, idle and ended ones not at all. The button Pause motion stops all of it, and so does the system setting for reduced motion. The drawings are made in code for this page; they come from no game.
+**The tower.** The page opens as a tower and remembers the view you chose. Each room shows the session's task, what it does or needs now, how long it has been in that state, its cost today and the minutes its cache stays warm. A session that needs you has a speech bubble above its room with the first thing it needs from you, in full. Only what needs you moves noticeably: the lantern of a session that asks you a question pulses, and its speech bubble bobs for a few seconds when it arrives. Working mages move a little, idle and ended ones not at all. The button Pause motion stops all of it, and so does the system setting for reduced motion. The drawings are made in code for this page; they come from no game.
 
 **Summaries.** Each session gets three lines: its goal, what it has done so far, and what it does now or needs from you, and the list of things it asks you for, which fills For you. Claude Haiku writes them from the session's log, through your own Claude Code (`claude -p`), so the session's text goes only where your sessions already go. A summary is written again when the session changes its state, or every five minutes while it works. One is written at a time, at most 60 an hour (set `WIDAL_UI_SUMMARIES_PER_HOUR` for another number), at about a tenth of a cent each; the page shows what they cost today. The button Summaries in the top bar turns them off and on (kept in `ui.json` in the tool's folder), and the summaries are kept in `ui-summaries.json` there. Without a summary yet, a session shows what it said last.
 
@@ -742,7 +742,7 @@ It prints the address, http://127.0.0.1:4777, and opens it. `--port 5000` takes 
 **What it can do.**
 
 - **Go to tab** brings the Terminal or iTerm2 tab that runs the session to the front.
-- **Write a message** types one line into that tab and sends it with Return, as if you typed it. Quick buttons send "Continue.", a status question, or "Yes, go ahead.". A session that works gets the message in its queue.
+- **Write a message** types one line into that tab and sends it with Return, as if you typed it. Quick buttons send "Continue.", a status question, or "Yes, go ahead.". A session that works gets the message in its queue. In the list you write the message in the session's card, and in the tower in the details panel of the session, which a click on its room opens.
 - **Resume in a new tab** starts a session that has ended again: a new terminal tab in the session's folder runs `claude --resume` with its id.
 - **Copy resume** copies that command.
 - **Split off** moves one thread of a session into a new session of its own, so that each session keeps one job. A new terminal tab starts Claude Code in the same folder, with the same permission mode and extra folders as the first session, and with a first prompt that hands over the thread: what you asked about it, its state, what is left, the files the first session changed and its pull requests. You pick the model and the effort for the new session, or keep the defaults. The first session goes on as it was. The board marks the thread as split off (kept in `ui-threads.json` in the tool's folder).
