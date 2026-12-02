@@ -117,7 +117,7 @@ const USAGE = `widal: what your AI coding agents spend, and what the money pays 
                                  (and Codex's cap on tool output, when Codex is on this computer: widal undo codex-output-cap)
   widal connect --refresh 30     the seconds between two runs of the status line (0: only after an answer)
   widal disconnect               take both out of Claude Code again
-  widal migrate                  bring an install made under an old name (kestrel, agent-spend) to the name widal
+  widal migrate                  bring an install made under an old name to the name widal
   widal doctor                   what is installed, and the limits
   widal desktop-mcp              the server that the Claude desktop app starts (see docs/desktop.md)
   widal board login <address>    link this computer to your team's Widal.Code board, for example:

@@ -267,7 +267,7 @@ function detailPanel() {
     ['Background', (s.background || []).join('; ')],
     ['Folder', (s.cwd || '').replace(/^\/Users\/[^/]+/, '~')],
     ['Branch', [s.branch, s.ticket].filter(Boolean).join(' · ')],
-    ['Terminal', s.terminal ? `${s.terminal.app}, ${cleanTitle(s.terminal.title)} (${s.tty})` : s.tty || 'none'],
+    ['Terminal', s.terminal ? `${s.terminal.app}, ${cleanTitle(s.terminal.title)} (${s.tty})` : s.tty ? `${s.tty}, no tab found` : 'none (an editor, the desktop app or a background program)'],
     ['Cost today', money(s) ? `${money(s)} ${unit(s)}` : ''],
     ['Context', s.ctx ? `${Math.round(s.ctx / 1000)}k tokens` : ''],
     ['Tasks', s.tasksTotal ? `${s.tasksDone} of ${s.tasksTotal} done${s.task ? `; now: ${s.task}` : ''}` : ''],
