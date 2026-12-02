@@ -6,7 +6,7 @@ Widal.Code shows what the AI coding agents on your machine spend, and what the s
 
 The project is called Widal.Code. Its command is `widal`, and its folder on your machine is `~/.widal`. It was called Kestrel until 17 Nov 2026: see "Coming from Kestrel".
 
-Status: version 0.5.1, started on 2026-11-12. So far it has run on macOS only. No dependencies, Node 22 or newer. Made by Widal, Inc. Free and open source under the MIT licence (see "Licence").
+Status: version 0.5.2, started on 2026-11-12. So far it has run on macOS only. No dependencies, Node 22 or newer. Made by Widal, Inc. Free and open source under the MIT licence (see "Licence").
 
 ## What it looks like
 
@@ -744,6 +744,7 @@ It prints the address, http://127.0.0.1:4777, and opens it. `--port 5000` takes 
 
 | Part | What it shows |
 |---|---|
+| For you | What your sessions need from you, as items to tick off, by session: each thing a session asks you to do, give, confirm or decide, for example "Provide the Slack app token". Each group has Go to tab and Reply; a tick marks an item done (kept in `ui-actions.json` in the tool's folder), and an item goes away on its own when the session's newest summary no longer names it. The items come from the summaries; without one, from a line of the session's last message such as "Waiting on you: ...". |
 | Needs you | Sessions that finished a turn or ask a question in the last 3 hours, the longest wait first. Each one shows its summary (see below), its branch, the files it changed, its cost today, the minutes its cache stays warm, its pull requests with their checks, and the terminal it runs in. |
 | Working | Sessions that work now, one line each, with the step or task they are on. Also sessions that finished their turn but wait for background work they started themselves (a command, a watch or a helper agent), named on the line: they go on by themselves when it ends. Such a session shows under Needs you only when its last message asks you something. Background work older than 6 hours counts no more. |
 | Parked | Sessions that have been idle for more than 3 hours. They still run. |
@@ -752,7 +753,7 @@ It prints the address, http://127.0.0.1:4777, and opens it. `--port 5000` takes 
 | Details | Click a session, or press Enter: its steps with their times, the files it changed, and the last messages both ways. |
 | Ask | A question in plain words at the bottom, such as "what waits for me". Your own Claude Code answers it with Claude Haiku from a summary of the board (`claude -p`), at about a tenth of a cent to a cent a question. |
 
-**Summaries.** Each session gets three lines: its goal, what it has done so far, and what it does now or needs from you. Claude Haiku writes them from the session's log, through your own Claude Code (`claude -p`), so the session's text goes only where your sessions already go. A summary is written again when the session changes its state, or every five minutes while it works. One is written at a time, at most 60 an hour (set `WIDAL_UI_SUMMARIES_PER_HOUR` for another number), at about a tenth of a cent each; the page shows what they cost today. The button Summaries in the top bar turns them off and on (kept in `ui.json` in the tool's folder), and the summaries are kept in `ui-summaries.json` there. Without a summary yet, a session shows what it said last.
+**Summaries.** Each session gets three lines: its goal, what it has done so far, and what it does now or needs from you, and the list of things it asks you for, which fills For you. Claude Haiku writes them from the session's log, through your own Claude Code (`claude -p`), so the session's text goes only where your sessions already go. A summary is written again when the session changes its state, or every five minutes while it works. One is written at a time, at most 60 an hour (set `WIDAL_UI_SUMMARIES_PER_HOUR` for another number), at about a tenth of a cent each; the page shows what they cost today. The button Summaries in the top bar turns them off and on (kept in `ui.json` in the tool's folder), and the summaries are kept in `ui-summaries.json` there. Without a summary yet, a session shows what it said last.
 
 **CI and deploys.** The board reads GitHub with your own `gh` sign-in: for each repository, its runs (`gh run list`), its deployments and their newest status per environment, and the checks of the pull requests the sessions opened. It reads each one at most every 90 seconds, in the background, and only while the page is open. Without `gh`, or when you are not signed in, the lane says so. `WIDAL_UI_CI=0` turns it off.
 

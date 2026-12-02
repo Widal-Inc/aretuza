@@ -9,6 +9,7 @@
 // logs, `ps` for each process's terminal, and AppleScript for the Terminal or iTerm2 tab that owns it.
 import { createServer } from 'node:http'
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
@@ -330,6 +331,7 @@ export async function board() {
     s.repo = await repoOf(s.cwd)
     for (const p of s.prs || []) { const st = prs.get(p.url); if (st && !st.error) Object.assign(p, { state: st.state, draft: st.draft, review: st.review, checks: st.checks }) }
   }
+  for (const s of sessions) s.actions = s.state === 'working' ? [] : actionsOf(s)
   queueSummaries(sessions)
   if (process.env.WIDAL_UI_CI !== '0') refreshCi(sessions)
   return { at: Date.now(), sessions, limits, summaries: summaryStatus(), ci: ciView(sessions) }
@@ -522,8 +524,9 @@ export function summaryPrompt(s, log, goal) {
 Reply with one JSON object and nothing else:
 {"goal": "what the person wants from this session, at most 14 words",
  "done": "what the session has done so far that matters, at most 24 words",
- "now": "what it does right now, or what it needs from the person to go on, at most 20 words"}
-Plain words, no markdown, no names of states.
+ "now": "what it does right now, or what it needs from the person to go on, at most 20 words",
+ "asks": ["each concrete thing the person must do, give, confirm or decide for the session to go on, as an instruction of at most 16 words, taken from the session's last message; [] when it needs nothing"]}
+Plain words, no markdown, no names of states. Put a thing in "asks" only when the session asks the person for it; never invent one.
 
 SESSION:
 ${JSON.stringify(data)}`
@@ -539,6 +542,7 @@ function queueSummaries(sessions) {
     const key = summaryKey(s)
     // A change of state always gets a new summary; a session that keeps working gets one every five minutes.
     const busy = (x) => x === 'working' || x === 'background'
+    if (c && !Array.isArray(c.asks)) { if (!queue.some((q) => q.id === s.id)) queue.push({ id: s.id, key, s }); continue }
     if (c && (c.key === key || (busy(s.state) && busy(c.state) && Date.now() - c.at < 300e3))) continue
     if (c && (s.state === 'parked' || s.state === 'ended') && c.state === s.state) continue
     if (!queue.some((q) => q.id === s.id)) queue.push({ id: s.id, key, s })
@@ -566,10 +570,43 @@ async function summarize(s, key) {
   const r = JSON.parse(stdout)
   const text = String(r.result || '')
   const obj = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1))
-  const item = { goal: short(obj.goal, 160), done: short(obj.done, 240), now: short(obj.now, 200), at: Date.now(), cost: r.total_cost_usd || 0, key, state: s.state }
+  const asks = (Array.isArray(obj.asks) ? obj.asks : []).map((a) => short(a, 180)).filter(Boolean).slice(0, 8)
+  const item = { goal: short(obj.goal, 160), done: short(obj.done, 240), now: short(obj.now, 200), asks, at: Date.now(), cost: r.total_cost_usd || 0, key, state: s.state }
   summaryCache().items[s.id] = item
   saveCache()
   return item
+}
+
+// ---- Action items: what the sessions need from the person, from each summary's "asks", or, without a
+// summary, from a line of the session's last message such as "Waiting on you: ...". A person marks
+// one done on the page; that mark is kept in <tool folder>/ui-actions.json and an item goes away on
+// its own when the session's newest summary no longer names it.
+const ASK_LINE = /^\s*(?:\d+[.)]\s*)?(?:[-*]\s*)?\**\s*(?:waiting on you|needs? from you|what i need from you|for you to do|your turn|blocked on you)\s*\**\s*[:-]\s*\**\s*(.+)$/im
+/** The things a message asks the person for, from its "Waiting on you: a, b, and c" line; [] when it has none. */
+export function asksFromText(text) {
+  const m = String(text || '').match(ASK_LINE)
+  if (!m) return []
+  return m[1].replace(/\.$/, '').split(/;\s*|,\s+(?:and\s+)?(?![^(]*\))|\s+and\s+(?=the\s|a\s|an\s|your\s)/i).map((x) => short(x.replace(/^(and|the)\s+/i, (w) => w.toLowerCase() === 'and ' ? '' : w), 180)).filter((x) => x.length > 3).slice(0, 8)
+}
+const itemKey = (text) => createHash('sha1').update(String(text).toLowerCase().replace(/\W+/g, ' ').trim()).digest('hex').slice(0, 12)
+let marks = null
+const actionMarks = () => (marks ??= readJson(join(home(), 'ui-actions.json')) || {})
+function markAction(id, key, done) {
+  if (!SESSION_ID.test(String(id)) || !/^[0-9a-f]{12}$/.test(String(key))) throw new Error('That is not an action item.')
+  const m = actionMarks()
+  m[id] = m[id] || {}
+  if (done) m[id][key] = { done: true, at: Date.now() }
+  else delete m[id][key]
+  mkdirSync(home(), { recursive: true })
+  writeFileSync(join(home(), 'ui-actions.json'), JSON.stringify(m))
+  return { id, key, done: !!done }
+}
+/** The action items of one session: from its summary, or from its last message. */
+function actionsOf(s) {
+  // A summary written before the action items has no list: the line of the message stands in until it is written again.
+  const texts = s.summary?.asks?.length ? s.summary.asks : Array.isArray(s.summary?.asks) ? [] : asksFromText(s.lastText)
+  const m = actionMarks()[s.id] || {}
+  return texts.map((text) => { const key = itemKey(text); return { key, text, done: !!m[key]?.done } })
 }
 
 // ---- Resume a session whose process has ended: a new terminal tab in its folder runs `claude --resume`.
@@ -593,7 +630,7 @@ async function resume(id) {
 // ---- Ask: the person's own Claude Code answers from a summary of the board. A few cents per question.
 async function ask(question) {
   const b = await board()
-  const brief = b.sessions.map((s) => ({ name: s.name || s.project, agent: s.agent, state: s.state, minutes: s.since ? Math.round((Date.now() - s.since) / 60e3) : null, title: s.title, project: s.project, branch: s.branch, ticket: s.ticket, task: s.task, asked: s.lastPrompt, lastMessage: s.lastText, files: (s.files || []).slice(0, 12).map((f) => f.file.replace(HOME(), '~')), prs: (s.prs || []).map((p) => p.url), costTodayUSD: s.costToday && Math.round(s.costToday * 100) / 100 }))
+  const brief = b.sessions.map((s) => ({ name: s.name || s.project, agent: s.agent, state: s.state, minutes: s.since ? Math.round((Date.now() - s.since) / 60e3) : null, title: s.title, project: s.project, branch: s.branch, ticket: s.ticket, task: s.task, asked: s.lastPrompt, needsFromPerson: (s.actions || []).filter((a) => !a.done).map((a) => a.text), lastMessage: s.lastText, files: (s.files || []).slice(0, 12).map((f) => f.file.replace(HOME(), '~')), prs: (s.prs || []).map((p) => p.url), costTodayUSD: s.costToday && Math.round(s.costToday * 100) / 100 }))
   const prompt = `You answer questions about the AI coding agent sessions on this person's computer. Answer in plain, short sentences, name sessions by their name, and say when the data does not tell. States: working, background (waits for its own background work, not for the person), asks (waits for an answer to a question), yourturn (finished a turn, waits), parked (idle more than ${YOUR_TURN_HOURS} hours), ended (ran today, process gone).\n\nSESSIONS (JSON):\n${JSON.stringify(brief)}\n\nQUESTION: ${String(question).slice(0, 1000)}`
   const { stdout } = await run('claude', ['-p', '--model', 'claude-haiku-5-5', '--output-format', 'json', '--tools', '', '--strict-mcp-config', '--setting-sources', 'local', '--no-session-persistence', prompt], { cwd: '/tmp', timeout: 120000, maxBuffer: 4e6 })
   const r = JSON.parse(stdout)
@@ -620,6 +657,7 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       if (url.pathname.startsWith('/api/session/')) return send(res, 200, detail(decodeURIComponent(url.pathname.slice(13))))
       if (req.method === 'POST' && url.pathname === '/api/focus') return send(res, 200, await focus((await body(req)).pid))
       if (req.method === 'POST' && url.pathname === '/api/nudge') { const b = await body(req); return send(res, 200, await nudge(b.pid, b.text)) }
+      if (req.method === 'POST' && url.pathname === '/api/action') { const b = await body(req); return send(res, 200, markAction(b.id, b.key, b.done)) }
       if (req.method === 'POST' && url.pathname === '/api/summaries') return send(res, 200, setSummaries((await body(req)).on))
       if (req.method === 'POST' && url.pathname === '/api/summarize') {
         const id = (await body(req)).id

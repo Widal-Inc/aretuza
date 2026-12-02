@@ -301,3 +301,22 @@ a.pr.good span { color: var(--muted); }
 .runrow .br, .runrow .ag { color: var(--muted); }
 .runrow .ag { text-align: right; }
 @media (max-width: 760px) { .runrow { grid-template-columns: 64px minmax(0, 1fr) 70px; } .runrow .wf, .runrow .br { display: none; } }
+
+/* For you: what the sessions need from the person */
+.todo-group { background: var(--paper); border: 1px solid var(--amber-edge); border-radius: 8px; padding: 10px 14px 8px; margin-bottom: 10px; }
+.todo-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+.todo-name { font-weight: 650; padding: 0; border: 0; color: var(--ink); }
+.todo-acts { margin-left: auto; display: flex; gap: 6px; }
+.todo-acts button { padding: 3px 10px; font-size: 13px; }
+.for-you .todo { list-style: none; margin: 0; padding: 0; }
+.for-you .todo li { padding: 5px 0; border-top: 1px solid var(--rule); }
+.for-you .todo li:first-child { border-top: 0; }
+.todo label { display: flex; gap: 10px; align-items: flex-start; flex: 1; min-width: 0; cursor: pointer; }
+.todo input[type="checkbox"] { margin-top: 3px; accent-color: var(--amber); }
+.todo-text { font-family: var(--serif); font-size: 15.5px; line-height: 1.4; }
+.chip-s { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.todo.small { list-style: none; margin: 4px 0 10px; padding: 0 0 0 62px; }
+.todo.small li { padding: 2px 0; }
+.todo.small .todo-text { font-size: 14.5px; }
+.todo li.done .todo-text { text-decoration: line-through; color: var(--faint); }
+@media (max-width: 760px) { .for-you .todo li { flex-wrap: wrap; } .todo.small { padding-left: 0; } }
