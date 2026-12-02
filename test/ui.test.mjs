@@ -17,7 +17,7 @@ process.env.WIDAL_UI_SUMMARIES_PER_HOUR = '0'
 // Nor is GitHub asked about CI.
 process.env.WIDAL_UI_CI = '0'
 
-const { stateOf, cleanMessage, freshState, eat, readLog, board, startUi, projectDir, SESSION_ID, YOUR_TURN_HOURS, summaryKey, summaryPrompt, SUMMARIES_PER_HOUR, repoOfRemote, checksOf, pendingBackground } = await import('../src/ui.mjs')
+const { stateOf, cleanMessage, freshState, eat, readLog, board, startUi, projectDir, SESSION_ID, YOUR_TURN_HOURS, summaryKey, summaryPrompt, SUMMARIES_PER_HOUR, repoOfRemote, checksOf, pendingBackground, asksFromText } = await import('../src/ui.mjs')
 
 const now = Date.parse('2026-12-01T20:00:00Z')
 const line = (o) => JSON.stringify(o) + '\n'
@@ -110,6 +110,10 @@ test('the page refuses calls from other sites, actions on processes that are not
     assert.equal(page.status, 200)
     assert.match(await page.text(), /Widal\.Code/)
     assert.equal((await fetch(url + '../package.json')).status, 404)
+    // A done mark is kept for a session's item, and refused for anything that is not one.
+    const mark = await post('api/action', { id: '11111111-2222-4333-8444-555555555555', key: 'abcdef012345', done: true })
+    assert.deepEqual(await mark.json(), { id: '11111111-2222-4333-8444-555555555555', key: 'abcdef012345', done: true })
+    assert.match((await (await post('api/action', { id: 'x', key: 'abcdef012345', done: true })).json()).error, /not an action item/)
   } finally {
     server.close()
   }
@@ -186,4 +190,21 @@ test('background work older than six hours counts no more', () => {
   eat(log, JSON.stringify({ type: 'assistant', timestamp: old, message: { content: [{ type: 'tool_use', id: 'a', name: 'Bash', input: { command: 'x', description: 'Wait for the build', run_in_background: true } }] } }))
   eat(log, JSON.stringify({ type: 'user', timestamp: old, message: { content: [{ type: 'tool_result', tool_use_id: 'a', content: 'Command running in background with ID: bold' }] } }))
   assert.deepEqual(pendingBackground(log), [])
+})
+
+test('the things a message asks the person for are read from its "Waiting on you" line', () => {
+  const text = '1. Done: release runs and CI on main are green again.\n2. Waiting on you: the two AWS alert confirmations sent to ops@ (probably held in the group\'s pending messages, or say the word and I subscribe you instead), the Slack app token, and the spend source keys.\n3. Left for me: the alert test.'
+  assert.deepEqual(asksFromText(text), [
+    "the two AWS alert confirmations sent to ops@ (probably held in the group's pending messages, or say the word and I subscribe you instead)",
+    'the Slack app token',
+    'the spend source keys',
+  ])
+  assert.deepEqual(asksFromText('**Needs from you:** approve the deploy.'), ['approve the deploy'])
+  assert.deepEqual(asksFromText('All done, nothing left.'), [])
+})
+
+test('the prompt of a summary asks for the things the person must do, and never an invented one', () => {
+  const p = summaryPrompt({ title: 'x', state: 'yourturn', prs: [] }, freshState(), 'goal')
+  assert.ok(p.includes('"asks"'))
+  assert.match(p, /never invent one/)
 })

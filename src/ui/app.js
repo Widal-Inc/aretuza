@@ -89,6 +89,26 @@ function prLink(p) {
 }
 const RUN = (r) => r.status !== 'completed' ? { word: r.status === 'queued' ? 'queued' : 'running', cls: 'run' } : r.conclusion === 'success' ? { word: 'passed', cls: 'good' } : ['failure', 'timed_out', 'startup_failure'].includes(r.conclusion) ? { word: 'failed', cls: 'bad' } : { word: r.conclusion || 'done', cls: '' }
 const ENV = (e) => ({ success: ['live', 'good'], failure: ['failed', 'bad'], error: ['failed', 'bad'], in_progress: ['deploying', 'run'], queued: ['queued', 'run'], pending: ['pending', 'run'], inactive: ['replaced', ''] }[e.state] || [e.state, ''])
+function forYou() {
+  const order = { asks: 0, yourturn: 1, background: 2, parked: 3, ended: 4 }
+  const groups = (ui.board?.sessions || []).filter(matches).map((s) => ({ s, items: (s.actions || []).filter((a) => !a.done) })).filter((g) => g.items.length)
+    .sort((a, b) => (order[a.s.state] ?? 9) - (order[b.s.state] ?? 9) || (a.s.since || 0) - (b.s.since || 0))
+  if (!groups.length) return ''
+  const total = groups.reduce((n, g) => n + g.items.length, 0)
+  const when = (s) => ({ asks: 'asks you', yourturn: 'your turn', background: 'in background', parked: 'parked', ended: 'ended' }[s.state] || s.state) + (s.since ? `, ${ago(s.since)}` : '')
+  return `<section class="lane for-you"><div class="lane-head"><h2>For you</h2><span class="n">${total}</span><span class="hint">what your sessions need from you, by session</span></div>
+    ${groups.map(({ s, items }) => `<div class="todo-group" data-id="${esc(s.id)}">
+      <div class="todo-head"><button class="ghost todo-name" data-act="open" data-id="${esc(s.id)}">${esc(label(s))}</button><span class="hint">${esc(s.title || '')}</span><span class="hint">${esc(when(s))}</span>
+        <span class="todo-acts">${s.state === 'ended' ? `<button data-act="resume" data-id="${esc(s.id)}" ${s.resumable ? '' : 'disabled'}>Resume</button>` : `<button data-act="focus" data-id="${esc(s.id)}" ${s.terminal ? '' : 'disabled'}>Go to tab</button><button data-act="reply" data-id="${esc(s.id)}" data-text="" ${s.terminal && s.foreground ? '' : 'disabled'}>Reply</button>`}</span></div>
+      <ul class="todo">${items.map((a) => `<li><label><input type="checkbox" data-done="${esc(a.key)}" data-sid="${esc(s.id)}"> <span class="todo-text">${esc(a.text)}</span></label></li>`).join('')}</ul>
+      ${ui.nudgeOpen === s.id ? nudgeBox(s) : ''}
+    </div>`).join('')}
+  </section>`
+}
+function cardTodos(s) {
+  if (!(s.actions || []).length) return ''
+  return `<ul class="todo small">${s.actions.map((a) => `<li class="${a.done ? 'done' : ''}"><label><input type="checkbox" data-done="${esc(a.key)}" data-sid="${esc(s.id)}" ${a.done ? 'checked' : ''}> <span class="todo-text">${esc(a.text)}</span></label></li>`).join('')}</ul>`
+}
 function ciLane() {
   const repos = ui.board?.ci || []
   if (!repos.length) return ''
@@ -177,6 +197,7 @@ function lanes() {
   const parkedOpen = localGet('fold-parked') === '1', endedOpen = localGet('fold-ended') === '1'
   if (!(ui.board?.sessions || []).length) return '<p class="lane-empty">No agent session runs on this Mac. Start Claude Code or Codex in a terminal and it appears here within a few seconds.</p>'
   return `
+    ${forYou()}
     <section class="lane"><div class="lane-head"><h2>Needs you</h2><span class="n">${needs.length}</span><span class="hint">longest wait first</span></div>
       ${needs.length ? needs.map(strip).join('') : `<p class="lane-empty">${ui.search ? 'No session that needs you matches the search.' : 'Nothing waits for you. Sessions that finish a turn or ask a question come here.'}</p>`}</section>
     <section class="lane"><div class="lane-head"><h2>Working</h2><span class="n">${working.length}</span></div>
@@ -193,7 +214,8 @@ function header() {
   const n = (f) => ss.filter(f).length
   const needs = n((s) => NEEDS.has(s.state))
   const cost = ss.reduce((a, s) => a + (s.costToday || 0), 0)
-  $('#counts').innerHTML = `<span class="needs"><b>${needs}</b> ${needs === 1 ? 'needs' : 'need'} you</span><span><b>${n((s) => s.state === 'working' || s.state === 'background')}</b> working</span><span><b>${n((s) => s.state === 'parked')}</b> parked</span><span title="Today's cost at list prices (API value)"><b>$${Math.round(cost)}</b> today</span>`
+  const todo = ss.reduce((a, s) => a + (s.actions || []).filter((x) => !x.done).length, 0)
+  $('#counts').innerHTML = `${todo ? `<span class="needs"><b>${todo}</b> for you</span>` : ''}<span class="needs"><b>${needs}</b> ${needs === 1 ? 'needs' : 'need'} you</span><span><b>${n((s) => s.state === 'working' || s.state === 'background')}</b> working</span><span><b>${n((s) => s.state === 'parked')}</b> parked</span>`
   const lim = Object.values(ui.board?.limits || {}).filter((l) => l?.five).sort((a, b) => (b.five.at || 0) - (a.five.at || 0))[0]
   $('#limit').textContent = lim ? `5-hour limit ${lim.five.pct}% · week ${lim.week?.pct ?? '?'}%` : ''
   const sm = ui.board?.summaries
@@ -241,6 +263,7 @@ function detailPanel() {
     </div>
     ${ui.sent.get(s.id) ? `<p class="sent">Sent “${esc(ui.sent.get(s.id).text)}” ${esc(ago(ui.sent.get(s.id).at))} ago</p>` : ''}
     ${s.summary ? `${summaryBlock(s)}<p class="sum-meta">Summary ${esc(ago(s.summary.at))} ago, $${(s.summary.cost || 0).toFixed(4)} <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it again</button></p>` : (s.agent === 'Claude Code' && ui.board?.summaries?.on ? `<p class="sum-meta">The summary comes within a minute. <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it now</button></p>` : '')}
+    ${(s.actions || []).length ? `<p class="msg-label">For you</p>${cardTodos(s)}` : ''}
     <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
     <div class="tabs" role="tablist">${[['timeline', 'Steps'], ['files', 'Files'], ['messages', 'Messages']].map(([k, v]) => `<button role="tab" data-tab="${k}" aria-selected="${ui.tab === k}">${v}</button>`).join('')}</div>
     ${d?.partial || s.partial ? '<p class="partial">Long log: only its newest part is read, so older steps and files are not shown.</p>' : ''}
@@ -255,7 +278,11 @@ function draw() {
   $('#lanes').innerHTML = lanes()
   header()
   detailPanel()
-  if (ui.nudgeOpen) document.querySelector(`form[data-nudge="${CSS.escape(ui.nudgeOpen)}"] input`)?.focus()
+  if (ui.nudgeOpen) {
+    const input = document.querySelector(`form[data-nudge="${CSS.escape(ui.nudgeOpen)}"] input`)
+    if (input && ui.prefill) { input.value = ui.prefill; ui.prefill = null }
+    input?.focus()
+  }
 }
 
 // ---- data
@@ -337,6 +364,7 @@ document.addEventListener('click', (e) => {
     const a = act.dataset.act
     if (a === 'focus') focusTab(id)
     if (a === 'resume') resumeSession(id)
+    if (a === 'reply') { ui.selected = id; ui.nudgeOpen = id; ui.prefill = act.dataset.text ? `About "${act.dataset.text}": ` : null; draw() }
     if (a === 'summarize') { toast('Writing the summary…'); post('/api/summarize', { id }).then(() => refresh()).catch((err) => toast(err.message, true)) }
     if (a === 'nudge') { ui.selected = id; ui.nudgeOpen = ui.nudgeOpen === id ? null : id; draw() }
     if (a === 'open') select(id, true)
@@ -344,7 +372,12 @@ document.addEventListener('click', (e) => {
     if (a === 'copy') { navigator.clipboard?.writeText(byId(id)?.resume || ''); toast('Resume command copied') }
     return
   }
-  if (card && !e.target.closest('form, a, summary')) select(card.dataset.id, true)
+  if (card && !e.target.closest('form, a, summary, label, input')) select(card.dataset.id, true)
+})
+document.addEventListener('change', async (e) => {
+  const box = e.target.closest('[data-done]')
+  if (!box) return
+  try { await post('/api/action', { id: box.dataset.sid, key: box.dataset.done, done: box.checked }); toast(box.checked ? 'Marked done' : 'Marked open again'); refresh() } catch (err) { toast(err.message, true); box.checked = !box.checked }
 })
 document.addEventListener('submit', (e) => {
   const f = e.target
