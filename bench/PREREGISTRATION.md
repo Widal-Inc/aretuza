@@ -3023,3 +3023,25 @@ The setups live in `/opt/bench/setups/setups-v1.json` on the runner, as for chan
 ## Result of change 17, 2 Dec 2026: the nineteen tools become the default
 
 Stage `sub-confirm-next` ended on 1 Dec 2026 at 21:42 PST (4 blocks, 99 tasks paired, two runs each, report `/opt/bench/v1-sub-confirm-next/report-vs-cn-default.md` on runner 2). `cn-next` against `cn-default`: total cost -23% (95% interval -38% to -9%), 82 of 99 tasks cheaper; solved +5.1 points (-1.0 to +11.6); time -11% (-32% to +17%). The upper end of the cost interval is below zero and the lower end of the solved difference is above minus 3 points, so by the registered rule the nineteen tools join `PROVEN_TOOLS` in `src/actions.mjs`, and the default `tools-unused` applies them where a person's own sessions of the last 30 days called none of them.
+
+## Change 18, 2 Dec 2026: a second run of Widal.Code next on Claude Haiku 5.5 and Claude Opus 5.5, to measure the noise of one run
+
+Written on 2 Dec 2026 at 6:30 PST, before any session of these stages ran.
+
+**Why.** The work on Widal.Code as a model router (Linear HER-583, step 3 is HER-615) compares Haiku 5.5 and Opus 5.5 on the sessions of change 14, one run per setup. Its rules (run Haiku, hand the task over to Opus when a check says Haiku failed) differ by one or two tasks in 99, and whether a task is solved can change from one run to the next with the same model and setup. Before any routing rule is registered, this measures how often that happens.
+
+**What runs.** Two stages on runner 2, on the second Claude account (correction of 30 Nov 2026 to change 14), Claude Code 2.1.330, Widal.Code at commit 54727c9 (the commit both first runs used), the setup `widal-next` from `/opt/bench/setups/setups-v1.json` (unchanged since the first runs), each model at its default effort, blocks of 25 tasks, four sessions at once per stage:
+
+- `sub-noise-haiku`: Claude Haiku 5.5. The first run is stage `sub-haiku`, setup `widal-next`.
+- `sub-noise-opus`: Claude Opus 5.5. The first run is stage `sub-opus`, setup `widal-next`.
+
+**Tasks.** 50 of the 100 tasks of change 14: the 99 tasks that have a first run without an error of the harness in both `sub-haiku` and `sub-opus` (setup `widal-next`), sorted by name, then `random.Random(20261202).sample(tasks, 50)` in Python. The list is `/opt/bench/router-noise-tasks.json` on runner 2: 20 from swe-rebench 07-2026, 12 from the swe-rebench leaderboard, 12 from SWE-bench Pro, 6 from Terminal-Bench 2.1.
+
+**Measures.** Per model, on the tasks where both runs have a record without an error of the harness:
+- the flip rate: the share of tasks solved in one run and not in the other, with a 95% interval from resampling the tasks;
+- the solved count of each run;
+- the difference between Haiku and Opus in solved tasks in run 1, in run 2 and over both runs, and the spread of that difference that the flip rates imply for one run of 99 tasks.
+
+**What follows.** No default of Widal.Code changes because of these stages. The router doc and HER-583 get the flip rates and say which differences of router step 2 lie inside the noise. Any routing rule is registered afterwards as its own change, with a margin at least as wide as that noise.
+
+**Cap.** $10 for `sub-noise-haiku` and $60 for `sub-noise-opus`, at list prices, on the subscription, not billed. The estimate is about $26 in all: the first runs of `widal-next` cost $3.20 for 99 sessions on Haiku and $48.18 for 99 on Opus, and solved 60 and 72 of them. The stop rules of change 14 hold, the usage limit and the correction of 1 Dec 2026 about killed processes included.
