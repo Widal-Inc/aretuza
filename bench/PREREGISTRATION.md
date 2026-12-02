@@ -3045,3 +3045,35 @@ Written on 2 Dec 2026 at 6:30 PST, before any session of these stages ran.
 **What follows.** No default of Widal.Code changes because of these stages. The router doc and HER-583 get the flip rates and say which differences of router step 2 lie inside the noise. Any routing rule is registered afterwards as its own change, with a margin at least as wide as that noise.
 
 **Cap.** $10 for `sub-noise-haiku` and $60 for `sub-noise-opus`, at list prices, on the subscription, not billed. The estimate is about $26 in all: the first runs of `widal-next` cost $3.20 for 99 sessions on Haiku and $48.18 for 99 on Opus, and solved 60 and 72 of them. The stop rules of change 14 hold, the usage limit and the correction of 1 Dec 2026 about killed processes included.
+
+## Result of change 18, 2 Dec 2026: about one task in ten flips between runs
+
+Both stages ended on 2 Dec 2026, `sub-noise-haiku` at about 9:30 PST and `sub-noise-opus` at about 10:00 PST, 2 blocks each, 50 of 50 sessions, no error of the harness. On the 50 tasks, against the first runs of `sub-haiku` and `sub-opus` (setup `widal-next`):
+
+- Claude Haiku 5.5: 33 solved in run 1, 30 in run 2; 5 tasks flipped = 10% (95% interval 2% to 18%), 1 solved only in run 2 and 4 only in run 1; cost $2.24 and $1.76.
+- Claude Opus 5.5: 36 solved in run 1, 38 in run 2; 6 tasks flipped = 12% (4% to 22%), 4 solved only in run 2 and 2 only in run 1; cost $24.35 and $27.68.
+- 1 task flipped on both models. Opus solved 3 more tasks than Haiku in run 1 and 8 more in run 2.
+
+For one run of 99 tasks, these flip rates put the spread of Haiku's solved count at about 2.2 tasks, of Opus's at about 2.4, and of the difference between them at about 3.3, so about 6.5 tasks either way at 95%. Router step 2's handover rules at -1 and -2 tasks against always Opus lie inside that noise, and the rules at -8 and -13 lie outside it. As registered, no default of Widal.Code changes because of this result.
+
+Correction: the registration of change 18 says it was written at 6:30 PST. It was written at about 6:27 PST and merged at 6:29 PST, and the stages started at 6:29:53 PST, after the merge.
+
+## Change 19, 2 Dec 2026: the nineteen unused tools left out, against Claude Code as it ships, on Claude Fable 5.2, two runs
+
+Written on 2 Dec 2026 at 10:10 PST, before any session of this stage ran.
+
+**Why.** Change 17 proved, on Claude Sonnet 5.5, that leaving out the nineteen built-in tools that no session called saves cost against Claude Code as it ships (-23%, interval -38% to -9%), and Widal.Code 0.5.0 made it the default on every model. On Claude Fable 5.2 it is unmeasured: the Fable stage of change 14 ran `widal-next-fable`, which also raised the effort from Fable's default (medium) to high, and so measured the effort level (+73% cost), not the tool list.
+
+**What runs.** Stage `sub-fable-next` on runner 2: the stage `sub-confirm-next` of change 17 with Claude Fable 5.2 (`anthropic/claude-fable-5-2`) in place of Sonnet, everything else the same: Widal.Code at commit 110ed7b, Claude Code 2.1.330, the second Claude account, Fable's default effort (no effort set), the 100 tasks of change 14, two runs of each setup, blocks of 25 tasks, four sessions at once.
+
+- `fn-default`: the setup `ts-default` (Claude Code as it ships, tool search on). This is the reference.
+- `fn-next`: the setup `ts-next-default`, which is `fn-default` with the nineteen tools denied.
+
+**Measures.** Those of change 17: the ratio of the total costs of `fn-next` to `fn-default` on the runs both made, paired by task and run number, with the interval from resampling the tasks and then the runs inside each task; the solved difference in points; the time.
+
+**Decision rule.**
+- When the upper end of the cost interval is below zero and the lower end of the solved difference is above minus 3 points, the saving holds on Fable, and Widal.Code may say so.
+- When the lower end of the solved difference is at minus 3 points or below, Widal.Code stops leaving out the nineteen tools on Fable by default (an exception for that model in `tools-unused`), and the result is reported as it is.
+- Otherwise the default stays as it is, because it is not shown to cost solved tasks, and no saving is claimed for Fable.
+
+**Cap.** $500 at list prices for the stage, on the subscription, not billed. The estimate is about $300: change 14's Fable baseline cost $87.85 for 98 sessions with tool search off, and tool search on cost about a fifth less on Sonnet, for 400 sessions. The stop rules of change 14 hold, the usage limit and the correction of 1 Dec 2026 about killed processes included.
