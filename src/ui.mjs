@@ -237,7 +237,7 @@ async function claudeSessions(procs, termMap) {
       files: [...(log?.files.values() || [])].sort((a, b) => b.last - a.last).slice(0, 40),
       filesCount: log?.files.size || 0, prs: [...(log?.prs.values() || [])].slice(-3), errors: log?.errors || 0,
       lastStep: log?.steps.at(-1) || null, partial: !!log?.partial, background: pendingBackground(log).map((b) => b.what),
-      tty: proc?.tty || null, terminal: term ? { app: term.app, title: term.title, tab: term.tab } : null, foreground: !!fg,
+      tty: proc && proc.tty !== '??' ? proc.tty : null, terminal: term ? { app: term.app, title: term.title, tab: term.tab } : null, foreground: !!fg,
       resume: `claude --resume ${cc.sessionId}`,
     })
   }
@@ -268,7 +268,7 @@ async function codexSessions(procs, termMap) {
       id: `codex-${p.pid}`, agent: 'Codex', pid: p.pid, name: null, cwd, project: cwd ? cwd.split('/').slice(-1)[0] : 'Codex',
       title: null, state: mt && Date.now() - mt < 60e3 ? 'working' : 'yourturn', since: mt, lastAt: mt,
       branch: null, ticket: null, model: null, costToday: null, files: [], filesCount: 0, prs: [], steps: [],
-      tty: p.tty, terminal: term ? { app: term.app, title: term.title, tab: term.tab } : null, foreground: /\+/.test(p.stat),
+      tty: p.tty !== '??' ? p.tty : null, terminal: term ? { app: term.app, title: term.title, tab: term.tab } : null, foreground: /\+/.test(p.stat),
       resume: 'codex resume',
     })
   }

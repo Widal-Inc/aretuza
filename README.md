@@ -4,9 +4,22 @@
 
 Widal.Code shows what the AI coding agents on your machine spend, and what the spend pays for. It reads the session logs of Claude Code, Codex and Cowork, and counts Antigravity CLI (`agy`, with Gemini 4 Neon) through agy's status line (see "Antigravity CLI"). Nothing leaves the machine, unless you link it to your team's Widal.Code board (see "The Widal.Code board"). In Claude Code it also shows your plan's limits in the status line, warns you before a cache ends, says when to compact the context, proposes a cheaper model or effort level, and can hold a limit. In Codex it caps how much of each tool's output enters the context (see "Codex"). It checks the agents' settings, what they did and the code they changed for security risks (see "Security and compliance").
 
-The project is called Widal.Code. Its command is `widal`, and its folder on your machine is `~/.widal`. It was called Kestrel until 17 Nov 2026: see "Coming from Kestrel".
+The project is called Widal.Code. Its command is `widal`, and its folder on your machine is `~/.widal`.
 
-Status: version 0.5.3, started on 2026-11-12. So far it has run on macOS only. No dependencies, Node 22 or newer. Made by Widal, Inc. Free and open source under the MIT licence (see "Licence").
+Status: version 0.5.4, started on 2026-11-12. So far it has run on macOS only. No dependencies, Node 22 or newer. Made by Widal, Inc. Free and open source under the MIT licence (see "Licence").
+
+## All your sessions on one page
+
+`widal ui` opens a page in your browser with every Claude Code and Codex session on this computer, sorted by what needs you. It is for the days when five or ten sessions run at once in different terminal tabs.
+
+- **For you:** what your sessions need from you, as items to tick off, such as a key to give or a time to confirm.
+- **Needs you, Working, Parked:** each session with a short summary (its goal, what it has done, what it needs now), its branch, its cost today, how long its cache stays warm and its pull requests.
+- **Requests:** what you asked each session, grouped into threads, with the ones that are not done yet. **Split off** moves one thread into a new session of its own, with the model and effort you pick.
+- **Actions:** Go to tab brings the session's Terminal or iTerm2 tab to the front, Write a message types into it, and Resume starts an ended session again. `widal start "<task>" --model sonnet` starts a new session in a new tab.
+
+![The sessions board: what each session needs from you, a summary of each one, and its threads of requests](docs/images/board.png)
+
+The screenshot uses made-up sessions. The page runs on this computer only, on macOS with Terminal or iTerm2. The summaries are written by your own Claude Code with Claude Haiku, at about a tenth of a cent each. Everything it shows and does is in "The sessions board".
 
 ## What it looks like
 
@@ -94,7 +107,7 @@ The plugin carries seven of this tool's hooks, so that they also run where Claud
 - **Where Node is missing, they print nothing.** Each hook's command looks for `node` first, and always ends without an error. On any error a hook prints nothing. The one exception is the hook before a compaction: it then gives the default text.
 - **The keep-warm experiment is not in the plugin.** Add it with `widal apply keep-warm`.
 - **The sync with the board is not a part of the security checks.** `check-settings` and `check-turn` start it also while you turned them off with `widal hooks off`. Only a linked computer syncs: stop it with `widal board logout`.
-- **An eighth hook keeps the copy fresh.** At the start of each session it compares the version of the copy in `~/.widal/app/` with the plugin's version. When they differ, it copies the plugin's files over the copy. When they agree, it reads two small files and does nothing else. It also moves an install from before the change of name to the new name, once (see "Coming from Kestrel"). It prints nothing, because what a hook prints at the start of a session goes to Claude.
+- **An eighth hook keeps the copy fresh.** At the start of each session it compares the version of the copy in `~/.widal/app/` with the plugin's version. When they differ, it copies the plugin's files over the copy. When they agree, it reads two small files and does nothing else. It also moves an install made under one of the tool's old names to the new name, once (see "Installs under an old name"). It prints nothing, because what a hook prints at the start of a session goes to Claude.
 
 ## The Widal.Code pane
 
@@ -367,10 +380,10 @@ Run it in this folder. This is the way to use a checkout of the repo instead of 
 
 **Another program named widal.** Widal.Factory, another tool of Widal, also has a command named `widal`, and its folder can be on your PATH. So two programs named `widal` can be on one computer:
 
-- The tool never replaces or removes another program at `~/.local/bin/widal`, and says so. It leaves another program at `~/.local/bin/kestrel` or `~/.local/bin/agent-spend` alone in the same way.
+- The tool never replaces or removes another program at `~/.local/bin/widal`, and says so. It leaves another program under one of the tool's old names in `~/.local/bin` alone in the same way.
 - When another program named `widal` comes first on your PATH, `widal connect` and `widal doctor` say where it is. Then type `~/.widal/bin/widal` instead of `widal`, for example `~/.widal/bin/widal summary`. Or put `~/.local/bin` before the other program's folder in your PATH.
 - Claude Code's settings never call the link on the PATH, so they always run this tool.
-- The tool only ever changes or takes out an entry in Claude Code's settings that calls its own files: `~/.widal/bin/widal`, `~/.kestrel/bin/kestrel`, its own link on the PATH, or its own command file. An entry that calls the bare word `widal`, or a program named `widal` in another folder, belongs to the other program and stays as it is.
+- The tool only ever changes or takes out an entry in Claude Code's settings that calls its own files: `~/.widal/bin/widal`, its link under an old name, its own link on the PATH, or its own command file. An entry that calls the bare word `widal`, or a program named `widal` in another folder, belongs to the other program and stays as it is.
 - For the same reason, `widal` does not take the four commands that had other names before 17 Nov 2026: `install` is `widal connect`, `uninstall` is `widal disconnect`, `status` is `widal doctor`, and `mcp` is `widal desktop-mcp`. Typed with the old name, `widal install` says the new one.
 
 Cowork needs no setup: its logs are read as they are. So are Codex's. When Codex is on the computer, `widal connect` also sets the cap on tool output in Codex: see "Codex".
@@ -465,58 +478,20 @@ How it is set, and how to take it back:
 
 **Why a setting and not a hook.** Codex's hook before a tool call can rewrite a shell command, so a hook could run each command through a program that cuts its output and saves the whole of it to a file, as Widal.Code does in Antigravity CLI. But Codex checks its approval rules and its sandbox against the command after the rewrite. A rule for `git push` would then no longer see `git push`, a command that Codex runs without a question would ask you first, and in Codex's default sandbox the command could not write its file to `~/.widal`. Codex also runs a new hook only after you review it with `/hooks`. So Widal.Code uses the setting, and Codex cuts each output itself.
 
-## Coming from Kestrel
+## Installs under an old name
 
-The tool was called Kestrel until 17 Nov 2026. Its command was `kestrel`, its folder was `~/.kestrel`, the plugin was `kestrel@kestrel`, and the board was at `https://kestrel.widal.com`. You do not need to do much:
+The tool had two other names before it was called Widal.Code on 17 Nov 2026. An install made under one of them moves to the new name by itself: update the tool (update the plugin in Claude Code, or pull this folder), then type any `widal` command once, or start a new Claude Code session with the plugin. `widal migrate` runs the same move by hand. It prints each thing it did, and does it only once:
 
-1. Update the tool: update the plugin in Claude Code, or pull this folder.
-2. Type any command once, for example `widal doctor`, or `kestrel doctor` while `widal` is not on your PATH yet. With the plugin, starting a new Claude Code session does the same.
-3. From then on, type `widal` in place of `kestrel`.
+- **The folder.** It renames the old folder to `~/.widal`, with everything in it, and leaves the old folder as a link to `~/.widal`, so that sessions that are open keep working. When both folders are there, it changes neither. When `WIDAL_HOME` is set, it moves no folder.
+- **The links.** It makes the link `~/.widal/bin/widal`, which Claude Code's settings call from then on, and adds the link `~/.local/bin/widal`. The old links stay.
+- **Claude Code's settings.** It changes the status line and this tool's hooks to call `~/.widal/bin/widal`, with the same words after the command. A copy of the file is saved in `~/.widal/backup/` first. Only an entry that calls this tool's own files is changed; an entry of another tool stays as it is.
+- **The board.** A computer that was linked to the board's old address is linked to `https://code.widal.com`. It is the same board, so the link stays valid and you do not log in again.
 
-The first command, or the plugin at the start of a session, moves the install to the new name. It prints each thing it did, and does it only once:
+The status line and the hooks never run the move. The old commands keep working, and each one prints a note to type `widal`. The settings under their old names are still read, and the `WIDAL_` name wins when both are set. A change that you applied under an old name stays applied: `widal doctor` shows it, and `widal undo` takes it back.
 
-- **The folder.** It renames `~/.kestrel` to `~/.widal`, with everything in it, and leaves `~/.kestrel` as a link to `~/.widal`. Sessions that are open call `~/.kestrel/bin/kestrel` for their status line and hooks, and that path keeps working through the link. When both folders are there, it changes neither. When `WIDAL_HOME` (or `KESTREL_HOME`) is set, it moves no folder.
-- **The links.** It makes the link `~/.widal/bin/widal`, which Claude Code's settings call from now on. It adds the link `~/.local/bin/widal` next to `~/.local/bin/kestrel`. The old links stay.
-- **Claude Code's settings.** In `~/.claude/settings.json` it changes the status line and this tool's hooks to call `~/.widal/bin/widal`, with the same words after the command. A copy of the file is saved in `~/.widal/backup/` first. Nothing else in the file changes.
-- **The board.** A computer that was linked to `https://kestrel.widal.com` is linked to `https://code.widal.com` from then on. It is the same board under its new address, so the link stays valid and you do not log in again.
+An install from before 13 Nov 2026 cannot run its old command after the pull, because the command's file moved from `bin/` to `cli/`. Run the move in this folder right after the pull, with `node cli/widal.mjs migrate`.
 
-The status line and the hooks never run the move. A command typed in a checkout that the install does not run moves nothing either: there, run `widal migrate` to move the install to that checkout.
-
-**What keeps working for one release.**
-
-- The command `kestrel`, with every command, also `kestrel install`, `kestrel uninstall`, `kestrel status` and `kestrel mcp`. Each command typed this way prints a note on stderr to type `widal`. The status line and the hooks never print it.
-- The links `~/.kestrel` and `~/.widal/bin/kestrel`, so that sessions from before the move keep working.
-- The settings `KESTREL_HOME`, `KESTREL_COWORK_DIR`, `KESTREL_MANAGED_SETTINGS`, `KESTREL_MCP_WAIT_MS` and `KESTREL_NO_BROWSER` are still read. The `WIDAL_` name wins when both are set.
-- A change that you applied under the old name stays applied. `widal doctor` shows it, and `widal undo` takes it back.
-
-**The plugin.** The plugin is now called `widal`, so its commands are `/widal:connect`, `/widal:report`, `/widal:open` and so on. `/kestrel:setup` is now `/widal:connect`, and `/kestrel:status` is now `/widal:doctor`. Add the new plugin and take out the old one:
-
-```
-/plugin uninstall kestrel@kestrel
-/plugin marketplace remove kestrel
-/plugin marketplace add Widal-Inc/widal-code
-/plugin install widal@widal
-```
-
-Take the old plugin out first: two plugins with the same hooks would run each hook twice.
-
-**The desktop extension.** The extension is now called Widal.Code, in the file `widal-code.mcpb`, and the skill for the web and the phone is in `widal-code-skill.zip`. An installed Kestrel extension keeps working, because it carries its own copy of the tool. To move to the new one, remove Kestrel under **Settings**, **Extensions** in the app, and install `widal-code.mcpb` (see "Install in the Claude desktop app").
-
-## Coming from agent-spend
-
-The tool was called `agent-spend` until 13 Nov 2026. The same move brings an install from that time to the new name: it renames `~/.agent-spend` to `~/.widal`, and leaves `~/.agent-spend` as a link to it. To run it by hand, type in this folder:
-
-```
-node cli/widal.mjs migrate
-```
-
-Once you have pulled this version, the old command does not run: its file moved from `bin/` to `cli/`, and the link still points at the old place. So run the move right after the pull. `widal connect` runs the same steps first.
-
-- **The links.** It makes the link `~/.widal/bin/widal`, and adds the link `~/.local/bin/widal` next to `~/.local/bin/agent-spend`. A link that points at the command's files in `bin/`, where they were before 13 Nov 2026, is pointed at the same file in `cli/`.
-- **Claude Code's settings.** An entry is changed when its program is one of these: the full path of `~/.local/bin/agent-spend` or `~/.local/bin/kestrel`, the link `bin/kestrel` in `~/.agent-spend`, `~/.kestrel` or `~/.widal`, the bare word `agent-spend` or `kestrel`, or `node` with a path that ends in `agent-spend.mjs` or `kestrel.mjs` in the folder `cli` or `bin`. A program that only has the name in a longer name, or a command that has it only in an argument, belongs to another tool and stays.
-- The link `~/.local/bin/agent-spend` stays, and `cli/agent-spend.mjs` runs the same program as `cli/widal.mjs`. `widal disconnect` removes the old links, when they are this tool's.
-- A second `widal migrate` changes nothing, and says that nothing was left to do.
-- `AGENT_SPEND_HOME` is no longer read. Set `WIDAL_HOME`.
+**The plugin and the desktop extension.** If the plugin is installed under an old name, take it out with `/plugin uninstall` and `/plugin marketplace remove`, then install `widal@widal` (see "Install as a plugin"). Two plugins with the same hooks would run each hook twice. A desktop extension installed under an old name keeps working, because it carries its own copy of the tool. To move to the new one, remove it under **Settings**, **Extensions** in the app, and install `widal-code.mcpb` (see "Install in the Claude desktop app").
 
 ## How you pay decides what you see
 
@@ -1134,7 +1109,7 @@ Claude Code's settings are in `~/.claude/settings.json`. The tool changes that f
 | Command | What it changes | How to undo it |
 |---|---|---|
 | `widal connect` | Sets `statusLine` to this tool's command, `~/.widal/bin/widal statusline`, with `refreshInterval` 30. With `--refresh` and a number it sets other seconds. Another tool's status line is kept unless you add `--force`. Adds the three hooks of the security checks: `hooks.SessionStart`, `hooks.Stop` and `hooks.PreToolUse` with the matcher `Bash`. When Codex is on this computer, it also makes the change `codex-output-cap` in Codex, unless `config.toml` has a value of yours or you took the change back. | `widal disconnect` |
-| `widal migrate` | For an install made under one of the tool's old names, or one whose entries call a link on the PATH. Changes the command of the status line and of this tool's hooks to `~/.widal/bin/widal`. The first command you type runs the same move on its own. See "Coming from Kestrel". | No command. The copy of the file is in `~/.widal/backup/`. |
+| `widal migrate` | For an install made under one of the tool's old names, or one whose entries call a link on the PATH. Changes the command of the status line and of this tool's hooks to `~/.widal/bin/widal`. The first command you type runs the same move on its own. See "Installs under an old name". | No command. The copy of the file is in `~/.widal/backup/`. |
 | `widal limit --session 50 --day 200 --action ask` | Adds one hook before tool calls (`hooks.PreToolUse`). The limit itself is kept in this tool's own settings. | `widal limit --off` |
 | `widal apply subagent-cache-1h` | Sets `"subagentPromptCacheTtl": "1h"` | `widal undo subagent-cache-1h` |
 | `widal apply model-switch-cost` | Adds one hook before a change of model (`hooks.PreModelSwitch`) | `widal undo model-switch-cost` |
@@ -1159,7 +1134,7 @@ Claude Code's settings are in `~/.claude/settings.json`. The tool changes that f
 - **A file is replaced as a whole.** The new text is written to a new file, which then takes the place of the old one. A crash in the middle leaves the old file. A settings file that is not a JSON object, or whose `env` or `hooks` is not in the shape Claude Code writes, is not changed: the command fails and says why.
 - **One thing is left behind.** After the last hook is taken out, an empty `"hooks": {}` can stay in the file. It does nothing.
 - **The command in the settings.** Every hook that a command adds calls `~/.widal/bin/widal`, a link in the tool's own folder. No other program can be there. A command that adds a hook makes the link when it is missing.
-- **Uninstall.** `widal disconnect` takes out the status line, every hook of this tool, the cap on tool output in Codex, the links `~/.widal/bin/widal` and `~/.widal/bin/kestrel`, and the links to the command on the PATH, also the links under the tool's old names. After a setup from the plugin it also removes the copy in `~/.widal/app/`. A link on the PATH that belongs to another program stays. The plugin itself stays installed: take it out with `/plugin uninstall widal@widal`. A setting that a change set stays: the cache of subagents, the model of subagents, the starting effort, the size for the automatic compaction and the cap on shell output. Take those back first, with `undo`.
+- **Uninstall.** `widal disconnect` takes out the status line, every hook of this tool, the cap on tool output in Codex, the links in `~/.widal/bin/`, and the links to the command on the PATH, also the links under the tool's old names. After a setup from the plugin it also removes the copy in `~/.widal/app/`. A link on the PATH that belongs to another program stays. The plugin itself stays installed: take it out with `/plugin uninstall widal@widal`. A setting that a change set stays: the cache of subagents, the model of subagents, the starting effort, the size for the automatic compaction and the cap on shell output. Take those back first, with `undo`.
 
 `widal plan`, `widal nudge`, `widal hint`, `widal compact-keep`, `widal hooks`, `widal output-cap`, `widal read-cap` and `widal settings` change nothing in Claude Code. Their settings are in `~/.widal/config.json`. `widal settings set` with `--project` writes the frameworks into the repository you name (see "Settings"). The plugin's hooks change nothing in Claude Code's settings either: Claude Code reads them from the plugin. Everything else the tool writes is in `~/.widal/` too: one small file per session, the newest reading of the limits of each account, the names and labels of the accounts, the parsed logs, the record of keep-warm, the security findings (`findings.json`), the times the checks last started (`checks/`), the backups, and on a computer linked to a Widal.Code board the link with its token (`board.json`, mode 600), the time of the last background start (`board.start`) and the lock of a running sync (`board.lock`). The check before a subagent starts keeps the time of the last start (`load-gate.json`) and the lock of its queue (`load-gate.lock`). The cap on shell output in Antigravity CLI keeps the whole output of a command that went over it in `antigravity/output/` (mode 600, deleted after 7 days).
 
@@ -1267,7 +1242,7 @@ Not built:
 
 | File | What it does |
 |---|---|
-| `cli/widal.mjs` | The command. `cli/kestrel.mjs` and `cli/agent-spend.mjs` run it under the tool's old names. |
+| `cli/widal.mjs` | The command. The other two files in `cli/` run it under the tool's old names. |
 | `package.json` | The name of the package and the version. `widal --version` prints the version. |
 | `src/app.mjs` | The folder of the tool's own files, the version, and the copy in `~/.widal/app/` after a setup from the plugin |
 | `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json` | The plugin's manifest, and the marketplace with this one plugin. The manifest carries the version of `package.json`. |
@@ -1313,7 +1288,7 @@ Not built:
 | `src/actions.mjs` | The changes the tool can make, each with a way back |
 | `src/install.mjs` | Changes Claude Code's settings, with a backup |
 | `src/links.mjs` | The link in the tool's own folder that the settings call, and the links on the PATH |
-| `src/migrate.mjs` | Brings an install made under one of the tool's old names (Kestrel, agent-spend) to the name Widal.Code |
+| `src/migrate.mjs` | Brings an install made under one of the tool's old names to the name Widal.Code |
 | `src/config.mjs` | This tool's own settings |
 | `src/format.mjs` | How numbers, tables and colours are printed |
 | `src/git.mjs` | Local git checks for the branch reports, and the top folder of a repository |
