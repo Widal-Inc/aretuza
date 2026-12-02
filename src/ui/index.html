@@ -5,12 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sessions · Widal.Code</title>
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/tower.css">
 </head>
 <body>
 <header class="bar">
   <div class="brand"><span class="mark" aria-hidden="true"></span>Widal.Code <span class="brand-sub">sessions on this Mac</span></div>
   <div class="counts" id="counts" aria-live="polite"></div>
   <div class="bar-right">
+    <span class="views" role="group" aria-label="View"><button class="ghost" data-view="tower">Tower</button><button class="ghost" data-view="list">List</button></span>
     <span class="limit" id="limit"></span>
     <label class="search"><span class="sr">Search sessions</span><input id="search" type="search" placeholder="Search  /" autocomplete="off"></label>
     <button class="ghost" id="summaries" title="Three lines per session from Claude Haiku: the goal, what is done, what it does or needs now">Summaries</button>

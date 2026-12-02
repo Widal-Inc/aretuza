@@ -262,3 +262,16 @@ test('a thread keeps its key when a new summary words its title another way', ()
   assert.equal(threadKey(a), threadKey(b))
   assert.notEqual(threadKey({ title: 'One' }), threadKey({ title: 'Two' }))
 })
+
+test('the tower paints every state of a session, and a session keeps its look', async () => {
+  const { paintRoom, lookOf, W, H } = await import('../src/ui/tower.js')
+  const calls = []
+  const ctx = { fillStyle: '', clearRect() {}, fillRect(x, y, w, h) { calls.push([this.fillStyle, x, y, w, h]) } }
+  for (const state of ['working', 'background', 'asks', 'yourturn', 'parked', 'ended']) {
+    for (const frame of [0, 7]) paintRoom(ctx, { state, agent: 'Claude Code', seed: 'abc', cache: 30 }, frame)
+  }
+  assert.ok(calls.length > 1000)
+  assert.ok(calls.every(([, x, y]) => x >= -8 && x < W + 8 && y >= -8 && y < H + 8), 'everything is drawn inside the room')
+  assert.deepEqual(lookOf('same-id', 'Codex'), lookOf('same-id', 'Codex'))
+  assert.notDeepEqual(lookOf('same-id', 'Codex').robe, lookOf('same-id', 'Claude Code').robe, 'the robe shows the agent')
+})

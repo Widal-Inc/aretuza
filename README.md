@@ -6,18 +6,18 @@ Widal.Code shows what the AI coding agents on your machine spend, and what the s
 
 The project is called Widal.Code. Its command is `widal`, and its folder on your machine is `~/.widal`.
 
-Status: version 0.5.4, started on 2026-11-12. So far it has run on macOS only. No dependencies, Node 22 or newer. Made by Widal, Inc. Free and open source under the MIT licence (see "Licence").
+Status: version 0.6.0, started on 2026-11-12. So far it has run on macOS only. No dependencies, Node 22 or newer. Made by Widal, Inc. Free and open source under the MIT licence (see "Licence").
 
 ## All your sessions on one page
 
-`widal ui` opens a page in your browser with every Claude Code and Codex session on this computer, sorted by what needs you. It is for the days when five or ten sessions run at once in different terminal tabs.
+`widal ui` opens a page in your browser with every Claude Code and Codex session on this computer, sorted by what needs you. It is for the days when five or ten sessions run at once in different terminal tabs. It opens as a tower drawn in pixel art: each session is a mage in a room, and the floor it is on says what it does. Sessions that need you stand at the top with a lantern and a speech bubble that says what they need, working ones cast at a desk, ones that wait for their own background work watch a cauldron, idle ones sleep, and ended ones leave a dark room. The robe shows the agent, and the candle burns down as the session's cache cools. The button List shows the same sessions as lists.
 
 - **For you:** what your sessions need from you, as items to tick off, such as a key to give or a time to confirm.
 - **Needs you, Working, Parked:** each session with a short summary (its goal, what it has done, what it needs now), its branch, its cost today, how long its cache stays warm and its pull requests.
 - **Requests:** what you asked each session, grouped into threads, with the ones that are not done yet. **Split off** moves one thread into a new session of its own, with the model and effort you pick.
 - **Actions:** Go to tab brings the session's Terminal or iTerm2 tab to the front, Write a message types into it, and Resume starts an ended session again. `widal start "<task>" --model sonnet` starts a new session in a new tab.
 
-![The sessions board: what each session needs from you, a summary of each one, and its threads of requests](docs/images/board.png)
+![The sessions board as a tower: sessions that need you at the top with what they need, working sessions below, idle and ended ones at the foot, and the details of one session at the side](docs/images/board.png)
 
 The screenshot uses made-up sessions. The page runs on this computer only, on macOS with Terminal or iTerm2. The summaries are written by your own Claude Code with Claude Haiku, at about a tenth of a cent each. Everything it shows and does is in "The sessions board".
 
@@ -728,6 +728,8 @@ It prints the address, http://127.0.0.1:4777, and opens it. `--port 5000` takes 
 | CI and deploys | For each GitHub repository the sessions work in: the newest deploy to each environment (live, deploying or failed, with its commit), and the newest runs of GitHub Actions, failing ones first. |
 | Details | Click a session, or press Enter: all its threads of requests with their state, its steps with their times, the files it changed, and the last messages both ways. |
 | Ask | A question in plain words at the bottom, such as "what waits for me". Your own Claude Code answers it with Claude Haiku from a summary of the board (`claude -p`), at about a tenth of a cent to a cent a question. |
+
+**The tower.** The page opens as a tower and remembers the view you chose. Each room shows the session's task, what it does or needs now, how long it has been in that state, its cost today and the minutes its cache stays warm. Only what needs you moves noticeably: the lantern of a session that asks you a question pulses, and its speech bubble bobs for a few seconds when it arrives. Working mages move a little, idle and ended ones not at all. The button Pause motion stops all of it, and so does the system setting for reduced motion. The drawings are made in code for this page; they come from no game.
 
 **Summaries.** Each session gets three lines: its goal, what it has done so far, and what it does now or needs from you, and the list of things it asks you for, which fills For you. Claude Haiku writes them from the session's log, through your own Claude Code (`claude -p`), so the session's text goes only where your sessions already go. A summary is written again when the session changes its state, or every five minutes while it works. One is written at a time, at most 60 an hour (set `WIDAL_UI_SUMMARIES_PER_HOUR` for another number), at about a tenth of a cent each; the page shows what they cost today. The button Summaries in the top bar turns them off and on (kept in `ui.json` in the tool's folder), and the summaries are kept in `ui-summaries.json` there. Without a summary yet, a session shows what it said last.
 

@@ -1,11 +1,12 @@
 // The board: polls /api/board every 3 seconds and draws the lanes. Everything a session wrote is
 // treated as text, never as markup.
+import { mountTower, paintSpire } from './tower.js'
 const $ = (s) => document.querySelector(s)
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 const NEEDS = new Set(['asks', 'yourturn'])
 
 const ui = {
-  board: null, selected: null, nudgeOpen: null, search: '', tab: 'requests', detail: null,
+  board: null, selected: null, nudgeOpen: null, search: '', tab: 'requests', detail: null, view: localGet('view') === 'list' ? 'list' : 'tower', towerHtml: null, motion: localGet('motion') !== 'off',
   notify: localGet('notify') === '1', prev: new Map(), arrived: new Set(), order: [], sent: new Map(),
 }
 function localGet(k) { try { return localStorage.getItem(k) } catch { return null } }
@@ -239,6 +240,76 @@ function lanes() {
       ${ended.map((s) => line(s, 'ended')).join('')}</details>` : ''}`
 }
 
+// ---- the tower view: each session a mage in a room; where it stands says what it does.
+const WAIT_WORD = { asks: 'asks you', yourturn: 'your turn', working: 'working', background: 'waits for its own work', parked: 'idle', ended: 'ended' }
+function cacheMinutes(s) { return s.cacheUntil ? Math.max(0, Math.round((s.cacheUntil - Date.now()) / 60e3)) : 0 }
+function roomWhat(s) {
+  if (NEEDS.has(s.state)) return s.summary?.now || lastWords(s.lastText, 140, s.state === 'asks')
+  if (s.state === 'background') return `Waits for: ${(s.background || []).join('; ') || 'its background work'}`
+  if (s.state === 'working') {
+    if (s.summary?.now) return s.summary.now
+    if (s.task) return s.task
+    const st = s.lastStep
+    return st ? `${KIND[st.kind] || 'Step'} ${st.kind === 'tool' ? toolName(st.what) : String(st.what).replace(/^\/Users\/[^/]+/, '~')}` : ''
+  }
+  return s.summary?.done || s.title || ''
+}
+function bubbleOf(s) {
+  const open = (s.actions || []).filter((a) => !a.done)
+  if (open.length) return open[0].text + (open.length > 1 ? ` (and ${open.length - 1} more)` : '')
+  return lastWords(s.lastText, 90, true) || (s.state === 'asks' ? 'Asks you something' : 'Finished a turn')
+}
+function room(s) {
+  const need = NEEDS.has(s.state)
+  const open = (s.actions || []).filter((a) => !a.done).length
+  const meta = [`${WAIT_WORD[s.state] || s.state} ${ago(s.since || s.lastAt)}`, money(s) && `${money(s)} today`, s.state !== 'ended' && cacheLeft(s)].filter(Boolean).join(' · ')
+  return `<article class="room st-${esc(s.state)}${ui.selected === s.id ? ' sel' : ''}${ui.arrived.has(s.id) ? ' arrived' : ''}" data-id="${esc(s.id)}" data-agent="${esc(s.agent)}" tabindex="-1" aria-label="${esc(`${label(s)}: ${WAIT_WORD[s.state] || s.state}. ${roomWhat(s)}`)}">
+    ${need ? `<p class="bubble">${esc(bubbleOf(s))}</p>` : ''}
+    <canvas data-room data-state="${esc(s.state)}" data-agent="${esc(s.agent)}" data-seed="${esc(s.id)}" data-cache="${cacheMinutes(s)}" width="48" height="36" aria-hidden="true"></canvas>
+    <div class="plate">
+      <b class="plate-title">${esc(cleanTitle(s.title) || label(s))}</b>
+      <span class="what">${esc(roomWhat(s))}</span>
+      <span class="meta">${open ? `<span class="todo-chip">${open} for you</span> ` : ''}${esc([s.title ? label(s) : '', meta].filter(Boolean).join(' · '))}</span>
+    </div>
+  </article>`
+}
+function floor(cls, title, list, empty) {
+  if (!list.length && !empty) return ''
+  return `<section class="floor ${cls}">
+    <h2 class="sign">${esc(title)} <b>${list.length}</b></h2>
+    ${list.length ? `<div class="rooms">${list.map(room).join('')}</div>` : `<p class="floor-empty">${esc(empty)}</p>`}
+  </section>`
+}
+// The quieter states share one floor, side by side, so the tower stays short.
+function part(title, list) {
+  if (!list.length) return ''
+  // A part is as wide as up to three of its rooms side by side; parts that do not fit move to the next row.
+  return `<div class="part" style="--n:${Math.min(list.length, 3)}"><h2 class="sign">${esc(title)} <b>${list.length}</b></h2><div class="rooms">${list.map(room).join('')}</div></div>`
+}
+function towerView() {
+  const all = (ui.board?.sessions || []).filter(matches)
+  const needs = all.filter((s) => NEEDS.has(s.state)).sort((a, b) => (b.state === 'asks') - (a.state === 'asks') || (a.since || 0) - (b.since || 0))
+  const working = all.filter((s) => s.state === 'working').sort((a, b) => (a.since || 0) - (b.since || 0))
+  const brewing = all.filter((s) => s.state === 'background').sort((a, b) => (a.since || 0) - (b.since || 0))
+  const parked = all.filter((s) => s.state === 'parked').sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0))
+  const ended = all.filter((s) => s.state === 'ended').sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0))
+  ui.order = [...needs, ...working, ...brewing, ...parked, ...ended].map((s) => s.id)
+  if (!(ui.board?.sessions || []).length) return '<p class="lane-empty">No agent session runs on this Mac. Start Claude Code or Codex in a terminal and it appears here within a few seconds.</p>'
+  return `<div class="scene">
+    <button class="motion ghost" data-motion aria-pressed="${!ui.motion}">${ui.motion ? 'Pause motion' : 'Play motion'}</button>
+    <canvas class="spire" width="120" height="44" aria-hidden="true"></canvas>
+    <div class="tower">
+      <div class="parapet" aria-hidden="true"></div>
+      ${floor('f-needs', 'Needs you', needs, ui.search ? 'No session that needs you matches the search.' : 'Nothing waits for you.')}
+      ${floor('f-working', 'Working', working, ui.search ? '' : 'No session works right now.')}
+      ${brewing.length || parked.length || ended.length ? `<section class="floor f-lower"><div class="wing">
+        ${part('Waits for its own work', brewing)}${part('Idle for hours', parked)}${part('Ended today', ended)}
+      </div></section>` : ''}
+      <div class="ground" aria-hidden="true"></div>
+    </div>
+  </div>`
+}
+
 function header() {
   const ss = ui.board?.sessions || []
   const n = (f) => ss.filter(f).length
@@ -308,7 +379,17 @@ function draw() {
   const typing = active && active.closest && active.closest('form.nudge, form.split')
   // Never redraw the lanes under a message being typed; the header and the details still update.
   if (typing) { header(); detailPanel(); return }
-  $('#lanes').innerHTML = lanes()
+  if (ui.view === 'tower') {
+    const html = towerView()
+    // The rooms keep their animation between polls: they are redrawn only when something changed.
+    if (html !== ui.towerHtml) { $('#lanes').innerHTML = html; ui.towerHtml = html; mountTower($('#lanes'), { paused: !ui.motion }); const sp = $('.spire'); if (sp) paintSpire(sp) }
+  } else {
+    ui.towerHtml = null
+    $('#lanes').innerHTML = lanes()
+  }
+  document.body.dataset.view = ui.view
+  document.body.dataset.motion = ui.motion ? "on" : "off"
+  for (const b of document.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', String(b.dataset.view === ui.view))
   header()
   detailPanel()
   if (ui.nudgeOpen) {
@@ -327,7 +408,7 @@ async function refresh() {
       const before = ui.prev.get(s.id)
       if (before && !NEEDS.has(before) && NEEDS.has(s.state)) {
         ui.arrived.add(s.id)
-        setTimeout(() => ui.arrived.delete(s.id), 1500)
+        setTimeout(() => ui.arrived.delete(s.id), 6000)
         if (ui.notify && 'Notification' in window && Notification.permission === 'granted') {
           new Notification(`${label(s)} ${s.state === 'asks' ? 'asks you' : 'finished a turn'}`, { body: lastWords(s.lastText, 140), tag: s.id })
         }
@@ -385,6 +466,7 @@ async function sendNudge(id, text) {
 }
 
 document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-motion]')) { ui.motion = !ui.motion; localSet('motion', ui.motion ? 'on' : 'off'); ui.towerHtml = null; draw(); return }
   const chip = e.target.closest('[data-chip]')
   if (chip) { const f = chip.closest('form'); sendNudge(f.dataset.nudge, chip.dataset.chip); return }
   const tab = e.target.closest('[data-tab]')
@@ -425,6 +507,7 @@ document.addEventListener('submit', async (e) => {
 document.addEventListener('toggle', (e) => { const d = e.target; if (d.dataset?.fold) localSet(`fold-${d.dataset.fold}`, d.open ? '1' : '0') }, true)
 
 $('#search').addEventListener('input', (e) => { ui.search = e.target.value; draw() })
+for (const b of document.querySelectorAll('[data-view]')) b.addEventListener('click', () => { ui.view = b.dataset.view; localSet('view', ui.view); draw() })
 $('#summaries').addEventListener('click', async () => {
   const on = !(ui.board?.summaries?.on)
   try { await post('/api/summaries', { on }); toast(on ? 'Summaries on: each session gets three lines from Claude Haiku, at most 60 an hour' : 'Summaries off'); refresh() } catch (e) { toast(e.message, true) }
