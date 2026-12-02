@@ -320,3 +320,16 @@ test('the markup of the page has no stray quote mark at the start of a line', as
   const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8')
   assert.deepEqual(app.split('\n').map((l, i) => [i + 1, l]).filter(([, l]) => /^"\s+</.test(l)), [], 'a line of markup starts with a lone quote mark')
 })
+
+test('the board refuses a page that reaches it under another name than this computer\'s address', async () => {
+  const { request } = await import('node:http')
+  const { server, url } = await startUi({ port: 0, open: false, log: false })
+  try {
+    const port = new URL(url).port
+    const get = (host) => new Promise((ok) => request({ host: '127.0.0.1', port, path: '/api/board', headers: { host } }, (res) => { res.resume(); ok(res.statusCode) }).end())
+    assert.equal(await get(`127.0.0.1:${port}`), 200)
+    assert.equal(await get(`localhost:${port}`), 200)
+    assert.equal(await get(`evil.example.com:${port}`), 403)
+    assert.equal(await get('evil.example.com'), 403)
+  } finally { server.close() }
+})

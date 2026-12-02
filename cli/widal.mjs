@@ -1020,7 +1020,7 @@ async function hubCommand(args) {
     if (!hub.HUB_TOKEN.test(token)) throw new Error('That is not a token of the hub: it starts with whub_. Make one on the hub\'s Set up page (the Widal.Code card).')
     const list = await hub.fetchHubSessions({ url, token })
     hub.saveHub(url, token)
-    return console.log(`Connected to ${url}: ${list.length} ${list.length === 1 ? 'session' : 'sessions'} of yours there now. The board (widal ui) shows them. The token is kept in ${hub.hubFile()}, readable by you only.`)
+    return console.log(`Connected to ${url}: ${list.length} ${list.length === 1 ? 'session' : 'sessions'} of yours there now. The board (widal ui) shows them. The token is kept in ${hub.tokenPlace()}.`)
   }
   if (sub && sub !== 'status') throw new Error('widal hub takes connect <address>, disconnect, or nothing.')
   const h = hub.readHub()

@@ -796,6 +796,9 @@ const body = (req) => new Promise((ok) => { let d = ''; req.on('data', (c) => (d
  */
 export async function startUi({ port = 4777, open = true, log = true } = {}) {
   const server = createServer(async (req, res) => {
+    // Only a page that this computer's own address serves may read the board: a web page whose name points
+    // at 127.0.0.1 (DNS rebinding) sends its own name as Host, and is refused here.
+    if (!/^(127\.0\.0\.1|localhost|\[::1\]):\d+$/.test(String(req.headers.host || ''))) return send(res, 403, { error: 'refused: open the board at http://127.0.0.1' })
     // Only this computer's own pages may call the actions.
     const origin = req.headers.origin
     if (req.method === 'POST' && origin && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin)) return send(res, 403, { error: 'refused' })

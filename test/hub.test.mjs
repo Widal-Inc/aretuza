@@ -12,6 +12,8 @@ import { test } from 'node:test'
 
 const dir = mkdtempSync(join(tmpdir(), 'widal-code-hub-test-'))
 process.env.WIDAL_HOME = join(dir, 'home')
+// The tests keep the token in the file, never in the person's keychain.
+process.env.WIDAL_HUB_FILE_STORE = '1'
 const hub = await import('../src/hub.mjs')
 const run = promisify(execFile)
 const TOKEN = 'whub_' + 'a'.repeat(43)

@@ -1,9 +1,11 @@
 // A person's agent sessions on a Widal.Factory hub, for the sessions board (`widal ui`). The person makes a
-// personal token on the hub's Set up page (the Widal.Code card) and gives it to `widal hub connect <hub address>`; the token is
-// kept in <tool folder>/hub.json, readable by the person only, and is sent to that hub and nowhere else. The
+// personal token on the hub's Set up page (the Widal.Code card) and gives it to `widal hub connect <hub address>`. On macOS
+// the token is kept in the login keychain (service "widal-code-hub"), elsewhere in <tool folder>/hub.json, readable by the
+// person only; hub.json always holds the hub's address. The token is sent to that hub and nowhere else. The
 // hub answers only for the person's own sessions (GET /api/app/my/sessions), so the board never sees anyone
 // else's. Nothing here writes to the hub.
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { home } from './paths.mjs'
 
@@ -23,19 +25,52 @@ export function hubAddress(raw) {
   return u.origin
 }
 
+// The keychain on macOS: `security` reads its commands from standard input in its interactive mode, so the token
+// never appears in a list of processes. WIDAL_HUB_FILE_STORE=1 keeps it in the file instead (the tests use it).
+const SERVICE = 'widal-code-hub'
+const useKeychain = () => process.platform === 'darwin' && process.env.WIDAL_HUB_FILE_STORE !== '1'
+function keychainRead(account) {
+  try { return execFileSync('security', ['find-generic-password', '-s', SERVICE, '-a', account, '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).trim() || null } catch { return null }
+}
+function keychainWrite(account, token) {
+  const r = spawnSync('security', ['-i'], { input: `add-generic-password -U -s ${SERVICE} -a ${account} -w ${token}\n`, encoding: 'utf8', timeout: 5000 })
+  if (r.status !== 0 || /error/i.test(r.stderr || '')) throw new Error('The token could not be saved in the keychain.')
+}
+function keychainDelete(account) {
+  try { execFileSync('security', ['delete-generic-password', '-s', SERVICE, '-a', account], { stdio: 'ignore', timeout: 5000 }) } catch {}
+}
+
+// The connection, read again only when hub.json changes, so that the board asks the keychain once.
+let cached = null
 /** The saved connection, or null. */
 export function readHub() {
-  try {
-    const h = JSON.parse(readFileSync(file(), 'utf8'))
-    return h && typeof h.url === 'string' && typeof h.token === 'string' ? h : null
-  } catch { return null }
+  let st
+  try { st = statSync(file()) } catch { cached = null; return null }
+  if (cached && cached.mtime === st.mtimeMs) return cached.hub
+  let h
+  try { h = JSON.parse(readFileSync(file(), 'utf8')) } catch { return null }
+  if (!h || typeof h.url !== 'string') return null
+  const token = typeof h.token === 'string' ? h.token : h.store === 'keychain' ? keychainRead(h.url) : null
+  const hub = token ? { url: h.url, token, savedAt: h.savedAt } : null
+  cached = { mtime: st.mtimeMs, hub }
+  return hub
 }
 export function saveHub(url, token) {
   mkdirSync(home(), { recursive: true })
-  writeFileSync(file(), `${JSON.stringify({ url, token, savedAt: Date.now() })}\n`, { mode: 0o600 })
+  let record = { url, token, savedAt: Date.now() }
+  if (useKeychain()) { keychainWrite(url, token); record = { url, store: 'keychain', savedAt: record.savedAt } }
+  writeFileSync(file(), `${JSON.stringify(record)}\n`, { mode: 0o600 })
   chmodSync(file(), 0o600)
+  cached = null
 }
-export function forgetHub() { rmSync(file(), { force: true }) }
+export function forgetHub() {
+  const h = (() => { try { return JSON.parse(readFileSync(file(), 'utf8')) } catch { return null } })()
+  if (h?.store === 'keychain' && typeof h.url === 'string') keychainDelete(h.url)
+  rmSync(file(), { force: true })
+  cached = null
+}
+/** Where the token is kept, in words for the person. */
+export const tokenPlace = () => (useKeychain() ? 'your login keychain (Widal.Code hub)' : `${file()}, readable by you only`)
 export const hubFile = file
 
 /** The person's sessions as the hub lists them. Throws with a sentence a person can act on. */
