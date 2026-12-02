@@ -143,13 +143,15 @@ function strip(s) {
 function row(s) {
   const st = s.lastStep
   const what = st ? (st.kind === 'tool' ? toolName(st.what) : String(st.what).replace(/^\/Users\/[^/]+/, '~')) : ''
-  const now = s.task ? `<span class="kind">Task</span>${esc(s.task)}` : st ? `<span class="kind">${esc(KIND[st.kind] || 'Step')}</span>${esc(what)}` : ''
+  const now = s.state === 'background'
+    ? `<span class="kind">Waits for its background work</span>${esc((s.background || []).join('; '))}`
+    : s.task ? `<span class="kind">Task</span>${esc(s.task)}` : st ? `<span class="kind">${esc(KIND[st.kind] || 'Step')}</span>${esc(what)}` : ''
   return `<article class="strip row ${ui.selected === s.id ? 'selected' : ''}" data-id="${esc(s.id)}" data-agent="${esc(s.agent)}" tabindex="-1">
     <span class="who-col"><span class="name">${esc(label(s))}</span><span class="title">${esc(s.title || s.project || '')}</span></span>
     <span class="now">${s.summary ? `<span class="sum-line">${esc(s.summary.now)}</span>` : ''}${now}</span>
     <span class="num hide-narrow">${s.filesCount ? `${s.filesCount} files` : ''}</span>
     <span class="num cost">${money(s)}</span>
-    <span class="num hide-narrow">working ${esc(ago(s.since))}</span>
+    <span class="num hide-narrow">${s.state === 'background' ? 'in background' : 'working'} ${esc(ago(s.since))}</span>
     ${ui.nudgeOpen === s.id ? `<div style="grid-column:1/-1">${nudgeBox(s)}</div>` : ''}
   </article>`
 }
@@ -168,7 +170,7 @@ function line(s, word) {
 function lanes() {
   const all = (ui.board?.sessions || []).filter(matches)
   const needs = all.filter((s) => NEEDS.has(s.state)).sort((a, b) => (a.state === 'asks') - (b.state === 'asks') || (a.since || 0) - (b.since || 0)).sort((a, b) => (b.state === 'asks') - (a.state === 'asks'))
-  const working = all.filter((s) => s.state === 'working').sort((a, b) => (a.since || 0) - (b.since || 0))
+  const working = all.filter((s) => s.state === 'working' || s.state === 'background').sort((a, b) => (a.since || 0) - (b.since || 0))
   const parked = all.filter((s) => s.state === 'parked').sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0))
   const ended = all.filter((s) => s.state === 'ended').sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0))
   ui.order = [...needs, ...working, ...parked, ...ended].map((s) => s.id)
@@ -191,7 +193,7 @@ function header() {
   const n = (f) => ss.filter(f).length
   const needs = n((s) => NEEDS.has(s.state))
   const cost = ss.reduce((a, s) => a + (s.costToday || 0), 0)
-  $('#counts').innerHTML = `<span class="needs"><b>${needs}</b> ${needs === 1 ? 'needs' : 'need'} you</span><span><b>${n((s) => s.state === 'working')}</b> working</span><span><b>${n((s) => s.state === 'parked')}</b> parked</span><span title="Today's cost at list prices (API value)"><b>$${Math.round(cost)}</b> today</span>`
+  $('#counts').innerHTML = `<span class="needs"><b>${needs}</b> ${needs === 1 ? 'needs' : 'need'} you</span><span><b>${n((s) => s.state === 'working' || s.state === 'background')}</b> working</span><span><b>${n((s) => s.state === 'parked')}</b> parked</span><span title="Today's cost at list prices (API value)"><b>$${Math.round(cost)}</b> today</span>`
   const lim = Object.values(ui.board?.limits || {}).filter((l) => l?.five).sort((a, b) => (b.five.at || 0) - (a.five.at || 0))[0]
   $('#limit').textContent = lim ? `5-hour limit ${lim.five.pct}% · week ${lim.week?.pct ?? '?'}%` : ''
   const sm = ui.board?.summaries
@@ -208,7 +210,8 @@ function detailPanel() {
   const d = ui.detail?.id === s.id ? ui.detail : null
   const facts = [
     ['Agent', `${s.agent}${s.model ? `, ${s.model.replace('claude-', '')}` : ''}`],
-    ['State', { asks: 'Asks you', yourturn: 'Your turn', working: 'Working', parked: 'Parked', ended: 'Ended' }[s.state] + (s.since ? `, ${ago(s.since)}` : '')],
+    ['State', { asks: 'Asks you', yourturn: 'Your turn', working: 'Working', background: 'Waits for its background work', parked: 'Parked', ended: 'Ended' }[s.state] + (s.since ? `, ${ago(s.since)}` : '')],
+    ['Background', (s.background || []).join('; ')],
     ['Folder', (s.cwd || '').replace(/^\/Users\/[^/]+/, '~')],
     ['Branch', [s.branch, s.ticket].filter(Boolean).join(' · ')],
     ['Terminal', s.terminal ? `${s.terminal.app}, ${cleanTitle(s.terminal.title)} (${s.tty})` : s.tty || 'none'],

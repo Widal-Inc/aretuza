@@ -17,7 +17,7 @@ process.env.WIDAL_UI_SUMMARIES_PER_HOUR = '0'
 // Nor is GitHub asked about CI.
 process.env.WIDAL_UI_CI = '0'
 
-const { stateOf, cleanMessage, freshState, eat, readLog, board, startUi, projectDir, SESSION_ID, YOUR_TURN_HOURS, summaryKey, summaryPrompt, SUMMARIES_PER_HOUR, repoOfRemote, checksOf } = await import('../src/ui.mjs')
+const { stateOf, cleanMessage, freshState, eat, readLog, board, startUi, projectDir, SESSION_ID, YOUR_TURN_HOURS, summaryKey, summaryPrompt, SUMMARIES_PER_HOUR, repoOfRemote, checksOf, pendingBackground } = await import('../src/ui.mjs')
 
 const now = Date.parse('2026-12-01T20:00:00Z')
 const line = (o) => JSON.stringify(o) + '\n'
@@ -156,4 +156,34 @@ test('the checks of a pull request are counted as passing, failing and still run
   ])
   assert.deepEqual(c, { pass: 3, fail: 1, running: 1, failing: ['lint'] })
   assert.deepEqual(checksOf(undefined), { pass: 0, fail: 0, running: 0, failing: [] })
+})
+
+test('a session that ended its turn with background work running does not wait for its person, unless it asks', () => {
+  const log = freshState()
+  const at = new Date(Date.now() - 600e3).toISOString()
+  eat(log, JSON.stringify({ type: 'assistant', timestamp: at, message: { content: [{ type: 'tool_use', id: 'tu1', name: 'Bash', input: { command: 'sleep 1500; ./refresh.sh', description: 'Refresh the dashboard in 25 minutes', run_in_background: true } }, { type: 'tool_use', id: 'tu2', name: 'Monitor', input: { description: 'Wait for the deploy' } }] } }))
+  eat(log, JSON.stringify({ type: 'user', timestamp: at, message: { content: [{ type: 'tool_result', tool_use_id: 'tu1', content: 'Command running in background with ID: b1abc. Output is being written to: /tmp/x' }, { type: 'tool_result', tool_use_id: 'tu2', content: 'Monitor started (task b2def, expires in 10m)' }] } }))
+  eat(log, JSON.stringify({ type: 'assistant', timestamp: at, message: { content: [{ type: 'text', text: 'The refresh runs in 25 minutes.' }] } }))
+  assert.deepEqual(pendingBackground(log).map((b) => b.what), ['Refresh the dashboard in 25 minutes', 'Wait for the deploy'])
+  const idle = { status: 'idle', statusUpdatedAt: now - 60e3 }
+  assert.equal(stateOf(idle, log, now).state, 'background')
+  // One ends with a task notification, the other is stopped.
+  // A notice that arrives during a turn is written as a queue operation.
+  eat(log, JSON.stringify({ type: 'queue-operation', operation: 'enqueue', content: '<task-notification>\n<task-id>b1abc</task-id>\n<output-file>/tmp/b1abc.output</output-file>\n<status>completed</status>\n</task-notification>' }))
+  eat(log, JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'x', content: '{"message":"Successfully stopped task: b2def (wait)"}' }] } }))
+  assert.deepEqual(pendingBackground(log), [])
+  assert.equal(stateOf(idle, log, now).state, 'yourturn')
+  // A question still needs the person, background work or not.
+  const asks = freshState()
+  eat(asks, JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't', name: 'Bash', input: { command: 'x', run_in_background: true } }, { type: 'text', text: 'Shall I merge?' }] } }))
+  eat(asks, JSON.stringify({ type: 'user', timestamp: at, message: { content: [{ type: 'tool_result', tool_use_id: 't', content: 'Command running in background with ID: b9' }] } }))
+  assert.equal(stateOf(idle, asks, now).state, 'asks')
+})
+
+test('background work older than six hours counts no more', () => {
+  const log = freshState()
+  const old = new Date(Date.now() - 7 * 3600e3).toISOString()
+  eat(log, JSON.stringify({ type: 'assistant', timestamp: old, message: { content: [{ type: 'tool_use', id: 'a', name: 'Bash', input: { command: 'x', description: 'Wait for the build', run_in_background: true } }] } }))
+  eat(log, JSON.stringify({ type: 'user', timestamp: old, message: { content: [{ type: 'tool_result', tool_use_id: 'a', content: 'Command running in background with ID: bold' }] } }))
+  assert.deepEqual(pendingBackground(log), [])
 })

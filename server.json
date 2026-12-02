@@ -8,12 +8,12 @@
     "source": "github"
   },
   "websiteUrl": "https://code.widal.com",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/Widal-Inc/widal-code/releases/download/v0.4.1/widal-code.mcpb",
-      "fileSha256": "f340fc0a44e39ee34449c55ae94605d23170492a7e68c8c376c4c3688cb7e22a",
+      "identifier": "https://github.com/Widal-Inc/widal-code/releases/download/v0.4.2/widal-code.mcpb",
+      "fileSha256": "e604c717f681f3bd1ed5efbc0d47608dc49ad55e8a9535b4120704c67bbdbf1d",
       "transport": {
         "type": "stdio"
       }

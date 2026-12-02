@@ -6,7 +6,7 @@ Widal.Code shows what the AI coding agents on your machine spend, and what the s
 
 The project is called Widal.Code. Its command is `widal`, and its folder on your machine is `~/.widal`. It was called Kestrel until 17 Nov 2026: see "Coming from Kestrel".
 
-Status: version 0.4.1, started on 2026-11-12. So far it has run on macOS only. No dependencies, Node 22 or newer. Made by Widal, Inc. Free and open source under the MIT licence (see "Licence").
+Status: version 0.4.2, started on 2026-11-12. So far it has run on macOS only. No dependencies, Node 22 or newer. Made by Widal, Inc. Free and open source under the MIT licence (see "Licence").
 
 ## What it looks like
 
@@ -745,7 +745,7 @@ It prints the address, http://127.0.0.1:4777, and opens it. `--port 5000` takes 
 | Part | What it shows |
 |---|---|
 | Needs you | Sessions that finished a turn or ask a question in the last 3 hours, the longest wait first. Each one shows its summary (see below), its branch, the files it changed, its cost today, the minutes its cache stays warm, its pull requests with their checks, and the terminal it runs in. |
-| Working | Sessions that work now, one line each, with the step or task they are on. |
+| Working | Sessions that work now, one line each, with the step or task they are on. Also sessions that finished their turn but wait for background work they started themselves (a command, a watch or a helper agent), named on the line: they go on by themselves when it ends. Such a session shows under Needs you only when its last message asks you something. Background work older than 6 hours counts no more. |
 | Parked | Sessions that have been idle for more than 3 hours. They still run. |
 | Ended today | Sessions that ran today and whose program has ended. |
 | CI and deploys | For each GitHub repository the sessions work in: the newest deploy to each environment (live, deploying or failed, with its commit), and the newest runs of GitHub Actions, failing ones first. |

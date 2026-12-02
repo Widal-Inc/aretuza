@@ -31,7 +31,7 @@ const short = (s, n) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); retur
 // ---- reading a session log incrementally (they reach 100+ MB, so only the tail first, then new bytes)
 const logs = new Map() // file -> { offset, state }
 export function freshState() {
-  return { title: null, lastPrompt: null, lastText: null, lastTextAt: null, steps: [], files: new Map(), prs: new Map(), branch: null, lastAt: null, model: null, errors: 0, partial: false }
+  return { title: null, lastPrompt: null, lastText: null, lastTextAt: null, steps: [], files: new Map(), prs: new Map(), branch: null, lastAt: null, model: null, errors: 0, partial: false, calls: new Map(), bg: new Map(), bgDone: new Set() }
 }
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
 function stepOf(name, input = {}) {
@@ -43,6 +43,36 @@ function stepOf(name, input = {}) {
   if (name === 'WebSearch' || name === 'WebFetch') return { kind: 'web', what: short(input.query || input.url, 90) }
   return { kind: 'tool', what: short(name, 60) }
 }
+// Background work of a session: a shell command, a watch or a helper agent that it started to run on
+// its own. Claude Code says in the log when one starts ("running in background with ID: <id>", "Monitor
+// started (task <id>", "agentId: <id>") and sends a task notification with its status when it ends.
+const BG_STARTED = [/running in background with ID: (\w+)/, /Monitor started \(task (\w+)/, /agentId: (\w+)/]
+const BG_ENDED = /<task-id>(\w+)<\/task-id>[\s\S]{0,600}?<status>(completed|failed|killed|stopped|expired|cancelled|timed_out|error)<\/status>/g
+/** Background work older than this counts no more: a restart of Claude Code can end it without a notice. */
+export const BACKGROUND_HOURS = 6
+function noteBackground(state, content, at) {
+  const parts = typeof content === 'string' ? [{ text: content }] : Array.isArray(content) ? content : []
+  for (const b of parts) {
+    const text = b?.type === 'tool_result' ? (typeof b.content === 'string' ? b.content : JSON.stringify(b.content ?? '')) : b?.text ?? (typeof b === 'object' ? '' : String(b))
+    if (!text) continue
+    if (b?.type === 'tool_result') {
+      for (const re of BG_STARTED) {
+        const hit = text.match(re)
+        if (hit) { state.bg.set(hit[1], { what: state.calls.get(b.tool_use_id)?.what || 'background work', at }); break }
+      }
+      const stopped = text.match(/Successfully stopped task: (\w+)/)
+      if (stopped) state.bgDone.add(stopped[1])
+    }
+    for (const hit of text.matchAll(BG_ENDED)) state.bgDone.add(hit[1])
+  }
+}
+/** The background work of a session that has started and not ended (in the part of the log read). */
+export function pendingBackground(log) {
+  if (!log?.bg) return []
+  const since = Date.now() - BACKGROUND_HOURS * 3600e3
+  return [...log.bg.entries()].filter(([id, b]) => !log.bgDone.has(id) && b.at && b.at > since).map(([id, b]) => ({ id, ...b }))
+}
+
 export function eat(state, line) {
   let o
   try { o = JSON.parse(line) } catch { return }
@@ -51,9 +81,12 @@ export function eat(state, line) {
   if (o.gitBranch) state.branch = o.gitBranch
   if (o.type === 'ai-title' && o.aiTitle) state.title = o.aiTitle
   if (o.type === 'last-prompt' && o.lastPrompt) state.lastPrompt = o.lastPrompt
+  if (o.type === 'queue-operation' && typeof o.content === 'string') noteBackground(state, o.content, at)
+  if (typeof o.attachment?.prompt === 'string') noteBackground(state, o.attachment.prompt, at)
   if (o.type === 'pr-link' && o.prUrl) state.prs.set(o.prUrl, { number: o.prNumber, url: o.prUrl, repo: o.prRepository })
   const m = o.message
   if (!m || typeof m !== 'object') return
+  if (o.type === 'user') noteBackground(state, m.content, at)
   if (o.type === 'user' && typeof m.content === 'string' && !o.isSidechain && !m.content.startsWith('<')) state.lastPrompt = m.content
   if (o.type === 'user' && Array.isArray(m.content)) {
     for (const b of m.content) {
@@ -66,6 +99,8 @@ export function eat(state, line) {
     for (const b of m.content) {
       if (b?.type === 'text' && b.text && !o.isSidechain) { state.lastText = b.text; state.lastTextAt = at }
       if (b?.type === 'tool_use') {
+        if (b.input?.run_in_background || b.name === 'Monitor') state.calls.set(b.id, { what: short(b.input?.description || b.input?.command || b.input?.prompt || b.name, 90) })
+        if (state.calls.size > 200) state.calls.delete(state.calls.keys().next().value)
         const s = { at, sub: !!o.isSidechain, ...stepOf(b.name, b.input || {}) }
         state.steps.push(s)
         if (state.steps.length > 400) state.steps.splice(0, state.steps.length - 400)
@@ -162,8 +197,11 @@ function costToday(w) {
 export function stateOf(cc, log, now) {
   if (cc.status === 'busy') return { state: 'working', since: cc.statusUpdatedAt }
   const since = Number(cc.statusUpdatedAt || log?.lastAt || now)
-  if (now - since > YOUR_TURN_HOURS * 3600e3) return { state: 'parked', since }
   const asks = /\?\s*$/.test((log?.lastText || '').trim())
+  // A session that ended its turn with background work still running wakes up when that work ends: it
+  // does not wait for its person, unless its last message asks them something.
+  if (!asks && pendingBackground(log).length) return { state: 'background', since }
+  if (now - since > YOUR_TURN_HOURS * 3600e3) return { state: 'parked', since }
   return { state: asks ? 'asks' : 'yourturn', since }
 }
 
@@ -178,6 +216,8 @@ async function claudeSessions(procs, termMap) {
     if (!cc?.sessionId || !alive(Number(cc.pid))) continue
     if (cc.kind && cc.kind !== 'interactive') continue
     const proc = procs.get(Number(cc.pid))
+    // A run of `claude -p` (a summary or an Ask answer being written, or a script) is no session to show.
+    if (proc && /\s(-p|--print)(\s|$)/.test(proc.command)) continue
     const log = readLog(join(projectDir(cc.cwd), `${cc.sessionId}.jsonl`))
     const w = widalRecord(cc.sessionId)
     const st = stateOf(cc, log, now)
@@ -195,7 +235,7 @@ async function claudeSessions(procs, termMap) {
       task: task?.doing || null, tasksDone: task?.done ?? null, tasksTotal: task?.total ?? null,
       files: [...(log?.files.values() || [])].sort((a, b) => b.last - a.last).slice(0, 40),
       filesCount: log?.files.size || 0, prs: [...(log?.prs.values() || [])].slice(-3), errors: log?.errors || 0,
-      lastStep: log?.steps.at(-1) || null, partial: !!log?.partial,
+      lastStep: log?.steps.at(-1) || null, partial: !!log?.partial, background: pendingBackground(log).map((b) => b.what),
       tty: proc?.tty || null, terminal: term ? { app: term.app, title: term.title, tab: term.tab } : null, foreground: !!fg,
       resume: `claude --resume ${cc.sessionId}`,
     })
@@ -477,7 +517,7 @@ export function summaryPrompt(s, log, goal) {
     firstRequest: short(goal, 900), lastRequest: short(log?.lastPrompt, 600), recentSteps: steps, filesChanged: files,
     pullRequests: (s.prs || []).map((p) => p.url), lastMessage: String(log?.lastText || '').slice(-1800),
   }
-  return `You write the status of one AI coding agent session for the person who started it. They run several sessions at once and read this to know what is going on without opening the session. Use only the facts below; do not guess. States: working, asks (waits for an answer to a question), yourturn (finished a turn and waits), parked (idle for hours), ended.
+  return `You write the status of one AI coding agent session for the person who started it. They run several sessions at once and read this to know what is going on without opening the session. Use only the facts below; do not guess. States: working, background (finished its turn, waits for its own background work, and goes on when it ends), asks (waits for an answer to a question), yourturn (finished a turn and waits), parked (idle for hours), ended.
 
 Reply with one JSON object and nothing else:
 {"goal": "what the person wants from this session, at most 14 words",
@@ -492,13 +532,14 @@ let working = null
 const queue = []
 function queueSummaries(sessions) {
   if (!uiSettings().summaries) return
-  const order = { asks: 0, yourturn: 1, working: 2, parked: 3, ended: 4 }
+  const order = { asks: 0, yourturn: 1, working: 2, background: 2, parked: 3, ended: 4 }
   for (const s of [...sessions].sort((a, b) => (order[a.state] ?? 9) - (order[b.state] ?? 9))) {
     if (s.agent !== 'Claude Code') continue
     const c = summaryCache().items[s.id]
     const key = summaryKey(s)
     // A change of state always gets a new summary; a session that keeps working gets one every five minutes.
-    if (c && (c.key === key || (s.state === 'working' && c.state === 'working' && Date.now() - c.at < 300e3))) continue
+    const busy = (x) => x === 'working' || x === 'background'
+    if (c && (c.key === key || (busy(s.state) && busy(c.state) && Date.now() - c.at < 300e3))) continue
     if (c && (s.state === 'parked' || s.state === 'ended') && c.state === s.state) continue
     if (!queue.some((q) => q.id === s.id)) queue.push({ id: s.id, key, s })
   }
@@ -553,7 +594,7 @@ async function resume(id) {
 async function ask(question) {
   const b = await board()
   const brief = b.sessions.map((s) => ({ name: s.name || s.project, agent: s.agent, state: s.state, minutes: s.since ? Math.round((Date.now() - s.since) / 60e3) : null, title: s.title, project: s.project, branch: s.branch, ticket: s.ticket, task: s.task, asked: s.lastPrompt, lastMessage: s.lastText, files: (s.files || []).slice(0, 12).map((f) => f.file.replace(HOME(), '~')), prs: (s.prs || []).map((p) => p.url), costTodayUSD: s.costToday && Math.round(s.costToday * 100) / 100 }))
-  const prompt = `You answer questions about the AI coding agent sessions on this person's computer. Answer in plain, short sentences, name sessions by their name, and say when the data does not tell. States: working, asks (waits for an answer to a question), yourturn (finished a turn, waits), parked (idle more than ${YOUR_TURN_HOURS} hours), ended (ran today, process gone).\n\nSESSIONS (JSON):\n${JSON.stringify(brief)}\n\nQUESTION: ${String(question).slice(0, 1000)}`
+  const prompt = `You answer questions about the AI coding agent sessions on this person's computer. Answer in plain, short sentences, name sessions by their name, and say when the data does not tell. States: working, background (waits for its own background work, not for the person), asks (waits for an answer to a question), yourturn (finished a turn, waits), parked (idle more than ${YOUR_TURN_HOURS} hours), ended (ran today, process gone).\n\nSESSIONS (JSON):\n${JSON.stringify(brief)}\n\nQUESTION: ${String(question).slice(0, 1000)}`
   const { stdout } = await run('claude', ['-p', '--model', 'claude-haiku-5-5', '--output-format', 'json', '--tools', '', '--strict-mcp-config', '--setting-sources', 'local', '--no-session-persistence', prompt], { cwd: '/tmp', timeout: 120000, maxBuffer: 4e6 })
   const r = JSON.parse(stdout)
   return { answer: r.result, cost: r.total_cost_usd }
