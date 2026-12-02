@@ -296,7 +296,7 @@ function towerView() {
   ui.order = [...needs, ...working, ...brewing, ...parked, ...ended].map((s) => s.id)
   if (!(ui.board?.sessions || []).length) return '<p class="lane-empty">No agent session runs on this Mac. Start Claude Code or Codex in a terminal and it appears here within a few seconds.</p>'
   return `<div class="scene">
-    <button class="motion ghost" data-motion aria-pressed="${!ui.motion}">${ui.motion ? 'Pause motion' : 'Play motion'}</button>
+    <button class="motion ghost" data-motion-toggle aria-pressed="${!ui.motion}">${ui.motion ? 'Pause motion' : 'Play motion'}</button>
     <canvas class="spire" width="120" height="44" aria-hidden="true"></canvas>
     <div class="tower">
       <div class="parapet" aria-hidden="true"></div>
@@ -466,7 +466,9 @@ async function sendNudge(id, text) {
 }
 
 document.addEventListener('click', (e) => {
-  if (e.target.closest('[data-motion]')) { ui.motion = !ui.motion; localSet('motion', ui.motion ? 'on' : 'off'); ui.towerHtml = null; draw(); return }
+  // The button has its own attribute: the page body carries data-motion for the styles, so a match on
+  // that would catch every click on the page.
+  if (e.target.closest('button[data-motion-toggle]')) { ui.motion = !ui.motion; localSet('motion', ui.motion ? 'on' : 'off'); ui.towerHtml = null; draw(); return }
   const chip = e.target.closest('[data-chip]')
   if (chip) { const f = chip.closest('form'); sendNudge(f.dataset.nudge, chip.dataset.chip); return }
   const tab = e.target.closest('[data-tab]')
