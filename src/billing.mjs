@@ -148,6 +148,15 @@ export function saveLimits(rateLimits, now = Date.now(), { fresh = false, accoun
     limits[key] = reading
     changed = true
   }
+  // Claude Code stops sending the 5 hour window once that limit is used up and the session goes on
+  // with extra usage, and it still sends the week. A fresh run that reports the week without the 5
+  // hour window says that the stored 5 hour reading is no longer true: it is dropped, so that no view
+  // shows an old "5h 100%" as current until that reading's end. A run that is not fresh can carry an
+  // old input, so it drops nothing.
+  if (fresh && limits.five && isObject(rateLimits) && !rateLimits.five_hour && Number.isFinite(rateLimits.seven_day?.used_percentage)) {
+    delete limits.five
+    changed = true
+  }
   if (!changed) return
   all.set(account, limits)
   mkdirSync(home(), { recursive: true })

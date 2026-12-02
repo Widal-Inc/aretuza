@@ -3498,3 +3498,31 @@ test('a session that has had answers but gets no plan limits does not show a rea
   const starting = session({ session_id: 'starting', cost: { total_cost_usd: 0, total_duration_ms: MIN, total_api_duration_ms: 0 } })
   assert.match(line(starting).split(' | ')[0], /^week 85% used \(read 8 hours ago\)/)
 })
+
+test('limits: when a fresh run reports the week without the 5 hour window, the old 5 hour reading is dropped', () => {
+  // As reported on 2 Dec 2026: after the 5 hour limit was used up the session went on with extra
+  // usage, and Claude Code sent only "seven_day". The stored "5h 100%" was shown as current.
+  freshHome()
+  const at = Date.parse('2026-12-02T11:47:29Z')
+  const fiveEnd = Date.parse('2026-12-02T12:50:00Z')
+  const weekEnd = Date.parse('2026-12-07T17:00:00Z')
+  saveLimits({ five_hour: { used_percentage: 100, resets_at: sec(fiveEnd) }, seven_day: { used_percentage: 77, resets_at: sec(weekEnd) } }, at, { fresh: true })
+  const later = Date.parse('2026-12-02T12:25:50Z')
+  // A run that is not fresh can carry an old input: it drops nothing.
+  saveLimits({ seven_day: { used_percentage: 77, resets_at: sec(weekEnd) } }, later)
+  assert.equal(readLimits(later).five.pct, 100)
+  // A fresh run without the 5 hour window: the reading is no longer true, so it is gone.
+  saveLimits({ seven_day: { used_percentage: 78, resets_at: sec(weekEnd) } }, later, { fresh: true })
+  assert.equal(readLimits(later).five, undefined)
+  assert.deepEqual(readLimits(later).week, { pct: 78, resetsAt: weekEnd, at: later })
+  // An empty "rate_limits", or one without the week, says nothing about the 5 hour window.
+  freshHome()
+  saveLimits({ five_hour: { used_percentage: 40, resets_at: sec(fiveEnd) } }, at, { fresh: true })
+  saveLimits({}, later, { fresh: true })
+  assert.equal(readLimits(later).five.pct, 40)
+  // When the 5 hour window comes back, it is saved again as before.
+  saveLimits({ seven_day: { used_percentage: 78, resets_at: sec(weekEnd) } }, later, { fresh: true })
+  const next = Date.parse('2026-12-02T13:10:00Z')
+  saveLimits({ five_hour: { used_percentage: 3, resets_at: sec(Date.parse('2026-12-02T18:00:00Z')) }, seven_day: { used_percentage: 79, resets_at: sec(weekEnd) } }, next, { fresh: true })
+  assert.equal(readLimits(next).five.pct, 3)
+})
