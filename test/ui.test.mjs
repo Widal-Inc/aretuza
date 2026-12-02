@@ -275,3 +275,11 @@ test('the tower paints every state of a session, and a session keeps its look', 
   assert.deepEqual(lookOf('same-id', 'Codex'), lookOf('same-id', 'Codex'))
   assert.notDeepEqual(lookOf('same-id', 'Codex').robe, lookOf('same-id', 'Claude Code').robe, 'the robe shows the agent')
 })
+
+test('no click on the page is caught by an attribute that the page body carries', async () => {
+  const { readFileSync } = await import('node:fs')
+  const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8')
+  const bodyKeys = [...app.matchAll(/document\.body\.dataset\.(\w+)/g)].map((m) => m[1].replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`))
+  assert.ok(bodyKeys.includes('motion') && bodyKeys.includes('view'))
+  for (const key of bodyKeys) assert.ok(!app.includes(`closest('[data-${key}]')`), `a click handler matches data-${key}, which the body carries, so every click would match it`)
+})
