@@ -49,6 +49,7 @@ const USAGE = `widal: what your AI coding agents spend, and what the money pays 
   widal branch [name]            one branch (default: the one checked out here), with a line for the pull request
   widal tickets [--days 7]       spend per ticket, from the git branch that each call names
   widal top [--once]             every agent session on this computer now, drawn again every 2 seconds (q ends it)
+  widal ui [--no-open]           the sessions board in your browser: what waits for you, each session's tab (--port to change 4777)
   widal top --once --no-names    the same once, without the names of tasks
   widal top --once --json        the same once as data, for the pane in Claude Code (tasks only while names are on)
   widal refresh-today            work out today's numbers for the status line and "widal top" (the status line runs it)
@@ -437,6 +438,11 @@ async function main() {
   if (cmd === 'check') {
     const { checkCommand } = await import('../src/security.mjs')
     return console.log(checkCommand({ json: flag('--json') === true, run: flag('--run') === true, exportFile: flag('--export') }))
+  }
+  if (cmd === 'ui') {
+    const port = flag('--port')
+    if (port !== undefined && !/^\d+$/.test(String(port))) throw new Error('--port takes a number, for example --port 4777')
+    return (await import('../src/ui.mjs')).startUi({ port: port === undefined ? 4777 : Number(port), open: flag('--no-open') !== true })
   }
   if (cmd === 'top') return top({ once: flag('--once') === true, json: flag('--json') === true, names: flag('--no-names') === true ? false : undefined })
   if (cmd === 'settings') {
