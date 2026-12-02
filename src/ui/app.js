@@ -377,7 +377,7 @@ function detailPanel() {
   el.innerHTML = `
     <button data-act="close" class="ghost close" aria-label="Close details" title="Close (Esc)">×</button>
     <h3>${esc(label(s))}</h3><p class="sub">${esc(s.title || '')}</p>
-"    <div class="row-actions">
+    <div class="row-actions">
       ${s.hub ? `<a class="button-link" href="${esc(s.hubUrl)}" target="_blank" rel="noopener noreferrer">Open on the hub</a>` : s.state === 'ended'
         ? `<button data-act="resume" data-id="${esc(s.id)}" ${s.resumable ? '' : 'disabled'}>Resume in a new tab</button>`
         : `<button data-act="focus" data-id="${esc(s.id)}" ${s.terminal ? '' : 'disabled'}>Go to tab</button>
