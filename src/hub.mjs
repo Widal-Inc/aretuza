@@ -1,0 +1,135 @@
+// A person's agent sessions on a Widal.Factory hub, for the sessions board (`widal ui`). The person makes a
+// personal token on the hub's Set up page (the Widal.Code card) and gives it to `widal hub connect <hub address>`. On macOS
+// the token is kept in the login keychain (service "widal-code-hub"), elsewhere in <tool folder>/hub.json, readable by the
+// person only; hub.json always holds the hub's address. The token is sent to that hub and nowhere else. The
+// hub answers only for the person's own sessions (GET /api/app/my/sessions), so the board never sees anyone
+// else's. Nothing here writes to the hub.
+import { execFileSync, spawnSync } from 'node:child_process'
+import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { home } from './paths.mjs'
+
+/** How often the board reads the hub, in seconds, while its page is open. */
+export const HUB_SECONDS = 30
+/** A personal token of the hub: its prefix and at least 32 characters of base64url. */
+export const HUB_TOKEN = /^whub_[A-Za-z0-9_-]{32,}$/
+
+const file = () => join(home(), 'hub.json')
+
+/** The hub's origin from what the person typed; https only, except on this computer. */
+export function hubAddress(raw) {
+  let u
+  try { u = new URL(String(raw ?? '').trim()) } catch { throw new Error('That is not an address. Give the hub\'s address, for example https://factory.example.com') }
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)
+  if (u.protocol !== 'https:' && !(local && u.protocol === 'http:')) throw new Error('The hub\'s address must start with https://, so that the token never travels in the clear.')
+  return u.origin
+}
+
+// The keychain on macOS: `security` reads its commands from standard input in its interactive mode, so the token
+// never appears in a list of processes. WIDAL_HUB_FILE_STORE=1 keeps it in the file instead (the tests use it).
+const SERVICE = 'widal-code-hub'
+const useKeychain = () => process.platform === 'darwin' && process.env.WIDAL_HUB_FILE_STORE !== '1'
+function keychainRead(account) {
+  try { return execFileSync('security', ['find-generic-password', '-s', SERVICE, '-a', account, '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).trim() || null } catch { return null }
+}
+function keychainWrite(account, token) {
+  const r = spawnSync('security', ['-i'], { input: `add-generic-password -U -s ${SERVICE} -a ${account} -w ${token}\n`, encoding: 'utf8', timeout: 5000 })
+  if (r.status !== 0 || /error/i.test(r.stderr || '')) throw new Error('The token could not be saved in the keychain.')
+}
+function keychainDelete(account) {
+  try { execFileSync('security', ['delete-generic-password', '-s', SERVICE, '-a', account], { stdio: 'ignore', timeout: 5000 }) } catch {}
+}
+
+// The connection, read again only when hub.json changes, so that the board asks the keychain once.
+let cached = null
+/** The saved connection, or null. */
+export function readHub() {
+  let st
+  try { st = statSync(file()) } catch { cached = null; return null }
+  if (cached && cached.mtime === st.mtimeMs) return cached.hub
+  let h
+  try { h = JSON.parse(readFileSync(file(), 'utf8')) } catch { return null }
+  if (!h || typeof h.url !== 'string') return null
+  const token = typeof h.token === 'string' ? h.token : h.store === 'keychain' ? keychainRead(h.url) : null
+  const hub = token ? { url: h.url, token, savedAt: h.savedAt } : null
+  cached = { mtime: st.mtimeMs, hub }
+  return hub
+}
+export function saveHub(url, token) {
+  mkdirSync(home(), { recursive: true })
+  let record = { url, token, savedAt: Date.now() }
+  if (useKeychain()) { keychainWrite(url, token); record = { url, store: 'keychain', savedAt: record.savedAt } }
+  writeFileSync(file(), `${JSON.stringify(record)}\n`, { mode: 0o600 })
+  chmodSync(file(), 0o600)
+  cached = null
+}
+export function forgetHub() {
+  const h = (() => { try { return JSON.parse(readFileSync(file(), 'utf8')) } catch { return null } })()
+  if (h?.store === 'keychain' && typeof h.url === 'string') keychainDelete(h.url)
+  rmSync(file(), { force: true })
+  cached = null
+}
+/** Where the token is kept, in words for the person. */
+export const tokenPlace = () => (useKeychain() ? 'your login keychain (Widal.Code hub)' : `${file()}, readable by you only`)
+export const hubFile = file
+
+/** The person's sessions as the hub lists them. Throws with a sentence a person can act on. */
+export async function fetchHubSessions({ url, token }, { fetchImpl = fetch, timeoutMs = 10000 } = {}) {
+  let res
+  try {
+    res = await fetchImpl(`${url}/api/app/my/sessions`, { headers: { authorization: `Bearer ${token}`, accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) })
+  } catch (e) {
+    throw new Error(`The hub at ${url} did not answer: ${e.cause?.code || e.name || e.message}.`)
+  }
+  if (res.status === 401 || res.status === 403) throw new Error('The hub refused the token: it may be revoked or expired. Make a new one on the hub\'s Set up page (the Widal.Code card) and run widal hub connect again.')
+  if (res.status === 404) throw new Error('This hub has no personal tokens yet: it needs an update.')
+  if (!res.ok) throw new Error(`The hub answered ${res.status}: it could not list your sessions just now.`)
+  let body
+  try { body = await res.json() } catch { throw new Error('The hub answered with something that is not a list of sessions.') }
+  return Array.isArray(body?.sessions) ? body.sessions : []
+}
+
+const word = (s) => String(s || '').replace(/[-_]+/g, ' ').trim()
+const capital = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s)
+/** Where a hub session stands, in the board's words. */
+export function hubState(s) {
+  if (s.needsSignin) return 'asks'
+  if (s.gone) return 'ended'
+  if (s.state === 'paused') return 'parked'
+  return 'working'
+}
+/** The hub's sessions as the board shows them: the same fields as a session on this computer, and a link to its page. */
+export function boardSessions(list, url) {
+  return (Array.isArray(list) ? list : []).filter((s) => s && typeof s.id === 'string' && /^[\w.:-]{1,120}$/.test(s.id)).map((s) => {
+    const state = hubState(s)
+    const what = s.needsSignin ? 'Waits for you to sign in to Claude: open it on the hub and type /login in its terminal.'
+      : s.gone ? 'Its machine is gone: Start fresh on the hub ends it.'
+      : s.state === 'starting' ? 'Starts on the Factory.'
+      : s.state === 'paused' ? (s.held ? 'Asleep, and held asleep.' : 'Asleep on the Factory.')
+      : 'Runs on the Factory.'
+    const at = Number(s.changedAt) || Number(s.createdAt) || null
+    return {
+      id: `hub:${s.id}`, agent: 'Widal.Factory', hub: true, state, since: at, lastAt: at,
+      name: word(s.agent) || word(s.role) || s.id, project: 'Widal.Factory',
+      title: `${capital(word(s.role)) || 'Session'}${s.standing ? ', standing' : ''}${s.work ? ` on ${s.work}` : ''}`,
+      lastText: what, hubUrl: `${url}/sessions/${encodeURIComponent(s.id)}`, work: s.work || null,
+      asks: s.needsSignin ? ['Sign in to Claude in this Factory session: open it on the hub and type /login'] : [],
+      files: [], filesCount: 0, prs: [], terminal: null, tty: null, cwd: null,
+    }
+  })
+}
+
+// The board's copy of the hub's list: read at most every HUB_SECONDS, in the background, only while the
+// page asks for the board.
+const state = { at: 0, sessions: [], error: null, busy: false }
+export function hubView() {
+  const h = readHub()
+  if (!h) return { connected: false, sessions: [] }
+  if (!state.busy && Date.now() - state.at > HUB_SECONDS * 1000) {
+    state.busy = true
+    fetchHubSessions(h).then((list) => { state.sessions = list; state.error = null }).catch((e) => { state.error = e.message }).finally(() => { state.at = Date.now(); state.busy = false })
+  }
+  return { connected: true, url: h.url, at: state.at || null, error: state.error, sessions: boardSessions(state.sessions, h.url) }
+}
+/** For tests: forget what was read. */
+export function resetHubView() { Object.assign(state, { at: 0, sessions: [], error: null, busy: false }) }

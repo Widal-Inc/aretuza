@@ -125,3 +125,6 @@ body[data-view="tower"] .lanes { padding: 0 0 24px; max-width: none; }
 .motion { position: absolute; top: 10px; left: 12px; z-index: 2; color: #e9e3cf; border-color: rgba(233, 227, 207, 0.35); background: rgba(17, 22, 58, 0.6); font-size: 12.5px; }
 .motion:hover { border-color: #e9e3cf; }
 body[data-motion="off"] .bubble { animation: none !important; }
+
+.button-link { display: inline-block; padding: 6px 12px; border: 1px solid var(--rule); border-radius: 6px; color: var(--ink); text-decoration: none; background: var(--paper); }
+.button-link:hover { border-color: var(--ink); }

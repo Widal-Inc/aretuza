@@ -315,6 +315,12 @@ test('the tower view has a place for the message form, and a form that is typed 
   assert.ok(panel.indexOf('typedForm()') < panel.indexOf('el.innerHTML ='), 'the check comes before the panel is written')
 })
 
+test('the markup of the page has no stray quote mark at the start of a line', async () => {
+  const { readFileSync } = await import('node:fs')
+  const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8')
+  assert.deepEqual(app.split('\n').map((l, i) => [i + 1, l]).filter(([, l]) => /^"\s+</.test(l)), [], 'a line of markup starts with a lone quote mark')
+})
+
 test('the board refuses a page that reaches it under another name than this computer\'s address', async () => {
   const { request } = await import('node:http')
   const { server, url } = await startUi({ port: 0, open: false, log: false })

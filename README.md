@@ -6,7 +6,7 @@ Widal.Code shows what the AI coding agents on your machine spend, and what the s
 
 The project is called Widal.Code. Its command is `widal`, and its folder on your machine is `~/.widal`.
 
-Status: version 0.6.3, started on 2026-11-12. So far it has run on macOS only. No dependencies, Node 22 or newer. Made by Widal, Inc. Free and open source under the MIT licence (see "Licence").
+Status: version 0.6.4, started on 2026-11-12. So far it has run on macOS only. No dependencies, Node 22 or newer. Made by Widal, Inc. Free and open source under the MIT licence (see "Licence").
 
 ## All your sessions on one page
 
@@ -734,6 +734,8 @@ It prints the address, http://127.0.0.1:4777, and opens it. `--port 5000` takes 
 **Summaries.** Each session gets three lines: its goal, what it has done so far, and what it does now or needs from you, and the list of things it asks you for, which fills For you. Claude Haiku writes them from the session's log, through your own Claude Code (`claude -p`), so the session's text goes only where your sessions already go. A summary is written again when the session changes its state, or every five minutes while it works. One is written at a time, at most 60 an hour (set `WIDAL_UI_SUMMARIES_PER_HOUR` for another number), at about a tenth of a cent each; the page shows what they cost today. The button Summaries in the top bar turns them off and on (kept in `ui.json` in the tool's folder), and the summaries are kept in `ui-summaries.json` there. Without a summary yet, a session shows what it said last.
 
 **Requests.** The board reads the whole log of each session for what you asked: the prompts you typed and the messages you sent while it worked, never the notices of the tool. The summary groups them into threads, at most 10 a session, from the newest 30 requests, and gives each thread its state and what is left. A thread is done only when the log shows it done. The state is judged from the newest part of the log, so in a long session a thread finished long ago can show as not started.
+
+**Sessions on Widal.Factory.** When you have an account on a Widal.Factory hub, the board also shows the agent sessions you run there, in the same tower, in their own robe color. Make a personal token in the Widal.Code card of the hub's Set up page, then run `widal hub connect <the hub's address>` and paste it when asked (it is not shown). The board reads your sessions from the hub every 30 seconds while its page is open, and only yours: the hub answers for no one else. A Factory session shows its role, the work it took and its state (running, starting, asleep, or waiting for you to sign in to Claude), and Open on the hub opens its page there. On macOS the token is kept in your login keychain, elsewhere in `hub.json` in the tool's folder, readable by you only; it is sent to that hub and nowhere else. `widal hub` says whether this computer is connected, and `widal hub disconnect` forgets the token; revoke it on the hub to make it useless. It needs a hub updated on 2 Dec 2026 or later.
 
 **CI and deploys.** The board reads GitHub with your own `gh` sign-in: for each repository, its runs (`gh run list`), its deployments and their newest status per environment, and the checks of the pull requests the sessions opened. It reads each one at most every 90 seconds, in the background, and only while the page is open. Without `gh`, or when you are not signed in, the lane says so. `WIDAL_UI_CI=0` turns it off.
 
