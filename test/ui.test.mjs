@@ -288,7 +288,8 @@ test('the hint above a room shows in full: no line limit on its padded box, and 
   const { readFileSync } = await import('node:fs')
   const css = readFileSync(new URL('../src/ui/tower.css', import.meta.url), 'utf8')
   const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8')
-  const rule = (selector) => css.match(new RegExp(`(?:^|\\n)${selector.replace(/[.>]/g, '\\$&')} \\{([^}]*)\\}`))?.[1] || ''
+  // The body of the rule that starts a line with this selector.
+  const rule = (selector) => { const at = css.indexOf(`\n${selector} {`); return at < 0 ? '' : css.slice(at, css.indexOf('}', at)) }
   // A line limit on a box with padding shows a part of the next line in the padding, and "overflow: hidden" cuts the tail off.
   assert.ok(rule('.bubble'), 'the hint has a rule in tower.css')
   assert.ok(!/line-clamp|overflow:\s*hidden/.test(rule('.bubble')), 'the hint box itself has no line limit')
