@@ -5,7 +5,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const NEEDS = new Set(['asks', 'yourturn'])
 
 const ui = {
-  board: null, selected: null, nudgeOpen: null, search: '', tab: 'timeline', detail: null,
+  board: null, selected: null, nudgeOpen: null, search: '', tab: 'requests', detail: null,
   notify: localGet('notify') === '1', prev: new Map(), arrived: new Set(), order: [], sent: new Map(),
 }
 function localGet(k) { try { return localStorage.getItem(k) } catch { return null } }
@@ -89,6 +89,35 @@ function prLink(p) {
 }
 const RUN = (r) => r.status !== 'completed' ? { word: r.status === 'queued' ? 'queued' : 'running', cls: 'run' } : r.conclusion === 'success' ? { word: 'passed', cls: 'good' } : ['failure', 'timed_out', 'startup_failure'].includes(r.conclusion) ? { word: 'failed', cls: 'bad' } : { word: r.conclusion || 'done', cls: '' }
 const ENV = (e) => ({ success: ['live', 'good'], failure: ['failed', 'bad'], error: ['failed', 'bad'], in_progress: ['deploying', 'run'], queued: ['queued', 'run'], pending: ['pending', 'run'], inactive: ['replaced', ''] }[e.state] || [e.state, ''])
+const TSTATE = { done: 'Done', in_progress: 'In progress', waiting_on_you: 'Waits for you', not_started: 'Not started', dropped: 'Dropped' }
+function splitForm(s, t) {
+  if (ui.splitOpen !== `${s.id}|${t.key}`) return ''
+  return `<form class="split" data-split="${esc(s.id)}" data-key="${esc(t.key)}">
+    <span class="hint">New session for this thread, in ${esc(s.project || 'its folder')}:</span>
+    <label>Model <select name="model"><option value="">same as now</option><option value="haiku">Haiku</option><option value="sonnet">Sonnet</option><option value="opus">Opus</option><option value="fable">Fable</option></select></label>
+    <label>Effort <select name="effort"><option value="">default</option><option>low</option><option>medium</option><option>high</option><option>xhigh</option></select></label>
+    <button class="primary" type="submit">Start</button>
+  </form>`
+}
+function threadRow(s, t) {
+  const can = Boolean(s.cwd)
+  return `<li class="thread ${esc(t.status)}">
+    <span class="tstate ${esc(t.status)}">${esc(TSTATE[t.status] || t.status)}</span>
+    <span class="ttitle">${esc(t.title)}${t.next ? `<span class="tnext">${esc(t.next)}</span>` : ''}${t.split ? `<span class="tsplit">split off ${esc(ago(t.split.at))} ago${t.split.model ? `, ${esc(t.split.model)}` : ''}</span>` : ''}</span>
+    ${t.status === 'done' ? '' : `<button data-act="split" data-id="${esc(s.id)}" data-key="${esc(t.key)}" ${can ? '' : 'disabled title="The folder of the session is not known"'}>Split off</button>`}
+    ${splitForm(s, t)}
+  </li>`
+}
+function requestsLane() {
+  const groups = (ui.board?.sessions || []).filter(matches).map((s) => ({ s, open: (s.threads || []).filter((t) => t.status !== 'done' && !t.split) })).filter((g) => g.open.length)
+  if (!groups.length) return ''
+  const total = groups.reduce((n, g) => n + g.open.length, 0)
+  const open = localGet('fold-requests') !== '0'
+  return `<details class="lane fold requests" data-fold="requests" ${open ? 'open' : ''}><summary class="lane-head"><h2>Requests</h2><span class="n">${total} open</span><span class="hint">what you asked each session, and what is not done</span></summary>
+    ${groups.map(({ s, open: ts }) => `<div class="req-group"><div class="todo-head"><button class="ghost todo-name" data-act="open" data-id="${esc(s.id)}">${esc(label(s))}</button><span class="hint">${esc(s.title || '')}</span><span class="hint">${(s.threads || []).length} threads from ${s.summary?.requests || 0} requests</span></div>
+      <ul class="threads">${ts.map((t) => threadRow(s, t)).join('')}</ul></div>`).join('')}
+  </details>`
+}
 function forYou() {
   const order = { asks: 0, yourturn: 1, background: 2, parked: 3, ended: 4 }
   const groups = (ui.board?.sessions || []).filter(matches).map((s) => ({ s, items: (s.actions || []).filter((a) => !a.done) })).filter((g) => g.items.length)
@@ -202,6 +231,7 @@ function lanes() {
       ${needs.length ? needs.map(strip).join('') : `<p class="lane-empty">${ui.search ? 'No session that needs you matches the search.' : 'Nothing waits for you. Sessions that finish a turn or ask a question come here.'}</p>`}</section>
     <section class="lane"><div class="lane-head"><h2>Working</h2><span class="n">${working.length}</span></div>
       ${working.length ? working.map(row).join('') : '<p class="lane-empty">No session works right now.</p>'}</section>
+    ${requestsLane()}
     ${ciLane()}
     <details class="lane fold" data-fold="parked" ${parkedOpen ? 'open' : ''}><summary class="lane-head"><h2>Parked</h2><span class="n">${parked.length}</span><span class="hint">idle for more than 3 hours</span></summary>
       ${parked.map((s) => line(s, 'idle')).join('')}</details>
@@ -230,6 +260,7 @@ function detailPanel() {
   el.hidden = false
   $('.desk').classList.add('with-detail')
   const d = ui.detail?.id === s.id ? ui.detail : null
+  if (ui.tab === 'requests' && !(s.threads || []).length && !s.summary) ui.tab = 'timeline'
   const facts = [
     ['Agent', `${s.agent}${s.model ? `, ${s.model.replace('claude-', '')}` : ''}`],
     ['State', { asks: 'Asks you', yourturn: 'Your turn', working: 'Working', background: 'Waits for its background work', parked: 'Parked', ended: 'Ended' }[s.state] + (s.since ? `, ${ago(s.since)}` : '')],
@@ -242,7 +273,9 @@ function detailPanel() {
     ['Tasks', s.tasksTotal ? `${s.tasksDone} of ${s.tasksTotal} done${s.task ? `; now: ${s.task}` : ''}` : ''],
   ].filter(([, v]) => v)
   let body = ''
-  if (ui.tab === 'timeline') {
+  if (ui.tab === 'requests') {
+    body = (s.threads || []).length ? `<ul class="threads">${s.threads.map((t) => threadRow(s, t)).join('')}</ul><p class="partial">From ${s.summary?.requests || 0} requests in the whole log, grouped by the summary.</p>` : '<p class="partial">The threads come with the next summary.</p>'
+  } else if (ui.tab === 'timeline') {
     const steps = (d?.steps || []).slice().reverse()
     body = steps.length ? steps.map((st) => { const isFile = st.kind === 'edit' || st.kind === 'read'; const sp = isFile ? shortPath(st.what) : null; const what = isFile ? `${esc(sp.name)}<span class="dir">${esc(sp.dir)}</span>` : esc(st.kind === 'tool' ? toolName(st.what) : st.what); return `<div class="step ${st.sub ? 'sub' : ''} ${esc(st.kind)}"><span class="t">${st.at ? new Date(st.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : ''}</span><span class="k">${esc(KIND[st.kind] || st.kind)}${st.sub ? ' (sub)' : ''}</span><span class="w" title="${esc(st.detail || st.what || '')}">${what}</span></div>` }).join('') : '<p class="partial">No steps in the part of the log read so far.</p>'
   } else if (ui.tab === 'files') {
@@ -265,14 +298,14 @@ function detailPanel() {
     ${s.summary ? `${summaryBlock(s)}<p class="sum-meta">Summary ${esc(ago(s.summary.at))} ago, $${(s.summary.cost || 0).toFixed(4)} <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it again</button></p>` : (s.agent === 'Claude Code' && ui.board?.summaries?.on ? `<p class="sum-meta">The summary comes within a minute. <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it now</button></p>` : '')}
     ${(s.actions || []).length ? `<p class="msg-label">For you</p>${cardTodos(s)}` : ''}
     <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
-    <div class="tabs" role="tablist">${[['timeline', 'Steps'], ['files', 'Files'], ['messages', 'Messages']].map(([k, v]) => `<button role="tab" data-tab="${k}" aria-selected="${ui.tab === k}">${v}</button>`).join('')}</div>
+    <div class="tabs" role="tablist">${[['requests', 'Requests'], ['timeline', 'Steps'], ['files', 'Files'], ['messages', 'Messages']].map(([k, v]) => `<button role="tab" data-tab="${k}" aria-selected="${ui.tab === k}">${v}</button>`).join('')}</div>
     ${d?.partial || s.partial ? '<p class="partial">Long log: only its newest part is read, so older steps and files are not shown.</p>' : ''}
     ${body}`
 }
 
 function draw() {
   const active = document.activeElement
-  const typing = active && active.closest && active.closest('form.nudge')
+  const typing = active && active.closest && active.closest('form.nudge, form.split')
   // Never redraw the lanes under a message being typed; the header and the details still update.
   if (typing) { header(); detailPanel(); return }
   $('#lanes').innerHTML = lanes()
@@ -364,6 +397,7 @@ document.addEventListener('click', (e) => {
     const a = act.dataset.act
     if (a === 'focus') focusTab(id)
     if (a === 'resume') resumeSession(id)
+    if (a === 'split') { const k = `${id}|${act.dataset.key}`; ui.splitOpen = ui.splitOpen === k ? null : k; draw() }
     if (a === 'reply') { ui.selected = id; ui.nudgeOpen = id; ui.prefill = act.dataset.text ? `About "${act.dataset.text}": ` : null; draw() }
     if (a === 'summarize') { toast('Writing the summary…'); post('/api/summarize', { id }).then(() => refresh()).catch((err) => toast(err.message, true)) }
     if (a === 'nudge') { ui.selected = id; ui.nudgeOpen = ui.nudgeOpen === id ? null : id; draw() }
@@ -379,8 +413,13 @@ document.addEventListener('change', async (e) => {
   if (!box) return
   try { await post('/api/action', { id: box.dataset.sid, key: box.dataset.done, done: box.checked }); toast(box.checked ? 'Marked done' : 'Marked open again'); refresh() } catch (err) { toast(err.message, true); box.checked = !box.checked }
 })
-document.addEventListener('submit', (e) => {
+document.addEventListener('submit', async (e) => {
   const f = e.target
+  if (f.matches('form.split')) {
+    e.preventDefault()
+    try { const r = await post('/api/split', { id: f.dataset.split, key: f.dataset.key, model: f.elements.model.value, effort: f.elements.effort.value }); ui.splitOpen = null; toast(`Split off "${r.title}" into a new ${r.app} tab`); refresh() } catch (err) { toast(err.message, true) }
+    return
+  }
   if (f.matches('form.nudge')) { e.preventDefault(); const t = f.elements.text.value; if (t.trim()) sendNudge(f.dataset.nudge, t) }
 })
 document.addEventListener('toggle', (e) => { const d = e.target; if (d.dataset?.fold) localSet(`fold-${d.dataset.fold}`, d.open ? '1' : '0') }, true)

@@ -6,7 +6,7 @@ Widal.Code shows what the AI coding agents on your machine spend, and what the s
 
 The project is called Widal.Code. Its command is `widal`, and its folder on your machine is `~/.widal`. It was called Kestrel until 17 Nov 2026: see "Coming from Kestrel".
 
-Status: version 0.5.2, started on 2026-11-12. So far it has run on macOS only. No dependencies, Node 22 or newer. Made by Widal, Inc. Free and open source under the MIT licence (see "Licence").
+Status: version 0.5.3, started on 2026-11-12. So far it has run on macOS only. No dependencies, Node 22 or newer. Made by Widal, Inc. Free and open source under the MIT licence (see "Licence").
 
 ## What it looks like
 
@@ -749,11 +749,14 @@ It prints the address, http://127.0.0.1:4777, and opens it. `--port 5000` takes 
 | Working | Sessions that work now, one line each, with the step or task they are on. Also sessions that finished their turn but wait for background work they started themselves (a command, a watch or a helper agent), named on the line: they go on by themselves when it ends. Such a session shows under Needs you only when its last message asks you something. Background work older than 6 hours counts no more. |
 | Parked | Sessions that have been idle for more than 3 hours. They still run. |
 | Ended today | Sessions that ran today and whose program has ended. |
+| Requests | What you asked each session, grouped into threads, with the ones that are not done yet: in progress, waiting for you, not started or dropped. A long session holds many requests, and this shows which ones got lost on the way. Each thread can be split off into a session of its own (see below). |
 | CI and deploys | For each GitHub repository the sessions work in: the newest deploy to each environment (live, deploying or failed, with its commit), and the newest runs of GitHub Actions, failing ones first. |
-| Details | Click a session, or press Enter: its steps with their times, the files it changed, and the last messages both ways. |
+| Details | Click a session, or press Enter: all its threads of requests with their state, its steps with their times, the files it changed, and the last messages both ways. |
 | Ask | A question in plain words at the bottom, such as "what waits for me". Your own Claude Code answers it with Claude Haiku from a summary of the board (`claude -p`), at about a tenth of a cent to a cent a question. |
 
 **Summaries.** Each session gets three lines: its goal, what it has done so far, and what it does now or needs from you, and the list of things it asks you for, which fills For you. Claude Haiku writes them from the session's log, through your own Claude Code (`claude -p`), so the session's text goes only where your sessions already go. A summary is written again when the session changes its state, or every five minutes while it works. One is written at a time, at most 60 an hour (set `WIDAL_UI_SUMMARIES_PER_HOUR` for another number), at about a tenth of a cent each; the page shows what they cost today. The button Summaries in the top bar turns them off and on (kept in `ui.json` in the tool's folder), and the summaries are kept in `ui-summaries.json` there. Without a summary yet, a session shows what it said last.
+
+**Requests.** The board reads the whole log of each session for what you asked: the prompts you typed and the messages you sent while it worked, never the notices of the tool. The summary groups them into threads, at most 10 a session, from the newest 30 requests, and gives each thread its state and what is left. A thread is done only when the log shows it done. The state is judged from the newest part of the log, so in a long session a thread finished long ago can show as not started.
 
 **CI and deploys.** The board reads GitHub with your own `gh` sign-in: for each repository, its runs (`gh run list`), its deployments and their newest status per environment, and the checks of the pull requests the sessions opened. It reads each one at most every 90 seconds, in the background, and only while the page is open. Without `gh`, or when you are not signed in, the lane says so. `WIDAL_UI_CI=0` turns it off.
 
@@ -763,6 +766,7 @@ It prints the address, http://127.0.0.1:4777, and opens it. `--port 5000` takes 
 - **Write a message** types one line into that tab and sends it with Return, as if you typed it. Quick buttons send "Continue.", a status question, or "Yes, go ahead.". A session that works gets the message in its queue.
 - **Resume in a new tab** starts a session that has ended again: a new terminal tab in the session's folder runs `claude --resume` with its id.
 - **Copy resume** copies that command.
+- **Split off** moves one thread of a session into a new session of its own, so that each session keeps one job. A new terminal tab starts Claude Code in the same folder, with the same permission mode and extra folders as the first session, and with a first prompt that hands over the thread: what you asked about it, its state, what is left, the files the first session changed and its pull requests. You pick the model and the effort for the new session, or keep the defaults. The first session goes on as it was. The board marks the thread as split off (kept in `ui-threads.json` in the tool's folder).
 - **Notify me** sends a desktop notice when a session starts to need you. The browser tab shows how many do.
 
 Keys: `j` and `k` or the arrows move between sessions, `n` goes to the next one that needs you, `Enter` opens the details, `g` goes to the tab (or resumes an ended session), `m` writes a message, `/` searches, `a` asks, `Esc` closes, `?` lists the keys.
@@ -989,6 +993,8 @@ many failed rounds at low effort: /effort medium keeps the cache
 
 **After a change.** `widal measure subagent-model` and `widal measure effort-default` compare the 14 days before the change with the time after it, for the calls that the change acts on. They show the cost per 1,000 calls and per session, the calls per session, tool errors, rounds of fixing, interrupts by you and repeated tool calls. They end with one sentence. It is "Too early to judge." until there are 500 calls in 20 sessions after the change. Then it is "Cheaper, and the work looks the same.", "Cheaper, but the work looks worse." or "No clear difference."
 
+**Start a session with a model.** `widal start "<task>" --model sonnet --effort medium` opens a new terminal tab in this folder and starts Claude Code there with that model, that effort and your task as the first prompt. `--dir <folder>` starts it in another folder. Without a task it starts an empty session. This is where the model of a session is chosen, because a running session cannot change its model without losing its cache (see below). The board's Split off starts a session the same way. It needs macOS with Terminal or iTerm2 for now.
+
 **What the research found.**
 
 - **Switch a model only at a boundary:** the start of a session, a subagent, after a summary of the context, or when the cache is gone. A switch in a running session sends the whole context to the new model again. So the tool proposes a model only for subagents and for new sessions.
@@ -1181,7 +1187,7 @@ Claude Code's settings are in `~/.claude/settings.json`. The tool changes that f
 
 Not tested:
 
-- **The sessions board (`widal ui`) was tested on one Mac on 1 Dec 2026,** with five Claude Code sessions in Terminal: each found its tab, Go to tab brought a test session's tab to the front, a message typed through the board reached a test session, which answered, and Resume started an ended test session again in a new tab. The summaries and the CI lane were tried on the same Mac the same day: six sessions got summaries for $0.006 in all, and the lane read two repositories with their environments, runs and pull request checks. Not tried yet: Codex and Antigravity CLI sessions on the board, iTerm2, and Linux.
+- **The sessions board (`widal ui`) was tested on one Mac on 1 Dec 2026,** with five Claude Code sessions in Terminal: each found its tab, Go to tab brought a test session's tab to the front, a message typed through the board reached a test session, which answered, and Resume started an ended test session again in a new tab. The summaries and the CI lane were tried on the same Mac the same day: six sessions got summaries for $0.006 in all, and the lane read two repositories with their environments, runs and pull request checks. Requests, Split off and `widal start` were tried on 2 Dec 2026 on the same Mac: the summaries grouped the requests of six sessions into threads, `widal start --model haiku --effort low` opened a new Terminal tab whose session ran on Claude Haiku with the task as its first prompt, and Split off moved one thread of that test session into a new Haiku session, which got the handoff prompt and said what it would do. Not tried yet: Codex and Antigravity CLI sessions on the board, iTerm2, and Linux.
 - **The tool has run on one machine only,** a Mac. One machine is not evidence.
 - **The limit was tested live on 2026-11-12,** in small sessions without a person (print mode), next to another hook that approves every tool call, and in the mode that skips permission prompts:
   - `warn`: Claude Code showed the notice, and the tool call ran.
