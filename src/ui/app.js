@@ -57,7 +57,7 @@ function metaLine(s) {
   if (s.filesCount) bits.push(`<span>${s.filesCount} ${s.filesCount === 1 ? 'file' : 'files'} changed${s.partial ? '+' : ''}</span>`)
   if (money(s)) bits.push(`<span><span class="cost">${money(s)}</span> <span class="unit">today, ${esc(unit(s))}</span></span>`)
   if (cacheLeft(s)) bits.push(`<span>${esc(cacheLeft(s))}</span>`)
-  for (const p of s.prs || []) bits.push(`<a href="${esc(p.url)}" target="_blank" rel="noopener">PR ${esc(p.number)}</a>`)
+  for (const p of s.prs || []) bits.push(prLink(p))
   if (s.terminal) { const tt = s.terminal.title.replace(/^[^\p{L}\p{N}]+/u, ''); bits.push(`<span class="term" title="${esc(s.terminal.title)} (${esc(s.tty)})">in ${esc(s.terminal.app)}${tt && tt !== s.title ? `: ${esc(tt)}` : ''}</span>`) }
   else if (s.tty) bits.push(`<span class="warn">${esc(s.tty)}, no Terminal or iTerm2 tab found</span>`)
   return `<div class="meta">${bits.join('')}</div>`
@@ -74,9 +74,59 @@ function nudgeBox(s) {
     <p class="nudge-note">Typed into its ${esc(s.terminal?.app || 'terminal')} tab and sent with Return${working ? '. It works now, so the message waits in its queue.' : '.'}</p>
   </form>`
 }
+function prLink(p) {
+  const c = p.checks
+  let note = '', cls = ''
+  if (p.state === 'MERGED') note = 'merged'
+  else if (p.state === 'CLOSED') note = 'closed'
+  else if (c) {
+    if (c.fail) { note = `${c.fail} failing`; cls = 'bad' }
+    else if (c.running) note = 'checks running'
+    else if (c.pass) { note = 'checks pass'; cls = 'good' }
+  }
+  const title = c?.failing?.length ? `Failing: ${c.failing.join(', ')}` : ''
+  return `<a class="pr ${cls}" href="${esc(p.url)}" target="_blank" rel="noopener" title="${esc(title)}">PR ${esc(p.number)}${note ? ` <span>${esc(note)}</span>` : ''}</a>`
+}
+const RUN = (r) => r.status !== 'completed' ? { word: r.status === 'queued' ? 'queued' : 'running', cls: 'run' } : r.conclusion === 'success' ? { word: 'passed', cls: 'good' } : ['failure', 'timed_out', 'startup_failure'].includes(r.conclusion) ? { word: 'failed', cls: 'bad' } : { word: r.conclusion || 'done', cls: '' }
+const ENV = (e) => ({ success: ['live', 'good'], failure: ['failed', 'bad'], error: ['failed', 'bad'], in_progress: ['deploying', 'run'], queued: ['queued', 'run'], pending: ['pending', 'run'], inactive: ['replaced', ''] }[e.state] || [e.state, ''])
+function ciLane() {
+  const repos = ui.board?.ci || []
+  if (!repos.length) return ''
+  const open = localGet('fold-ci') !== '0'
+  const failing = repos.reduce((n, r) => n + latestFailing(r).length, 0)
+  return `<details class="lane fold ci" data-fold="ci" ${open ? 'open' : ''}><summary class="lane-head"><h2>CI and deploys</h2><span class="n">${repos.length} ${repos.length === 1 ? 'repository' : 'repositories'}</span>${failing ? `<span class="hint bad">${failing} failing</span>` : '<span class="hint">for the repositories your sessions work in</span>'}</summary>
+    ${repos.map((r) => `<section class="repo">
+      <div class="repo-head"><a href="https://github.com/${esc(r.repo)}/actions" target="_blank" rel="noopener" class="repo-name">${esc(r.repo)}</a><span class="hint">${esc(r.sessions.join(', '))}</span><span class="hint">${r.at ? `read ${esc(since(r.at))}` : 'reading…'}</span></div>
+      ${r.error ? `<p class="lane-empty">${esc(r.error)}</p>` : ''}
+      ${r.environments?.length ? `<div class="envs">${r.environments.map((e) => { const [w, c] = ENV(e); return `<a class="env ${c}" href="${esc(e.url || e.page || '#')}" target="_blank" rel="noopener" title="${esc(e.ref)} ${esc(e.sha)}"><b>${esc(e.name)}</b> ${esc(w)} <span>${esc(since(e.at))} · ${esc(e.sha)}</span></a>` }).join('')}</div>` : (r.at && !r.error ? '<p class="hint">No deploys recorded on GitHub for this repository.</p>' : '')}
+      ${orderRuns(r).slice(0, 8).map((x) => { const st = RUN(x); return `<a class="runrow" href="${esc(x.url)}" target="_blank" rel="noopener"><span class="st ${st.cls}">${esc(st.word)}</span><span class="wf">${esc(x.workflowName)}</span><span class="br">${esc(x.headBranch)}</span><span class="tt">${esc(x.displayTitle)}</span><span class="ag">${esc(ago(Date.parse(x.updatedAt || x.createdAt)))}</span></a>` }).join('')}
+    </section>`).join('')}
+  </details>`
+}
+// Failing runs first (the newest of each workflow and branch), then the ones that run, then the rest.
+function orderRuns(r) {
+  const failing = new Set(latestFailing(r))
+  const rank = (x) => (failing.has(x) ? 0 : RUN(x).cls === 'run' ? 1 : 2)
+  return [...(r.runs || [])].sort((a, b) => rank(a) - rank(b))
+}
+const since = (ms) => { const a = ago(ms); return a === 'just now' ? a : `${a} ago` }
+function latestFailing(r) {
+  const seen = new Set(), out = []
+  for (const x of r.runs || []) { const k = `${x.workflowName}|${x.headBranch}`; if (seen.has(k)) continue; seen.add(k); if (RUN(x).cls === 'bad') out.push(x) }
+  return out
+}
+function summaryBlock(s, big = true) {
+  const m = s.summary
+  if (!m) return s.lastText ? `<p class="said"><span class="who">${s.state === 'asks' ? 'asks' : 'said last'}</span>${esc(lastWords(s.lastText, 240, s.state === 'asks'))}</p>` : ''
+  return `<dl class="sum ${big ? '' : 'small'}">
+    <dt>Goal</dt><dd>${esc(m.goal)}</dd>
+    <dt>Done</dt><dd>${esc(m.done)}</dd>
+    <dt>${NEEDS.has(s.state) ? 'Needs' : 'Now'}</dt><dd class="sum-now">${esc(m.now)}</dd>
+  </dl>`
+}
 function strip(s) {
   const need = NEEDS.has(s.state)
-  const said = s.lastText ? `<p class="said"><span class="who">${s.state === 'asks' ? 'asks' : 'said last'}</span>${esc(lastWords(s.lastText, 240, s.state === 'asks'))}</p>` : ''
+  const said = summaryBlock(s)
   return `<article class="strip ${need ? 'need' : ''} ${ui.selected === s.id ? 'selected' : ''} ${ui.arrived.has(s.id) ? 'arrived' : ''}" data-id="${esc(s.id)}" data-agent="${esc(s.agent)}" tabindex="-1">
     <div class="strip-top"><span class="name">${esc(label(s))}</span><span class="title">${esc(s.title || '')}</span><span class="wait">waiting ${esc(ago(s.since))}</span></div>
     ${said}
@@ -96,7 +146,7 @@ function row(s) {
   const now = s.task ? `<span class="kind">Task</span>${esc(s.task)}` : st ? `<span class="kind">${esc(KIND[st.kind] || 'Step')}</span>${esc(what)}` : ''
   return `<article class="strip row ${ui.selected === s.id ? 'selected' : ''}" data-id="${esc(s.id)}" data-agent="${esc(s.agent)}" tabindex="-1">
     <span class="who-col"><span class="name">${esc(label(s))}</span><span class="title">${esc(s.title || s.project || '')}</span></span>
-    <span class="now">${now}</span>
+    <span class="now">${s.summary ? `<span class="sum-line">${esc(s.summary.now)}</span>` : ''}${now}</span>
     <span class="num hide-narrow">${s.filesCount ? `${s.filesCount} files` : ''}</span>
     <span class="num cost">${money(s)}</span>
     <span class="num hide-narrow">working ${esc(ago(s.since))}</span>
@@ -108,7 +158,7 @@ function line(s, word) {
     ? `<button data-act="resume" ${s.resumable ? '' : 'disabled title="The folder it ran in is not there any more"'}>Resume in a new tab</button>`
     : `<button data-act="focus" ${s.terminal ? '' : 'disabled'}>Go to tab</button><button data-act="nudge" ${s.terminal && s.foreground ? '' : 'disabled'}>Write a message</button>`
   return `<article class="strip line ${ui.selected === s.id ? 'selected' : ''}" data-id="${esc(s.id)}" data-agent="${esc(s.agent)}" tabindex="-1">
-    <span class="name">${esc(label(s))}</span><span class="title">${esc(s.title || s.branch || '')}</span>
+    <span class="name">${esc(label(s))}</span><span class="title" title="${esc(s.summary ? `${s.summary.goal}. ${s.summary.done}` : '')}">${esc(s.title || s.branch || '')}${s.summary ? ` <span class="sum-inline">${esc(s.summary.done)}</span>` : ''}</span>
     <span class="num hide-narrow">${esc(word)} ${esc(ago(s.since || s.lastAt))}</span><span class="num cost">${money(s)}</span>
     <span class="line-acts">${acts}</span>
     ${ui.nudgeOpen === s.id ? `<div style="grid-column:1/-1">${nudgeBox(s)}</div>` : ''}
@@ -129,6 +179,7 @@ function lanes() {
       ${needs.length ? needs.map(strip).join('') : `<p class="lane-empty">${ui.search ? 'No session that needs you matches the search.' : 'Nothing waits for you. Sessions that finish a turn or ask a question come here.'}</p>`}</section>
     <section class="lane"><div class="lane-head"><h2>Working</h2><span class="n">${working.length}</span></div>
       ${working.length ? working.map(row).join('') : '<p class="lane-empty">No session works right now.</p>'}</section>
+    ${ciLane()}
     <details class="lane fold" data-fold="parked" ${parkedOpen ? 'open' : ''}><summary class="lane-head"><h2>Parked</h2><span class="n">${parked.length}</span><span class="hint">idle for more than 3 hours</span></summary>
       ${parked.map((s) => line(s, 'idle')).join('')}</details>
     ${ended.length ? `<details class="lane fold" data-fold="ended" ${endedOpen ? 'open' : ''}><summary class="lane-head"><h2>Ended today</h2><span class="n">${ended.length}</span></summary>
@@ -140,9 +191,11 @@ function header() {
   const n = (f) => ss.filter(f).length
   const needs = n((s) => NEEDS.has(s.state))
   const cost = ss.reduce((a, s) => a + (s.costToday || 0), 0)
-  $('#counts').innerHTML = `<span class="needs"><b>${needs}</b> ${needs === 1 ? 'needs' : 'need'} you</span><span><b>${n((s) => s.state === 'working')}</b> working</span><span><b>${n((s) => s.state === 'parked')}</b> parked</span><span><b>$${Math.round(cost)}</b> today, API value</span>`
+  $('#counts').innerHTML = `<span class="needs"><b>${needs}</b> ${needs === 1 ? 'needs' : 'need'} you</span><span><b>${n((s) => s.state === 'working')}</b> working</span><span><b>${n((s) => s.state === 'parked')}</b> parked</span><span title="Today's cost at list prices (API value)"><b>$${Math.round(cost)}</b> today</span>`
   const lim = Object.values(ui.board?.limits || {}).filter((l) => l?.five).sort((a, b) => (b.five.at || 0) - (a.five.at || 0))[0]
   $('#limit').textContent = lim ? `5-hour limit ${lim.five.pct}% · week ${lim.week?.pct ?? '?'}%` : ''
+  const sm = ui.board?.summaries
+  if (sm) { const b = $('#summaries'); b.setAttribute('aria-pressed', String(sm.on)); b.textContent = sm.on ? `Summaries on${sm.costToday ? `, $${sm.costToday.toFixed(2)} today` : ''}` : 'Summaries off' }
   document.title = needs ? `(${needs}) Sessions · Widal.Code` : 'Sessions · Widal.Code'
 }
 
@@ -184,6 +237,7 @@ function detailPanel() {
       <button data-act="copy" data-id="${esc(s.id)}" class="ghost" title="${esc(s.resume || '')}">Copy resume</button>
     </div>
     ${ui.sent.get(s.id) ? `<p class="sent">Sent “${esc(ui.sent.get(s.id).text)}” ${esc(ago(ui.sent.get(s.id).at))} ago</p>` : ''}
+    ${s.summary ? `${summaryBlock(s)}<p class="sum-meta">Summary ${esc(ago(s.summary.at))} ago, $${(s.summary.cost || 0).toFixed(4)} <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it again</button></p>` : (s.agent === 'Claude Code' && ui.board?.summaries?.on ? `<p class="sum-meta">The summary comes within a minute. <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it now</button></p>` : '')}
     <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
     <div class="tabs" role="tablist">${[['timeline', 'Steps'], ['files', 'Files'], ['messages', 'Messages']].map(([k, v]) => `<button role="tab" data-tab="${k}" aria-selected="${ui.tab === k}">${v}</button>`).join('')}</div>
     ${d?.partial || s.partial ? '<p class="partial">Long log: only its newest part is read, so older steps and files are not shown.</p>' : ''}
@@ -280,6 +334,7 @@ document.addEventListener('click', (e) => {
     const a = act.dataset.act
     if (a === 'focus') focusTab(id)
     if (a === 'resume') resumeSession(id)
+    if (a === 'summarize') { toast('Writing the summary…'); post('/api/summarize', { id }).then(() => refresh()).catch((err) => toast(err.message, true)) }
     if (a === 'nudge') { ui.selected = id; ui.nudgeOpen = ui.nudgeOpen === id ? null : id; draw() }
     if (a === 'open') select(id, true)
     if (a === 'close') { ui.selected = null; draw() }
@@ -295,6 +350,10 @@ document.addEventListener('submit', (e) => {
 document.addEventListener('toggle', (e) => { const d = e.target; if (d.dataset?.fold) localSet(`fold-${d.dataset.fold}`, d.open ? '1' : '0') }, true)
 
 $('#search').addEventListener('input', (e) => { ui.search = e.target.value; draw() })
+$('#summaries').addEventListener('click', async () => {
+  const on = !(ui.board?.summaries?.on)
+  try { await post('/api/summaries', { on }); toast(on ? 'Summaries on: each session gets three lines from Claude Haiku, at most 60 an hour' : 'Summaries off'); refresh() } catch (e) { toast(e.message, true) }
+})
 $('#notify').setAttribute('aria-pressed', String(ui.notify))
 $('#notify').addEventListener('click', async () => {
   if (!ui.notify && 'Notification' in window && Notification.permission !== 'granted') await Notification.requestPermission()
