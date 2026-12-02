@@ -438,15 +438,17 @@ test('tools that no session called: the replay keeps their share of each main se
   const p = proposals(calls, { ownFile: () => undefined })
   const tools = p.all.find((x) => x.id === 'tools-unused')
   assert.ok(tools, 'the proposal is there')
-  assert.deepEqual(tools.tools, ['Workflow', 'ScheduleWakeup', 'ReportFindings', 'ListAgents', 'WebFetch', 'SendMessage'])
-  assert.equal(tools.args, '--tools Workflow,ScheduleWakeup,ReportFindings,ListAgents,WebFetch,SendMessage')
+  const unusedHere = ['Workflow', 'ScheduleWakeup', 'ReportFindings', 'ListAgents', 'WebFetch', 'SendMessage', 'Skill', 'CronCreate', 'EnterWorktree', 'ExitWorktree', 'NotebookEdit', 'CronDelete', 'CronList', 'TaskCreate', 'TaskGet', 'TaskList', 'TaskUpdate']
+  assert.deepEqual(tools.tools, unusedHere)
+  assert.equal(tools.args, `--tools ${unusedHere.join(',')}`)
   const cut = sum(tools.tools, (t) => START_TOOLS[t].tokens)
   const starts = analyze(calls).blocks.filter((b) => b.label.startsWith('(system prompt') && b.tokens > 0)
   assert.equal(starts.length, 20)
   near(tools.saving, sum(starts, (b) => (b.entry + b.carry) * Math.min(1, cut / b.tokens)))
   assert.ok(tools.saving > 0)
-  assert.match(tools.evidence, /^In 20 main sessions of Claude Code, no call used Workflow, ScheduleWakeup, ReportFindings, ListAgents, WebFetch, SendMessage\./)
+  assert.ok(tools.evidence.startsWith(`In 20 main sessions of Claude Code, no call used ${unusedHere.join(', ')}.`), tools.evidence)
   assert.doesNotMatch(tools.risk, /subagents/, 'the subagent tool was called, so it is not denied')
+  assert.match(tools.risk, /without "Skill" the model no longer picks a skill by itself/)
   // With fewer than 20 sessions, a tool that was not called may just not have been needed yet.
   assert.equal(proposals(calls.filter((r) => r.f !== '/logs/tools-19.jsonl'), { ownFile: () => undefined }).all.find((x) => x.id === 'tools-unused'), undefined)
   // Cowork's sessions are not Claude Code's: its settings do not reach them.
@@ -472,73 +474,59 @@ function toolSessions(called, { searched = false, tag = 'u' } = {}) {
   }).flat()
 }
 
-test('the tools that no stage proved yet are a proposal of their own, marked as not yet proven, and the proven proposal never names them', () => {
-  // The split, written out: a change to either list shows here.
-  assert.deepEqual(PROVEN_TOOLS, ['Task', 'Workflow', 'ScheduleWakeup', 'ReportFindings', 'ListAgents', 'WebFetch', 'SendMessage', 'WebSearch'])
-  assert.deepEqual(UNPROVEN_TOOLS, ['Skill', 'CronCreate', 'EnterWorktree', 'ExitWorktree', 'NotebookEdit', 'CronDelete', 'CronList', 'TaskCreate', 'TaskGet', 'TaskList', 'TaskUpdate'])
+test('since change 17 every tool is proven: one proposal names all that no session called, and no proposal is marked as not yet proven', () => {
+  // The list, written out: a change to it shows here.
+  assert.deepEqual(PROVEN_TOOLS, ['Task', 'Workflow', 'ScheduleWakeup', 'ReportFindings', 'ListAgents', 'WebFetch', 'SendMessage', 'WebSearch', 'Skill', 'CronCreate', 'EnterWorktree', 'ExitWorktree', 'NotebookEdit', 'CronDelete', 'CronList', 'TaskCreate', 'TaskGet', 'TaskList', 'TaskUpdate'])
+  assert.deepEqual(UNPROVEN_TOOLS, [])
+  assert.deepEqual(PROVEN_TOOLS, Object.keys(TOOLS))
   // Never the tools that everyday work needs.
   for (const keep of ['Bash', 'Read', 'Edit', 'Write', 'Grep', 'Glob', 'Monitor', 'TaskStop', 'TaskOutput', 'ToolSearch']) assert.equal(TOOLS[keep], undefined, keep)
 
   const calls = toolSessions(['Bash'])
   const p = proposals(calls, { ownFile: () => undefined })
   const proven = p.all.find((x) => x.id === 'tools-unused')
-  const more = p.all.find((x) => x.id === 'tools-unused-unproven')
   assert.deepEqual(proven.tools, PROVEN_TOOLS)
   assert.equal(proven.notYetProven, undefined)
-  assert.deepEqual(more.tools, UNPROVEN_TOOLS)
-  assert.equal(more.notYetProven, true)
-  assert.equal(more.action, 'tools-unused')
-  assert.match(more.title, /^Leave out 11 more built-in tools that no session called, not yet proven by a benchmark stage$/)
-  assert.match(more.risk, /^No benchmark stage has proved this change yet, so Widal\.Code never applies it on its own\./)
-  assert.match(more.risk, /without "Skill" the model no longer picks a skill by itself/)
+  assert.equal(p.all.find((x) => x.id === 'tools-unused-unproven'), undefined)
+  assert.equal(proven.args, `--tools ${PROVEN_TOOLS.join(',')}`)
+  assert.match(proven.risk, /without "Task" there are no subagents; without "Skill" the model no longer picks a skill by itself/)
+  assert.match(proven.how, /Skill is left out only together with Workflow/)
   // Without tool search every definition is in the start: the replay keeps the share of all of them.
-  const full = sum(UNPROVEN_TOOLS, (t) => TOOLS[t].tokens)
+  const full = sum(PROVEN_TOOLS, (t) => TOOLS[t].tokens)
   const starts = analyze(calls).blocks.filter((b) => b.label.startsWith('(system prompt') && b.tokens > 0)
-  near(more.saving, sum(starts, (b) => (b.entry + b.carry) * Math.min(1, full / b.tokens)))
-  // Skill goes with Workflow, so the command names Workflow too.
-  assert.equal(more.args, `--tools ${[...UNPROVEN_TOOLS, 'Workflow'].join(',')}`)
+  near(proven.saving, sum(starts, (b) => (b.entry + b.carry) * Math.min(1, full / b.tokens)))
 
-  // The report and the data say how to apply each, and mark the one that is not yet proven.
   const text = adviseReport(calls, { days: 30, ownFile: () => undefined })
-  assert.ok(text.includes(`Apply: widal apply tools-unused --tools ${[...UNPROVEN_TOOLS, 'Workflow'].join(',')}`), text)
+  assert.ok(text.includes(`Apply: widal apply tools-unused --tools ${PROVEN_TOOLS.join(',')}`), text)
   const data = adviseData(calls, { days: 30, ownFile: () => undefined })
   const rows = Object.fromEntries(data.proposals.map((x) => [x.id, x]))
   assert.equal(rows['tools-unused'].notYetProven, false)
-  assert.equal(rows['tools-unused-unproven'].notYetProven, true)
-  assert.deepEqual(rows['tools-unused-unproven'].args, ['--tools', [...UNPROVEN_TOOLS, 'Workflow'].join(',')])
-  // Applied with the proven tools only, the proposal of the others still says how to apply it.
-  const after = adviseData(calls, { days: 30, ownFile: () => undefined, applied: { 'tools-unused': { at: START, before: { tools: PROVEN_TOOLS } } } })
-  const byId = Object.fromEntries(after.proposals.map((x) => [x.id, x]))
-  assert.equal(byId['tools-unused'].applied, true)
-  assert.equal(byId['tools-unused-unproven'].applied, false)
+  assert.equal(rows['tools-unused-unproven'], undefined)
 })
 
 test('with tool search on, a deferred tool counts only its name, and the evidence says so', () => {
   const calls = toolSessions(['Bash'], { searched: true, tag: 's' })
-  const more = proposals(calls, { ownFile: () => undefined }).all.find((x) => x.id === 'tools-unused-unproven')
-  const cut = sum(UNPROVEN_TOOLS, (t) => (TOOLS[t].deferred ? 4 : TOOLS[t].tokens))
-  assert.ok(cut < sum(UNPROVEN_TOOLS, (t) => TOOLS[t].tokens))
+  const proven = proposals(calls, { ownFile: () => undefined }).all.find((x) => x.id === 'tools-unused')
+  const cut = sum(PROVEN_TOOLS, (t) => (TOOLS[t].deferred ? 4 : TOOLS[t].tokens))
+  assert.ok(cut < sum(PROVEN_TOOLS, (t) => TOOLS[t].tokens))
   const starts = analyze(calls).blocks.filter((b) => b.label.startsWith('(system prompt') && b.tokens > 0)
-  near(more.saving, sum(starts, (b) => (b.entry + b.carry) * Math.min(1, cut / b.tokens)))
-  assert.match(more.evidence, / 20 of the sessions ran with tool search on: there Claude Code sends only the names of CronCreate, EnterWorktree, ExitWorktree, NotebookEdit, CronDelete, CronList, and the replay counts only those names\./)
-  // The proven proposal is the same with or without tool search.
-  const proven = (c) => proposals(c, { ownFile: () => undefined }).all.find((x) => x.id === 'tools-unused')
-  assert.deepEqual(proven(calls).tools, proven(toolSessions(['Bash'], { tag: 's2' })).tools)
+  near(proven.saving, sum(starts, (b) => (b.entry + b.carry) * Math.min(1, cut / b.tokens)))
+  assert.match(proven.evidence, / 20 of the sessions ran with tool search on: there Claude Code sends only the names of CronCreate, EnterWorktree, ExitWorktree, NotebookEdit, CronDelete, CronList, and the replay counts only those names\./)
+  // The tools named are the same with or without tool search; only the saving differs.
+  const other = proposals(toolSessions(['Bash'], { tag: 's2' }), { ownFile: () => undefined }).all.find((x) => x.id === 'tools-unused')
+  assert.deepEqual(proven.tools, other.tools)
+  assert.ok(proven.saving < other.saving)
 })
 
-test('the skill tool goes only together with Workflow: when Workflow was called, it is not offered', () => {
-  const calls = toolSessions(['Bash', 'Workflow'], { tag: 'w' })
-  const p = proposals(calls, { ownFile: () => undefined })
-  assert.ok(!p.all.find((x) => x.id === 'tools-unused').tools.includes('Workflow'))
-  const more = p.all.find((x) => x.id === 'tools-unused-unproven')
-  assert.ok(!more.tools.includes('Skill'))
-  assert.doesNotMatch(more.args, /Skill|Workflow/)
-  // With Workflow unused, Skill is offered and the command names Workflow with it, so that it applies alone.
-  const free = proposals(toolSessions(['Bash', 'CronList'], { tag: 'w2' }), { ownFile: () => undefined }).all.find((x) => x.id === 'tools-unused-unproven')
-  assert.ok(free.tools.includes('Skill'))
-  assert.ok(!free.tools.includes('Workflow'))
-  assert.match(free.args, /,Workflow$/)
-  assert.match(free.how, /Skill is left out only together with Workflow/)
+test('the skill tool goes only together with Workflow: when Workflow was called, neither is left out', () => {
+  const p = proposals(toolSessions(['Bash', 'Workflow'], { tag: 'w' }), { ownFile: () => undefined }).all.find((x) => x.id === 'tools-unused')
+  assert.ok(!p.tools.includes('Workflow'))
+  assert.ok(!p.tools.includes('Skill'))
+  assert.doesNotMatch(p.how, /Skill is left out/)
+  // With Workflow unused, both are left out together.
+  const free = proposals(toolSessions(['Bash', 'CronList'], { tag: 'w2' }), { ownFile: () => undefined }).all.find((x) => x.id === 'tools-unused')
+  assert.ok(free.tools.includes('Skill') && free.tools.includes('Workflow'))
+  assert.ok(!free.tools.includes('CronList'))
 })
 
 test('"--all-unused" gives every tool that no session called, proven or not, by the rule of the proposals', () => {

@@ -1028,11 +1028,11 @@ test('tools-unused: apply denies the named tools, a second apply adds to them, u
   assert.throws(() => actions.apply('tools-unused', OWN, NOW), /--tools takes a list of these tools/)
 })
 
-test('tools-unused: the tools that no stage proved yet can be applied by hand, and the command says that they are not proven', () => {
+test('tools-unused: the newer tools are proven since change 17, so the command adds no warning', () => {
   freshState()
   writeSettings({ permissions: { deny: ['Read(./.env)'] } })
   const said = actions.apply('tools-unused', OWN, NOW, ['--tools', 'CronCreate,CronDelete,CronList,EnterWorktree,ExitWorktree,NotebookEdit,TaskCreate,TaskGet,TaskList,TaskUpdate'])
-  assert.equal(said[0], 'Added CronCreate, CronDelete, CronList, EnterWorktree, ExitWorktree, NotebookEdit, TaskCreate, TaskGet, TaskList, TaskUpdate to "permissions.deny" in Claude Code\'s settings. New sessions start without those tools. No benchmark stage has proved yet that leaving out CronCreate, CronDelete, CronList, EnterWorktree, ExitWorktree, NotebookEdit, TaskCreate, TaskGet, TaskList, TaskUpdate saves money, so Widal.Code never leaves them out on its own.')
+  assert.equal(said[0], 'Added CronCreate, CronDelete, CronList, EnterWorktree, ExitWorktree, NotebookEdit, TaskCreate, TaskGet, TaskList, TaskUpdate to "permissions.deny" in Claude Code\'s settings. New sessions start without those tools.')
   assert.deepEqual(readSettings().permissions.deny, ['Read(./.env)', 'CronCreate', 'CronDelete', 'CronList', 'EnterWorktree', 'ExitWorktree', 'NotebookEdit', 'TaskCreate', 'TaskGet', 'TaskList', 'TaskUpdate'])
   // A proven tool alone: no such sentence.
   assert.doesNotMatch(actions.apply('tools-unused', OWN, NOW, ['--tools', 'ListAgents'])[0], /proved/)
@@ -1046,7 +1046,9 @@ test('tools-unused: the skill tool is left out only together with Workflow, name
   // Without the skill tool, Claude Code puts its guide for writing workflows into Workflow's definition.
   assert.throws(() => actions.apply('tools-unused', OWN, NOW, ['--tools', 'Skill']), /^Error: Skill can be left out only together with Workflow: without Skill, Claude Code puts more text into the definition of Workflow, and the start of every session gets larger\. Name both: --tools Skill,Workflow$/)
   assert.deepEqual(readSettings(), {}, 'nothing was written')
-  assert.match(actions.apply('tools-unused', OWN, NOW, ['--tools', 'Skill,Workflow'])[0], /^Added Skill, Workflow to "permissions\.deny"[^]*No benchmark stage has proved yet that leaving out Skill saves money, so Widal\.Code never leaves it out on its own\.$/)
+  const both = actions.apply('tools-unused', OWN, NOW, ['--tools', 'Skill,Workflow'])[0]
+  assert.match(both, /^Added Skill, Workflow to "permissions\.deny"/)
+  assert.doesNotMatch(both, /proved/)
   actions.undo('tools-unused', OWN)
   // Workflow denied before, by the person or by an earlier apply: Skill alone is fine.
   writeSettings({ permissions: { deny: ['Workflow'] } })

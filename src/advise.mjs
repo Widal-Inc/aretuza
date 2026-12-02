@@ -361,7 +361,8 @@ export function proposals(records, { ownFile = agentFile, analyzed } = {}) {
   //
   // Two proposals. "tools-unused" names only the tools that a benchmark stage proved
   // (PROVEN_TOOLS): it is the one that the defaults apply on their own. "tools-unused-unproven"
-  // names the others, says that no stage proved them yet, and is applied only by the person.
+  // names the others, says that no stage proved them yet, and is applied only by the person. Since
+  // change 17 every tool of START_TOOLS is proven, so the second one is made only for a tool added later.
   const ccCalls = calls.filter(claudeCode)
   const { starts: mainStarts, sessions, searched, proven, unproven } = unusedTools({ calls, blocks })
   const startCost = sum(mainStarts, (b) => b.entry + b.carry)
@@ -369,14 +370,17 @@ export function proposals(records, { ownFile = agentFile, analyzed } = {}) {
   if (proven.length && sessions >= TOOL_SESSIONS) {
     const cut = sum(proven, (n) => START_TOOLS[n].tokens)
     const names = proven
+    const deferred = names.filter((n) => START_TOOLS[n].deferred)
+    const searchedSessions = new Set(mainStarts.filter((b) => searched.has(b.ses)).map((b) => b.ses)).size
+    const lost = [names.includes('Task') && 'without "Task" there are no subagents', names.includes('Skill') && 'without "Skill" the model no longer picks a skill by itself, and a skill that you type still runs'].filter(Boolean)
     list.push({
       id: 'tools-unused',
       title: `Leave out ${count(names.length)} built-in ${names.length === 1 ? 'tool' : 'tools'} that no session called`,
-      saving: sum(mainStarts, (b) => (b.entry + b.carry) * Math.min(1, cut / b.tokens)),
+      saving: sum(mainStarts, (b) => (b.entry + b.carry) * Math.min(1, toolTokens(names, searched.has(b.ses)) / b.tokens)),
       tools: names,
-      evidence: `In ${count(sessions)} main sessions of Claude Code, no call used ${names.join(', ')}. Their definitions are in the start of every session, about ${tok(cut)} tokens of a start of about ${startMedian()}. Entering and carried on the later calls, the starts cost ${money(startCost)}, and the replay keeps the tools' share of that.`,
-      how: `Deny those tools in Claude Code's settings: "permissions": { "deny": [${names.map((n) => `"${n}"`).join(', ')}] }. New sessions then start without their definitions. The sizes were measured on Claude Code 2.1.331, and other versions can differ.`,
-      risk: `A session that needs one of these tools can no longer call it${names.includes('Task') ? ': without "Task" there are no subagents' : ''}. Undo it when that happens. Compare before and after with: widal measure tools-unused`,
+      evidence: `In ${count(sessions)} main sessions of Claude Code, no call used ${names.join(', ')}. With their whole definitions they are about ${tok(cut)} tokens of a start of about ${startMedian()}.${deferred.length && searchedSessions ? ` ${count(searchedSessions)} of the sessions ran with tool search on: there Claude Code sends only the names of ${deferred.join(', ')}, and the replay counts only those names.` : ''} Entering and carried on the later calls, the starts cost ${money(startCost)}, and the replay keeps the tools' share of that.`,
+      how: `Deny those tools in Claude Code's settings: "permissions": { "deny": [${names.map((n) => `"${n}"`).join(', ')}] }. New sessions then start without their definitions.${names.includes('Skill') ? ' Skill is left out only together with Workflow: without the skill tool, Claude Code puts its guide for writing workflows into the definition of Workflow, and the start gets larger.' : ''} The sizes of the first eight tools were measured on Claude Code 2.1.331, the others are estimates from the requests of 2.1.333, and other versions can differ.`,
+      risk: `A session that needs one of these tools can no longer call it${lost.length ? `: ${lost.join('; ')}` : ''}. Undo it when that happens. Compare before and after with: widal measure tools-unused`,
       apply: true,
       args: `--tools ${names.join(',')}`,
     })
