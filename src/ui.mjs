@@ -9,7 +9,7 @@
 // logs, `ps` for each process's terminal, and AppleScript for the Terminal or iTerm2 tab that owns it.
 import { createServer } from 'node:http'
 import { execFile } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
@@ -331,7 +331,10 @@ export async function board() {
     s.repo = await repoOf(s.cwd)
     for (const p of s.prs || []) { const st = prs.get(p.url); if (st && !st.error) Object.assign(p, { state: st.state, draft: st.draft, review: st.review, checks: st.checks }) }
   }
-  for (const s of sessions) s.actions = s.state === 'working' ? [] : actionsOf(s)
+  for (const s of sessions) {
+    s.actions = s.state === 'working' ? [] : actionsOf(s)
+    s.threads = (s.summary?.threads || []).map((t) => { const key = threadKey(t); return { ...t, key, split: splitMarks()[s.id]?.[key] || null } })
+  }
   queueSummaries(sessions)
   if (process.env.WIDAL_UI_CI !== '0') refreshCi(sessions)
   return { at: Date.now(), sessions, limits, summaries: summaryStatus(), ci: ciView(sessions) }
@@ -463,6 +466,62 @@ function ciView(sessions) {
   return wanted.map((repo) => ({ repo, sessions: sessions.filter((s) => s.repo === repo && s.state !== 'ended').map((s) => s.name || s.project), ...(ci.get(repo) || { at: null, runs: [], environments: [] }) }))
 }
 
+// ---- Requests: what the person asked a session, from the whole log (a long session's newest 3 MB can
+// hold only its last hour). Typed prompts, and the messages sent while the session worked, which the
+// log keeps as queue operations and queued commands. Read once from the start, then only what was added.
+const reqs = new Map() // file -> { offset, list: [{ at, text }] }
+/** Adds one request, unless it is a notice or a command of the tool, or the same text as one just seen. */
+export function noteRequest(list, text, at) {
+  text = String(text ?? '').trim()
+  if (!text || text.startsWith('<') || /^(Caveat:|\[Request interrupted)/.test(text)) return
+  if (list.slice(-4).some((r) => r.text === short(text, 500))) return
+  list.push({ at: at || null, text: short(text, 500) })
+  if (list.length > 300) list.shift()
+}
+/** The requests in some lines of a log. */
+export function requestsIn(lines, list = []) {
+  for (const line of lines) {
+    const queued = line.includes('"queue-operation"') && line.includes('"enqueue"')
+    const command = line.includes('"queued_command"')
+    const user = line.includes('"type":"user"')
+    if (!queued && !command && !user) continue
+    let o
+    try { o = JSON.parse(line) } catch { continue }
+    const at = o.timestamp ? Date.parse(o.timestamp) : null
+    if (o.type === 'queue-operation' && o.operation === 'enqueue') noteRequest(list, o.content, at)
+    else if (o.attachment?.type === 'queued_command') noteRequest(list, o.attachment.prompt, at)
+    else if (o.type === 'user' && !o.isSidechain && !o.isMeta) {
+      const c = o.message?.content
+      if (typeof c === 'string') noteRequest(list, c, at)
+      else if (Array.isArray(c)) for (const b of c) if (b?.type === 'text') noteRequest(list, b.text, at)
+    }
+  }
+  return list
+}
+function readRequests(file) {
+  let size
+  try { size = statSync(file).size } catch { return [] }
+  let entry = reqs.get(file)
+  if (!entry || size < entry.offset) { entry = { offset: 0, list: [] }; reqs.set(file, entry) }
+  const fd = openSync(file, 'r')
+  try {
+    let rest = ''
+    while (entry.offset < size) {
+      const n = Math.min(8e6, size - entry.offset)
+      const buf = Buffer.alloc(n)
+      readSync(fd, buf, 0, n, entry.offset)
+      const text = rest + buf.toString('utf8')
+      const cut = text.lastIndexOf('\n')
+      if (cut < 0) { rest = text; entry.offset += n; continue }
+      requestsIn(text.slice(0, cut).split('\n'), entry.list)
+      rest = text.slice(cut + 1)
+      entry.offset += n
+    }
+    entry.offset -= Buffer.byteLength(rest, 'utf8') // a line still being written is read next time
+  } finally { closeSync(fd) }
+  return entry.list
+}
+
 // ---- Summaries: three short lines per session (the goal, what is done, what it does or needs now),
 // written by the person's own `claude -p` with a small model from the session's log. One at a time,
 // at most SUMMARIES_PER_HOUR an hour, again only when the session has moved on. Kept in
@@ -510,7 +569,7 @@ function firstPrompt(file) {
   return null
 }
 /** The prompt for one summary, from what the board knows of the session and its log. */
-export function summaryPrompt(s, log, goal) {
+export function summaryPrompt(s, log, goal, requests = []) {
   const steps = (log?.steps || []).slice(-30).map((x) => `${x.kind}: ${String(x.what || '').slice(0, 140)}`)
   const files = [...(log?.files?.values() || [])].sort((a, b) => b.last - a.last).slice(0, 12).map((f) => f.file.split('/').slice(-2).join('/'))
   const minutes = s.since ? Math.round((Date.now() - s.since) / 60e3) : null
@@ -518,6 +577,7 @@ export function summaryPrompt(s, log, goal) {
     title: s.title, state: s.state, minutesInState: minutes, project: s.project, branch: s.branch, ticket: s.ticket,
     firstRequest: short(goal, 900), lastRequest: short(log?.lastPrompt, 600), recentSteps: steps, filesChanged: files,
     pullRequests: (s.prs || []).map((p) => p.url), lastMessage: String(log?.lastText || '').slice(-1800),
+    requests: requests.slice(-30).map((r, i) => `${i + 1}. ${r.at ? new Date(r.at).toISOString().slice(5, 16).replace('T', ' ') : ''} ${short(r.text, 280)}`),
   }
   return `You write the status of one AI coding agent session for the person who started it. They run several sessions at once and read this to know what is going on without opening the session. Use only the facts below; do not guess. States: working, background (finished its turn, waits for its own background work, and goes on when it ends), asks (waits for an answer to a question), yourturn (finished a turn and waits), parked (idle for hours), ended.
 
@@ -525,7 +585,9 @@ Reply with one JSON object and nothing else:
 {"goal": "what the person wants from this session, at most 14 words",
  "done": "what the session has done so far that matters, at most 24 words",
  "now": "what it does right now, or what it needs from the person to go on, at most 20 words",
- "asks": ["each concrete thing the person must do, give, confirm or decide for the session to go on, as an instruction of at most 16 words, taken from the session's last message; [] when it needs nothing"]}
+ "asks": ["each concrete thing the person must do, give, confirm or decide for the session to go on, as an instruction of at most 16 words, taken from the session's last message; [] when it needs nothing"],
+ "threads": [{"title": "one thing the person asked the session for, at most 10 words", "status": "done, in_progress, waiting_on_you, not_started or dropped", "next": "what is left, at most 16 words, or empty when done", "requests": [the numbers of the requests about it]}]}
+For "threads": group the numbered requests into the separate pieces of work the person asked for (at most 10, the newest work first); merge follow-ups into their thread; "dropped" is work the person asked for that the session never did or answered. Judge each status from the steps, the files and the last message.
 Plain words, no markdown, no names of states. Put a thing in "asks" only when the session asks the person for it; never invent one.
 
 SESSION:
@@ -542,7 +604,7 @@ function queueSummaries(sessions) {
     const key = summaryKey(s)
     // A change of state always gets a new summary; a session that keeps working gets one every five minutes.
     const busy = (x) => x === 'working' || x === 'background'
-    if (c && !Array.isArray(c.asks)) { if (!queue.some((q) => q.id === s.id)) queue.push({ id: s.id, key, s }); continue }
+    if (c && (!Array.isArray(c.asks) || !Array.isArray(c.threads))) { if (!queue.some((q) => q.id === s.id)) queue.push({ id: s.id, key, s }); continue }
     if (c && (c.key === key || (busy(s.state) && busy(c.state) && Date.now() - c.at < 300e3))) continue
     if (c && (s.state === 'parked' || s.state === 'ended') && c.state === s.state) continue
     if (!queue.some((q) => q.id === s.id)) queue.push({ id: s.id, key, s })
@@ -565,13 +627,20 @@ async function summarize(s, key) {
   const file = s.cwd ? join(projectDir(s.cwd), `${s.id}.jsonl`) : logOf(s.id)
   const log = file && existsSync(file) ? readLog(file) : null
   if (!log) return null
-  const prompt = summaryPrompt(s, log, firstPrompt(file))
+  const requests = readRequests(file)
+  const prompt = summaryPrompt(s, log, firstPrompt(file), requests)
   const { stdout } = await run('claude', ['-p', '--model', SUMMARY_MODEL, '--output-format', 'json', '--tools', '', '--strict-mcp-config', '--setting-sources', 'local', '--no-session-persistence', prompt], { cwd: tmpdir(), timeout: 120000, maxBuffer: 4e6 })
   const r = JSON.parse(stdout)
   const text = String(r.result || '')
   const obj = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1))
   const asks = (Array.isArray(obj.asks) ? obj.asks : []).map((a) => short(a, 180)).filter(Boolean).slice(0, 8)
-  const item = { goal: short(obj.goal, 160), done: short(obj.done, 240), now: short(obj.now, 200), asks, at: Date.now(), cost: r.total_cost_usd || 0, key, state: s.state }
+  const STATES = ['done', 'in_progress', 'waiting_on_you', 'not_started', 'dropped']
+  const shown = requests.slice(-30)
+  const threads = (Array.isArray(obj.threads) ? obj.threads : []).slice(0, 10).map((t) => ({
+    title: short(t.title, 120), status: STATES.includes(t.status) ? t.status : 'in_progress', next: short(t.next, 160),
+    requests: (Array.isArray(t.requests) ? t.requests : []).map(Number).filter((n) => n >= 1 && n <= shown.length).sort((x, y) => x - y).map((n) => shown[n - 1].text).slice(0, 6),
+  })).filter((t) => t.title)
+  const item = { goal: short(obj.goal, 160), done: short(obj.done, 240), now: short(obj.now, 200), asks, threads, requests: requests.length, at: Date.now(), cost: r.total_cost_usd || 0, key, state: s.state }
   summaryCache().items[s.id] = item
   saveCache()
   return item
@@ -589,6 +658,8 @@ export function asksFromText(text) {
   return m[1].replace(/\.$/, '').split(/;\s*|,\s+(?:and\s+)?(?![^(]*\))|\s+and\s+(?=the\s|a\s|an\s|your\s)/i).map((x) => short(x.replace(/^(and|the)\s+/i, (w) => w.toLowerCase() === 'and ' ? '' : w), 180)).filter((x) => x.length > 3).slice(0, 8)
 }
 const itemKey = (text) => createHash('sha1').update(String(text).toLowerCase().replace(/\W+/g, ' ').trim()).digest('hex').slice(0, 12)
+/** A thread keeps its key when a new summary words its title another way: the key comes from its oldest request. */
+export const threadKey = (t) => itemKey(t.requests?.[0] || t.title)
 let marks = null
 const actionMarks = () => (marks ??= readJson(join(home(), 'ui-actions.json')) || {})
 function markAction(id, key, done) {
@@ -609,22 +680,96 @@ function actionsOf(s) {
   return texts.map((text) => { const key = itemKey(text); return { key, text, done: !!m[key]?.done } })
 }
 
-// ---- Resume a session whose process has ended: a new terminal tab in its folder runs `claude --resume`.
+// ---- Starting a session: a new terminal tab in a folder runs Claude Code with the given flags and an
+// optional first prompt. Resume, Split off and `widal start` use it. The prompt goes through a file only
+// the person can read, which is deleted before Claude Code starts, so no quoting can break the command.
 export const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+export const MODEL_NAME = /^(haiku|sonnet|opus|fable|claude-[a-z0-9][a-z0-9.-]{0,60})$/
+export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max']
+const sh = (v) => `'${String(v).replace(/'/g, `'\\''`)}'`
+/** The flags of a running Claude Code that a new session of the same person keeps: how it asks for permission, and its extra folders. Never a prompt, a model or --resume. */
+export function carriedFlags(command) {
+  const words = String(command || '').split(/\s+/)
+  const out = []
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i]
+    if (w === '--dangerously-skip-permissions' || w === '--chrome') out.push(w)
+    else if ((w === '--permission-mode' || w === '--add-dir') && words[i + 1] && !words[i + 1].startsWith('-')) out.push(w, words[++i])
+  }
+  return out
+}
+/** Adds the chosen model and effort to the flags, after checking them. */
+export function withPick(flags, { model, effort } = {}) {
+  const out = [...flags]
+  if (model) { if (!MODEL_NAME.test(model)) throw new Error('That is not a model name, such as sonnet, opus or claude-haiku-5-5.'); out.push('--model', model) }
+  if (effort) { if (!EFFORT_LEVELS.includes(effort)) throw new Error(`The effort is one of ${EFFORT_LEVELS.join(', ')}.`); out.push('--effort', effort) }
+  return out
+}
+export async function launch({ cwd, args = [], prompt = null, procs = null }) {
+  if (process.platform !== 'darwin') throw new Error('Starting a session in a new tab needs macOS for now.')
+  if (!cwd || !existsSync(cwd)) throw new Error('That folder is not there.')
+  procs = procs || await processes()
+  const apps = new Set([...procs.values()].map((p) => (p.command.match(/\/(Terminal|iTerm)\.app\//) || [])[1]).filter(Boolean))
+  const app = apps.has('Terminal') || !apps.has('iTerm') ? 'Terminal' : 'iTerm2'
+  let command = `cd ${sh(cwd)} && claude ${args.map(sh).join(' ')}`.trim()
+  if (prompt) {
+    const file = join(tmpdir(), `widal-start-${randomBytes(8).toString('hex')}.txt`)
+    writeFileSync(file, String(prompt), { mode: 0o600 })
+    command = `cd ${sh(cwd)} && p="$(cat ${sh(file)})" && rm -f ${sh(file)} && claude ${args.map(sh).join(' ')} "$p"`
+  }
+  const script = app === 'Terminal'
+    ? 'on run argv\ntell application "Terminal"\ndo script (item 1 of argv)\nactivate\nend tell\nreturn "ok"\nend run'
+    : 'on run argv\ntell application "iTerm2"\nset w to (create window with default profile)\ntell current session of w to write text (item 1 of argv)\nactivate\nend tell\nreturn "ok"\nend run'
+  await run('osascript', ['-e', script, command], { timeout: 8000 })
+  return { app }
+}
+
+// ---- Resume a session whose process has ended: `claude --resume` in a new tab in its folder.
 async function resume(id) {
   if (!SESSION_ID.test(String(id))) throw new Error('That is not a session id.')
   const s = (await board()).sessions.find((x) => x.id === id)
   if (!s) throw new Error('That session is not on the board.')
   if (s.state !== 'ended') throw new Error('That session still runs: use Go to tab.')
   if (!s.cwd || !existsSync(s.cwd)) throw new Error('The folder the session ran in is not there any more.')
+  return launch({ cwd: s.cwd, args: ['--resume', id] })
+}
+
+// ---- Split off: one thread of a session goes into a new session of its own, with a handoff prompt.
+let splits = null
+const splitMarks = () => (splits ??= readJson(join(home(), 'ui-threads.json')) || {})
+/** The first prompt of a session that takes over one thread of another. */
+export function handoff(s, t) {
+  const lines = [
+    `You take over one thread of the Claude Code session "${s.name || s.project}" (folder ${s.cwd}${s.branch ? `, branch ${s.branch}` : ''}). It was split off with Widal.Code's sessions board, so that each session keeps one job. Work only on this thread.`,
+    '',
+    `Thread: ${t.title}`,
+    `State: ${t.status.replace(/_/g, ' ')}${t.next ? `; left: ${t.next}` : ''}`,
+  ]
+  if (s.summary?.goal) lines.push(`The other session's goal: ${s.summary.goal}`)
+  if (s.summary?.done) lines.push(`What it has done: ${s.summary.done}`)
+  if (t.requests?.length) lines.push('', 'What the person asked about this thread, oldest first:', ...t.requests.map((r) => `- ${r}`))
+  const files = (s.files || []).slice(0, 10).map((f) => f.file)
+  if (files.length) lines.push('', `Files the other session changed lately: ${files.join(', ')}`)
+  if (s.prs?.length) lines.push(`Its pull requests: ${s.prs.map((p) => p.url).join(', ')}`)
+  lines.push('', 'Read what you need first, then say in two lines what you will do.')
+  return lines.join('\n')
+}
+async function split(id, key, pick = {}) {
+  if (!SESSION_ID.test(String(id))) throw new Error('That is not a session id.')
   const procs = await processes()
-  const apps = new Set([...procs.values()].map((p) => (p.command.match(/\/(Terminal|iTerm)\.app\//) || [])[1]).filter(Boolean))
-  const app = apps.has('Terminal') || !apps.has('iTerm') ? 'Terminal' : 'iTerm2'
-  const script = app === 'Terminal'
-    ? 'on run argv\ntell application "Terminal"\ndo script ("cd " & quoted form of (item 1 of argv) & " && claude --resume " & (item 2 of argv))\nactivate\nend tell\nreturn "ok"\nend run'
-    : 'on run argv\ntell application "iTerm2"\nset w to (create window with default profile)\ntell current session of w to write text ("cd " & quoted form of (item 1 of argv) & " && claude --resume " & (item 2 of argv))\nactivate\nend tell\nreturn "ok"\nend run'
-  await run('osascript', ['-e', script, s.cwd, id], { timeout: 8000 })
-  return { app }
+  const s = (await board()).sessions.find((x) => x.id === id)
+  if (!s) throw new Error('That session is not on the board.')
+  const t = (s.threads || []).find((x) => x.key === key)
+  if (!t) throw new Error('That thread is not in the session\'s summary any more.')
+  const p = s.pid ? procs.get(s.pid) : null
+  const args = withPick(p ? carriedFlags(p.command) : [], pick)
+  const r = await launch({ cwd: s.cwd, args, prompt: handoff(s, t), procs })
+  const m = splitMarks()
+  m[id] = m[id] || {}
+  m[id][key] = { at: Date.now(), model: pick.model || null, effort: pick.effort || null }
+  mkdirSync(home(), { recursive: true })
+  writeFileSync(join(home(), 'ui-threads.json'), JSON.stringify(m))
+  return { ...r, title: t.title }
 }
 
 // ---- Ask: the person's own Claude Code answers from a summary of the board. A few cents per question.
@@ -657,6 +802,7 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       if (url.pathname.startsWith('/api/session/')) return send(res, 200, detail(decodeURIComponent(url.pathname.slice(13))))
       if (req.method === 'POST' && url.pathname === '/api/focus') return send(res, 200, await focus((await body(req)).pid))
       if (req.method === 'POST' && url.pathname === '/api/nudge') { const b = await body(req); return send(res, 200, await nudge(b.pid, b.text)) }
+      if (req.method === 'POST' && url.pathname === '/api/split') { const b = await body(req); return send(res, 200, await split(b.id, b.key, { model: b.model || null, effort: b.effort || null })) }
       if (req.method === 'POST' && url.pathname === '/api/action') { const b = await body(req); return send(res, 200, markAction(b.id, b.key, b.done)) }
       if (req.method === 'POST' && url.pathname === '/api/summaries') return send(res, 200, setSummaries((await body(req)).on))
       if (req.method === 'POST' && url.pathname === '/api/summarize') {

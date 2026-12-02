@@ -50,6 +50,7 @@ const USAGE = `widal: what your AI coding agents spend, and what the money pays 
   widal tickets [--days 7]       spend per ticket, from the git branch that each call names
   widal top [--once]             every agent session on this computer now, drawn again every 2 seconds (q ends it)
   widal ui [--no-open]           the sessions board in your browser: what waits for you, each session's tab (--port to change 4777)
+  widal start <task>             a new Claude Code session in a new terminal tab with your task (--model, --effort, --dir)
   widal top --once --no-names    the same once, without the names of tasks
   widal top --once --json        the same once as data, for the pane in Claude Code (tasks only while names are on)
   widal refresh-today            work out today's numbers for the status line and "widal top" (the status line runs it)
@@ -438,6 +439,15 @@ async function main() {
   if (cmd === 'check') {
     const { checkCommand } = await import('../src/security.mjs')
     return console.log(checkCommand({ json: flag('--json') === true, run: flag('--run') === true, exportFile: flag('--export') }))
+  }
+  if (cmd === 'start') {
+    const model = flag('--model'), effort = flag('--effort'), dir = flag('--dir')
+    const { launch, withPick } = await import('../src/ui.mjs')
+    const { resolve } = await import('node:path')
+    const args = withPick([], { model: typeof model === 'string' ? model : undefined, effort: typeof effort === 'string' ? effort : undefined })
+    const task = argv.join(' ').trim() || null
+    const r = await launch({ cwd: typeof dir === 'string' ? resolve(dir) : process.cwd(), args, prompt: task })
+    return console.log(`Started a new Claude Code session in ${r.app}${task ? ' with your task' : ''}${args.length ? `, with ${args.join(' ')}` : ''}.`)
   }
   if (cmd === 'ui') {
     const port = flag('--port')

@@ -17,7 +17,7 @@ process.env.WIDAL_UI_SUMMARIES_PER_HOUR = '0'
 // Nor is GitHub asked about CI.
 process.env.WIDAL_UI_CI = '0'
 
-const { stateOf, cleanMessage, freshState, eat, readLog, board, startUi, projectDir, SESSION_ID, YOUR_TURN_HOURS, summaryKey, summaryPrompt, SUMMARIES_PER_HOUR, repoOfRemote, checksOf, pendingBackground, asksFromText } = await import('../src/ui.mjs')
+const { stateOf, cleanMessage, freshState, eat, readLog, board, startUi, projectDir, SESSION_ID, YOUR_TURN_HOURS, summaryKey, summaryPrompt, SUMMARIES_PER_HOUR, repoOfRemote, checksOf, pendingBackground, asksFromText, noteRequest, requestsIn, carriedFlags, withPick, handoff, threadKey } = await import('../src/ui.mjs')
 
 const now = Date.parse('2026-12-01T20:00:00Z')
 const line = (o) => JSON.stringify(o) + '\n'
@@ -207,4 +207,58 @@ test('the prompt of a summary asks for the things the person must do, and never 
   const p = summaryPrompt({ title: 'x', state: 'yourturn', prs: [] }, freshState(), 'goal')
   assert.ok(p.includes('"asks"'))
   assert.match(p, /never invent one/)
+})
+
+test('the requests of a session are its typed prompts and the messages sent while it worked, never notices', () => {
+  const t = '2026-12-02T18:00:00Z'
+  const lines = [
+    { type: 'user', timestamp: t, message: { content: 'Build the requests lane' } },
+    { type: 'queue-operation', operation: 'enqueue', timestamp: t, content: 'Also split off threads' },
+    { type: 'attachment', timestamp: t, attachment: { type: 'queued_command', prompt: 'Also split off threads' } },
+    { type: 'user', timestamp: t, message: { content: [{ type: 'text', text: '<task-notification>done</task-notification>' }] } },
+    { type: 'user', timestamp: t, isSidechain: true, message: { content: 'a helper prompt' } },
+    { type: 'user', timestamp: t, message: { content: [{ type: 'tool_result', content: 'ok' }] } },
+    { type: 'user', timestamp: t, message: { content: [{ type: 'text', text: 'How do we route to models?' }] } },
+  ].map((o) => JSON.stringify(o))
+  const list = requestsIn(lines)
+  assert.deepEqual(list.map((r) => r.text), ['Build the requests lane', 'Also split off threads', 'How do we route to models?'])
+  assert.equal(list[0].at, Date.parse(t))
+  noteRequest(list, '   ', null)
+  noteRequest(list, 'Caveat: the messages below were generated', null)
+  assert.equal(list.length, 3)
+})
+
+test('a split session keeps how the first one asks for permission and its extra folders, never its prompt or model', () => {
+  assert.deepEqual(carriedFlags('claude --dangerously-skip-permissions --model opus --resume abc --add-dir /tmp/x Fix it'), ['--dangerously-skip-permissions', '--add-dir', '/tmp/x'])
+  assert.deepEqual(carriedFlags('claude --permission-mode plan'), ['--permission-mode', 'plan'])
+  assert.deepEqual(withPick(['--chrome'], { model: 'sonnet', effort: 'high' }), ['--chrome', '--model', 'sonnet', '--effort', 'high'])
+  assert.deepEqual(withPick([], { model: '', effort: '' }), [])
+  assert.throws(() => withPick([], { model: 'opus; rm -rf ~' }), /not a model name/)
+  assert.throws(() => withPick([], { effort: 'huge' }), /effort is one of/)
+})
+
+test('the first prompt of a split session names the thread, what was asked about it, the files and the pull requests', () => {
+  const s = { name: 'board', project: 'widal-code', cwd: '/repo', branch: 'feature/x', summary: { goal: 'Ship the board', done: 'Summaries work' }, files: [{ file: 'src/ui.mjs' }], prs: [{ url: 'https://github.com/o/r/pull/9' }] }
+  const p = handoff(s, { title: 'Split off threads', status: 'in_progress', next: 'the page', requests: ['Also split off threads'] })
+  for (const want of ['"board"', 'folder /repo, branch feature/x', 'Thread: Split off threads', 'State: in progress; left: the page', 'Ship the board', 'Summaries work', '- Also split off threads', 'src/ui.mjs', 'pull/9', 'say in two lines']) assert.ok(p.includes(want), want)
+})
+
+test('a split is refused for a bad id, a session that is not on the board, and a thread the summary does not hold', async () => {
+  const { server, url } = await startUi({ port: 0, open: false, log: false })
+  try {
+    const post = (body) => fetch(url + 'api/split', { method: 'POST', headers: { 'content-type': 'application/json', origin: url.slice(0, -1) }, body: JSON.stringify(body) }).then((r) => r.json())
+    assert.match((await post({ id: '../x', key: 'k' })).error, /not a session id/)
+    assert.match((await post({ id: '77777777-2222-4333-8444-555555555555', key: 'k' })).error, /not on the board/)
+    // The session of the board test is on the board, but has no summary and so no threads.
+    assert.match((await post({ id: '11111111-2222-4333-8444-555555555555', key: 'k' })).error, /not in the session's summary/)
+  } finally {
+    server.close()
+  }
+})
+
+test('a thread keeps its key when a new summary words its title another way', () => {
+  const a = { title: 'Write two-line tea poem into poem.txt', requests: ['Second request, for later: write a poem', 'Make it rhyme'] }
+  const b = { title: 'Write a two-line tea poem into poem.txt', requests: ['Second request, for later: write a poem'] }
+  assert.equal(threadKey(a), threadKey(b))
+  assert.notEqual(threadKey({ title: 'One' }), threadKey({ title: 'Two' }))
 })

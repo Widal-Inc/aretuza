@@ -320,3 +320,22 @@ a.pr.good span { color: var(--muted); }
 .todo.small .todo-text { font-size: 14.5px; }
 .todo li.done .todo-text { text-decoration: line-through; color: var(--faint); }
 @media (max-width: 760px) { .for-you .todo li { flex-wrap: wrap; } .todo.small { padding-left: 0; } }
+
+/* Requests: what the person asked each session */
+.req-group { background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; padding: 10px 14px 8px; margin-bottom: 10px; }
+.threads { list-style: none; margin: 0; padding: 0; }
+.thread { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; padding: 6px 0; border-top: 1px solid var(--rule); }
+.thread:first-child { border-top: 0; }
+.tstate { font-size: 12px; border-radius: 999px; padding: 1px 8px; border: 1px solid var(--rule); color: var(--muted); white-space: nowrap; min-width: 92px; text-align: center; }
+.tstate.waiting_on_you { border-color: var(--amber-edge); color: var(--amber); }
+.tstate.dropped { border-color: var(--red); color: var(--red); }
+.tstate.in_progress { color: var(--ink); }
+.tstate.done { color: var(--faint); }
+.ttitle { flex: 1; min-width: 200px; font-family: var(--serif); font-size: 15px; }
+.thread.done .ttitle { color: var(--faint); }
+.tnext, .tsplit { display: block; font-family: var(--sans); font-size: 12.5px; color: var(--muted); }
+.tsplit { color: var(--focus); }
+.thread button { padding: 3px 10px; font-size: 13px; }
+form.split { width: 100%; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 8px 0 4px 102px; }
+form.split select { font: inherit; padding: 3px 6px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); color: var(--ink); }
+@media (max-width: 760px) { form.split { padding-left: 0; } }
