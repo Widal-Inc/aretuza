@@ -9,8 +9,8 @@
 // logs, `ps` for each process's terminal, and AppleScript for the Terminal or iTerm2 tab that owns it.
 import { createServer } from 'node:http'
 import { execFile } from 'node:child_process'
-import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { ROOT } from './app.mjs'
@@ -176,6 +176,7 @@ async function claudeSessions(procs, termMap) {
     if (!/^\d+\.json$/.test(f)) continue
     const cc = readJson(join(dir, f))
     if (!cc?.sessionId || !alive(Number(cc.pid))) continue
+    if (cc.kind && cc.kind !== 'interactive') continue
     const proc = procs.get(Number(cc.pid))
     const log = readLog(join(projectDir(cc.cwd), `${cc.sessionId}.jsonl`))
     const w = widalRecord(cc.sessionId)
@@ -282,7 +283,16 @@ export async function board() {
   const live = [...await claudeSessions(procs, termMap), ...await codexSessions(procs, termMap)]
   const ended = endedToday(new Set(live.map((s) => s.id)))
   const limits = readJson(join(home(), 'limits.json'))
-  return { at: Date.now(), sessions: [...live, ...ended], limits }
+  const sessions = [...live, ...ended]
+  for (const s of sessions) {
+    const c = summaryCache().items[s.id]
+    if (c) s.summary = c
+    s.repo = await repoOf(s.cwd)
+    for (const p of s.prs || []) { const st = prs.get(p.url); if (st && !st.error) Object.assign(p, { state: st.state, draft: st.draft, review: st.review, checks: st.checks }) }
+  }
+  queueSummaries(sessions)
+  if (process.env.WIDAL_UI_CI !== '0') refreshCi(sessions)
+  return { at: Date.now(), sessions, limits, summaries: summaryStatus(), ci: ciView(sessions) }
 }
 
 function detail(id) {
@@ -336,6 +346,191 @@ async function nudge(pid, text) {
   return { app: t.app, sent: text }
 }
 
+// ---- CI and deploys: for the GitHub repositories the sessions work in, the newest runs of GitHub
+// Actions, the checks of each session's pull requests, and the newest deploy to each environment.
+// Read with the person's own `gh` sign-in, in the background, at most once in CI_SECONDS per
+// repository, so a page that is open costs a few calls a minute.
+export const CI_SECONDS = 90
+const repos = new Map() // folder -> owner/name, or null
+const ci = new Map() // owner/name -> { at, runs, environments, error }
+const prs = new Map() // url -> { at, checks }
+let ciBusy = false
+/** The GitHub repository of a git remote address, as owner/name. */
+export function repoOfRemote(url) {
+  const m = String(url || '').trim().match(/github\.com[:/]([^/\s]+)\/([^/\s]+?)(\.git)?\/?$/)
+  return m ? `${m[1]}/${m[2]}` : null
+}
+async function repoOf(cwd) {
+  if (!cwd) return null
+  if (repos.has(cwd)) return repos.get(cwd)
+  let repo = null
+  try { repo = repoOfRemote((await run('git', ['-C', cwd, 'remote', 'get-url', 'origin'], { timeout: 4000 })).stdout) } catch {}
+  repos.set(cwd, repo)
+  return repo
+}
+const gh = async (args) => JSON.parse((await run('gh', args, { timeout: 20000, maxBuffer: 8e6 })).stdout || 'null')
+/** What the checks of a pull request say: how many pass, fail and still run, and the names of the failing ones. */
+export function checksOf(rollup = []) {
+  const out = { pass: 0, fail: 0, running: 0, failing: [] }
+  for (const c of rollup || []) {
+    const state = String(c.conclusion || c.state || c.status || '').toUpperCase()
+    if (['SUCCESS', 'NEUTRAL', 'SKIPPED'].includes(state)) out.pass++
+    else if (['FAILURE', 'ERROR', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED', 'STARTUP_FAILURE'].includes(state)) { out.fail++; out.failing.push(c.name || c.context || 'a check') }
+    else out.running++
+  }
+  return out
+}
+async function refreshRepo(repo) {
+  const entry = { at: Date.now(), runs: [], environments: [], error: null }
+  try {
+    entry.runs = (await gh(['run', 'list', '-R', repo, '--limit', '12', '--json', 'databaseId,workflowName,displayTitle,headBranch,status,conclusion,event,createdAt,updatedAt,url'])) || []
+    const deploys = (await gh(['api', `repos/${repo}/deployments?per_page=40`])) || []
+    const newest = new Map()
+    for (const d of deploys) if (!newest.has(d.environment)) newest.set(d.environment, d)
+    for (const d of [...newest.values()].slice(0, 8)) {
+      const st = ((await gh(['api', `repos/${repo}/deployments/${d.id}/statuses?per_page=1`])) || [])[0] || {}
+      entry.environments.push({ name: d.environment, ref: d.ref, sha: String(d.sha || '').slice(0, 7), at: Date.parse(st.created_at || d.created_at), state: st.state || 'pending', url: st.log_url || st.target_url || st.environment_url || null, page: st.environment_url || null })
+    }
+  } catch (e) {
+    entry.error = /auth|login|token/i.test(e.message) ? 'Sign in to GitHub with `gh auth login` to see CI and deploys.' : /not found|404|Could not resolve/i.test(e.message) ? 'GitHub does not show this repository to your sign-in.' : 'GitHub could not be read just now.'
+  }
+  ci.set(repo, entry)
+}
+async function refreshPr(url) {
+  try {
+    const p = await gh(['pr', 'view', url, '--json', 'number,title,state,isDraft,mergeStateStatus,reviewDecision,statusCheckRollup,url'])
+    prs.set(url, { at: Date.now(), state: p.state, draft: p.isDraft, review: p.reviewDecision, merge: p.mergeStateStatus, checks: checksOf(p.statusCheckRollup) })
+  } catch { prs.set(url, { at: Date.now(), error: true }) }
+}
+/** Starts a background read of what is older than CI_SECONDS; never waits for GitHub. */
+function refreshCi(sessions) {
+  if (ciBusy) return
+  ciBusy = true
+  ;(async () => {
+    try {
+      const stale = (m, k) => !m.has(k) || Date.now() - m.get(k).at > CI_SECONDS * 1000
+      const wanted = new Set(sessions.map((s) => s.repo).filter(Boolean))
+      for (const repo of wanted) if (stale(ci, repo)) await refreshRepo(repo)
+      const urls = new Set(sessions.filter((s) => s.state !== 'ended').flatMap((s) => (s.prs || []).slice(-2).map((p) => p.url)))
+      for (const url of urls) if (stale(prs, url)) await refreshPr(url)
+    } finally { ciBusy = false }
+  })()
+}
+function ciView(sessions) {
+  const wanted = [...new Set(sessions.map((s) => s.repo).filter(Boolean))]
+  return wanted.map((repo) => ({ repo, sessions: sessions.filter((s) => s.repo === repo && s.state !== 'ended').map((s) => s.name || s.project), ...(ci.get(repo) || { at: null, runs: [], environments: [] }) }))
+}
+
+// ---- Summaries: three short lines per session (the goal, what is done, what it does or needs now),
+// written by the person's own `claude -p` with a small model from the session's log. One at a time,
+// at most SUMMARIES_PER_HOUR an hour, again only when the session has moved on. Kept in
+// <tool folder>/ui-summaries.json. Off with the switch on the page (<tool folder>/ui.json).
+export const SUMMARIES_PER_HOUR = Number(process.env.WIDAL_UI_SUMMARIES_PER_HOUR || 60)
+const SUMMARY_MODEL = 'claude-haiku-5-5'
+let cache = null
+function summaryCache() {
+  if (!cache) cache = readJson(join(home(), 'ui-summaries.json')) || { items: {} }
+  return cache
+}
+function saveCache() {
+  try { mkdirSync(home(), { recursive: true }); writeFileSync(join(home(), 'ui-summaries.json'), JSON.stringify(cache)) } catch {}
+}
+const uiSettings = () => ({ summaries: true, ...(readJson(join(home(), 'ui.json')) || {}) })
+function setSummaries(on) {
+  mkdirSync(home(), { recursive: true })
+  writeFileSync(join(home(), 'ui.json'), JSON.stringify({ ...uiSettings(), summaries: !!on }))
+  return summaryStatus()
+}
+const spent = [] // [time, cost] of the summaries of the last hour
+function summaryStatus() {
+  const today = new Date().toLocaleDateString('sv-SE')
+  const items = Object.values(summaryCache().items).filter((c) => c.at && new Date(c.at).toLocaleDateString('sv-SE') === today)
+  return { on: uiSettings().summaries, today: items.length, costToday: items.reduce((a, c) => a + (c.cost || 0), 0), perHour: SUMMARIES_PER_HOUR, running: !!working }
+}
+/** When a session's summary is out of date: the session changed its state, or it has moved on for five minutes. */
+export function summaryKey(s) {
+  return `${s.state}|${Math.floor((s.lastAt || 0) / 300e3)}`
+}
+function firstPrompt(file) {
+  try {
+    const fd = openSync(file, 'r')
+    const buf = Buffer.alloc(262144)
+    const n = readSync(fd, buf, 0, buf.length, 0)
+    closeSync(fd)
+    for (const line of buf.toString('utf8', 0, n).split('\n')) {
+      let o
+      try { o = JSON.parse(line) } catch { continue }
+      const c = o?.type === 'user' && !o.isSidechain ? o.message?.content : null
+      const text = typeof c === 'string' ? c : Array.isArray(c) ? c.find((b) => b?.type === 'text')?.text : null
+      if (text && !text.startsWith('<')) return text
+    }
+  } catch {}
+  return null
+}
+/** The prompt for one summary, from what the board knows of the session and its log. */
+export function summaryPrompt(s, log, goal) {
+  const steps = (log?.steps || []).slice(-30).map((x) => `${x.kind}: ${String(x.what || '').slice(0, 140)}`)
+  const files = [...(log?.files?.values() || [])].sort((a, b) => b.last - a.last).slice(0, 12).map((f) => f.file.split('/').slice(-2).join('/'))
+  const minutes = s.since ? Math.round((Date.now() - s.since) / 60e3) : null
+  const data = {
+    title: s.title, state: s.state, minutesInState: minutes, project: s.project, branch: s.branch, ticket: s.ticket,
+    firstRequest: short(goal, 900), lastRequest: short(log?.lastPrompt, 600), recentSteps: steps, filesChanged: files,
+    pullRequests: (s.prs || []).map((p) => p.url), lastMessage: String(log?.lastText || '').slice(-1800),
+  }
+  return `You write the status of one AI coding agent session for the person who started it. They run several sessions at once and read this to know what is going on without opening the session. Use only the facts below; do not guess. States: working, asks (waits for an answer to a question), yourturn (finished a turn and waits), parked (idle for hours), ended.
+
+Reply with one JSON object and nothing else:
+{"goal": "what the person wants from this session, at most 14 words",
+ "done": "what the session has done so far that matters, at most 24 words",
+ "now": "what it does right now, or what it needs from the person to go on, at most 20 words"}
+Plain words, no markdown, no names of states.
+
+SESSION:
+${JSON.stringify(data)}`
+}
+let working = null
+const queue = []
+function queueSummaries(sessions) {
+  if (!uiSettings().summaries) return
+  const order = { asks: 0, yourturn: 1, working: 2, parked: 3, ended: 4 }
+  for (const s of [...sessions].sort((a, b) => (order[a.state] ?? 9) - (order[b.state] ?? 9))) {
+    if (s.agent !== 'Claude Code') continue
+    const c = summaryCache().items[s.id]
+    const key = summaryKey(s)
+    // A change of state always gets a new summary; a session that keeps working gets one every five minutes.
+    if (c && (c.key === key || (s.state === 'working' && c.state === 'working' && Date.now() - c.at < 300e3))) continue
+    if (c && (s.state === 'parked' || s.state === 'ended') && c.state === s.state) continue
+    if (!queue.some((q) => q.id === s.id)) queue.push({ id: s.id, key, s })
+  }
+  drain()
+}
+async function drain() {
+  if (working || !queue.length) return
+  const hour = Date.now() - 3600e3
+  while (spent.length && spent[0] < hour) spent.shift()
+  if (spent.length >= SUMMARIES_PER_HOUR) return
+  const job = queue.shift()
+  working = job.id
+  try { await summarize(job.s, job.key) } catch { /* the next board call tries again */ }
+  working = null
+  spent.push(Date.now())
+  setTimeout(drain, 500)
+}
+async function summarize(s, key) {
+  const file = s.cwd ? join(projectDir(s.cwd), `${s.id}.jsonl`) : logOf(s.id)
+  const log = file && existsSync(file) ? readLog(file) : null
+  if (!log) return null
+  const prompt = summaryPrompt(s, log, firstPrompt(file))
+  const { stdout } = await run('claude', ['-p', '--model', SUMMARY_MODEL, '--output-format', 'json', '--tools', '', '--strict-mcp-config', '--setting-sources', 'local', '--no-session-persistence', prompt], { cwd: tmpdir(), timeout: 120000, maxBuffer: 4e6 })
+  const r = JSON.parse(stdout)
+  const text = String(r.result || '')
+  const obj = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1))
+  const item = { goal: short(obj.goal, 160), done: short(obj.done, 240), now: short(obj.now, 200), at: Date.now(), cost: r.total_cost_usd || 0, key, state: s.state }
+  summaryCache().items[s.id] = item
+  saveCache()
+  return item
+}
+
 // ---- Resume a session whose process has ended: a new terminal tab in its folder runs `claude --resume`.
 export const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 async function resume(id) {
@@ -384,6 +579,13 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       if (url.pathname.startsWith('/api/session/')) return send(res, 200, detail(decodeURIComponent(url.pathname.slice(13))))
       if (req.method === 'POST' && url.pathname === '/api/focus') return send(res, 200, await focus((await body(req)).pid))
       if (req.method === 'POST' && url.pathname === '/api/nudge') { const b = await body(req); return send(res, 200, await nudge(b.pid, b.text)) }
+      if (req.method === 'POST' && url.pathname === '/api/summaries') return send(res, 200, setSummaries((await body(req)).on))
+      if (req.method === 'POST' && url.pathname === '/api/summarize') {
+        const id = (await body(req)).id
+        const s = (await board()).sessions.find((x) => x.id === id)
+        if (!s) throw new Error('That session is not on the board.')
+        return send(res, 200, await summarize(s, summaryKey(s)))
+      }
       if (req.method === 'POST' && url.pathname === '/api/resume') return send(res, 200, await resume((await body(req)).id))
       if (req.method === 'POST' && url.pathname === '/api/ask') return send(res, 200, await ask((await body(req)).question))
       const file = join(PUBLIC, url.pathname === '/' ? 'index.html' : url.pathname.replace(/\.\./g, ''))

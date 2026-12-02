@@ -12,8 +12,12 @@ process.env.HOME = join(dir, 'home-folder')
 process.env.WIDAL_HOME = join(dir, 'home')
 process.env.CLAUDE_CONFIG_DIR = join(dir, 'claude')
 process.env.CODEX_HOME = join(dir, 'codex')
+// No summary is ever written in these tests: that would call a model.
+process.env.WIDAL_UI_SUMMARIES_PER_HOUR = '0'
+// Nor is GitHub asked about CI.
+process.env.WIDAL_UI_CI = '0'
 
-const { stateOf, cleanMessage, freshState, eat, readLog, board, startUi, projectDir, SESSION_ID, YOUR_TURN_HOURS } = await import('../src/ui.mjs')
+const { stateOf, cleanMessage, freshState, eat, readLog, board, startUi, projectDir, SESSION_ID, YOUR_TURN_HOURS, summaryKey, summaryPrompt, SUMMARIES_PER_HOUR, repoOfRemote, checksOf } = await import('../src/ui.mjs')
 
 const now = Date.parse('2026-12-01T20:00:00Z')
 const line = (o) => JSON.stringify(o) + '\n'
@@ -109,4 +113,47 @@ test('the page refuses calls from other sites, actions on processes that are not
   } finally {
     server.close()
   }
+})
+
+test('a summary is written again only when the session changed its state or moved on for five minutes', () => {
+  const at = Date.parse('2026-12-01T20:00:00Z')
+  assert.equal(summaryKey({ state: 'working', lastAt: at }), summaryKey({ state: 'working', lastAt: at + 60e3 }))
+  assert.notEqual(summaryKey({ state: 'working', lastAt: at }), summaryKey({ state: 'yourturn', lastAt: at }))
+  assert.notEqual(summaryKey({ state: 'working', lastAt: at }), summaryKey({ state: 'working', lastAt: at + 301e3 }))
+  assert.equal(SUMMARIES_PER_HOUR, 0, 'the tests turn the summaries off')
+})
+
+test('the prompt of a summary holds the request, the recent steps, the files and the last message, and asks for three fields', () => {
+  const log = freshState()
+  eat(log, JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: '/repo/src/login.ts' } }, { type: 'text', text: 'Fixed the login. Shall I open a pull request?' }] } }))
+  const p = summaryPrompt({ title: 'Login', state: 'asks', since: Date.now() - 120e3, project: 'repo', prs: [] }, log, 'Fix the login bug where the session expires')
+  for (const want of ['Fix the login bug where the session expires', 'edit: /repo/src/login.ts', 'src/login.ts', 'Shall I open a pull request?', '"goal"', '"done"', '"now"']) assert.ok(p.includes(want), want)
+})
+
+test('a Claude Code process that is not an interactive session, such as a summary being written, is not on the board', async () => {
+  const cwd = join(dir, 'project')
+  mkdirSync(cwd, { recursive: true })
+  const id = '22222222-2222-4333-8444-555555555555'
+  writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions', `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: id, cwd, kind: 'print', status: 'busy' }))
+  assert.equal((await board()).sessions.some((x) => x.id === id), false)
+})
+
+test('the GitHub repository comes from the remote address, in its https and ssh forms', () => {
+  assert.equal(repoOfRemote('https://github.com/Widal-Inc/widal-code.git\n'), 'Widal-Inc/widal-code')
+  assert.equal(repoOfRemote('git@github.com:owner/repo.git'), 'owner/repo')
+  assert.equal(repoOfRemote('https://github.com/owner/repo'), 'owner/repo')
+  assert.equal(repoOfRemote('https://gitlab.com/owner/repo.git'), null)
+  assert.equal(repoOfRemote(''), null)
+})
+
+test('the checks of a pull request are counted as passing, failing and still running, with the failing names', () => {
+  const c = checksOf([
+    { name: 'test', conclusion: 'SUCCESS', status: 'COMPLETED' },
+    { name: 'lint', conclusion: 'FAILURE', status: 'COMPLETED' },
+    { name: 'build', status: 'IN_PROGRESS' },
+    { context: 'deploy/preview', state: 'SUCCESS' },
+    { name: 'docs', conclusion: 'SKIPPED' },
+  ])
+  assert.deepEqual(c, { pass: 3, fail: 1, running: 1, failing: ['lint'] })
+  assert.deepEqual(checksOf(undefined), { pass: 0, fail: 0, running: 0, failing: [] })
 })

@@ -6,7 +6,7 @@ Widal.Code shows what the AI coding agents on your machine spend, and what the s
 
 The project is called Widal.Code. Its command is `widal`, and its folder on your machine is `~/.widal`. It was called Kestrel until 17 Nov 2026: see "Coming from Kestrel".
 
-Status: version 0.4.0, started on 2026-11-12. So far it has run on macOS only. No dependencies, Node 22 or newer. Made by Widal, Inc. Free and open source under the MIT licence (see "Licence").
+Status: version 0.4.1, started on 2026-11-12. So far it has run on macOS only. No dependencies, Node 22 or newer. Made by Widal, Inc. Free and open source under the MIT licence (see "Licence").
 
 ## What it looks like
 
@@ -744,12 +744,17 @@ It prints the address, http://127.0.0.1:4777, and opens it. `--port 5000` takes 
 
 | Part | What it shows |
 |---|---|
-| Needs you | Sessions that finished a turn or ask a question in the last 3 hours, the longest wait first. Each one shows what the session said last (the question when it asks one), its branch, the files it changed, its cost today, the minutes its cache stays warm, its pull requests and the terminal it runs in. |
+| Needs you | Sessions that finished a turn or ask a question in the last 3 hours, the longest wait first. Each one shows its summary (see below), its branch, the files it changed, its cost today, the minutes its cache stays warm, its pull requests with their checks, and the terminal it runs in. |
 | Working | Sessions that work now, one line each, with the step or task they are on. |
 | Parked | Sessions that have been idle for more than 3 hours. They still run. |
 | Ended today | Sessions that ran today and whose program has ended. |
+| CI and deploys | For each GitHub repository the sessions work in: the newest deploy to each environment (live, deploying or failed, with its commit), and the newest runs of GitHub Actions, failing ones first. |
 | Details | Click a session, or press Enter: its steps with their times, the files it changed, and the last messages both ways. |
 | Ask | A question in plain words at the bottom, such as "what waits for me". Your own Claude Code answers it with Claude Haiku from a summary of the board (`claude -p`), at about a tenth of a cent to a cent a question. |
+
+**Summaries.** Each session gets three lines: its goal, what it has done so far, and what it does now or needs from you. Claude Haiku writes them from the session's log, through your own Claude Code (`claude -p`), so the session's text goes only where your sessions already go. A summary is written again when the session changes its state, or every five minutes while it works. One is written at a time, at most 60 an hour (set `WIDAL_UI_SUMMARIES_PER_HOUR` for another number), at about a tenth of a cent each; the page shows what they cost today. The button Summaries in the top bar turns them off and on (kept in `ui.json` in the tool's folder), and the summaries are kept in `ui-summaries.json` there. Without a summary yet, a session shows what it said last.
+
+**CI and deploys.** The board reads GitHub with your own `gh` sign-in: for each repository, its runs (`gh run list`), its deployments and their newest status per environment, and the checks of the pull requests the sessions opened. It reads each one at most every 90 seconds, in the background, and only while the page is open. Without `gh`, or when you are not signed in, the lane says so. `WIDAL_UI_CI=0` turns it off.
 
 **What it can do.**
 
@@ -1175,7 +1180,7 @@ Claude Code's settings are in `~/.claude/settings.json`. The tool changes that f
 
 Not tested:
 
-- **The sessions board (`widal ui`) was tested on one Mac on 1 Dec 2026,** with five Claude Code sessions in Terminal: each found its tab, Go to tab brought a test session's tab to the front, a message typed through the board reached a test session, which answered, and Resume started an ended test session again in a new tab. Not tried yet: Codex and Antigravity CLI sessions on the board, iTerm2, and Linux.
+- **The sessions board (`widal ui`) was tested on one Mac on 1 Dec 2026,** with five Claude Code sessions in Terminal: each found its tab, Go to tab brought a test session's tab to the front, a message typed through the board reached a test session, which answered, and Resume started an ended test session again in a new tab. The summaries and the CI lane were tried on the same Mac the same day: six sessions got summaries for $0.006 in all, and the lane read two repositories with their environments, runs and pull request checks. Not tried yet: Codex and Antigravity CLI sessions on the board, iTerm2, and Linux.
 - **The tool has run on one machine only,** a Mac. One machine is not evidence.
 - **The limit was tested live on 2026-11-12,** in small sessions without a person (print mode), next to another hook that approves every tool call, and in the mode that skips permission prompts:
   - `warn`: Claude Code showed the notice, and the tool call ran.
