@@ -1,5 +1,5 @@
 // A person's agent sessions on a Widal.Factory hub, for the sessions board (`widal ui`). The person makes a
-// personal token on the hub's My agents page and gives it to `widal hub connect <hub address>`; the token is
+// personal token on the hub's Set up page (the Widal.Code card) and gives it to `widal hub connect <hub address>`; the token is
 // kept in <tool folder>/hub.json, readable by the person only, and is sent to that hub and nowhere else. The
 // hub answers only for the person's own sessions (GET /api/app/my/sessions), so the board never sees anyone
 // else's. Nothing here writes to the hub.
@@ -46,7 +46,7 @@ export async function fetchHubSessions({ url, token }, { fetchImpl = fetch, time
   } catch (e) {
     throw new Error(`The hub at ${url} did not answer: ${e.cause?.code || e.name || e.message}.`)
   }
-  if (res.status === 401 || res.status === 403) throw new Error('The hub refused the token: it may be revoked or expired. Make a new one on the hub\'s My agents page and run widal hub connect again.')
+  if (res.status === 401 || res.status === 403) throw new Error('The hub refused the token: it may be revoked or expired. Make a new one on the hub\'s Set up page (the Widal.Code card) and run widal hub connect again.')
   if (res.status === 404) throw new Error('This hub has no personal tokens yet: it needs an update.')
   if (!res.ok) throw new Error(`The hub answered ${res.status}: it could not list your sessions just now.`)
   let body

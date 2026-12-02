@@ -51,7 +51,7 @@ const USAGE = `widal: what your AI coding agents spend, and what the money pays 
   widal top [--once]             every agent session on this computer now, drawn again every 2 seconds (q ends it)
   widal ui [--no-open]           the sessions board in your browser: what waits for you, each session's tab (--port to change 4777)
   widal start <task>             a new Claude Code session in a new terminal tab with your task (--model, --effort, --dir)
-  widal hub connect <address>    show your sessions on a Widal.Factory hub on the board (asks for the token from its My agents page)
+  widal hub connect <address>    show your sessions on a Widal.Factory hub on the board (asks for the token from its Set up page)
   widal hub                      whether this computer is connected to a hub; widal hub disconnect forgets the token
   widal top --once --no-names    the same once, without the names of tasks
   widal top --once --json        the same once as data, for the pane in Claude Code (tasks only while names are on)
@@ -1012,19 +1012,19 @@ async function hubCommand(args) {
   if (sub === 'disconnect') {
     const h = hub.readHub()
     hub.forgetHub()
-    return console.log(h ? `Forgot the token for ${h.url}. The board no longer shows your Factory sessions. To make the token useless, revoke it on the hub's My agents page.` : 'This computer is not connected to a hub.')
+    return console.log(h ? `Forgot the token for ${h.url}. The board no longer shows your Factory sessions. To make the token useless, revoke it on the hub's Set up page (the Widal.Code card).` : 'This computer is not connected to a hub.')
   }
   if (sub === 'connect') {
     const url = hub.hubAddress(args[1])
-    const token = (process.env.WIDAL_HUB_TOKEN || (process.stdin.isTTY ? await hiddenPrompt('Paste the token from the hub\'s My agents page (it is not shown): ') : await readStdin())).trim()
-    if (!hub.HUB_TOKEN.test(token)) throw new Error('That is not a token of the hub: it starts with whub_. Make one on the hub\'s My agents page.')
+    const token = (process.env.WIDAL_HUB_TOKEN || (process.stdin.isTTY ? await hiddenPrompt('Paste the token from the hub\'s Set up page (the Widal.Code card) (it is not shown): ') : await readStdin())).trim()
+    if (!hub.HUB_TOKEN.test(token)) throw new Error('That is not a token of the hub: it starts with whub_. Make one on the hub\'s Set up page (the Widal.Code card).')
     const list = await hub.fetchHubSessions({ url, token })
     hub.saveHub(url, token)
     return console.log(`Connected to ${url}: ${list.length} ${list.length === 1 ? 'session' : 'sessions'} of yours there now. The board (widal ui) shows them. The token is kept in ${hub.hubFile()}, readable by you only.`)
   }
   if (sub && sub !== 'status') throw new Error('widal hub takes connect <address>, disconnect, or nothing.')
   const h = hub.readHub()
-  if (!h) return console.log('This computer is not connected to a Widal.Factory hub. Make a token on the hub\'s My agents page, then run widal hub connect <the hub\'s address>.')
+  if (!h) return console.log('This computer is not connected to a Widal.Factory hub. Make a token on the hub\'s Set up page (the Widal.Code card), then run widal hub connect <the hub\'s address>.')
   try {
     const list = await hub.fetchHubSessions(h)
     console.log(`Connected to ${h.url} since ${new Date(h.savedAt).toLocaleDateString()}: ${list.length} ${list.length === 1 ? 'session' : 'sessions'} of yours there now.`)
