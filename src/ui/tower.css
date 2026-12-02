@@ -1,0 +1,122 @@
+/* The tower view: a night scene in pixel art. Labels stay in the page's normal font on parchment
+   plates, so they read at a glance; only the drawings are pixel art. */
+.tw-hidden { display: none; }
+body[data-view="tower"] .lanes { padding: 0 0 24px; max-width: none; }
+.lanes { box-sizing: border-box; }
+.views { display: inline-flex; gap: 0; }
+.views button { border-radius: 0; }
+.views button:first-child { border-radius: 6px 0 0 6px; }
+.views button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+.views button[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+
+.scene {
+  position: relative;
+  --s: 4; /* one pixel of the drawings is 4 screen pixels */
+  --stone: #5b6075; --stone-dark: #474b5c; --stone-light: #6c7288; --mortar: #3c3f4c;
+  --parchment: #f3e6c4; --parchment-edge: #c9b37e; --ink-dark: #2b2118; --ink-soft: #6b5a44;
+  --needs: #ffb347; --work: #59d0ff; --brew: #7be07b; --idle: #9aa3c7; --gone: #8a8f99;
+  background: linear-gradient(#11163a 0, #1d2150 220px, #2a2552 520px, #2a2552);
+  padding: 8px 18px 0;
+  min-height: 60vh;
+}
+.spire { display: block; margin: 0 auto -2px; width: 360px; height: 132px; image-rendering: pixelated; }
+.tower { max-width: 760px; margin: 0 auto; position: relative; }
+.parapet {
+  height: 18px;
+  background:
+    linear-gradient(var(--stone) 0 0) bottom / 100% 9px no-repeat,
+    repeating-linear-gradient(90deg, var(--stone-light) 0 21px, transparent 21px 33px) top / 100% 9px no-repeat;
+}
+.floor {
+  position: relative;
+  padding: 12px 22px 18px;
+  background-color: var(--stone);
+  background-image:
+    repeating-linear-gradient(0deg, var(--mortar) 0 2px, transparent 2px 18px),
+    repeating-linear-gradient(90deg, transparent 0 40px, var(--mortar) 40px 42px, transparent 42px 80px);
+  border-left: 12px solid var(--stone-dark);
+  border-right: 12px solid var(--stone-dark);
+  border-bottom: 6px solid var(--stone-dark);
+}
+.sign {
+  display: inline-flex; align-items: center; gap: 8px;
+  margin: 0 0 12px; padding: 4px 12px;
+  font: 700 14px/1.3 var(--sans); color: var(--parchment);
+  background: #6b4a2e;
+  box-shadow: 0 0 0 2px #3a2616, 3px 3px 0 2px #2a1a10;
+}
+.sign b { font-weight: 700; color: #ffd98a; }
+.f-needs .sign { background: #8a4f12; }
+.floor-empty { margin: 0 0 4px; color: #e9e3cf; font: 14px/1.4 var(--sans); }
+
+.wing { display: flex; flex-wrap: wrap; gap: 18px 28px; }
+.wing > .part { flex: 0 1 calc(var(--n) * (48px * var(--s) + 8px) + (var(--n) - 1) * 16px); min-width: calc(48px * var(--s) + 8px); }
+.rooms { display: grid; grid-template-columns: repeat(auto-fill, calc(48px * var(--s) + 8px)); gap: 18px 16px; }
+.f-needs .rooms { padding-top: 54px; row-gap: 70px; }
+.room {
+  position: relative; cursor: pointer;
+  display: flex; flex-direction: column;
+  width: calc(48px * var(--s) + 8px);
+  background: #241b17;
+  border: 4px solid #1f1c24;
+  box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.35);
+  outline: none;
+}
+.room canvas { display: block; width: calc(48px * var(--s)); height: calc(36px * var(--s)); image-rendering: pixelated; }
+.room:hover { border-color: #3a3546; }
+.room.sel { border-color: #ffcf6b; box-shadow: 0 0 0 3px rgba(255, 207, 107, 0.35), 4px 4px 0 rgba(0, 0, 0, 0.35); }
+.room:focus-visible { border-color: var(--focus); }
+.plate {
+  flex: 1; min-width: 0;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; align-content: start;
+  padding: 7px 9px 8px;
+  background: var(--parchment); color: var(--ink-dark);
+  border-top: 3px solid var(--parchment-edge);
+  font: 13px/1.35 var(--sans);
+}
+.st-asks .plate, .st-yourturn .plate { border-top-color: var(--needs); }
+.st-working .plate { border-top-color: var(--work); }
+.st-background .plate { border-top-color: var(--brew); }
+.st-parked .plate { border-top-color: var(--idle); }
+.st-ended .plate { border-top-color: var(--gone); }
+.plate-title { font-size: 14px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.todo-chip { font-size: 11.5px; font-weight: 700; color: #6b3a00; background: #ffd98a; padding: 0 5px; }
+.what { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.7em; }
+.meta { font-size: 12px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.st-ended .plate, .st-parked .plate { background: #e7dfcc; }
+
+.bubble {
+  position: absolute; left: -2px; right: -2px; bottom: calc(100% + 10px);
+  margin: 0; padding: 6px 8px;
+  background: #fff8e6; color: var(--ink-dark);
+  font: 600 12.5px/1.3 var(--sans);
+  box-shadow: 0 0 0 2px #2b2118, 3px 3px 0 2px rgba(0, 0, 0, 0.35);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+/* The bubble bobs for a few seconds when a session starts to need the person, then holds still. */
+.room.arrived .bubble { animation: bob 1.2s steps(2, end) 5; }
+.bubble::after {
+  content: ""; position: absolute; left: 50%; top: 100%; width: 8px; height: 8px;
+  background: #fff8e6; box-shadow: 2px 2px 0 #2b2118; transform: translate(-4px, -3px) rotate(45deg);
+}
+@keyframes bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -3px; } }
+.room.arrived { animation: arrive 0.6s steps(3, end) 2; }
+@keyframes arrive { 50% { border-color: var(--needs); } }
+.ground { height: 22px; background: linear-gradient(#2f5a3a 0 6px, #24452d 6px); margin: 0 -18px; }
+
+@media (prefers-reduced-motion: reduce) { .bubble, .room.arrived { animation: none; } }
+@media (max-width: 560px) {
+  .scene { --s: 4; padding: 6px 8px 0; margin: 0; }
+  .bar-right #summaries, .bar-right #notify, .bar-right .search { display: none; }
+  .f-needs .rooms { row-gap: 70px; }
+  .floor { padding: 10px 10px 14px; border-left-width: 6px; border-right-width: 6px; }
+  .rooms { justify-content: center; }
+  .spire { width: 240px; height: 88px; }
+}
+
+/* The header keeps its counts when the view switch is there. */
+@media (max-width: 1560px) { .brand-sub { display: none; } .counts { gap: 14px; } }
+
+.motion { position: absolute; top: 10px; left: 12px; z-index: 2; color: #e9e3cf; border-color: rgba(233, 227, 207, 0.35); background: rgba(17, 22, 58, 0.6); font-size: 12.5px; }
+.motion:hover { border-color: #e9e3cf; }
+body[data-motion="off"] .bubble { animation: none !important; }
