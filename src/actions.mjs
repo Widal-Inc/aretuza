@@ -48,8 +48,7 @@ const SUBAGENT_MODEL = 'CLAUDE_CODE_SUBAGENT_MODEL'
  * subagent tool is denied as "Task" and appears as "Agent" in the logs of newer versions.
  *
  * The first eight were measured on 24 Nov 2026 with Claude Code 2.1.331 and no other settings: what a
- * session's first call carried less when the tool was denied alone. Only they are proven
- * (PROVEN_TOOLS).
+ * session's first call carried less when the tool was denied alone.
  *
  * The others were sized on 30 Nov 2026 with Claude Code 2.1.333 and no model: Claude Code sent its
  * first request to a local server that only kept the request, once with the tool denied and once
@@ -88,12 +87,15 @@ export const START_TOOLS = {
 }
 
 /**
- * The tools whose leaving out a benchmark stage proved: the stages "current" and "confirm" (24 and 25
- * Nov 2026, bench/PREREGISTRATION.md) ran the ones of these that no session had called. The default
- * "tools-unused" (src/defaults.mjs) applies only these. The other tools of START_TOOLS are offered by
- * "widal advise" and "widal apply", marked as not yet proven, until a stage proves them.
+ * The tools whose leaving out a benchmark stage proved (bench/PREREGISTRATION.md). The stages "current"
+ * and "confirm" (24 and 25 Nov 2026) proved the first eight. Change 17 (1 Dec 2026) proved all of
+ * START_TOOLS together, against Claude Code as it ships with tool search on: Claude Sonnet 5.5, 99 tasks,
+ * two runs each, total cost -23% (95% interval -38% to -9%), solved +5.1 points (-1.0 to +11.6), inside
+ * the registered margin. The default "tools-unused" (src/defaults.mjs) applies only these. A tool added
+ * to START_TOOLS later is offered by "widal advise" and "widal apply", marked as not yet proven, until a
+ * stage proves it.
  */
-export const PROVEN_TOOLS = ['Task', 'Workflow', 'ScheduleWakeup', 'ReportFindings', 'ListAgents', 'WebFetch', 'SendMessage', 'WebSearch']
+export const PROVEN_TOOLS = ['Task', 'Workflow', 'ScheduleWakeup', 'ReportFindings', 'ListAgents', 'WebFetch', 'SendMessage', 'WebSearch', 'Skill', 'CronCreate', 'EnterWorktree', 'ExitWorktree', 'NotebookEdit', 'CronDelete', 'CronList', 'TaskCreate', 'TaskGet', 'TaskList', 'TaskUpdate']
 
 /** The tools of START_TOOLS that no stage proved yet. */
 export const UNPROVEN_TOOLS = Object.keys(START_TOOLS).filter((t) => !PROVEN_TOOLS.includes(t))

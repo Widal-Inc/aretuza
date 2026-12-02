@@ -771,7 +771,8 @@ test('"apply tools-unused --all-unused" reads the sessions of the last 30 days a
   assert.equal(r.status, 0, r.stderr)
   const left = [...PROVEN_TOOLS, ...UNPROVEN_TOOLS].filter((t) => t !== 'WebFetch')
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).permissions.deny, left)
-  assert.match(r.stdout, /No benchmark stage has proved yet that leaving out Skill, CronCreate, .*TaskUpdate saves money, so Widal\.Code never leaves them out on its own\./)
+  // Since change 17 every one of them is proven, so the output says nothing about tools not yet proven.
+  assert.doesNotMatch(r.stdout, /No benchmark stage has proved yet/)
   run('undo', 'tools-unused')
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { theme: 'dark' })
 })

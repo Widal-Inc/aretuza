@@ -64,7 +64,7 @@ test('a default is applied when the proposals show that it fits, and told once',
 test('the default leaves out only the tools that a stage proved, never those that no stage proved yet', () => {
   // The split, written out: the default may leave out these tools and no others.
   assert.deepEqual(defaults.DEFAULTS['tools-unused'].tools, actions.PROVEN_TOOLS)
-  assert.deepEqual(actions.PROVEN_TOOLS, ['Task', 'Workflow', 'ScheduleWakeup', 'ReportFindings', 'ListAgents', 'WebFetch', 'SendMessage', 'WebSearch'])
+  assert.deepEqual(actions.PROVEN_TOOLS, ['Task', 'Workflow', 'ScheduleWakeup', 'ReportFindings', 'ListAgents', 'WebFetch', 'SendMessage', 'WebSearch', 'Skill', 'CronCreate', 'EnterWorktree', 'ExitWorktree', 'NotebookEdit', 'CronDelete', 'CronList', 'TaskCreate', 'TaskGet', 'TaskList', 'TaskUpdate'])
   for (const t of actions.UNPROVEN_TOOLS) assert.ok(!defaults.DEFAULTS['tools-unused'].tools.includes(t), t)
 
   // The proposal of the tools that no stage proved yet is never applied on its own.
@@ -74,18 +74,16 @@ test('the default leaves out only the tools that a stage proved, never those tha
   assert.deepEqual(settings(), { theme: 'dark' })
   assert.equal(actions.applied()['tools-unused'], undefined)
 
-  // A proposal of the default's id that names a tool no stage proved: the default drops that tool.
+  // Since change 17 the tools proven together include the newer ones: the default applies them all.
   fresh()
   const mixed = { ...PROPOSAL, args: '--tools Workflow,CronCreate,ListAgents,Skill' }
   const done = defaults.runDefaults([], { bin: OWN, now: NOW, proposalsOf: proposing([unproven, mixed]), sidesOf: never })
   assert.equal(done.length, 1)
-  assert.deepEqual(settings().permissions.deny, ['Workflow', 'ListAgents'])
-  assert.deepEqual(actions.applied()['tools-unused'].before.tools, ['Workflow', 'ListAgents'])
-  // Nothing proven left in it: nothing is applied.
-  fresh()
-  assert.deepEqual(defaults.runDefaults([], { bin: OWN, now: NOW, proposalsOf: proposing([{ ...PROPOSAL, args: '--tools CronCreate' }]), sidesOf: never }), [])
-  assert.deepEqual(settings(), { theme: 'dark' })
-  assert.deepEqual(defaults.defaultArgs('tools-unused', { args: '--tools Task,NotebookEdit' }), ['--tools', 'Task'])
+  assert.deepEqual(settings().permissions.deny, ['Workflow', 'CronCreate', 'ListAgents', 'Skill'])
+  assert.deepEqual(actions.applied()['tools-unused'].before.tools, ['Workflow', 'CronCreate', 'ListAgents', 'Skill'])
+  // A name outside the proven list is dropped, and with nothing proven left nothing is applied.
+  assert.deepEqual(defaults.defaultArgs('tools-unused', { args: '--tools Task,Bash' }), ['--tools', 'Task'])
+  assert.equal(defaults.defaultArgs('tools-unused', { args: '--tools Bash' }), undefined)
 })
 
 test('nothing is applied when the sessions do not show that a change fits', () => {
