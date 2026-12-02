@@ -314,3 +314,16 @@ test('the tower view has a place for the message form, and a form that is typed 
   assert.ok(/const typed = typedForm\(\)\s*\n\s*if \(typed && el\.contains\(typed\)[^\n]*\) return/.test(panel))
   assert.ok(panel.indexOf('typedForm()') < panel.indexOf('el.innerHTML ='), 'the check comes before the panel is written')
 })
+
+test('the board refuses a page that reaches it under another name than this computer\'s address', async () => {
+  const { request } = await import('node:http')
+  const { server, url } = await startUi({ port: 0, open: false, log: false })
+  try {
+    const port = new URL(url).port
+    const get = (host) => new Promise((ok) => request({ host: '127.0.0.1', port, path: '/api/board', headers: { host } }, (res) => { res.resume(); ok(res.statusCode) }).end())
+    assert.equal(await get(`127.0.0.1:${port}`), 200)
+    assert.equal(await get(`localhost:${port}`), 200)
+    assert.equal(await get(`evil.example.com:${port}`), 403)
+    assert.equal(await get('evil.example.com'), 403)
+  } finally { server.close() }
+})
