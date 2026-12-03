@@ -50,7 +50,7 @@ button.link { border: 0; background: none; padding: 0; color: inherit; text-deco
 .tools-right { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
 .brand { font-weight: 650; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .brand-sub { font-weight: 400; color: var(--muted); }
-.mark { width: 14px; height: 14px; border-radius: 4px; background: conic-gradient(#7357e8 0 33%, #0e8a6a 0 66%, #2f6fe4 0); }
+.mark { display: block; flex: none; width: 32px; height: 32px; image-rendering: pixelated; }
 .counts { display: flex; flex-wrap: wrap; gap: 2px 16px; color: var(--muted); }
 .counts span { white-space: nowrap; }
 .counts b { color: var(--ink); font-weight: 650; }

@@ -23,6 +23,7 @@ import { hubView } from './hub.mjs'
 import { LibrarySync } from './library-sync.mjs'
 import { CLASS_ID, classArgs, classRecords, cleanRunFiles, effortFor, fillTemplate, loadClasses, pickModel, plainRules, realDir, rulesOf, runFileOf, saveRecord, sessionName, shortMay, slugOf, trustTeam, writeRunFile } from './classes.mjs'
 import { keysIn } from './check-log.mjs'
+import { encodeIco, encodePng } from './png.mjs'
 
 const run = promisify(execFile)
 const PUBLIC = join(ROOT, 'src', 'ui')
@@ -1544,6 +1545,22 @@ export function learnedFromPage(b) {
 
 // ---- HTTP
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' }
+
+// The browser tab's icon: the logo in the board's colours, drawn by the page's own logo.js, at 16 and 32
+// pixels, as one ICO file and as two PNG files. Made at the first request and kept.
+let icons = null
+async function iconFiles() {
+  if (icons) return icons
+  const { markPixels } = await import('./ui/logo.js')
+  const png = (size) => encodePng(markPixels(size, { palette: 'board', tone: 'light' }))
+  const small = png(16), large = png(32)
+  icons = {
+    '/favicon.ico': { type: 'image/x-icon', body: encodeIco([{ size: 16, png: small }, { size: 32, png: large }]) },
+    '/favicon.png': { type: 'image/png', body: large },
+    '/favicon-16.png': { type: 'image/png', body: small },
+  }
+  return icons
+}
 const send = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) }
 const body = (req) => new Promise((ok) => { let d = ''; req.on('data', (c) => (d += c)); req.on('end', () => { try { ok(JSON.parse(d || '{}')) } catch { ok({}) } }) })
 
@@ -1595,6 +1612,11 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       if (req.method === 'POST' && url.pathname === '/api/resume') return send(res, 200, await resume((await body(req)).id))
       if (req.method === 'POST' && url.pathname === '/api/close') return send(res, 200, await closeSession((await body(req)).pid))
       if (req.method === 'POST' && url.pathname === '/api/ask') return send(res, 200, await ask((await body(req)).question))
+      if (req.method === 'GET' && ['/favicon.ico', '/favicon.png', '/favicon-16.png'].includes(url.pathname)) {
+        const icon = (await iconFiles())[url.pathname]
+        res.writeHead(200, { 'content-type': icon.type, 'cache-control': 'max-age=3600' })
+        return res.end(icon.body)
+      }
       // The experimental board v2 is at /v2, with its files under src/ui/v2.
       const page = url.pathname === '/' ? 'index.html' : url.pathname === '/v2' || url.pathname === '/v2/' ? 'v2/index.html' : url.pathname.replace(/\.\./g, '')
       const file = resolve(PUBLIC, `.${page.startsWith('/') ? '' : '/'}${page}`)
