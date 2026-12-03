@@ -1,5 +1,8 @@
 node_modules
 dist/
+# What Swift builds for the menu bar app (macos/); the app itself goes to dist/.
+macos/.build/
+macos/.swiftpm/
 .DS_Store
 # Claude Code writes these when it loads the plugin from this folder (types for mods).
 /tsconfig.json

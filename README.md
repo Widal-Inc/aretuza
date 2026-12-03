@@ -754,7 +754,7 @@ It prints the address, http://127.0.0.1:4777, and opens it. `--port 5000` takes 
 - **Resume in a new tab** starts a session that has ended again: a new terminal tab in the session's folder runs `claude --resume` with its id. A session started as a class gets its class's rules and model again.
 - **Copy resume** copies that command.
 - **Split off** moves one thread of a session into a new session of its own, so that each session keeps one job. A new terminal tab starts Claude Code in the same folder, with the same permission mode and extra folders as the first session, and with a first prompt that hands over the thread: what you asked about it, its state, what is left, the files the first session changed and its pull requests. You pick the model and the effort for the new session, or keep the defaults. The first session goes on as it was. The board marks the thread as split off (kept in `ui-threads.json` in the tool's folder).
-- **Notify me** sends a desktop notice when a session starts to need you. The browser tab shows how many do.
+- **Notify me** sends a desktop notice when a session starts to need you. The browser tab shows how many do. These notices come only while the board's tab is open; the menu bar app sends them always (see "The menu bar app on macOS").
 
 **Summon an agent.** The door at the foot of the tower, Summon for this session in a session's details, or `s` starts a new Claude Code session with a fixed role, called a class, in a new Terminal or iTerm2 tab. Seven classes come with the tool:
 
@@ -783,6 +783,19 @@ Keys: `j` and `k` or the arrows move between sessions, `n` goes to the next one 
 **Safety.** The page answers only under this computer's own address (127.0.0.1 or localhost), so a web page that points its own name at this computer cannot read the board. A message is typed only into the tab of an agent session that is on the board, and only while the agent is the program in front in that tab, never into a shell. It is one line of at most 2,000 characters, typed and then sent with a Return of its own, so that a long message is sent too. The page refuses calls from any other web page. What a session wrote is shown as text, never run as part of the page. The first time you use Go to tab or Write a message, macOS asks whether your terminal may control Terminal or iTerm2: allow it once.
 
 **Where it works.** macOS, with sessions in Terminal or iTerm2. On Linux the board shows the sessions, but Go to tab, Write a message and Resume need AppleScript and are off. Sessions inside an editor or the desktop app have no terminal tab, so their buttons are off.
+
+## The menu bar app on macOS
+
+Aretuza.Code also runs in the macOS menu bar: its icon shows how many decisions your sessions wait for, its menu lists the sessions that need you, the most urgent first, and it sends a notification when a session asks you something, finishes a turn, names a new decision, or its cache ends within 5 minutes while it waits. A click on a notification or on a session opens the sessions board at that session, in the board's tab when Safari or a Chromium browser already shows it. When the board is not running, the app starts it with `aretuza ui --no-open` and stops it when you quit. It needs macOS 14 or newer.
+
+For now you build it yourself, with Xcode or its command line tools and Node 22:
+
+```
+scripts/build-macos-app.sh
+open dist/Aretuza.Code.app
+```
+
+The script signs the app ad hoc, so it runs on the Mac that built it. A signed and notarized download for any Mac comes once Widal, Inc. has a Developer ID from Apple; the script already does that signing when it is given one. Everything about the app, its settings and its signing is in [docs/macos-app.md](docs/macos-app.md).
 
 ## More than one account
 
@@ -1196,6 +1209,7 @@ Not tested:
 
 - **The sessions board (`aretuza ui`) was tested on one Mac on 1 Dec 2026,** with five Claude Code sessions in Terminal: each found its tab, Go to tab brought a test session's tab to the front, a message typed through the board reached a test session, which answered, and Resume started an ended test session again in a new tab. The summaries and the CI lane were tried on the same Mac the same day: six sessions got summaries for $0.006 in all, and the lane read two repositories with their environments, runs and pull request checks. Requests, Split off and `aretuza start` were tried on 2 Dec 2026 on the same Mac: the summaries grouped the requests of six sessions into threads, `aretuza start --model haiku --effort low` opened a new Terminal tab whose session ran on Claude Haiku with the task as its first prompt, and Split off moved one thread of that test session into a new Haiku session, which got the handoff prompt and said what it would do. Summon was checked on 3 Dec 2026 with made-up sessions and without opening a tab: the command line of each class, the record, the class looks in the tower and the refusals. The path limit of the classes was tested on a real Claude Code session on 3 Dec 2026 (Claude Code 2.1.335, Haiku, print mode, `dontAsk`): an exception with `!` in a deny list (`Edit(**)` then `Edit(!**/tests/**)`) refused every edit, so the classes do not use it. With `--setting-sources ""` and Edit and Write rules for `**/tests/**` only, a file under `tests/` was written and one under `src/` was refused, although the user, project and local settings all allowed every edit. Not tried yet: a class session started from the board's Summon card, Codex and Antigravity CLI sessions on the board, iTerm2, and Linux.
 - **The tool has run on one machine only,** a Mac. One machine is not evidence.
+- **The menu bar app was built and started on one Mac on 3 Dec 2026** (macOS 26.2, Swift 6.2.1): its `--check` read the running board and listed the same sessions, in the same order and with the same counts, as the board's own code on the same data, and the app started, ran for 8 seconds with board-starting and notifications off for that run, and quit. Its logic has its own tests (`swift test` in `macos/`), with made-up sessions. Not seen yet: a real notification and a click on it, the board's tab brought to the front in Safari or Chrome, the app starting the board, and Start at login.
 - **The move from the old name `widal` to `aretuza` was tested with made-up installs only,** in temporary home folders: the folder `~/.widal` (and `~/.kestrel` through it) moved to `~/.aretuza`, the links, the settings, and an install from the plugin. It has not run on a real install yet. A plugin installed as `widal@widal` has to be installed again as `aretuza@aretuza` by hand.
 - **The limit was tested live on 2026-11-12,** in small sessions without a person (print mode), next to another hook that approves every tool call, and in the mode that skips permission prompts:
   - `warn`: Claude Code showed the notice, and the tool call ran.
@@ -1251,6 +1265,7 @@ Not built:
 - **A project's own settings files are checked for the folder a session starts in,** and for the top of its repository. A finding about another project's files stays open until a session there checks it again.
 - **A Vercel check covers one project.** It is the project of the folder or of `--project`, not every project of a team.
 - **No notification on Windows.**
+- **The menu bar app has no signed download yet.** It is built and signed ad hoc on your own Mac, until Widal, Inc. has a Developer ID; no release carries it, and it does not update itself.
 - **The hint knows a fixed list of models** on which a change of the effort level keeps the cache. A newer model gets no hint until it is added in `src/hint.mjs`.
 - **No comparison with other tools** that read the same logs.
 - **The log formats are internal** to Claude Code, Codex and the Claude desktop app. A new version can change them. So is the status line JSON of Antigravity CLI, although Google documents it.
@@ -1294,6 +1309,8 @@ Not built:
 | `src/library-courses.mjs` | The Library's courses, read from the board once a day and kept in the tool's folder, and its reading list |
 | `src/board-connect.mjs` | The Library's Connect button: links this computer to the board from the sessions board's server, and Disconnect |
 | `src/defaults.mjs` | The default changes: the list with the stage that proved each one, the daily run in the background that applies, measures and takes back, `aretuza defaults`, and its state in `~/.aretuza/defaults.json` |
+| `macos/`, `scripts/build-macos-app.sh`, `scripts/macos-assets.mjs` | The menu bar app for macOS: its Swift package, the script that builds and signs it into `dist/`, and the script that makes its icons from `src/ui/logo.js` (see `docs/macos-app.md`) |
+| `src/ui/link.js` | The address of one session on the sessions board, `#s=<id>`, which the page and the menu bar app share |
 | `assets/` | The Aretuza.Code mark as a pixel drawing (`aretuza-code.svg`, in the colours of the board's header) and in two sizes of PNG, made from `src/ui/logo.js` by `node scripts/logo-png.mjs --assets`. The plugin's icon and the desktop extension's icon are `aretuza-code-512.png`. |
 | `src/prices.mjs` | List prices and the cost of one call |
 | `src/parse-claude.mjs`, `src/parse-codex.mjs`, `src/parse-cowork.mjs`, `src/parse-antigravity.mjs` | Read a session log into one record per model call |
