@@ -50,9 +50,11 @@ const USAGE = `aretuza: what your AI coding agents spend, and what the money pay
   aretuza branch [name]          one branch (default: the one checked out here), with a line for the pull request
   aretuza tickets [--days 7]     spend per ticket, from the git branch that each call names
   aretuza top [--once]           every agent session on this computer now, drawn again every 2 seconds (q ends it)
-  aretuza ui [--no-open]         the sessions board in your browser: what waits for you, each session's tab (--port to change 4777)
+  aretuza ui [--no-open]         the sessions board in your browser: what waits for you, each session's tab (--port to change 4777);
+                                 its Settings page (/settings) connects the Team dashboard, a hub and Linear, and sets its notifications
   aretuza start <task>           a new Claude Code session in a new terminal tab with your task (--model, --effort, --dir)
-  aretuza hub connect <address>  show your sessions on a Widal.Factory hub on the board (asks for the token from its Set up page)
+  aretuza hub connect <address>  show your sessions on a Widal.Factory hub on the board (asks for the token from its Set up page;
+                                 or paste the token on the board's Settings page)
   aretuza hub                    whether this computer is connected to a hub; aretuza hub disconnect forgets the token
   aretuza top --once --no-names  the same once, without the names of tasks
   aretuza top --once --json      the same once as data, for the pane in Claude Code (tasks only while names are on)
@@ -1035,7 +1037,7 @@ async function hubCommand(args) {
   }
   if (sub && sub !== 'status') throw new Error('aretuza hub takes connect <address>, disconnect, or nothing.')
   const h = hub.readHub()
-  if (!h) return console.log('This computer is not connected to a Widal.Factory hub. Make a token on the hub\'s Set up page, then run aretuza hub connect <the hub\'s address>.')
+  if (!h) return console.log('This computer is not connected to a Widal.Factory hub. Make a token on the hub\'s Set up page, then run aretuza hub connect <the hub\'s address>, or paste it under Hub on the board\'s Settings page (aretuza ui, then Settings, All settings).')
   try {
     const list = await hub.fetchHubSessions(h)
     console.log(`Connected to ${h.url} since ${new Date(h.savedAt).toLocaleDateString()}: ${list.length} ${list.length === 1 ? 'session' : 'sessions'} of yours there now.`)

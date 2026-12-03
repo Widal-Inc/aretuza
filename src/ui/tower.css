@@ -187,6 +187,10 @@ dialog .toast { bottom: auto; top: 12px; }
 .set-row b { font-weight: 600; color: var(--muted); white-space: nowrap; }
 .set-row[aria-pressed="true"] b { color: var(--ink); }
 .set-row select { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: 3px 6px; }
+/* Summon an agent, beside the two views: an action, not a view, so it stands apart. Its short name on a narrow bar. */
+.summon-open { white-space: nowrap; }
+.summon-short { display: none; }
+@media (max-width: 1240px) { .summon-long { display: none; } .summon-short { display: inline; } }
 @media (prefers-color-scheme: dark) { .limit.warn { color: #f0a43a; } }
 @media (max-width: 1560px) { .brand-sub { display: none; } }
 @media (max-width: 1240px) { .bar { gap: 8px 16px; } .search input { width: 130px; } }

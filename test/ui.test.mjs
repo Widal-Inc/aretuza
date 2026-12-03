@@ -16,6 +16,8 @@ process.env.CODEX_HOME = join(dir, 'codex')
 process.env.ARETUZA_UI_SUMMARIES_PER_HOUR = '0'
 // Nor is GitHub asked about CI.
 process.env.ARETUZA_UI_CI = '0'
+// Nor does the board send its own notifications: no look for them runs, and no notice is shown.
+process.env.ARETUZA_UI_NOTIFY = '0'
 // Nor code.widal.com for the Library's courses or its Connect button: they would go to a closed port here.
 process.env.ARETUZA_UI_COURSES = '0'
 process.env.ARETUZA_BOARD_ADDRESS = 'http://127.0.0.1:9'
@@ -981,7 +983,7 @@ test('after Log it the board says the session still waits, offers Tell it now, a
   const ans = between(app, 'async function answer(', '\n}')
   assert.ok(/action === 'decide' && !r\.sent/.test(ans) && ans.includes('still waits for an answer') && ans.includes("label: 'Tell it now', run: () => tellNow(sid)"), 'Log it says the session still waits, with Tell it now')
   const tell = between(app, 'async function tellNow(', '\n}')
-  assert.ok(tell.indexOf('confirm(') > 0 && tell.indexOf('confirm(') < tell.indexOf('sendNudge('), 'the same confirm before anything is typed')
+  assert.ok(tell.indexOf('askToConfirm(') > 0 && tell.indexOf('askToConfirm(') < tell.indexOf('sendNudge('), 'the same confirm, in the page, before anything is typed')
   assert.ok(tell.includes('decisionMessage(u.ask, u.text)'), 'the same text as Log and tell the session')
   assert.ok(between(app, 'function room(s)', '\nfunction fitHints()').includes('unsentLine(ui.unsent.get(s.id))'), 'the plate says Not sent yet')
   assert.ok(/stillUnsent\(u, b\.sessions/.test(app), 'until the session moves on')

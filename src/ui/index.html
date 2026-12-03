@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="/sheet.css">
 <link rel="stylesheet" href="/library.css">
 <link rel="stylesheet" href="/summon.css">
+<link rel="stylesheet" href="/confirm.css">
 </head>
 <body>
 <header class="bar">
@@ -19,13 +20,15 @@
   <span class="limit" id="limit"></span>
   <div class="bar-right">
     <span class="views" role="group" aria-label="View"><button class="ghost" id="tower-view" aria-pressed="true" title="Your sessions as a tower, what needs you at the top">Tower</button><button class="ghost" id="library-open" aria-pressed="false" title="Lessons on working with coding agents, things to practice on your sessions, courses and reading, and field notes (l)">Library</button></span>
+    <button type="button" class="ghost summon-open" id="summon-open" data-summon title="Start a session with a fixed role, such as a Judge or a Tester, in a new terminal tab or on your hub (s)"><span class="summon-long">Summon an agent</span><span class="summon-short">Summon</span></button>
     <label class="search"><span class="sr">Search sessions</span><input id="search" type="search" placeholder="Search  /" autocomplete="off"></label>
     <details class="settings" id="settings">
-      <summary title="Summaries, desktop notices, motion and the experimental board">Settings</summary>
+      <summary title="Summaries, notifications, motion, all settings and the experimental board">Settings</summary>
       <div class="settings-menu">
         <button type="button" class="set-row" id="summaries" aria-pressed="false" title="Three lines per session from Claude Haiku: the goal, what is done, what it does or needs now"><span>Summaries</span><b>Off</b></button>
-        <button type="button" class="set-row" id="notify" aria-pressed="false" title="A desktop notice when a session needs you"><span>Desktop notices</span><b>Off</b></button>
+        <button type="button" class="set-row" id="notify" aria-pressed="false" title="A macOS notification when a session needs you, when a waiting session's cache ends in 5 minutes, and when a hub session asks something"><span>Notifications</span><b>Off</b></button>
         <label class="set-row motion-pick" title="Which rooms of the tower move"><span>Motion</span><select id="motion"><option value="needs">Needs you only</option><option value="all">All</option><option value="off">Off</option></select></label>
+        <a class="set-row" href="/settings" title="The Team dashboard, the hub, Linear, the default agents, notifications and the Library"><span>All settings</span><b aria-hidden="true">›</b></a>
         <a class="set-row" href="/v2" title="An experimental board with new ideas"><span>Board v2</span><b>experiment</b></a>
       </div>
     </details>

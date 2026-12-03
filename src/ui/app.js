@@ -3,9 +3,10 @@
 import { paintBoardMark } from './logo.js'
 import { CALM_MS, MOTIONS, mountTower, paintDoor, paintSpire, setClassLooks } from './tower.js'
 import { ago, esc, keep, mdToHtml } from './dom.js'
-import { cacheEnds, cacheNote, CACHE_SOON, stillUnsent, unsentLine, counts, decisionBoard, decisionLogSheet, limitLine, decisionMessage, decisionsSheet, floorsOf, itemList, label, lastSentences, logButton, needsYou, onBoard, openItems, questionsOf, recentLog } from './decisions.js'
+import { cacheEnds, cacheNote, CACHE_SOON, limitsNow, stillUnsent, unsentLine, counts, decisionBoard, decisionLogSheet, limitLine, decisionMessage, decisionsSheet, floorsOf, itemList, label, lastSentences, logButton, needsYou, onBoard, openItems, questionsOf, recentLog } from './decisions.js'
 import { currentRank, initLibrary, libraryFloor, noteDecision, openLessonPage, openLibrary, paintLibraryRooms } from './library.js'
 import { initSummon, openSummon } from './summon.js'
+import { askToConfirm } from './confirm.js'
 import { ANSWERED, FLOOR, STATE, WRITE, forYou, headerCounts, lower, stateWord } from './words.js'
 const $ = (s) => document.querySelector(s)
 
@@ -320,9 +321,12 @@ function header() {
   $('#counts').innerHTML = headerCounts({ decisions, needYou, working: f.working.length, idle: f.parked.length }).map((c) => `<span${c.needs ? ' class="needs"' : ''}><b>${c.n}</b> ${c.word}</span>`).join('')
   const lim = Object.values(ui.board?.limits || {}).filter((l) => l?.five).sort((a, b) => (b.five.at || 0) - (a.five.at || 0))[0]
   // The limit turns amber from 80%, or when at the pace of the last 30 minutes it reaches 100% before it resets.
-  if (lim && Number.isFinite(lim.five.pct)) {
+  // A reading from before its reset time is shown as reset (limitsNow), and adds nothing to the pace.
+  const five = lim ? limitsNow(lim).five : null
+  if (five && Number.isFinite(five.pct) && !five.reset) {
     const r = ui.readings
-    if (!r.length || r.at(-1).pct !== lim.five.pct) { r.push({ at: Date.now(), pct: lim.five.pct }); while (r.length && Date.now() - r[0].at > 30 * 60e3) r.shift(); localSet('limit-readings', JSON.stringify(r)) }
+    if (r.length && five.pct < r.at(-1).pct) r.length = 0 // a new 5-hour window began
+    if (!r.length || r.at(-1).pct !== five.pct) { r.push({ at: Date.now(), pct: five.pct }); while (r.length && Date.now() - r[0].at > 30 * 60e3) r.shift(); localSet('limit-readings', JSON.stringify(r)) }
   }
   const line = limitLine(lim, ui.readings, { clock })
   $('#limit').textContent = line.text
@@ -330,6 +334,9 @@ function header() {
   $('#limit').classList.toggle('warn', line.warn)
   const hub = ui.board?.hub
   if (hub?.connected && hub.error) $('#limit').textContent += `${lim ? ' · ' : ''}Factory hub: not read (${hub.error})`
+  // Notifications in the Settings menu: the board's own macOS notices, kept by the board's server.
+  const nt = ui.board?.notify
+  if (nt) { const b = $('#notify'); b.setAttribute('aria-pressed', String(!!nt.on)); b.querySelector('b').textContent = nt.on ? 'On' : 'Off' }
   const sm = ui.board?.summaries
   if (sm) { const b = $('#summaries'); b.setAttribute('aria-pressed', String(sm.on)); b.querySelector('b').textContent = sm.on ? `On${sm.costToday ? `, $${sm.costToday.toFixed(2)} today` : ''}` : 'Off' }
   document.title = needYou ? `(${needYou}) Sessions · Aretuza.Code` : 'Sessions · Aretuza.Code'
@@ -656,10 +663,11 @@ async function tellNow(sid) {
   if (!s || !u) return toast('That decision is not waiting to be sent any more.', true)
   if (!canType(s)) return toast('The board types only into a tab where the agent is the program in front.', true)
   const text = decisionMessage(u.ask, u.text)
-  if (!confirm(`Send this to ${label(s)} in its ${s.terminal?.app || 'terminal'} tab?\n\n${text}\n\nIt is typed into the tab and sent with Return. The decision log already has it, marked as not sent.`)) return
+  const ok = await askToConfirm({ title: `Send this to ${label(s)}?`, lead: `It is typed into its ${s.terminal?.app || 'terminal'} tab and sent with Return.`, text, textLabel: 'The exact text it gets', note: 'The decision log already has it, marked as not sent.', yes: 'Send it' })
+  if (!ok) return
   await sendNudge(sid, text)
 }
-function submitAsk(f, submitter) {
+async function submitAsk(f, submitter) {
   const { sid, key, mode } = f.dataset
   const text = f.elements.text.value.trim()
   if (mode === 'dismiss') return answer({ sid, key, action: 'dismiss', text })
@@ -668,8 +676,10 @@ function submitAsk(f, submitter) {
   const s = byId(sid)
   const item = (s?.actions || []).find((a) => a.key === key)
   if (!s || !item) return toast('That is not on the board any more.', true)
-  // The exact text that is typed into the tab, before anything is sent.
-  if (!confirm(`Send this to ${label(s)} in its ${s.terminal?.app || 'terminal'} tab?\n\n${decisionMessage(item.text, text)}\n\nIt is typed into the tab and sent with Return, and written in the decision log.`)) return
+  // The exact text that is typed into the tab, before anything is sent. The answer form stays open behind
+  // the question, with what was typed in it, so Cancel goes back to it.
+  const ok = await askToConfirm({ title: `Send this to ${label(s)}?`, lead: `It is typed into its ${s.terminal?.app || 'terminal'} tab and sent with Return, and written in the decision log.`, text: decisionMessage(item.text, text), textLabel: 'The exact text it gets', yes: 'Log and send' })
+  if (!ok) return
   answer({ sid, key, action: 'decide', text, send: true })
 }
 
@@ -768,7 +778,8 @@ async function closeSession(id) {
   const s = byId(id)
   if (!s || !closable(s)) return
   const again = s.agent === 'Codex' ? 'and codex resume in its folder starts it again' : 'and Resume on the board starts it again'
-  if (!confirm(`Close ${label(s)}?\n\nThis ends the ${s.agent} session, as /exit does. Its tab stays open at the shell, its history is kept, ${again}.`)) return
+  const ok = await askToConfirm({ title: `Close ${label(s)}?`, lead: `This ends the ${s.agent} session, as /exit does. Its tab stays open at the shell, its history is kept, ${again}.`, yes: 'Close session', no: 'Keep it running', danger: true })
+  if (!ok) return
   try { await post('/api/close', { pid: s.pid }); toast(`Closed ${label(s)}`); refresh() } catch (e) { toast(e.message, true) }
 }
 async function resumeSession(id) {
@@ -919,14 +930,17 @@ $('#summaries').addEventListener('click', async () => {
   const on = !(ui.board?.summaries?.on)
   try { await post('/api/summaries', { on }); toast(on ? 'Summaries on: each session gets three lines from Claude Haiku, at most 60 an hour' : 'Summaries off'); refresh() } catch (e) { toast(e.message, true) }
 })
-const markNotify = () => { $('#notify').setAttribute('aria-pressed', String(ui.notify)); $('#notify b').textContent = ui.notify ? 'On' : 'Off' }
-markNotify()
+// Notifications: the board's server sends a macOS notice when a session starts to need you, when a waiting
+// session's cache ends in 5 minutes, and when a hub session asks something. Which kinds, the test notice and
+// the browser's own notices (a second way, ui.notify) are on the Settings page.
 $('#notify').addEventListener('click', async () => {
-  if (!ui.notify && 'Notification' in window && Notification.permission !== 'granted') await Notification.requestPermission()
-  ui.notify = !ui.notify
-  localSet('notify', ui.notify ? '1' : '0')
-  markNotify()
-  toast(ui.notify ? 'You get a desktop notice when a session needs you' : 'Desktop notices off')
+  const on = !(ui.board?.notify?.on)
+  try { await post('/api/notify', { on }); toast(on ? 'Notifications on: macOS tells you when a session needs you. Which kinds, and a test, are in All settings' : 'Notifications off'); refresh() } catch (e) { toast(e.message, true) }
+})
+// The Settings page is another tab of the same board: what it changes in this browser applies here at once.
+window.addEventListener('storage', (e) => {
+  if (e.key === 'motion') { setMotion(e.newValue); $('#motion').value = ui.motion }
+  if (e.key === 'notify') ui.notify = e.newValue === '1'
 })
 
 $('#ask').addEventListener('submit', async (e) => {
@@ -978,9 +992,18 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === '?') $('#help').showModal()
 })
 
-const fromHash = () => { const m = location.hash.match(/s=([^&]+)/); const t = location.hash.match(/tab=(\w+)/); if (t) ui.tab = t[1]; const id = m ? decodeURIComponent(m[1]) : null; if (id && /(^|&)m=1/.test(location.hash.slice(1))) ui.nudgeOpen = id; return id }
+// A link from the Settings page: #library opens the Library, #summon the Summon dialog, and #summon=<class>
+// the dialog at that class. The address loses the part, so a reload does not open it again.
+function openFromHash() {
+  const h = location.hash.slice(1)
+  const m = h.match(/^summon(?:=([a-z][a-z0-9-]{0,30}))?$/)
+  if (m) { history.replaceState(null, '', location.pathname); openSummon({ cls: m[1] || null }); return true }
+  if (h === 'library') { history.replaceState(null, '', location.pathname); openLibrary(); markViews(); return true }
+  return false
+}
+const fromHash = () => { if (/^#(summon|library)\b/.test(location.hash)) return null; const m = location.hash.match(/s=([^&]+)/); const t = location.hash.match(/tab=(\w+)/); if (t) ui.tab = t[1]; const id = m ? decodeURIComponent(m[1]) : null; if (id && /(^|&)m=1/.test(location.hash.slice(1))) ui.nudgeOpen = id; return id }
 ui.selected = fromHash()
-window.addEventListener('hashchange', () => { const id = fromHash(); if (id) select(id, true) })
+window.addEventListener('hashchange', () => { if (openFromHash()) return; const id = fromHash(); if (id) select(id, true) })
 let firstDraw = true
 const _refresh = refresh
 // The logo before the product's name, in the board's colours.
@@ -996,6 +1019,7 @@ async function boot() {
   }
   if (ui.selected) loadDetail()
   firstDraw = false
+  openFromHash()
 }
 boot()
 setInterval(refresh, 3000)

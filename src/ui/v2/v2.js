@@ -10,6 +10,8 @@
 // session ends without a second click that asks first.
 import { W, H, paintRoom, paintSpire } from '/tower.js'
 import { paintBoardMark } from '/logo.js'
+import { askToConfirm } from '/confirm.js'
+import { limitsNow } from '/decisions.js'
 import { NEEDS, STATE_WORD, openItems, needsYou, questionsOf, lastSentences, queueOrder, overlapsOf, stuckOf, forecast, changesSince, snapshotOf } from '/v2/logic.js'
 
 const $ = (s) => document.querySelector(s)
@@ -451,7 +453,9 @@ function header() {
   const needs = n(needsYou)
   const todo = ss.reduce((a, s) => a + openItems(s).length, 0)
   $('#counts').innerHTML = `<span class="needs"><b>${needs}</b> ${needs === 1 ? 'needs' : 'need'} you</span>${todo ? `<span class="needs"><b>${todo}</b> ${todo === 1 ? 'thing' : 'things'} for you</span>` : ''}<span><b>${n((s) => s.state === 'working')}</b> working</span>${n((s) => s.state === 'background') ? `<span><b>${n((s) => s.state === 'background')}</b> waiting on own work</span>` : ''}<span><b>${n((s) => s.state === 'parked' && !needsYou(s))}</b> idle</span>${n((s) => s.state === 'ended') ? `<span><b>${n((s) => s.state === 'ended')}</b> ended</span>` : ''}`
-  const lim = Object.values(ui.board?.limits || {}).filter((l) => l?.five).sort((a, b) => (b.five.at || 0) - (a.five.at || 0))[0]
+  const newest = Object.values(ui.board?.limits || {}).filter((l) => l?.five).sort((a, b) => (b.five.at || 0) - (a.five.at || 0))[0]
+  // A reading from before its reset time is shown as reset, as on the board.
+  const lim = newest ? limitsNow(newest) : null
   document.title = needs ? `(${needs}) Sessions v2 · Aretuza.Code` : 'Sessions v2 · Aretuza.Code'
   const el = $('#limit')
   if (!lim) { el.textContent = ''; return }
@@ -461,7 +465,7 @@ function header() {
   const full = forecast(r)
   const reset = lim.five.resetsAt
   const late = full && reset && full < reset
-  el.innerHTML = `<span class="lim-bar" title="5-hour limit"><span style="width:${Math.min(100, lim.five.pct)}%" class="${late ? 'late' : ''}"></span></span> 5-hour ${esc(lim.five.pct)}%${full ? ` <span class="${late ? 'late' : ''}">· 100% at ${esc(clock(full))} at this pace</span>` : ''}${reset ? ` · resets ${esc(clock(reset))}` : ''} · week ${esc(lim.week?.pct ?? '?')}%`
+  el.innerHTML = `<span class="lim-bar" title="5-hour limit"><span style="width:${Math.min(100, lim.five.pct)}%" class="${late ? 'late' : ''}"></span></span> 5-hour ${esc(lim.five.pct)}%${full ? ` <span class="${late ? 'late' : ''}">· 100% at ${esc(clock(full))} at this pace</span>` : ''}${reset ? ` · ${lim.five.reset ? 'reset at' : 'resets'} ${esc(clock(reset))}` : ''} · week ${esc(lim.week?.pct ?? '?')}%${lim.week?.reset ? ', reset' : ''}`
 }
 function sinceStrip() {
   const el = $('#since')
@@ -611,14 +615,14 @@ async function focusTab(id) {
 async function resumeSession(id) {
   const s = byId(id)
   if (!s || s.state !== 'ended' || !s.resumable) return
-  if (!confirm(`Resume ${label(s)}?\n\nThis opens a new terminal tab in its folder and starts the session again with claude --resume.`)) return
+  if (!(await askToConfirm({ title: `Resume ${label(s)}?`, lead: 'This opens a new terminal tab in its folder and starts the session again with claude --resume.', yes: 'Resume' }))) return
   try { const r = await post('/api/resume', { id }); toast(`Resumed ${label(s)} in a new ${r.app} tab`) } catch (e) { toast(e.message, true) }
 }
 async function closeSession(id) {
   const s = byId(id)
   if (!s || !closable(s)) return
   const again = s.agent === 'Codex' ? 'and codex resume in its folder starts it again' : 'and Resume on the board starts it again'
-  if (!confirm(`Close ${label(s)}?\n\nThis ends the ${s.agent} session, as /exit does. Its tab stays open at the shell, its history is kept, ${again}.`)) return
+  if (!(await askToConfirm({ title: `Close ${label(s)}?`, lead: `This ends the ${s.agent} session, as /exit does. Its tab stays open at the shell, its history is kept, ${again}.`, yes: 'Close session', no: 'Keep it running', danger: true }))) return
   try { await post('/api/close', { pid: s.pid }); toast(`Closed ${label(s)}`); refresh() } catch (e) { toast(e.message, true) }
 }
 async function sendReply(id) {

@@ -5,7 +5,10 @@
 // Library's parts that talk to code.widal.com, all from this server: on a computer linked there (with
 // "aretuza board login" or the Library's Connect button, src/board-connect.mjs), the ids and titles of the
 // lessons learned, with the computer's token (src/library-sync.mjs); and once a day the public list of
-// courses, with no token (src/library-courses.mjs). The page itself never calls the network.
+// courses, with no token (src/library-courses.mjs). The page itself never calls the network. The Settings
+// page (/settings) also lets this server read the person's hub with their token (src/hub.mjs), check their
+// Linear key and make a Linear ticket for Summon on the hub (src/linear.mjs), and send macOS notifications
+// (src/board-notify.mjs).
 //
 // Sources, all read-only: Claude Code's record of each running session (<Claude folder>/sessions/<pid>.json:
 // session id, folder, name, busy or idle), the session logs in <Claude folder>/projects, the task lists in
@@ -20,7 +23,10 @@ import { basename, extname, join, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { ROOT } from './app.mjs'
 import { claudeDir, codexDir, envSetting, home, shortPath } from './paths.mjs'
-import { hubView } from './hub.mjs'
+import { HUB_TOKEN, fetchHubSessions, forgetHub, hubAddress, hubView, readHub, resetHubView, saveHub, tokenPlace } from './hub.mjs'
+import { BoardNotifier, notifyEnabled, notifySettings, saveNotifySettings } from './board-notify.mjs'
+import { checkLinear, chooseTeam, connectLinear, createHubTicket, forgetLinear, hubTicket, linearView } from './linear.mjs'
+import { nudgeConfig } from './nudge.mjs'
 import { LibrarySync } from './library-sync.mjs'
 import { LibraryCourses, readingList } from './library-courses.mjs'
 import { BoardConnect } from './board-connect.mjs'
@@ -551,8 +557,11 @@ function endedToday(liveIds) {
 // The newest board, for the Library's practice items: the page asks for the board every 3 seconds, so the
 // Library reads this one instead of asking every process and tab again.
 let lastBoard = null
-/** Every session the board shows, with the plan's limits. */
-export async function board() {
+/**
+ * Every session the board shows, with the plan's limits. `watch` is the notifier's own look while the page is
+ * closed: it writes no summary and reads no CI, which run only while the page is open.
+ */
+export async function board({ watch = false } = {}) {
   const procs = await processes()
   const termMap = await terminals(procs)
   const live = [...await claudeSessions(procs, termMap), ...await codexSessions(procs, termMap)]
@@ -575,9 +584,12 @@ export async function board() {
     s.actions = s.state === 'working' ? [] : actionsOf(s)
     s.threads = (s.summary?.threads || []).map((t) => { const key = threadKey(t); return { ...t, key, split: splitMarks()[s.id]?.[key] || null } })
   }
-  queueSummaries(sessions)
-  if (envSetting('UI_CI') !== '0') refreshCi(sessions)
-  lastBoard = { at: Date.now(), sessions, limits, summaries: summaryStatus(), ci: ciView(sessions), hub: { connected: hub.connected, url: hub.url || null, at: hub.at || null, error: hub.error || null } }
+  if (!watch) queueSummaries(sessions)
+  if (!watch && envSetting('UI_CI') !== '0') refreshCi(sessions)
+  lastBoard = { at: Date.now(), sessions, limits, summaries: summaryStatus(), notify: { on: notifySettings().on }, ci: ciView(sessions), hub: { connected: hub.connected, url: hub.url || null, at: hub.at || null, error: hub.error || null } }
+  // The macOS notifications: a session that started to need the person, a cache that ends in 5 minutes, a hub
+  // session that asks (src/board-notify.mjs). A failure there never stops the board.
+  if (notifyEnabled()) boardNotifier().check(sessions).catch(() => {})
   return lastBoard
 }
 
@@ -1406,8 +1418,30 @@ export async function summonPlan(body = {}, { sessions = null } = {}) {
     },
   }
 }
+/**
+ * Summon on the hub: the class's task goes to the person's hub agents as a Linear ticket, assigned to them in
+ * Todo, with the class's instructions and rules in its text (src/linear.mjs). The hub's automatic pickup starts
+ * their coder on it. The plan is the same as on this Mac, so the ticket names the repository and the branch the
+ * folder is on. With `dry`, only says what the ticket would say. The person may change its title and text on
+ * the card; the text is checked for secrets again before anything is sent.
+ */
+export async function summonHub(body = {}, { create = createHubTicket } = {}) {
+  const hub = readHub()
+  if (!hub) throw new Error('Connect your hub in Settings first.')
+  const plan = await summonPlan(body)
+  const repo = await repoOf(plan.dir)
+  const ticket = hubTicket({ className: plan.c.name, classId: plan.c.id, purpose: plan.c.purpose, task: plan.values.task, firstPrompt: plan.firstPrompt, systemPrompt: plan.systemPrompt, may: plan.view.may, mayNot: plan.view.mayNot, repo, branch: plan.values.target_branch || plan.facts.branch, base: plan.values.base || null, pr: plan.values.pr || null, folder: plan.dir })
+  if (body.dry) return { ...plan.view, where: 'hub', repo, ticket, linear: linearView(), hub: { url: hub.url } }
+  const title = filled(body.title) ? cleanText(body.title, 200, 'The title').replace(/\s+/g, ' ') : ticket.title
+  const description = filled(body.description) ? cleanText(body.description, 60000, 'The ticket text') : ticket.description
+  const keys = [...keysIn(`${title}\n${description}`).keys()]
+  if (keys.length) throw new Error(`The ticket holds what looks like a secret (${keys.join(', ')}). Take it out first.`)
+  const issue = await create({ title, description })
+  return { where: 'hub', issue, class: plan.c.name, hub: { url: hub.url } }
+}
 /** Starts a class: writes its system prompt file and its record, then opens the tab. With `dry`, only says what it would do. */
 export async function summon(body = {}) {
+  if (body.where === 'hub') return summonHub(body)
   const plan = await summonPlan(body)
   if (body.dry) return plan.view
   const { c, dir, facts, target, values, sessionId, name, runFile, args, systemPrompt, firstPrompt: first, effort, pick, round, head } = plan
@@ -1775,6 +1809,61 @@ export function useBoardConnect(c) {
   connecting = c
 }
 
+// ---- Settings: the page at /settings reads and changes these.
+/** Where a person who is not a client yet can talk to Widal about a hub: the contact page, with a call to book. */
+export const CONTACT_URL = 'https://www.widal.com/contact'
+// The macOS notifications of the board (src/board-notify.mjs). A session that aretuza nudge already warns
+// about before its cache ends gets no second notice of the same kind from the board.
+let notifier = null
+const boardNotifier = () => (notifier ??= new BoardNotifier({ cacheCovered: (s) => { const n = nudgeConfig(); return !!n.on && (s.ctx || 0) >= n.min } }))
+/** For a test: the notifier the board uses, with a stand-in that sends nothing, or null for a new one. */
+export function useBoardNotifier(n) {
+  notifier = n
+}
+/** The hub as Settings shows it: the address and how many of the person's sessions run there. Never the token. */
+async function hubSettings() {
+  const h = readHub()
+  if (!h) return { connected: false, place: tokenPlace() }
+  const v = hubView()
+  let count = v.at ? v.sessions.length : null, error = v.error || null
+  if (count == null) {
+    try { count = (await fetchHubSessions(h, { timeoutMs: 4000 })).length } catch (e) { error = e.message }
+  }
+  return { connected: true, url: h.url, sessions: count, error, place: tokenPlace() }
+}
+/**
+ * Connects the hub from the Settings page, as `aretuza hub connect` does: checks the address and the token,
+ * reads the person's sessions with it once, and saves it. The token is never sent back to the page.
+ */
+export async function hubConnect(b = {}) {
+  const url = hubAddress(b.url)
+  const token = String(b.token ?? '').trim()
+  if (!HUB_TOKEN.test(token)) throw new Error('That is not a token of the hub: it starts with whub_. Make one on the hub\'s Set up page, in the Aretuza.Code card.')
+  const list = await fetchHubSessions({ url, token })
+  saveHub(url, token)
+  resetHubView()
+  return { connected: true, url, sessions: list.length, error: null, place: tokenPlace() }
+}
+/** Disconnects the hub: forgets the token on this computer, as `aretuza hub disconnect` does. */
+export function hubDisconnect() {
+  const had = readHub()
+  forgetHub()
+  resetHubView()
+  return { connected: false, place: tokenPlace(), forgot: had?.url || null }
+}
+/** Everything the Settings page shows, in one read. No token and no key is ever in it. */
+export async function settingsView() {
+  return {
+    platform: process.platform,
+    team: { connect: connector().view(), account: account() },
+    hub: await hubSettings(),
+    linear: linearView(),
+    notify: { ...notifySettings(), enabled: notifyEnabled(), last: notifier?.log || [], nudge: !!nudgeConfig().on },
+    summaries: summaryStatus(),
+    contact: CONTACT_URL,
+  }
+}
+
 // ---- HTTP
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' }
 
@@ -1823,6 +1912,17 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       if (url.pathname === '/api/connect') return send(res, 200, connector().view())
       if (req.method === 'POST' && url.pathname === '/api/disconnect') return send(res, 200, { ...(await connector().disconnect()), account: account() })
       if (req.method === 'POST' && url.pathname === '/api/library/learned') return send(res, 200, learnedFromPage(await body(req)))
+      if (url.pathname === '/api/settings') return send(res, 200, await settingsView())
+      // Where Summon can run a class: this Mac always, and the hub when it is connected (with Linear for the ticket).
+      if (url.pathname === '/api/summon/where') return send(res, 200, { hub: readHub() ? { connected: true, url: readHub().url } : { connected: false }, linear: linearView() })
+      if (req.method === 'POST' && url.pathname === '/api/notify') return send(res, 200, { notify: saveNotifySettings(await body(req)) })
+      if (req.method === 'POST' && url.pathname === '/api/notify/test') return send(res, 200, { mac: await boardNotifier().test(), platform: process.platform })
+      if (req.method === 'POST' && url.pathname === '/api/hub/connect') return send(res, 200, await hubConnect(await body(req)))
+      if (req.method === 'POST' && url.pathname === '/api/hub/disconnect') return send(res, 200, hubDisconnect())
+      if (req.method === 'POST' && url.pathname === '/api/linear/connect') return send(res, 200, await connectLinear((await body(req)).key))
+      if (req.method === 'POST' && url.pathname === '/api/linear/team') return send(res, 200, chooseTeam((await body(req)).id))
+      if (req.method === 'POST' && url.pathname === '/api/linear/check') return send(res, 200, await checkLinear())
+      if (req.method === 'POST' && url.pathname === '/api/linear/disconnect') return send(res, 200, forgetLinear())
       if (url.pathname === '/api/decisions') return send(res, 200, readDecisions())
       if (url.pathname === '/api/classes') return send(res, 200, await classesView(url.searchParams.get('dir')))
       if (url.pathname.startsWith('/api/library/shelf/')) {
@@ -1855,8 +1955,8 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
         res.writeHead(200, { 'content-type': icon.type, 'cache-control': 'max-age=3600' })
         return res.end(icon.body)
       }
-      // The experimental board v2 is at /v2, with its files under src/ui/v2.
-      const page = url.pathname === '/' ? 'index.html' : url.pathname === '/v2' || url.pathname === '/v2/' ? 'v2/index.html' : url.pathname.replace(/\.\./g, '')
+      // The experimental board v2 is at /v2, with its files under src/ui/v2, and the Settings page at /settings.
+      const page = url.pathname === '/' ? 'index.html' : url.pathname === '/v2' || url.pathname === '/v2/' ? 'v2/index.html' : url.pathname === '/settings' || url.pathname === '/settings/' ? 'settings.html' : url.pathname.replace(/\.\./g, '')
       const file = resolve(PUBLIC, `.${page.startsWith('/') ? '' : '/'}${page}`)
       if (file.startsWith(PUBLIC + sep) && existsSync(file) && statSync(file).isFile()) { res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'text/plain' }); return res.end(readFileSync(file)) }
       send(res, 404, { error: 'not found' })
@@ -1864,8 +1964,16 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       send(res, 400, { error: e.message })
     }
   })
+  // While the page is closed the board still looks at the sessions every 15 seconds for its notifications
+  // (only while they are on): a light look, with no summary and no CI read. With the page open, its own reads
+  // every 3 seconds are enough.
+  const watch = notifyEnabled() ? setInterval(() => {
+    if (!notifySettings().on || (lastBoard && Date.now() - lastBoard.at < 10e3)) return
+    board({ watch: true }).catch(() => {})
+  }, 15e3) : null
+  watch?.unref?.()
   // When the board stops, its Library sync starts nothing more, and a code that waits is no longer polled.
-  server.on('close', () => { useLibrarySync(null); useBoardConnect(null) })
+  server.on('close', () => { useLibrarySync(null); useBoardConnect(null); if (watch) clearInterval(watch) })
   await new Promise((ok, bad) => { server.once('error', bad); server.listen(port, '127.0.0.1', ok) })
   const url = `http://127.0.0.1:${server.address().port}/`
   if (log) console.log(`The sessions board runs at ${url}\nIt shows the agent sessions on this computer and refreshes every 3 seconds. Ctrl-C stops it.`)
