@@ -6,6 +6,7 @@
 // code. Everything a session wrote is escaped, never shown as markup.
 import { ago, esc } from './dom.js'
 import { ANSWERED, FLOOR, KIND, WRITE, stateWord } from './words.js'
+import { PR_DONE } from './prs-view.js'
 
 /** The states in which a session waits for its person: it asks a question, or it finished its turn. */
 export const NEEDS = new Set(['asks', 'yourturn'])
@@ -334,8 +335,17 @@ export function decisionsSheet(sessions, { form, ask = {}, textOf } = {}) {
 const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
 const dayOf = (ms) => new Date(ms).toLocaleDateString('sv-SE')
 const whoOf = (e) => e.name || e.project || String(e.id || '').slice(0, 8)
-const what = (e) => `<b>${ANSWERED[e.action] || esc(e.action)}</b>${e.text ? `<span class="log-text">${esc(e.text)}</span>` : e.action === 'dismiss' ? '<span class="log-text quiet">no reason given</span>' : ''}`
-const sentTag = (e) => e.sent ? '<span class="log-sent yes">sent to the session</span>' : '<span class="log-sent">not sent</span>'
+// A line about a pull request says what was done to it: Merged (squash), Asked for a review (alice), Told the session.
+const isPr = (e) => e.kind === 'pr'
+const what = (e) => isPr(e)
+  ? `<b>${esc(PR_DONE[e.action] || e.action)}</b>${e.text ? `<span class="log-text">${esc(e.text)}</span>` : ''}`
+  : `<b>${ANSWERED[e.action] || esc(e.action)}</b>${e.text ? `<span class="log-text">${esc(e.text)}</span>` : e.action === 'dismiss' ? '<span class="log-text quiet">no reason given</span>' : ''}`
+const sentTag = (e) => isPr(e) ? (['tell', 'auto-tell'].includes(e.action) ? '<span class="log-sent yes">sent to the session</span>' : e.action === 'summon' ? '<span class="log-sent">new tab</span>' : '<span class="log-sent yes">on GitHub</span>')
+  : e.sent ? '<span class="log-sent yes">sent to the session</span>' : '<span class="log-sent">not sent</span>'
+/** What a line of the log is about: what the session asked, or the pull request. */
+const askOf = (e) => isPr(e)
+  ? `<b>${esc(e.repo)} #${esc(e.number)}</b> <a href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">${esc(e.title)}</a>${e.name ? ` <span>${esc(e.name)}</span>` : ''}`
+  : `<b>${esc(whoOf(e))}</b>${e.project && e.project !== whoOf(e) ? ` <span>${esc(e.project)}</span>` : ''} asked: ${esc(e.ask)}`
 /** The heading of a day of the log: Today, Yesterday, or the date. */
 export function dayLabel(ms, now = Date.now()) {
   if (dayOf(ms) === dayOf(now)) return 'Today'
@@ -360,18 +370,18 @@ export function decisionLogSheet(log, { now = Date.now() } = {}) {
     : !entries.length ? '<p class="log-empty">Nothing logged yet. When you decide, dismiss or finish a thing a session asks of you, it is written here.</p>'
     : logDays(entries).map((d) => `<section class="log-day"><h3>${esc(dayLabel(d.at, now))} <span class="n">${d.entries.length}</span></h3><ol class="log-list">${d.entries.map((e) => `<li class="log-line a-${esc(e.action)}">
         <span class="log-time">${esc(clock(e.at))}</span>
-        <div class="log-body"><p class="log-ask"><b>${esc(whoOf(e))}</b>${e.project && e.project !== whoOf(e) ? ` <span>${esc(e.project)}</span>` : ''} asked: ${esc(e.ask)}</p><p class="log-what">${what(e)}</p></div>
+        <div class="log-body"><p class="log-ask">${askOf(e)}</p><p class="log-what">${what(e)}</p></div>
         ${sentTag(e)}
       </li>`).join('')}</ol></section>`).join('')
   return `<header class="sheet-head">
       <p class="sheet-kicker">What you answered</p>
       <h2 id="log-title" tabindex="-1">Decision log <span class="n">${total}</span></h2>
-      <p class="sheet-sub">Every thing you decided, dismissed or marked done on this board, newest first${total > entries.length ? `: the newest ${entries.length} of ${total}` : ''}. Kept in decisions.jsonl in the tool's folder, on this computer only.</p>
+      <p class="sheet-sub">Every thing you decided, dismissed or marked done on this board, and what you did to a pull request from it, newest first${total > entries.length ? `: the newest ${entries.length} of ${total}` : ''}. Kept in decisions.jsonl in the tool's folder, on this computer only.</p>
       <button type="button" class="ghost sheet-close" data-close="decision-log" aria-label="Close" title="Close (Esc)">×</button>
     </header>
     <div class="sheet-body" data-scroll="decision-log">${body}</div>`
 }
 /** The last answers of one session, short, for its details. */
 export function recentLog(entries) {
-  return `<ul class="log-mini">${(entries || []).map((e) => `<li class="a-${esc(e.action)}"><p class="log-what">${what(e)}</p><p class="log-ask">${esc(e.ask)} <span class="log-meta">${esc(ago(e.at))}${ago(e.at) === 'just now' ? '' : ' ago'}, ${e.sent ? 'sent to the session' : 'not sent'}</span></p></li>`).join('')}</ul>`
+  return `<ul class="log-mini">${(entries || []).map((e) => `<li class="a-${esc(e.action)}"><p class="log-what">${what(e)}</p><p class="log-ask">${isPr(e) ? `Pull request ${esc(e.number)}, ${esc(e.title)}` : esc(e.ask)} <span class="log-meta">${esc(ago(e.at))}${ago(e.at) === 'just now' ? '' : ' ago'}${isPr(e) ? '' : `, ${e.sent ? 'sent to the session' : 'not sent'}`}</span></p></li>`).join('')}</ul>`
 }

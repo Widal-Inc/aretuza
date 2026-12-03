@@ -8,6 +8,8 @@ import { currentRank, initLibrary, libraryFloor, noteDecision, openLessonPage, o
 import { initSummon, openSummon } from './summon.js'
 import { readHash } from './link.js'
 import { ANSWERED, FLOOR, STATE, WRITE, forYou, headerCounts, lower, stateWord } from './words.js'
+import { prFloor } from './prs-view.js'
+import { notifyPrEvents, prAction } from './prs-actions.js'
 const $ = (s) => document.querySelector(s)
 
 const ui = {
@@ -265,9 +267,9 @@ function searchNote(shown, total) {
   if (!ui.search) return ''
   return `<p class="search-note" role="status">Search “${esc(ui.search)}”: ${shown} of ${total} ${total === 1 ? 'session matches' : 'sessions match'}. <button type="button" class="ghost" data-search-clear>Clear the search</button></p>`
 }
-// From the top: the decision board, the sessions that need you, the working ones, the quieter ones side
-// by side, CI and deploys, and at the foot the Library room above the Summon door. The most urgent work
-// has the top of the page; learning waits at the foot until the person goes there.
+// From the top: the decision board, the pull requests that need you, the sessions that need you, the working
+// ones, the quieter ones side by side, CI and deploys, and at the foot the Library room above the Summon door.
+// The most urgent work has the top of the page; learning waits at the foot until the person goes there.
 function towerView() {
   const sessions = ui.board?.sessions || []
   const all = sessions.filter(matches)
@@ -283,6 +285,7 @@ function towerView() {
       ${searchNote(all.length, sessions.length)}
       <div class="parapet" aria-hidden="true"></div>
       ${decisionBoard(all, { searching: !!ui.search, ask: askState(), textOf: fullText })}
+      ${prFloor(ui.board?.prs, { search: ui.search })}
       ${floor('f-needs', FLOOR.needs, f.needs, ui.search ? 'No session that needs you matches the search.' : 'Nothing waits for you.')}
       ${floor('f-working', FLOOR.working, f.working, ui.search ? '' : 'No session works right now.')}
       ${f.brewing.length || f.parked.length || f.ended.length ? `<section class="floor f-lower"><div class="wing">
@@ -331,6 +334,9 @@ function header() {
   $('#limit').classList.toggle('warn', line.warn)
   const hub = ui.board?.hub
   if (hub?.connected && hub.error) $('#limit').textContent += `${lim ? ' · ' : ''}Factory hub: not read (${hub.error})`
+  // The pull requests that need you, on the link to their page.
+  const prLink = $('#prs-open b')
+  if (prLink) { const n = ui.board?.prs?.counts?.needs || 0; prLink.textContent = n ? String(n) : ''; prLink.hidden = !n }
   const sm = ui.board?.summaries
   if (sm) { const b = $('#summaries'); b.setAttribute('aria-pressed', String(sm.on)); b.querySelector('b').textContent = sm.on ? `On${sm.costToday ? `, $${sm.costToday.toFixed(2)} today` : ''}` : 'Off' }
   document.title = needYou ? `(${needYou}) Sessions · Aretuza.Code` : 'Sessions · Aretuza.Code'
@@ -720,6 +726,8 @@ async function refresh() {
       ui.prev.set(s.id, now)
     }
     ui.board = b
+    // A notice for a pull request that started to need you (the same switch as for the sessions).
+    notifyPrEvents(b.prs?.events, { enabled: ui.notify })
     for (const [id, u] of ui.unsent) if (!stillUnsent(u, b.sessions.find((x) => x.id === id))) { ui.unsent.delete(id); saveUnsent() }
     loadWhole(b.sessions)
     if (ui.selected) loadDetail()
@@ -806,6 +814,9 @@ document.addEventListener('click', (e) => {
   for (const m of document.querySelectorAll('details.more[open], details.settings[open]')) if (!m.contains(e.target) || e.target.closest('.more-menu button')) m.open = false
   const step = e.target.closest('[data-needs-step]')
   if (step) { stepNeeds(Number(step.dataset.needsStep)); return }
+  // A button of a pull request on its floor (prs-actions.js): its own confirm, then the server.
+  const pr = e.target.closest('[data-pr-act]')
+  if (pr) { e.stopPropagation(); prAction(pr, prContext); return }
   // The Library's room at the foot of the tower opens the Library where it was left.
   const lib = e.target.closest('[data-library-open]')
   if (lib) { openLibrary(lib.dataset.libraryOpen || undefined); markViews(); return }
@@ -908,6 +919,14 @@ initLibrary({
 })
 
 initSummon({ sessions: () => ui.board?.sessions || [], toast, refresh: () => refresh() })
+// What the buttons of a pull request on the tower's floor need from the page.
+const prContext = {
+  find: (key) => (ui.board?.prs?.needs || []).find((p) => p.key === key),
+  sessions: () => ui.board?.sessions || [],
+  toast,
+  refresh: () => { refresh(); setTimeout(refresh, 4000) },
+  summon: (o) => openSummon(o),
+}
 
 $('#search').addEventListener('input', (e) => { ui.search = e.target.value; draw() })
 // The motion of the rooms: needs you only, all, or off. The page body carries data-motion for the styles,
@@ -972,6 +991,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'd') { e.preventDefault(); openDecisions() }
   else if (e.key === 'l') { e.preventDefault(); openLibrary(); markViews() }
   else if (e.key === 's') { e.preventDefault(); openSummon() }
+  else if (e.key === 'p') { e.preventDefault(); location.href = '/prs' }
   else if (e.key === 'g' && ui.selected) focusTab(ui.selected)
   else if (e.key === 'm' && ui.selected) { e.preventDefault(); ui.nudgeOpen = ui.selected; draw() }
   else if (e.key === '/') { e.preventDefault(); $('#search').focus() }
@@ -1012,6 +1032,8 @@ async function boot() {
   if (firstDraw && linked && ui.selected === linked) openLinked(linked)
   else if (ui.selected) loadDetail()
   firstDraw = false
+  // A link from the /prs page to the Library (/#library) opens it.
+  if (location.hash === '#library') { history.replaceState(null, '', location.pathname); openLibrary(); markViews() }
 }
 boot()
 setInterval(refresh, 3000)

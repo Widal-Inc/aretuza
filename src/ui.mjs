@@ -6,6 +6,9 @@
 // "aretuza board login" or the Library's Connect button, src/board-connect.mjs), the ids and titles of the
 // lessons learned, with the computer's token (src/library-sync.mjs); and once a day the public list of
 // courses, with no token (src/library-courses.mjs). The page itself never calls the network.
+// The pull requests (src/prs.mjs) are read with the person's own `gh` sign-in, like CI and deploys, and the
+// changes the /prs page asks for (a merge, a review asked for, checks run again, ready, close) go through `gh` too,
+// only after the person confirms them on the page.
 //
 // Sources, all read-only: Claude Code's record of each running session (<Claude folder>/sessions/<pid>.json:
 // session id, folder, name, busy or idle), the session logs in <Claude folder>/projects, the task lists in
@@ -27,6 +30,7 @@ import { BoardConnect } from './board-connect.mjs'
 import { CLASS_ID, classArgs, classRecords, cleanRunFiles, effortFor, fillTemplate, isCheckRule, loadClasses, pickModel, plainRules, realDir, rulesOf, runFileOf, saveRecord, sessionName, shortMay, slugOf, trusted, trustTeam, writeRunFile } from './classes.mjs'
 import { keysIn } from './check-log.mjs'
 import { encodeIco, encodePng } from './png.mjs'
+import { PR_ACTIONS, PR_KEY, PullRequests, autoTellable, checksOf, prSettingsOf } from './prs.mjs'
 
 const run = promisify(execFile)
 const PUBLIC = join(ROOT, 'src', 'ui')
@@ -577,7 +581,10 @@ export async function board() {
   }
   queueSummaries(sessions)
   if (envSetting('UI_CI') !== '0') refreshCi(sessions)
-  lastBoard = { at: Date.now(), sessions, limits, summaries: summaryStatus(), ci: ciView(sessions), hub: { connected: hub.connected, url: hub.url || null, at: hub.at || null, error: hub.error || null } }
+  // The pull requests: read in the background, never waited for here; the tower shows the ones that need you.
+  let prView = { state: 'off', needs: [], counts: { open: 0, needs: 0 }, events: [] }
+  if (prsOn()) { pullRequests().refresh(sessions); prView = pullRequests().boardView(sessions) }
+  lastBoard = { at: Date.now(), sessions, limits, summaries: summaryStatus(), ci: ciView(sessions), prs: prView, hub: { connected: hub.connected, url: hub.url || null, at: hub.at || null, error: hub.error || null } }
   return lastBoard
 }
 
@@ -690,17 +697,8 @@ async function repoOf(cwd) {
   return repo
 }
 const gh = async (args) => JSON.parse((await run('gh', args, { timeout: 20000, maxBuffer: 8e6 })).stdout || 'null')
-/** What the checks of a pull request say: how many pass, fail and still run, and the names of the failing ones. */
-export function checksOf(rollup = []) {
-  const out = { pass: 0, fail: 0, running: 0, failing: [] }
-  for (const c of rollup || []) {
-    const state = String(c.conclusion || c.state || c.status || '').toUpperCase()
-    if (['SUCCESS', 'NEUTRAL', 'SKIPPED'].includes(state)) out.pass++
-    else if (['FAILURE', 'ERROR', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED', 'STARTUP_FAILURE'].includes(state)) { out.fail++; out.failing.push(c.name || c.context || 'a check') }
-    else out.running++
-  }
-  return out
-}
+/** What the checks of a pull request say (src/prs.mjs). */
+export { checksOf }
 async function refreshRepo(repo) {
   const entry = { at: Date.now(), runs: [], environments: [], error: null }
   try {
@@ -1010,7 +1008,7 @@ export function readDecisions({ id = null, limit = LOG_MAX } = {}) {
     const list = []
     for (const line of readFileSync(decisionFile(), 'utf8').split('\n')) {
       if (!line.trim()) continue
-      try { const e = JSON.parse(line); if (e && typeof e === 'object' && Number.isFinite(e.at) && DECISION_ACTIONS.includes(e.action)) list.push(e) } catch { /* a broken line is skipped */ }
+      try { const e = JSON.parse(line); if (e && typeof e === 'object' && Number.isFinite(e.at) && (e.kind === 'pr' ? PR_ACTIONS.includes(e.action) : DECISION_ACTIONS.includes(e.action))) list.push(e) } catch { /* a broken line is skipped */ }
     }
     logRead = { size: st.size, at: st.mtimeMs, list: list.sort((a, b) => b.at - a.at) }
   }
@@ -1060,6 +1058,67 @@ export async function recordDecision(input, { tell = nudge } = {}) {
   saveMarks(m)
   return entry
 }
+
+/** Writes one line about a pull request in the decision log: what the person (or the board, on its own) did. */
+export function logPrLine(entry) {
+  mkdirSync(home(), { recursive: true })
+  appendFileSync(decisionFile(), JSON.stringify(entry) + '\n', { mode: 0o600 })
+}
+
+// ---- Pull requests (src/prs.mjs): the open ones in the repositories the sessions work in and the ones that
+// involve the person, each with their job. Read with `gh` in the background, every PR_SECONDS while the board is
+// open (and while the board tells sessions on its own, also when it is closed). ARETUZA_UI_PRS=0 turns it off;
+// without that setting, ARETUZA_UI_CI=0 turns it off too.
+const prsOn = () => (envSetting('UI_PRS') ?? envSetting('UI_CI')) !== '0'
+let prBoard = null
+/** The settings of the pull requests: the board's own tells, and the days until one counts as stale. */
+export const prSettings = () => prSettingsOf(uiSettings().prs)
+/** Types a message about its pull request into a session's tab. On its own, the board first checks that the session still waits for its person. */
+async function tellSession(s, text, { auto = false } = {}) {
+  if (auto) {
+    const fresh = (await board()).sessions.find((x) => x.id === s.id)
+    if (!autoTellable(fresh)) throw new Error('The session does not wait for its person now.')
+  }
+  return nudge(s.pid, text)
+}
+const pullRequests = () => (prBoard ??= new PullRequests({ settings: prSettings, tell: tellSession, log: logPrLine, toldFile: join(home(), 'ui-pr-told.json') }))
+/** For a test: the pull requests the server uses, or null for a new one at the next call. */
+export function usePullRequests(p) {
+  prBoard = p
+}
+/** The sessions of the newest board, read again when it is older than a few seconds. */
+async function sessionsNow(maxAge = 5e3) {
+  return (lastBoard && Date.now() - lastBoard.at < maxAge ? lastBoard : await board()).sessions
+}
+/** What the /prs page reads: every pull request with its job, the sessions (for Summon), and the settings. */
+export async function prsView() {
+  if (!prsOn()) return { state: 'off', prs: [], counts: { open: 0, needs: 0, byJob: {} }, settings: prSettings(), events: [], sessions: [] }
+  const sessions = await sessionsNow()
+  pullRequests().refresh(sessions)
+  return { ...pullRequests().view(sessions), sessions: sessions.filter((s) => !s.hub && s.cwd && s.state !== 'ended').map((s) => ({ id: s.id, name: s.name || null, project: s.project || null, title: s.title || null, cwd: s.cwd, branch: s.branch || null, repo: s.repo || null, state: s.state, model: s.model || null })) }
+}
+/**
+ * Changes the settings of the pull requests from the page. A rule that is turned on counts what is there now as
+ * seen, so the board tells a session only about what comes after.
+ */
+export async function savePrSettings(b = {}) {
+  const was = prSettings()
+  const next = prSettingsOf({ ...was, ...(b && typeof b === 'object' ? b : {}), autoTell: { ...was.autoTell, ...(b?.autoTell && typeof b.autoTell === 'object' ? b.autoTell : {}) } })
+  mkdirSync(home(), { recursive: true })
+  writeFileSync(join(home(), 'ui.json'), JSON.stringify({ ...uiSettings(), prs: next }))
+  const on = { checks: next.autoTell.checks && !was.autoTell.checks, review: next.autoTell.review && !was.autoTell.review }
+  if (prsOn() && (on.checks || on.review)) pullRequests().baseline(on, await sessionsNow())
+  autoTimer()
+  return next
+}
+/** While the board tells sessions on its own, it reads the pull requests every minute, also with its page closed. */
+let autoTicker = null
+function autoTimer() {
+  const want = prsOn() && listening && (prSettings().autoTell.checks || prSettings().autoTell.review)
+  if (want && !autoTicker) { autoTicker = setInterval(() => { board().catch(() => {}) }, 60e3); autoTicker.unref?.() }
+  if (!want && autoTicker) { clearInterval(autoTicker); autoTicker = null }
+}
+let listening = false
 
 // ---- Starting a session: a new terminal tab in a folder runs Claude Code with the given flags and an
 // optional first prompt. Resume, Split off and `aretuza start` use it. The prompt goes through a file only
@@ -1421,6 +1480,10 @@ export async function summon(body = {}) {
   try { cleanRunFiles(new Set([sessionId])) } catch {}
   known.at = 0
   const r = await launch({ cwd: dir, args, prompt: first })
+  // Summoned from a pull request on the /prs page: the decision log says so.
+  if (body.fromPr && PR_KEY.test(String(body.fromPr)) && prBoard) {
+    try { const p = prBoard.find(String(body.fromPr), lastBoard?.sessions || []); logPrLine(prBoard.logEntry(p, { action: 'summon', text: `${c.name}, as ${name}` })) } catch {}
+  }
   return { ...r, sessionId, name, class: c.name }
 }
 
@@ -1824,6 +1887,11 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       if (req.method === 'POST' && url.pathname === '/api/disconnect') return send(res, 200, { ...(await connector().disconnect()), account: account() })
       if (req.method === 'POST' && url.pathname === '/api/library/learned') return send(res, 200, learnedFromPage(await body(req)))
       if (url.pathname === '/api/decisions') return send(res, 200, readDecisions())
+      if (url.pathname === '/api/prs') return send(res, 200, await prsView())
+      if (req.method === 'POST' && url.pathname === '/api/prs/message') { if (!prsOn()) throw new Error('Pull requests are off.'); return send(res, 200, await pullRequests().message((await body(req)).key, await sessionsNow())) }
+      if (req.method === 'POST' && url.pathname === '/api/prs/action') { if (!prsOn()) throw new Error('Pull requests are off.'); const b = await body(req); return send(res, 200, await pullRequests().act(b, (await board()).sessions)) }
+      if (req.method === 'POST' && url.pathname === '/api/prs/settings') return send(res, 200, { settings: await savePrSettings(await body(req)) })
+      if (req.method === 'POST' && url.pathname === '/api/prs/refresh') { if (prsOn()) pullRequests().refresh(await sessionsNow(), { force: true }); return send(res, 200, { ok: true }) }
       if (url.pathname === '/api/classes') return send(res, 200, await classesView(url.searchParams.get('dir')))
       if (url.pathname.startsWith('/api/library/shelf/')) {
         const item = shelfItem(decodeURIComponent(url.pathname.slice(19)))
@@ -1856,7 +1924,8 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
         return res.end(icon.body)
       }
       // The experimental board v2 is at /v2, with its files under src/ui/v2.
-      const page = url.pathname === '/' ? 'index.html' : url.pathname === '/v2' || url.pathname === '/v2/' ? 'v2/index.html' : url.pathname.replace(/\.\./g, '')
+      // The pull requests have their own page at /prs.
+      const page = url.pathname === '/' ? 'index.html' : url.pathname === '/v2' || url.pathname === '/v2/' ? 'v2/index.html' : url.pathname === '/prs' || url.pathname === '/prs/' ? 'prs.html' : url.pathname.replace(/\.\./g, '')
       const file = resolve(PUBLIC, `.${page.startsWith('/') ? '' : '/'}${page}`)
       if (file.startsWith(PUBLIC + sep) && existsSync(file) && statSync(file).isFile()) { res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'text/plain' }); return res.end(readFileSync(file)) }
       send(res, 404, { error: 'not found' })
@@ -1865,8 +1934,10 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
     }
   })
   // When the board stops, its Library sync starts nothing more, and a code that waits is no longer polled.
-  server.on('close', () => { useLibrarySync(null); useBoardConnect(null) })
+  server.on('close', () => { useLibrarySync(null); useBoardConnect(null); listening = false; autoTimer() })
   await new Promise((ok, bad) => { server.once('error', bad); server.listen(port, '127.0.0.1', ok) })
+  listening = true
+  autoTimer()
   const url = `http://127.0.0.1:${server.address().port}/`
   if (log) console.log(`The sessions board runs at ${url}\nIt shows the agent sessions on this computer and refreshes every 3 seconds. Ctrl-C stops it.`)
   if (open) {
