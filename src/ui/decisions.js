@@ -5,6 +5,7 @@
 // answer goes in the decision log. Plain functions and markup, so the page and the tests use the same
 // code. Everything a session wrote is escaped, never shown as markup.
 import { ago, esc } from './dom.js'
+import { ANSWERED, FLOOR, KIND, WRITE, stateWord } from './words.js'
 
 /** The states in which a session waits for its person: it asks a question, or it finished its turn. */
 export const NEEDS = new Set(['asks', 'yourturn'])
@@ -29,7 +30,7 @@ export function needsYou(s) {
 }
 
 // The most urgent first: a question, then a finished turn (its cache is often still warm), then a
-// session idle for hours, then one that waits for its own work, then one that has ended.
+// session idle for hours, then one waiting on its own work, then one that has ended.
 const RANK = { asks: 0, yourturn: 1, parked: 2, background: 3, ended: 4 }
 const urgency = (s) => RANK[s.state] ?? 9
 const longestWait = (a, b) => (a.since || 0) - (b.since || 0)
@@ -178,8 +179,7 @@ export function counts(sessions) {
   return { decisions: sessions.reduce((n, s) => n + (openItems(s).length || (asksWithoutItems(s) ? 1 : 0)), 0), needYou: sessions.filter(needsYou).length }
 }
 
-const WHEN = { asks: 'asks you', yourturn: 'your turn', parked: 'idle', background: 'waits for its own work', ended: 'ended', working: 'working' }
-const when = (s) => `${WHEN[s.state] || s.state}${s.since ? `, ${ago(s.since)}` : ''}`
+const when = (s) => `${stateWord(s, { inline: true })}${s.since ? `, ${ago(s.since)}` : ''}`
 
 // ---- What kind of thing an ask is, and the choices it offers
 /** The longest decision the board writes down and sends, and the longest reason for a dismissal. The server has the same numbers. */
@@ -252,20 +252,20 @@ export function itemRow(s, a, where, ask = {}) {
   const off = s.hub ? ' disabled title="Answer it on the hub"' : ''
   const button = (act, text) => `<button type="button" data-ask="${act}" data-sid="${esc(s.id)}" data-key="${esc(a.key)}" data-where="${esc(where)}"${act === 'done' ? '' : ` aria-expanded="${open === act}"`}${off}>${text}</button>`
   const acts = kind === 'decision' ? button('decide', 'Decide') + button('dismiss', 'Dismiss') : button('done', 'Done') + button('dismiss', 'Dismiss')
-  return `<li class="ask-item k-${kind}${open ? ' open' : ''}"><span class="ask-text">${esc(a.text)}</span><span class="ask-acts">${acts}</span>${open === 'decide' ? decideForm(s, a, where, ask.draft || '') : open === 'dismiss' ? dismissForm(s, a, where, ask.draft || '') : ''}</li>`
+  return `<li class="ask-item k-${kind}${open ? ' open' : ''}"><span class="ask-text">${esc(a.text)}</span><span class="ask-acts"><span class="ask-kind">${KIND[kind]}</span>${acts}</span>${open === 'decide' ? decideForm(s, a, where, ask.draft || '') : open === 'dismiss' ? dismissForm(s, a, where, ask.draft || '') : ''}</li>`
 }
 /** The open things of a session as a list, each with its answers. */
 export function itemList(s, items, where, ask = {}, cls = 'ask-list') {
   return `<ul class="${cls}">${items.map((a) => itemRow(s, a, where, ask)).join('')}</ul>`
 }
 
-/** One pinned note: a session's open items with their answers, Read it all, and Reply (Resume when it ended). */
+/** One pinned note: a session's open items with their answers, Read it all, and Write a message (Resume when it ended). */
 function note(g, where, ask, form) {
   const s = g.s
   const id = esc(s.id)
   const second = s.state === 'ended'
     ? `<button type="button" data-act="resume" data-id="${id}" ${s.resumable ? '' : 'disabled title="The folder it ran in is not there any more"'}>Resume</button>`
-    : `<button type="button" data-act="reply" data-id="${id}" ${s.terminal && s.foreground ? '' : `disabled title="${NO_TAB}"`}>Reply</button>`
+    : `<button type="button" data-act="reply" data-id="${id}" ${s.terminal && s.foreground ? '' : `disabled title="${NO_TAB}"`}>${WRITE}</button>`
   // A question with no item to answer shows the questions of its last message in full, without Decide.
   const qs = g.questions?.length ? g.questions : ['It asks a question at the end of its last message.']
   const body = g.items.length ? itemList(s, g.items, where, ask, 'ask-list note-items')
@@ -295,7 +295,7 @@ export function decisionBoard(sessions, { limit = BOARD_SIZE, searching = false,
       </div>`
     : `<p class="floor-empty">${searching ? 'No decision matches the search.' : 'Nothing to decide. When a session asks you for something, it is pinned here.'} ${logButton('board-all small')}</p>`
   return `<section class="floor f-decide" aria-labelledby="decide-sign">
-    <h2 class="sign" id="decide-sign">Decisions <b>${total}</b></h2>
+    <h2 class="sign" id="decide-sign">${FLOOR.decide} <b>${total}</b></h2>
     ${body}
   </section>`
 }
@@ -317,11 +317,10 @@ export function decisionsSheet(sessions, { form, ask = {}, textOf } = {}) {
 }
 
 // ---- The decision log: every answer, newest first, grouped by day
-const ACTION = { decide: 'Decided', dismiss: 'Dismissed', done: 'Done' }
 const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
 const dayOf = (ms) => new Date(ms).toLocaleDateString('sv-SE')
 const whoOf = (e) => e.name || e.project || String(e.id || '').slice(0, 8)
-const what = (e) => `<b>${ACTION[e.action] || esc(e.action)}</b>${e.text ? `<span class="log-text">${esc(e.text)}</span>` : e.action === 'dismiss' ? '<span class="log-text quiet">no reason given</span>' : ''}`
+const what = (e) => `<b>${ANSWERED[e.action] || esc(e.action)}</b>${e.text ? `<span class="log-text">${esc(e.text)}</span>` : e.action === 'dismiss' ? '<span class="log-text quiet">no reason given</span>' : ''}`
 const sentTag = (e) => e.sent ? '<span class="log-sent yes">sent to the session</span>' : '<span class="log-sent">not sent</span>'
 /** The heading of a day of the log: Today, Yesterday, or the date. */
 export function dayLabel(ms, now = Date.now()) {

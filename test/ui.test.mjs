@@ -847,7 +847,7 @@ test('the details and the Needs you dialog put the ask first, keep rare actions 
   const at = (x) => panel.indexOf(x)
   assert.ok(at('${askBlock(s)}') > 0 && at('${askBlock(s)}') < at('${explainBlock(s, needsYou(s))}') && at('${explainBlock(s, needsYou(s))}') < at('class="panel-last"') && at('class="panel-last"') < at('class="facts-fold"'), 'the ask, then the explanation, then the last message, then the rest folded')
   const row = between(panel, '<div class="row-actions">', '</div>')
-  assert.ok(row.includes('Go to tab') && row.includes('Write a message') && row.includes("moreMenu(s, 'panel'") && !row.includes('Close session') && !row.includes('Copy resume'), 'two buttons and a More menu')
+  assert.ok(row.includes('Go to tab') && row.includes('${WRITE}') && row.includes("moreMenu(s, 'panel'") && !row.includes('Close session') && !row.includes('Copy resume'), 'two buttons and a More menu')
   const more = between(app, 'function moreMenu(', '\n}')
   for (const b of ['Close session', 'Copy resume', 'Summon for this session']) assert.ok(more.includes(b), b)
   assert.ok(/if \(el\._sid !== s\.id\) \{ el\.scrollTop = 0/.test(panel), 'a new session starts at the top of the panel')
@@ -882,6 +882,31 @@ test('the top bar keeps its counts, shows the limit in amber when it warns, and 
   assert.ok(bar.indexOf('id="counts"') < bar.indexOf('id="limit"') && bar.indexOf('id="limit"') < bar.indexOf('class="bar-right"'), 'the counts first, the limit beside them')
   assert.ok(/\.counts \{ flex: none; overflow: visible;/.test(css) && /\.limit\.warn \{/.test(css), 'the counts never shrink away; the limit has a warning color')
   assert.ok(/classList\.toggle\('warn', line\.warn\)/.test(app))
+})
+
+test('one word list: the header, floors, plates, notes, details and dialogs name each state and action the same way', async () => {
+  const { STATE, FLOOR, WRITE, stateWord, headerCounts, forYou, KIND } = await import('../src/ui/words.js')
+  assert.equal(stateWord({ state: 'parked' }), 'Idle')
+  assert.equal(stateWord({ state: 'parked' }, { open: 2 }), 'Idle, waits for you', 'an idle session with open items says so')
+  assert.equal(stateWord({ state: 'background' }, { inline: true }), 'waiting on its own work')
+  assert.equal(FLOOR.brewing, STATE.background, 'the floor and the plate use the same words')
+  assert.equal(FLOOR.parked, 'Idle')
+  assert.equal(WRITE, 'Write a message')
+  assert.equal(forYou(2), '2 for you', 'a plate counts things for you, which may mix decisions and tasks')
+  assert.deepEqual(KIND, { decision: 'Decision', task: 'Task' })
+  assert.deepEqual(headerCounts({ decisions: 1, needYou: 2, working: 3, idle: 1 }).map((c) => `${c.n} ${c.word}`), ['1 decision', '2 need you', '3 working', '1 idle'])
+  const { decisionBoard, itemRow } = await import('../src/ui/decisions.js')
+  const s = { id: 'a', name: 'shop-api', state: 'yourturn', terminal: { app: 'Terminal' }, foreground: true, actions: [item('Give the signing key'), item('Say whether to merge')] }
+  const board = decisionBoard([s])
+  assert.ok(board.includes('>Write a message</button>') && !board.includes('>Reply<'), 'the note says Write a message, as the details do')
+  assert.match(itemRow(s, s.actions[0], 'board'), /<span class="ask-kind">Task<\/span>/)
+  assert.match(itemRow(s, s.actions[1], 'board'), /<span class="ask-kind">Decision<\/span>/)
+  const app = await readUi('app.js'), dec = await readUi('decisions.js'), html = await readUi('index.html')
+  for (const old of ['Idle for hours', 'aits for its own work', 'Waits for its background work', '>Reply<', "'decision' : 'decisions'"]) {
+    assert.ok(!app.includes(old) && !dec.includes(old), `an old word is left: ${old}`)
+  }
+  assert.ok(/working: f\.working\.length, idle: f\.parked\.length/.test(app), 'the header counts only working sessions as working, as the floor does')
+  assert.ok(!/\bReply\b/.test(between(html, '<dialog id="help">', '</dialog>')), 'the keys list uses the same words')
 })
 
 test('the board says the account on code.widal.com is not connected while this computer is not linked to it', async () => {

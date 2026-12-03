@@ -6,6 +6,7 @@ import { ago, esc, keep, mdToHtml } from './dom.js'
 import { cacheEnds, cacheNote, CACHE_SOON, counts, decisionBoard, decisionLogSheet, limitLine, decisionMessage, decisionsSheet, floorsOf, itemList, label, lastSentences, logButton, needsYou, onBoard, openItems, questionsOf, recentLog } from './decisions.js'
 import { currentRank, initLibrary, libraryFloor, noteDecision, openLessonPage, openLibrary, paintLibraryRooms } from './library.js'
 import { initSummon, openSummon } from './summon.js'
+import { ANSWERED, FLOOR, STATE, WRITE, forYou, headerCounts, lower, stateWord } from './words.js'
 const $ = (s) => document.querySelector(s)
 
 const ui = {
@@ -37,7 +38,6 @@ const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', min
 const money = (s) => (s.costToday == null ? '' : `$${s.costToday < 10 ? s.costToday.toFixed(2) : Math.round(s.costToday)}`)
 const unit = (s) => (s.billing === 'subscription' ? 'API value' : s.billing ? 'billed' : '')
 const shortPath = (f) => { const p = String(f || '').replace(/^\/Users\/[^/]+/, '~').split('/').filter((x) => !/^-Users-/.test(x)); return p.length > 2 ? { name: p.at(-1), dir: p.slice(-3, -1).join('/') } : { name: p.join('/'), dir: '' } }
-const cap = (t) => String(t).charAt(0).toUpperCase() + String(t).slice(1)
 const cleanTitle = (t) => String(t || '').replace(/^[^\p{L}\p{N}]+/u, '')
 const toolName = (w) => String(w || '').replace(/^mcp__/, '').replace(/^claude_ai_/, '').replace(/__/g, ': ').replace(/[_-]/g, ' ')
 const KIND = { command: 'Running', edit: 'Editing', read: 'Reading', search: 'Searching', subagent: 'Subagent', web: 'Web', tool: 'Tool' }
@@ -170,12 +170,11 @@ function summaryBlock(s, big = true) {
   </dl>`
 }
 // ---- the tower view: each session a mage in a room; where it stands says what it does.
-const WAIT_WORD = { asks: 'asks you', yourturn: 'your turn', working: 'working', background: 'waits for its own work', parked: 'idle', ended: 'ended' }
 function cacheMinutes(s) { return s.cacheUntil ? Math.max(0, Math.round((s.cacheUntil - Date.now()) / 60e3)) : 0 }
 function roomWhat(s) {
   // Its bubble or its note holds its words; the plate says only what kind of wait it is.
   if (needsYou(s)) return s.summary?.now || (s.state === 'asks' ? 'Asks you a question' : s.state === 'yourturn' ? 'Finished its turn' : 'Waits for you')
-  if (s.state === 'background') return `Waits for: ${(s.background || []).join('; ') || 'its background work'}`
+  if (s.state === 'background') return `Waiting on: ${(s.background || []).join('; ') || 'its own work'}`
   if (s.state === 'working') {
     if (s.summary?.now) return s.summary.now
     if (s.task) return s.task
@@ -200,10 +199,10 @@ function room(s) {
   const need = needsYou(s)
   const open = openItems(s).length
   const pinned = ui.pinned.get(s.id) || 0
-  const word = need && s.state === 'parked' ? 'idle, waits for you' : WAIT_WORD[s.state] || s.state
+  const word = stateWord(s, { open, inline: true })
   // A plate shows the cost only when there is one today, and the cache only where it matters: on a room
   // that needs you, within the hour (cacheNote). Idle plates stay quiet.
-  const meta = [s.cls?.name, `${WAIT_WORD[s.state] || s.state} ${ago(s.since || s.lastAt)}`, s.costToday > 0 && `${money(s)} today`].filter(Boolean).join(' · ')
+  const meta = [s.cls?.name, `${stateWord(s, { inline: true })} ${ago(s.since || s.lastAt)}`, s.costToday > 0 && `${money(s)} today`].filter(Boolean).join(' · ')
   return `<article class="room st-${esc(s.state)}${need ? ' wants' : ''}${s.cls ? ` cls-${esc(s.cls.id)}` : ''}${ui.selected === s.id ? ' sel' : ''}${ui.arrived.has(s.id) ? ' arrived' : ''}" data-id="${esc(s.id)}" data-agent="${esc(s.agent)}" tabindex="-1" aria-label="${esc(`${label(s)}: ${word}. ${roomWhat(s)}`)}">
     ${need && !pinned ? `<p class="bubble"><span>${esc(bubbleOf(s))}</span><span class="bubble-more">Read it all</span></p>` : ''}
     <canvas data-room data-state="${esc(s.state)}" data-agent="${esc(s.agent)}" data-seed="${esc(s.id)}" data-cache="${cacheMinutes(s)}"${s.state === 'working' ? ` data-step="${esc(s.lastStep?.kind || 'none')}"` : ''}${ui.arrived.has(s.id) ? ` data-arrived="${ui.arrived.get(s.id)}"` : ''} data-level="${ui.level}"${s.cls?.look ? ` data-class="${esc(s.cls.id)}"` : ''} width="48" height="36" aria-hidden="true"></canvas>
@@ -211,7 +210,7 @@ function room(s) {
       <b class="plate-title">${esc(cleanTitle(s.title) || label(s))}</b>
       ${pinned ? `<button type="button" class="board-link" data-act="board-jump" data-id="${esc(s.id)}" title="Answer on the decision board">${pinned} on the decision board</button>` : `<span class="what">${esc(roomWhat(s))}</span>`}
       ${cacheNote(s)}
-      <span class="meta">${open && !pinned ? `<button type="button" class="todo-chip" data-act="needs" data-id="${esc(s.id)}">${open} ${open === 1 ? 'decision' : 'decisions'}</button> ` : ''}${esc([s.title ? label(s) : '', meta].filter(Boolean).join(' · '))}</span>
+      <span class="meta">${open && !pinned ? `<button type="button" class="todo-chip" data-act="needs" data-id="${esc(s.id)}">${forYou(open)}</button> ` : ''}${esc([s.title ? label(s) : '', meta].filter(Boolean).join(' · '))}</span>
     </div>
   </article>`
 }
@@ -271,10 +270,10 @@ function towerView() {
       ${searchNote(all.length, sessions.length)}
       <div class="parapet" aria-hidden="true"></div>
       ${decisionBoard(all, { searching: !!ui.search, ask: askState(), textOf: fullText })}
-      ${floor('f-needs', 'Needs you', f.needs, ui.search ? 'No session that needs you matches the search.' : 'Nothing waits for you.')}
-      ${floor('f-working', 'Working', f.working, ui.search ? '' : 'No session works right now.')}
+      ${floor('f-needs', FLOOR.needs, f.needs, ui.search ? 'No session that needs you matches the search.' : 'Nothing waits for you.')}
+      ${floor('f-working', FLOOR.working, f.working, ui.search ? '' : 'No session works right now.')}
       ${f.brewing.length || f.parked.length || f.ended.length ? `<section class="floor f-lower"><div class="wing">
-        ${part('Waits for its own work', f.brewing)}${part('Idle for hours', f.parked)}${part('Ended today', f.ended)}
+        ${part(FLOOR.brewing, f.brewing)}${part(FLOOR.parked, f.parked)}${part(FLOOR.ended, f.ended)}
       </div></section>` : ''}
       ${ciFloor()}
       ${libraryFloor()}
@@ -305,7 +304,8 @@ function header() {
   const ss = ui.board?.sessions || []
   const { decisions, needYou } = counts(ss)
   const f = floorsOf(ss)
-  $('#counts').innerHTML = `<span class="needs"><b>${decisions}</b> ${decisions === 1 ? 'decision' : 'decisions'}</span><span class="needs"><b>${needYou}</b> ${needYou === 1 ? 'needs' : 'need'} you</span><span><b>${f.working.length + f.brewing.length}</b> working</span><span><b>${f.parked.length}</b> idle</span>`
+  // The same words and numbers as the floors: Working counts only the sessions that work now.
+  $('#counts').innerHTML = headerCounts({ decisions, needYou, working: f.working.length, idle: f.parked.length }).map((c) => `<span${c.needs ? ' class="needs"' : ''}><b>${c.n}</b> ${c.word}</span>`).join('')
   const lim = Object.values(ui.board?.limits || {}).filter((l) => l?.five).sort((a, b) => (b.five.at || 0) - (a.five.at || 0))[0]
   // The limit turns amber from 80%, or when at the pace of the last 30 minutes it reaches 100% before it resets.
   if (lim && Number.isFinite(lim.five.pct)) {
@@ -381,7 +381,7 @@ function detailPanel() {
   const facts = [
     ['Class', classLine(s)],
     ['Agent', `${s.agent}${s.model ? `, ${s.model.replace('claude-', '')}` : ''}`],
-    ['State', { asks: 'Asks you', yourturn: 'Your turn', working: 'Working', background: 'Waits for its background work', parked: needsYou(s) ? 'Idle for hours, waits for you' : 'Idle for hours', ended: 'Ended' }[s.state] + (s.since ? `, ${ago(s.since)}` : '')],
+    ['State', stateWord(s, { open: openItems(s).length }) + (s.since ? `, ${ago(s.since)}` : '')],
     ['Background', (s.background || []).join('; ')],
     ['Folder', (s.cwd || '').replace(/^\/Users\/[^/]+/, '~')],
     ['Branch', [s.branch, s.ticket].filter(Boolean).join(' · ')],
@@ -416,7 +416,7 @@ function detailPanel() {
       ${s.hub ? `<a class="button-link" href="${esc(s.hubUrl)}" target="_blank" rel="noopener noreferrer">Open on the hub</a>` : s.state === 'ended'
         ? `<button data-act="resume" data-id="${esc(s.id)}" ${s.resumable ? '' : 'disabled'}>Resume in a new tab</button>`
         : `<button data-act="focus" data-id="${esc(s.id)}" ${s.terminal ? '' : 'disabled'}>Go to tab</button>
-      <button data-act="nudge" data-id="${esc(s.id)}" ${s.terminal && s.foreground ? '' : 'disabled'}>Write a message</button>`}
+      <button data-act="nudge" data-id="${esc(s.id)}" ${s.terminal && s.foreground ? '' : 'disabled'}>${WRITE}</button>`}
       ${moreMenu(s, 'panel', { close: closable(s) })}
     </div>
     ${nudgeBox(s)}
@@ -455,7 +455,6 @@ const isOpenAsk = (d) => !!ui.ask && ui.ask.sid === d.sid && ui.ask.key === d.ke
 // explanation, its whole last message, how long it has waited, and Go to tab, Write a message and Close.
 // The Needs you dialog is also a queue: "2 of 6 that need you" with Previous and Next (and the left and right
 // arrow keys), in the one order of the board, and a Next button once the session's items are answered.
-const ANSWERED = { decide: 'Decided', dismiss: 'Dismissed', done: 'Done' }
 function needsQueue() { return floorsOf((ui.board?.sessions || []).filter(matches)).needs.map((s) => s.id) }
 function needsPlace() {
   for (const id of needsQueue()) if (!ui.needsList.includes(id)) ui.needsList.push(id) // started to need you since
@@ -485,8 +484,8 @@ function needsHtml(s) {
   const qs = open.length ? [] : questionsOf(full, 6)
   const things = open.length === 1 ? 'one thing' : `${open.length} things`
   const kicker = s.state === 'asks' ? 'Asks you a question' : s.state === 'yourturn' ? 'Finished its turn and waits for you'
-    : open.length ? `${s.state === 'parked' ? 'Idle for hours' : cap(WAIT_WORD[s.state] || s.state)}, with ${things} still open for you`
-    : `Does not wait for you any more: ${WAIT_WORD[s.state] || s.state}`
+    : open.length ? `${STATE[s.state] || s.state}, with ${things} still open for you`
+    : `Does not wait for you any more: ${lower(STATE[s.state] || s.state)}`
   const facts = [s.since && `${still ? 'Waiting' : 'In this state for'} ${ago(s.since)}, since ${clock(s.since)}`, money(s) && `${money(s)} today${unit(s) ? `, ${unit(s)}` : ''}`, s.terminal && `in ${s.terminal.app}`].filter(Boolean)
   // The prompt cache, in words, while an answer can still keep it.
   const m = still ? cacheEnds(s) : null
@@ -494,7 +493,7 @@ function needsHtml(s) {
   const acts = s.hub ? `<a class="button-link" href="${esc(s.hubUrl)}" target="_blank" rel="noopener noreferrer">Open on the hub</a>`
     : s.state === 'ended' ? `<button data-act="resume" data-id="${esc(s.id)}" ${s.resumable ? '' : 'disabled'}>Resume in a new tab</button>`
     : `<button data-act="focus" data-id="${esc(s.id)}" ${s.terminal ? '' : 'disabled title="This session has no Terminal or iTerm2 tab"'}>Go to tab<span class="key">g</span></button>
-      <button data-act="nudge" data-id="${esc(s.id)}" aria-expanded="${ui.nudgeOpen === s.id}" ${s.terminal && s.foreground ? '' : 'disabled title="The board types only into a tab where the agent is the program in front"'}>Write a message<span class="key">m</span></button>
+      <button data-act="nudge" data-id="${esc(s.id)}" aria-expanded="${ui.nudgeOpen === s.id}" ${s.terminal && s.foreground ? '' : 'disabled title="The board types only into a tab where the agent is the program in front"'}>${WRITE}<span class="key">m</span></button>
       ${moreMenu(s, 'needs', { close: closable(s) })}`
   // Once its items are answered here, the next session that needs you is one click away.
   const nextButton = next && ui.needsAnswered.has(s.id) && !open.length ? `<button type="button" class="primary" data-needs-step="1">Next: ${esc(label(next))}</button>` : ''
@@ -559,7 +558,7 @@ function openNeeds(id) {
 }
 
 // ---- All decisions: "Show all N" on the decision board opens every open item in a sheet that scrolls,
-// with the same answers, Read it all and Reply. Reply writes the message in the sheet itself.
+// with the same answers, Read it all and Write a message, which writes the message in the sheet itself.
 function renderDecisions() {
   const dlg = $('#decisions')
   if (!dlg.open) return
@@ -612,7 +611,7 @@ function toggleAsk(b) {
   const same = isOpenAsk(b.dataset)
   ui.ask = same ? null : { sid: b.dataset.sid, key: b.dataset.key, mode: b.dataset.ask, where: b.dataset.where }
   ui.askDraft = ''
-  // One form at a time: the message form closes, as Reply closes this one.
+  // One form at a time: the message form closes, as Write a message closes this one.
   if (!same) ui.nudgeOpen = null
   draw()
   if (!same) focusAsk()
@@ -798,7 +797,7 @@ document.addEventListener('click', (e) => {
     if (a === 'resume') resumeSession(id)
     if (a === 'end') closeSession(id)
     if (a === 'split') { const k = `${id}|${act.dataset.key}`; ui.splitOpen = ui.splitOpen === k ? null : k; draw() }
-    // Reply opens the message form: in the sheet of all decisions when it is open, else in the details panel.
+    // Write a message on a note opens the message form: in the sheet of all decisions when it is open, else in the details panel.
     if (a === 'reply') { ui.ask = null; ui.nudgeOpen = id; select(id, true) }
     if (a === 'summarize') { toast('Writing the summary…'); post('/api/summarize', { id }).then(() => refresh()).catch((err) => toast(err.message, true)) }
     if (a === 'nudge') { ui.selected = id; ui.ask = null; ui.nudgeOpen = ui.nudgeOpen === id ? null : id; draw() }

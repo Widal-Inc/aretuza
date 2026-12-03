@@ -369,3 +369,10 @@ body[data-motion="off"] .bubble, body[data-motion="off"] .room.arrived { animati
 .answered-what { font: 15px/1.4 var(--serif); }
 .answered-what b { margin-right: 6px; font: 650 12.5px/1.4 var(--sans); color: var(--amber); }
 .answered-sent { margin-left: 8px; font: 12px/1.4 var(--sans); color: var(--muted); }
+
+/* Each row says what kind of thing it is: a Decision (Decide) or a Task (Done). Small, so it never competes with the ask. */
+.ask-kind { align-self: center; margin-right: 2px; font: 600 11px/1.2 var(--sans); color: var(--muted); }
+.note .ask-kind { color: var(--ink-soft); }
+/* A floor sign stays on one line: a part of the lower floor is as wide as its sign needs ("Waiting on its own work"). */
+.wing > .part { min-width: auto; }
+.wing > .part > .sign { white-space: nowrap; }
