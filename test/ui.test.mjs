@@ -794,6 +794,34 @@ test('a long message that asks at its end shows its whole question, and a questi
   assert.ok(/questionsOf\(text, 2\)/.test(between(app, 'function bubbleOf(', '\n}')) && app.includes('textOf: fullText'))
 })
 
+test('one order everywhere: questions first, then the cache that ends soonest within the hour, then the longest wait', async () => {
+  const { floorsOf, decisionGroups, cacheEnds, cacheNote, answerOrder } = await import('../src/ui/decisions.js')
+  const now = Date.now()
+  const inMin = (n) => now + n * 60e3
+  const sessions = [
+    { id: 'old-turn', state: 'yourturn', since: mins(50), cacheUntil: null, actions: [item('Confirm the window')] },
+    { id: 'warm-5', state: 'yourturn', since: mins(10), cacheUntil: inMin(5), actions: [item('Give the client id')] },
+    { id: 'warm-30', state: 'yourturn', since: mins(30), cacheUntil: inMin(30), actions: [item('Approve the text')] },
+    { id: 'far', state: 'yourturn', since: mins(60), cacheUntil: inMin(90), actions: [item('Pick one')] },
+    { id: 'idle', state: 'parked', since: mins(400), actions: [item('Drop the rows')] },
+    { id: 'q-cold', state: 'asks', since: mins(3), actions: [item('Say whether to merge')] },
+    { id: 'q-warm', state: 'asks', since: mins(1), cacheUntil: inMin(20), actions: [item('Say whether to ship')] },
+  ]
+  const want = ['q-warm', 'q-cold', 'warm-5', 'warm-30', 'far', 'old-turn', 'idle']
+  assert.deepEqual(floorsOf(sessions).needs.map((s) => s.id), want, 'the Needs you floor')
+  assert.deepEqual(decisionGroups(sessions).map((g) => g.s.id), want, 'the decision board, in the same order')
+  assert.equal(answerOrder(sessions[1], sessions[0], now) < 0, true)
+  assert.equal(cacheEnds({ cacheUntil: inMin(4.2) }, now), 5, 'a part of a minute counts as a minute')
+  assert.equal(cacheEnds({ cacheUntil: now - 1000 }, now), null, 'an ended cache has no minutes')
+  assert.match(cacheNote(sessions[1], now), /class="cache soon"[^>]*>cache ends in 5 min</, 'under 10 minutes it is marked soon')
+  assert.match(cacheNote(sessions[2], now), /class="cache"[^>]*>cache ends in 30 min</)
+  assert.equal(cacheNote(sessions[3], now), '', 'more than an hour away: nothing to say')
+  assert.equal(cacheNote({ id: 'w', state: 'working', cacheUntil: inMin(5) }, now), '', 'only on a session that needs you')
+  const app = await readUi('app.js')
+  const room = between(app, 'function room(s)', '\nfunction fitHints()')
+  assert.ok(room.includes('${cacheNote(s)}') && room.includes('s.costToday > 0') && !/cache gone|cacheLeft/.test(app), 'idle plates say nothing about a cache that is gone, nor a cost of zero')
+})
+
 test('the board says the account on code.widal.com is not connected while this computer is not linked to it', async () => {
   const { account } = await import('../src/ui.mjs')
   assert.deepEqual(account(), { connected: false })

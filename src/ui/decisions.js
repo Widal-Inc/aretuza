@@ -33,13 +33,39 @@ export function needsYou(s) {
 const RANK = { asks: 0, yourturn: 1, parked: 2, background: 3, ended: 4 }
 const urgency = (s) => RANK[s.state] ?? 9
 const longestWait = (a, b) => (a.since || 0) - (b.since || 0)
+
+/** A prompt cache that ends within this many minutes moves its session up, and shows on its note and plate. */
+export const CACHE_SOON = 60
+/** Minutes until the prompt cache of a session ends (at least 1 while it lasts), or null when it ended or is not known. */
+export function cacheEnds(s, now = Date.now()) {
+  return s?.cacheUntil && s.cacheUntil > now ? Math.ceil((s.cacheUntil - now) / 60e3) : null
+}
+const warmUntil = (s, now) => (cacheEnds(s, now) != null && cacheEnds(s, now) <= CACHE_SOON ? s.cacheUntil : Infinity)
+/**
+ * The one order of the things that wait for the person, used by the decision board, the Needs you floor and the
+ * keys: a question first; then the session whose prompt cache ends soonest, when it ends within an hour, since an
+ * answer after that makes it read its whole context again at the full price; then a finished turn before a
+ * session idle for hours; then the longest wait.
+ */
+export function answerOrder(a, b, now = Date.now()) {
+  return (a.state === 'asks' ? 0 : 1) - (b.state === 'asks' ? 0 : 1) || warmUntil(a, now) - warmUntil(b, now) || urgency(a) - urgency(b) || longestWait(a, b)
+}
+/**
+ * How long the prompt cache of a session that needs the person still lasts, as a short line for its note and its
+ * plate: only within the hour, and marked soon under 10 minutes. '' otherwise.
+ */
+export function cacheNote(s, now = Date.now()) {
+  const m = cacheEnds(s, now)
+  if (m == null || m > CACHE_SOON || !needsYou(s)) return ''
+  return `<span class="cache${m < 10 ? ' soon' : ''}" title="Answer before the prompt cache ends, so the session does not read its whole context again at the full price">cache ends in ${m} min</span>`
+}
 const newest = (a, b) => (b.lastAt || 0) - (a.lastAt || 0)
 
 /** The sessions on each floor of the tower, in the order the floor shows them. */
 export function floorsOf(sessions) {
   const rest = sessions.filter((s) => !needsYou(s))
   return {
-    needs: sessions.filter(needsYou).sort((a, b) => urgency(a) - urgency(b) || longestWait(a, b)),
+    needs: sessions.filter(needsYou).sort((a, b) => answerOrder(a, b)),
     working: rest.filter((s) => s.state === 'working').sort(longestWait),
     brewing: rest.filter((s) => s.state === 'background').sort(longestWait),
     parked: rest.filter((s) => s.state === 'parked').sort(newest),
@@ -88,7 +114,7 @@ export function decisionGroups(sessions, { textOf = (s) => s.lastText } = {}) {
     const items = openItems(s)
     return asksWithoutItems(s) ? { s, items, questions: questionsOf(textOf(s) || '') } : { s, items }
   }).filter((g) => g.items.length || g.questions)
-    .sort((a, b) => urgency(a.s) - urgency(b.s) || longestWait(a.s, b.s))
+    .sort((a, b) => answerOrder(a.s, b.s))
 }
 /** How many things a group counts for: each open item, or one for a question with no items. */
 const sizeOf = (g) => g.items.length || (g.questions ? 1 : 0)
@@ -218,6 +244,7 @@ function note(g, where, ask, form) {
     : `<ul class="ask-list note-items note-qs">${qs.map((q) => `<li class="ask-item k-question"><span class="ask-text">${esc(q)}</span></li>`).join('')}</ul><p class="note-more">From its last message. Answer it in a message.</p>`
   return `<li class="note st-${esc(s.state)}${g.items.length ? '' : ' q-note'}" data-id="${id}">
     <div class="note-head"><button type="button" class="note-name" data-act="open" data-id="${id}" title="${esc(cleanTitle(s.title) || label(s))}">${esc(label(s))}</button><span class="note-when">${esc(when(s))}</span></div>
+    ${cacheNote(s) ? `<p class="note-cache">${cacheNote(s)}</p>` : ''}
     ${body}
     ${g.hidden ? `<p class="note-more">and ${g.hidden} more</p>` : ''}
     <div class="note-acts"><button type="button" data-act="needs" data-id="${id}">Read it all</button>${second}</div>
@@ -252,7 +279,7 @@ export function decisionsSheet(sessions, { form, ask = {}, textOf } = {}) {
   return `<header class="sheet-head st-asks">
       <p class="sheet-kicker">What your sessions ask of you</p>
       <h2 id="decisions-title" tabindex="-1">Decisions <span class="n">${total}</span></h2>
-      <p class="sheet-sub">${total} ${total === 1 ? 'thing' : 'things'} from ${groups.length} ${groups.length === 1 ? 'session' : 'sessions'}, the most urgent first: questions, then finished turns, then sessions idle for hours.</p>
+      <p class="sheet-sub">${total} ${total === 1 ? 'thing' : 'things'} from ${groups.length} ${groups.length === 1 ? 'session' : 'sessions'}, the most urgent first: questions, then the session whose cache ends soonest, then the longest wait.</p>
       <button type="button" class="ghost sheet-close" data-close="decisions" aria-label="Close" title="Close (Esc)">×</button>
     </header>
     <div class="sheet-body board-sheet" data-scroll="decisions">

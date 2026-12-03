@@ -3,7 +3,7 @@
 import { paintBoardMark } from './logo.js'
 import { mountTower, paintDoor, paintSpire, setClassLooks } from './tower.js'
 import { ago, esc, keep, mdToHtml } from './dom.js'
-import { counts, decisionBoard, decisionLogSheet, decisionMessage, decisionsSheet, floorsOf, itemList, label, lastSentences, logButton, needsYou, onBoard, openItems, questionsOf, recentLog } from './decisions.js'
+import { cacheEnds, cacheNote, CACHE_SOON, counts, decisionBoard, decisionLogSheet, decisionMessage, decisionsSheet, floorsOf, itemList, label, lastSentences, logButton, needsYou, onBoard, openItems, questionsOf, recentLog } from './decisions.js'
 import { currentRank, initLibrary, libraryFloor, noteDecision, openLessonPage, openLibrary, paintLibraryRooms } from './library.js'
 import { initSummon, openSummon } from './summon.js'
 const $ = (s) => document.querySelector(s)
@@ -32,11 +32,6 @@ const shortPath = (f) => { const p = String(f || '').replace(/^\/Users\/[^/]+/, 
 const cap = (t) => String(t).charAt(0).toUpperCase() + String(t).slice(1)
 const cleanTitle = (t) => String(t || '').replace(/^[^\p{L}\p{N}]+/u, '')
 const toolName = (w) => String(w || '').replace(/^mcp__/, '').replace(/^claude_ai_/, '').replace(/__/g, ': ').replace(/[_-]/g, ' ')
-function cacheLeft(s) {
-  if (!s.cacheUntil) return ''
-  const m = Math.round((s.cacheUntil - Date.now()) / 60e3)
-  return m > 0 ? `cache ${m} min left` : 'cache gone'
-}
 const KIND = { command: 'Running', edit: 'Editing', read: 'Reading', search: 'Searching', subagent: 'Subagent', web: 'Web', tool: 'Tool' }
 
 /**
@@ -198,13 +193,16 @@ function room(s) {
   const open = openItems(s).length
   const pinned = ui.pinned.get(s.id) || 0
   const word = need && s.state === 'parked' ? 'idle, waits for you' : WAIT_WORD[s.state] || s.state
-  const meta = [s.cls?.name, `${WAIT_WORD[s.state] || s.state} ${ago(s.since || s.lastAt)}`, money(s) && `${money(s)} today`, s.state !== 'ended' && cacheLeft(s)].filter(Boolean).join(' · ')
+  // A plate shows the cost only when there is one today, and the cache only where it matters: on a room
+  // that needs you, within the hour (cacheNote). Idle plates stay quiet.
+  const meta = [s.cls?.name, `${WAIT_WORD[s.state] || s.state} ${ago(s.since || s.lastAt)}`, s.costToday > 0 && `${money(s)} today`].filter(Boolean).join(' · ')
   return `<article class="room st-${esc(s.state)}${need ? ' wants' : ''}${s.cls ? ` cls-${esc(s.cls.id)}` : ''}${ui.selected === s.id ? ' sel' : ''}${ui.arrived.has(s.id) ? ' arrived' : ''}" data-id="${esc(s.id)}" data-agent="${esc(s.agent)}" tabindex="-1" aria-label="${esc(`${label(s)}: ${word}. ${roomWhat(s)}`)}">
     ${need && !pinned ? `<p class="bubble"><span>${esc(bubbleOf(s))}</span><span class="bubble-more">Read it all</span></p>` : ''}
     <canvas data-room data-state="${esc(s.state)}" data-agent="${esc(s.agent)}" data-seed="${esc(s.id)}" data-cache="${cacheMinutes(s)}" data-level="${ui.level}"${s.cls?.look ? ` data-class="${esc(s.cls.id)}"` : ''} width="48" height="36" aria-hidden="true"></canvas>
     <div class="plate">
       <b class="plate-title">${esc(cleanTitle(s.title) || label(s))}</b>
       ${pinned ? `<button type="button" class="board-link" data-act="board-jump" data-id="${esc(s.id)}" title="Answer on the decision board">${pinned} on the decision board</button>` : `<span class="what">${esc(roomWhat(s))}</span>`}
+      ${cacheNote(s)}
       <span class="meta">${open && !pinned ? `<button type="button" class="todo-chip" data-act="needs" data-id="${esc(s.id)}">${open} ${open === 1 ? 'decision' : 'decisions'}</button> ` : ''}${esc([s.title ? label(s) : '', meta].filter(Boolean).join(' · '))}</span>
     </div>
   </article>`
@@ -429,7 +427,10 @@ function needsHtml(s) {
   const kicker = s.state === 'asks' ? 'Asks you a question' : s.state === 'yourturn' ? 'Finished its turn and waits for you'
     : open.length ? `${s.state === 'parked' ? 'Idle for hours' : cap(WAIT_WORD[s.state] || s.state)}, with ${things} still open for you`
     : `Does not wait for you any more: ${WAIT_WORD[s.state] || s.state}`
-  const facts = [s.since && `${still ? 'Waiting' : 'In this state for'} ${ago(s.since)}, since ${clock(s.since)}`, s.state !== 'ended' && cacheLeft(s), money(s) && `${money(s)} today${unit(s) ? `, ${unit(s)}` : ''}`, s.terminal && `in ${s.terminal.app}`].filter(Boolean)
+  const facts = [s.since && `${still ? 'Waiting' : 'In this state for'} ${ago(s.since)}, since ${clock(s.since)}`, money(s) && `${money(s)} today${unit(s) ? `, ${unit(s)}` : ''}`, s.terminal && `in ${s.terminal.app}`].filter(Boolean)
+  // The prompt cache, in words, while an answer can still keep it.
+  const m = still ? cacheEnds(s) : null
+  const cache = m != null && m <= CACHE_SOON ? `<p class="sheet-cache${m < 10 ? ' soon' : ''}">Answer within ${m} min to keep the prompt cache${s.ctx ? ` (${Math.round(s.ctx / 1000)}k tokens)` : ''}. After that, the next answer reads it all again at the full price.</p>` : ''
   const acts = s.hub ? `<a class="button-link" href="${esc(s.hubUrl)}" target="_blank" rel="noopener noreferrer">Open on the hub</a>`
     : s.state === 'ended' ? `<button data-act="resume" data-id="${esc(s.id)}" ${s.resumable ? '' : 'disabled'}>Resume in a new tab</button>`
     : `<button data-act="focus" data-id="${esc(s.id)}" ${s.terminal ? '' : 'disabled title="This session has no Terminal or iTerm2 tab"'}>Go to tab<span class="key">g</span></button>
@@ -443,6 +444,7 @@ function needsHtml(s) {
     </header>
     <div class="sheet-body" data-scroll="needs-${esc(s.id)}">
       <p class="sheet-facts">${facts.map((f, i) => (i ? `<span>${esc(f)}</span>` : `<b>${esc(f)}</b>`)).join('')}</p>
+      ${cache}
       <section class="needs-asks">
         <h3>What it needs from you${open.length > 1 ? ` <span class="n">${open.length} things</span>` : ''}</h3>
         ${open.length ? `${itemList(s, open, 'needs', askState(), 'ask-list big')}<p class="sheet-note">Decide or dismiss each one. Every answer goes in the decision log, and Log and tell the session also types it into its tab.</p>`

@@ -82,6 +82,14 @@
 .st-ended .plate { border-top-color: var(--gone); }
 .plate-title { font-size: 14px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .todo-chip { font-size: 11.5px; font-weight: 700; color: #6b3a00; background: #ffd98a; padding: 0 5px; }
+/* How long the prompt cache still lasts, on the note and the plate of a session that needs you: only within the
+   hour, and stronger under 10 minutes. Parchment is light in both themes, so the colors stay. */
+.plate .cache, .note-cache .cache { font-size: 12px; font-weight: 600; color: #7a4a10; }
+.plate .cache.soon, .note-cache .cache.soon { font-weight: 700; color: #a8321e; }
+.plate .cache.soon::before, .note-cache .cache.soon::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 5px; vertical-align: 1px; background: #c0392b; }
+.note-cache { margin: 1px 0 0; }
+.sheet-cache { margin: -8px 0 16px; color: var(--muted); font-size: 13px; }
+.sheet-cache.soon { color: var(--red); font-weight: 600; }
 /* A room whose asks are pinned on the decision board says so on its plate; a click jumps to the note. */
 .board-link {
   justify-self: start; margin: 2px 0 1px; padding: 1px 7px;
