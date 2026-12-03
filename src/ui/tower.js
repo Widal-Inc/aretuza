@@ -1045,6 +1045,31 @@ export function paintMage(canvas, { level = 0, seed = 'library', agent = 'Claude
   mage(ctx, lookOf(seed, agent), STAND, 15, 6, gem, levelOf(level))
 }
 
+/** The size of a session's portrait in the quiet pixel tower, in pixels of the drawing. */
+export const PORTRAIT = 24
+/**
+ * Paints the still portraits under `root`: each canvas[data-portrait] shows its session's mage from the hat to the
+ * belt, on a clear canvas of PORTRAIT by PORTRAIT pixels, so the page's own tile shows behind it. It names its
+ * session as a room's canvas does (data-state, data-agent, data-seed, data-level, data-class). A session that asks
+ * or finished its turn raises a hand; an idle or ended one has its eyes shut. No staff, prop or glow, and nothing
+ * moves: each portrait is painted once.
+ */
+export function paintPortraits(root) {
+  for (const c of root.querySelectorAll('canvas[data-portrait]')) {
+    if (c.width !== PORTRAIT) c.width = PORTRAIT
+    if (c.height !== PORTRAIT) c.height = PORTRAIT
+    const ctx = c.getContext('2d')
+    if (!ctx) continue
+    const cls = c.dataset.class ? looks.get(c.dataset.class) : null
+    const look = lookOf(c.dataset.seed || 'portrait', c.dataset.agent, cls ? { ...cls, id: cls.id || c.dataset.class } : null)
+    const state = c.dataset.state
+    const pose = state === 'asks' || state === 'yourturn' ? CAST : STAND
+    CW = PORTRAIT; CH = PORTRAIT
+    ctx.clearRect(0, 0, PORTRAIT, PORTRAIT)
+    sprite(ctx, ranked(styled(hatted(pose, look), look.style), levelOf(c.dataset.level), pose), 3, 1, paletteOf(look), state === 'parked' || state === 'ended')
+  }
+}
+
 /** The size of a class's picture on its card in the Summon picker. */
 export const CARD_W = 40, CARD_H = 46
 /**
@@ -1100,9 +1125,10 @@ export function paintDoor(canvas) {
 
 /**
  * Paints the spire on top of the tower: slate tiles, a lit window, the moon and stars, on a 180 by 66 canvas.
- * The logo crowns it: the 16 pixel mark, whose ring rests on the spire's tip and whose globe glows.
+ * The logo crowns it: the 16 pixel mark, whose ring rests on the spire's tip and whose globe glows. With
+ * `sky: false` it paints only the spire, the logo and a dim window: no moon and no stars.
  */
-export function paintSpire(canvas) {
+export function paintSpire(canvas, { sky = true } = {}) {
   const SW = 180, SH = 66
   if (canvas.width !== SW) canvas.width = SW
   if (canvas.height !== SH) canvas.height = SH
@@ -1111,15 +1137,17 @@ export function paintSpire(canvas) {
   ctx.clearRect(0, 0, SW, SH)
   // Stars, some brighter with a small cross, and the moon with its shadows.
   const r = rng('spire')
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < (sky ? 26 : 0); i++) {
     const x = Math.floor(r() * SW), y = Math.floor(r() * 50)
     if ((Math.abs(x - 90) < 30 && y > 8) || (Math.abs(x - 90) < 11 && y < 18)) continue
     px(ctx, x, y, i % 4 ? C.starDim : C.star)
     if (i % 7 === 0) { px(ctx, x - 1, y, rgba(C.star, 0.4)); px(ctx, x + 1, y, rgba(C.star, 0.4)); px(ctx, x, y - 1, rgba(C.star, 0.4)); px(ctx, x, y + 1, rgba(C.star, 0.4)) }
   }
-  glow(ctx, 152, 15, '#f4efd2', [[13, 0.04], [11, 0.05]])
-  disc(ctx, 152, 15, 9, C.moon)
-  disc(ctx, 148, 12, 2, C.moonLo); disc(ctx, 155, 18, 3, C.moonLo); px(ctx, 151, 20, C.moonLo, 2, 1); px(ctx, 157, 11, C.moonLo, 2, 2)
+  if (sky) {
+    glow(ctx, 152, 15, '#f4efd2', [[13, 0.04], [11, 0.05]])
+    disc(ctx, 152, 15, 9, C.moon)
+    disc(ctx, 148, 12, 2, C.moonLo); disc(ctx, 155, 18, 3, C.moonLo); px(ctx, 151, 20, C.moonLo, 2, 1); px(ctx, 157, 11, C.moonLo, 2, 2)
+  }
   // The spire: rows of slate tiles that widen towards the base, lit by the moon on the right.
   for (let y = 12; y < SH; y++) {
     const half = Math.round((y - 12) * 0.62) + 1
@@ -1137,9 +1165,9 @@ export function paintSpire(canvas) {
   for (let i = 0; i < 6; i++) px(ctx, wx + 5 - i, wy - 6 + i, '#2f3852', 2 + i * 2, 1)
   px(ctx, wx - 1, wy - 1, '#262e48', 14, 2)
   px(ctx, wx, wy + 1, '#1d1715', 12, 14)
-  glow(ctx, wx + 6, wy + 8, '#ffcf6b', [[10, 0.05]])
-  px(ctx, wx + 1, wy + 2, '#ffcf6b', 10, 12)
-  px(ctx, wx + 1, wy + 2, '#ffe9a8', 4, 5)
+  if (sky) glow(ctx, wx + 6, wy + 8, '#ffcf6b', [[10, 0.05]])
+  px(ctx, wx + 1, wy + 2, sky ? '#ffcf6b' : '#8a7a5a', 10, 12)
+  px(ctx, wx + 1, wy + 2, sky ? '#ffe9a8' : '#9a8a68', 4, 5)
   px(ctx, wx + 5, wy + 2, '#1d1715', 2, 12); px(ctx, wx + 1, wy + 7, '#1d1715', 10, 1)
   px(ctx, wx - 1, wy + 15, '#5a6a94', 14, 1)
 }

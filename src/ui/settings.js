@@ -15,7 +15,7 @@ import { MOTIONS } from './tower.js'
 import { browserNoticesOn, setBrowserNotices, testNotice } from './notices.js'
 import { markPrCount } from './dom.js'
 import { classIcon, cleanIcon, icon } from './icons.js'
-import { chooseLook, isClean, lookOptions, watchLook } from './look.js'
+import { LOOK_NAMES, chooseLook, isClean, lookOptions, watchLook } from './look.js'
 
 const $ = (s) => document.querySelector(s)
 const S = { data: null, classes: null, agents: null, connect: null, test: null, hubUrl: '', busy: new Set() }
@@ -300,10 +300,10 @@ function boardCard() {
   const sm = S.data?.summaries || {}
   const motion = MOTIONS.includes(localGet('motion')) ? localGet('motion') : 'needs'
   return `${head('board', 'The board', '')}
-    <div class="set-row"><label for="set-look"><b>Look</b><span class="set-note">Clean shows your sessions as calm cards with small icons. Pixel art shows them as mages in the rooms of a tower. Both have the same features. Kept on this computer, for every browser.</span></label>
+    <div class="set-row"><label for="set-look"><b>Look</b><span class="set-note">Clean shows your sessions as calm cards with small icons. Pixel art shows them as mages in the rooms of a tower. The three quiet towers sit between the two, and nothing on them moves on its own: the pixel tower kept still, a drawn tower with cards, and a tower of cards. All have the same features. Kept on this computer, for every browser.</span></label>
       <select id="set-look">${lookOptions()}</select></div>
     <div class="set-row"><span><b>Summaries</b><span class="set-note">Three lines per session from Claude Haiku, through your own Claude Code, about a tenth of a cent each, at most ${esc(sm.perHour ?? 60)} an hour.${sm.costToday ? ` $${esc(sm.costToday.toFixed(2))} today.` : ''}</span></span>${onOff('summaries-on', !!sm.on, 'Summaries')}</div>
-    <div class="set-row"><label for="set-motion"><b>Motion</b><span class="set-note">What moves on the board: in pixel art the rooms of the tower, in the clean look a card that just started to need you. Your system's reduced motion setting stops all of it.</span></label>
+    <div class="set-row"><label for="set-motion"><b>Motion</b><span class="set-note">What moves on the board: in pixel art the rooms of the tower, in the clean look and the quiet towers a card that just started to need you. Your system's reduced motion setting stops all of it.</span></label>
       <select id="set-motion"><option value="needs" ${motion === 'needs' ? 'selected' : ''}>Needs you only</option><option value="all" ${motion === 'all' ? 'selected' : ''}>All</option><option value="off" ${motion === 'off' ? 'selected' : ''}>Off</option></select></div>`
 }
 
@@ -445,7 +445,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('change', (e) => {
   if (e.target.id === 'pr-stale') { savePrs({ staleDays: Number(e.target.value) }); return }
   if (e.target.id === 'set-look') {
-    chooseLook(e.target.value).then((look) => { toast(look === 'clean' ? 'Look: Clean. Every page of the board shows it now' : 'Look: Pixel art. Every page of the board shows it now'); render(force(['team', 'hub', 'linear', 'keys', 'agents', 'notifications', 'prs', 'board', 'library'])) }).catch((err) => toast(err.message, true))
+    chooseLook(e.target.value).then((look) => { toast(`Look: ${LOOK_NAMES[look] || look}. Every page of the board shows it now`); render(force(['team', 'hub', 'linear', 'keys', 'agents', 'notifications', 'prs', 'board', 'library'])) }).catch((err) => toast(err.message, true))
     return
   }
   if (e.target.id === 'set-motion') { localSet('motion', MOTIONS.includes(e.target.value) ? e.target.value : 'needs'); toast('Motion saved: the board follows it at once') }

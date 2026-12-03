@@ -2,16 +2,18 @@
    (icons.js), in place of the tower in pixel art. It keeps the tower's structure and every feature: the same
    floors in the same order, the same cards, buttons and dialogs. Only how they look changes.
 
-   Every rule here applies only under :root[data-look="clean"], which the board's server writes on the html
-   element of each page. The one rule outside it hides the clean look's own elements in the pixel look, so the
-   pixel look stays exactly as it was. Loaded last on every page, after the pixel look's styles.
+   Every rule here applies only to the looks of the clean family: the clean look, and the quiet towers B and C
+   (data-look="quiet-b" and "quiet-c"), which take these styles for the dialogs, the decision board and the other
+   pages and add their own tower in quiet.css. The board's server writes the look on the html element of each page.
+   The one rule outside them hides the clean family's own elements in the pixel family (Pixel art and the quiet
+   pixel tower), so the pixel look stays exactly as it was. Loaded after the pixel look's styles on every page.
 
    One type scale (12, 13, 14, 16, 20 and 24 pixels), one family, one border style (1 pixel, the rule color, a
    radius of 8 pixels on cards and 6 on buttons), no gradients and no drop shadows on cards. */
 
-:root:not([data-look="clean"]) :is(svg.icon, .card-icon, .lib-room-icon, .set-agent-icon, .sum-icon) { display: none !important; }
+:root:not([data-look="clean"], [data-look="quiet-b"], [data-look="quiet-c"]) :is(svg.icon, .card-icon, .lib-room-icon, .set-agent-icon, .sum-icon) { display: none !important; }
 
-:root[data-look="clean"] {
+:root:is([data-look="clean"], [data-look="quiet-b"], [data-look="quiet-c"]) {
   --serif: var(--sans);
   --t-xs: 12px; --t-sm: 13px; --t-md: 14px; --t-lg: 16px; --t-xl: 20px; --t-2xl: 24px;
   --card-r: 8px;

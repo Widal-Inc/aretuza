@@ -41,15 +41,21 @@ Rules for anyone who changes this repo, people and coding agents alike.
 - The logo files come from the drawing in `src/ui/logo.js`: `node scripts/logo-png.mjs --assets` writes them
   again.
 
-## The two looks of the board
+## The looks of the board
 
 - The sessions board has two looks: Clean, the default, with calm sections, session cards and small line icons,
-  and Pixel art, the tower of mages. The person picks one under Settings, The board (or Look in the Settings
-  menu); the board's server keeps it in `ui.json` and writes it on the html element of each page
-  (`data-look="clean"` or `"pixel"`).
-- Both looks keep the same features. A new floor, card, line, button or dialog works and shows in both, from
-  the same markup. The clean look's styles are in `src/ui/clean.css`, all under `:root[data-look="clean"]`, and
-  its icons come from `cleanIcon()`, which draws nothing in the pixel look. Leave the pixel look as it is.
+  and Pixel art, the tower of mages. Next to them are three quiet towers to choose from while one is picked as
+  the new default: the quiet pixel tower (`quiet-a`), the drawn tower (`quiet-b`) and the tower of cards
+  (`quiet-c`). The person picks a look under Settings, The board (or Look in the Settings menu); the board's
+  server keeps it in `ui.json` and writes it on the html element of each page (`data-look="clean"`, `"pixel"`,
+  `"quiet-a"` and so on).
+- All looks keep the same features. A new floor, card, line, button or dialog works and shows in each, from
+  the same markup. The clean look's styles are in `src/ui/clean.css`, under the looks of the clean family (the
+  clean look and the quiet towers B and C), and its icons come from `cleanIcon()`, which draws nothing in the
+  pixel look and the quiet pixel tower. Leave the pixel look as it is.
+- Nothing on a quiet tower moves on its own: no animation loop and no timer that draws. A card that just started
+  to need the person may fade once. Their card and roof markup is in `src/ui/quiet.js`, their styles in
+  `src/ui/quiet.css`, and a test checks both.
 - A new meaning that the clean look shows as an icon gets its own icon in `src/ui/icons.js`, with a label.
 
 ## Safety rules of the sessions board

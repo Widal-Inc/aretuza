@@ -3,12 +3,12 @@
 // (library.html) and the pull requests at /prs (prs.html). The top bar links all three, the tower's Library room
 // links the Library, and its Pull requests floor links /prs.
 import { paintBoardMark } from './logo.js'
-import { CALM_MS, MOTIONS, mountTower, paintDoor, paintSpire, setClassLooks } from './tower.js'
+import { CALM_MS, MOTIONS, mountTower, paintDoor, paintPortraits, paintSpire, setClassLooks } from './tower.js'
 import { ago, esc, keep, markPrCount, mdToHtml } from './dom.js'
 import { cacheEnds, cacheNote, CACHE_SOON, LET_IT_CHOOSE, limitsNow, stillUnsent, unsentLine, counts, decisionBoard, decisionLogSheet, limitLine, decisionMessage, decisionsSheet, floorsOf, itemList, label, lastSentences, logButton, needsYou, onBoard, openItems, questionsOf, recentLog } from './decisions.js'
 import { canType, messageForm, recommends, resumeQuestion, sendQuestion, whyNoTyping } from './reply.js'
 import { plateWarning, sharedLine, signalFacts } from './signals.js'
-import { currentRank, initLibrary, libraryFloor, noteDecision, openLessonPage, openLibrary, paintLibraryRooms } from './library.js'
+import { currentRank, initLibrary, libraryFloor, libraryLine, noteDecision, openLessonPage, openLibrary, paintLibraryRooms } from './library.js'
 import { initSummon, openSummon } from './summon.js'
 import { readHash } from './link.js'
 import { askToConfirm } from './confirm.js'
@@ -17,7 +17,8 @@ import { ANSWERED, FLOOR, STATE, WRITE, forYou, headerCounts, lower, stateWord }
 import { prFloor } from './prs-view.js'
 import { notifyPrEvents, prAction } from './prs-actions.js'
 import { cleanIcon, icon, sessionIcon } from './icons.js'
-import { chooseLook, isClean, pageLook, showLook, watchLook } from './look.js'
+import { chooseLook, isClean, isQuiet, pageLook, showLook, watchLook } from './look.js'
+import { quietCard, quietFlag, quietRoof } from './quiet.js'
 const $ = (s) => document.querySelector(s)
 
 const ui = {
@@ -256,6 +257,23 @@ function room(s) {
     </div>
   </article>`
 }
+// A session on a quiet tower (quiet.js): a card of two lines. The first is its task, with one short flag only when
+// something is wrong; the second is the first thing it needs from you, else what it does now, and how long ago.
+// The plate's other lines (the project, the cost, the cache, the things on the decision board) are in the details.
+function quietRoom(s) {
+  const need = needsYou(s)
+  const open = need ? openItems(s) : []
+  return quietCard(s, {
+    title: cleanTitle(s.title) || label(s),
+    line: need ? (open[0]?.text || bubbleOf(s)) : roomWhat(s) || stateWord(s, { inline: true }),
+    more: Math.max(0, open.length - 1),
+    when: ago(s.since || s.lastAt),
+    word: stateWord(s, { open: open.length, inline: true }),
+    need, flag: quietFlag(s, ui.unsent.get(s.id) || null),
+    sel: ui.selected === s.id, arrived: ui.arrived.has(s.id), level: ui.level,
+  })
+}
+const card = (s) => (isQuiet() ? quietRoom(s) : room(s))
 // A hint shows in full and stands above its room, outside the flow of the page. So the floor is told
 // how tall its tallest hint is, and keeps that much room above every row (--hint in tower.css).
 function fitHints() {
@@ -283,14 +301,14 @@ function floor(cls, title, list, empty, top = '') {
   if (!list.length && !empty) return ''
   return `<section class="floor ${cls}">
     ${top}<h2 class="sign">${signIcon(title)}${esc(title)} <b>${list.length}</b></h2>
-    ${list.length ? `<div class="rooms">${list.map(room).join('')}</div>` : `<p class="floor-empty">${esc(empty)}</p>`}
+    ${list.length ? `<div class="rooms">${list.map(card).join('')}</div>` : `<p class="floor-empty">${esc(empty)}</p>`}
   </section>`
 }
 // The quieter states share one floor, side by side, so the tower stays short.
 function part(title, list) {
   if (!list.length) return ''
   // A part is as wide as up to three of its rooms side by side; parts that do not fit move to the next row.
-  return `<div class="part" style="--n:${Math.min(list.length, 3)}"><h2 class="sign">${signIcon(title)}${esc(title)} <b>${list.length}</b></h2><div class="rooms">${list.map(room).join('')}</div></div>`
+  return `<div class="part" style="--n:${Math.min(list.length, 3)}"><h2 class="sign">${signIcon(title)}${esc(title)} <b>${list.length}</b></h2><div class="rooms">${list.map(card).join('')}</div></div>`
 }
 // A search shows only the rooms and decisions that match, and says so above the tower.
 function searchNote(shown, total) {
@@ -309,8 +327,9 @@ function towerView() {
   // The mages look stronger with the person's rank in the Library.
   ui.level = currentRank().level
   if (!sessions.length) return `<p class="lane-empty">No agent session runs on this Mac. Start Claude Code or Codex in a terminal and it appears here within a few seconds, or <button type="button" class="ghost link" data-summon>summon an agent</button> with a fixed role.</p>`
+  // The drawn tower and the tower of cards have a roof of their own; the pixel towers paint the spire.
   return `<div class="scene">
-    <canvas class="spire" width="120" height="44" aria-hidden="true"></canvas>
+    ${isQuiet() && isClean() ? quietRoof() : ''}<canvas class="spire" width="120" height="44" aria-hidden="true"></canvas>
     <div class="tower">
       ${searchNote(all.length, sessions.length)}
       <div class="parapet" aria-hidden="true"></div>
@@ -322,7 +341,7 @@ function towerView() {
         ${part(FLOOR.brewing, f.brewing)}${part(FLOOR.parked, f.parked)}${part(FLOOR.ended, f.ended)}
       </div></section>` : ''}
       ${ciFloor()}
-      ${libraryFloor()}
+      ${isQuiet() ? libraryLine() : libraryFloor()}
       <div class="ground">${summonDoor()}</div>
     </div>
   </div>`
@@ -740,8 +759,11 @@ function draw() {
     ui.towerHtml = html
     // The looks of the classes of the sessions on the board, for the rooms of the sessions started as a class.
     setClassLooks(Object.fromEntries((ui.board?.sessions || []).filter((s) => s.cls?.look).map((s) => [s.cls.id, s.cls.look])))
-    // The pixel look paints the rooms, the spire, the Library and the door; the clean look draws no picture.
-    if (!isClean()) {
+    // The pixel look paints the rooms, the spire, the Library and the door; the clean look draws no picture. A quiet
+    // tower starts no timer: the quiet pixel tower paints its portraits, its spire and its door once, still.
+    if (isQuiet()) {
+      if (!isClean()) { paintPortraits(lanes); const sp = $('.spire'); if (sp) paintSpire(sp, { sky: false }); const door = $('.door-art'); if (door) paintDoor(door) }
+    } else if (!isClean()) {
       mountTower(lanes, { motion: ui.motion }); fitHints(); const sp = $('.spire'); if (sp) paintSpire(sp); paintLibraryRooms(lanes)
       const door = $('.door-art'); if (door) paintDoor(door)
     }

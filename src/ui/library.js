@@ -432,6 +432,28 @@ export function libraryFloor() {
     ${tryNowLine(S.data?.practice)}
   </section>`
 }
+/**
+ * The Library at the foot of a quiet tower (look.js): one line with the person's rank, the lessons learned and the
+ * next lesson, as a link to the Library. Its small picture is the pixel book in the quiet pixel tower, else the
+ * Library's line icon.
+ */
+export function libraryLine() {
+  const all = lessonsOf(S.data?.curriculum)
+  const done = learned()
+  const n = all.filter((l) => done.has(l.id)).length
+  const next = nextLesson(openLessons(all), done)
+  const rank = currentRank().name
+  const what = all.length ? `${n} of ${all.length} lessons learned` : 'Lessons, practice on your work and field notes'
+  const then = next ? `Next: ${next.title}` : all.length ? (n === all.length ? 'Every lesson learned' : 'More lessons with a free account') : ''
+  const art = isClean() ? icon('library', { size: 16, hidden: true }) : pixelArt('book', 1.5)
+  return `<section class="floor f-library q-library">
+    <h2 class="sign">${cleanIcon('library', { hidden: true })}Library${all.length ? ` <b>${n} of ${all.length}</b>` : ''}</h2>
+    <a class="q-lib" href="/library" aria-label="${esc(`Open the Library. ${rank}. ${what}.${then ? ` ${then}.` : ''}`)}">
+      <span class="q-lib-art" aria-hidden="true">${art}</span>
+      <span class="q-lib-line"><b>${esc(rank)}</b><span>${esc(what)}</span>${then ? `<span class="q-lib-next">${esc(then)}</span>` : ''}</span>
+    </a>
+  </section>`
+}
 /** Paints the Library's room with the tower's drawing of it, when tower.js has one. */
 export function paintLibraryRooms(root, options = {}) {
   if (!S.painter) return
