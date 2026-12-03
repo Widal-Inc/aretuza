@@ -60,7 +60,9 @@ Rules for anyone who changes this repo, people and coding agents alike.
 - A key or a token (the team board's, the hub's, the Linear key, the agents' keys) is never shown again and
   never printed in full, and goes only to the service it belongs to. On macOS the board keeps the hub's
   token, the Linear key and the agents' keys in the login keychain. An agent's key reaches only the sessions
-  started with that agent, read from the keychain by the command of the new tab, never on a command line.
+  that run on it (one saved key per session, its account), read from the keychain by the command of the new
+  tab, never on a command line. The board's server reads a saved OpenAI key in one case only: to ask OpenAI
+  which models that key may use (`src/model-tiers.mjs`).
 - **Other agents never get looser.** Codex never runs a class with `danger-full-access` or a bypass, and a
   class that reads only runs there in the read-only sandbox. Antigravity CLI never runs in `auto` mode or
   with a bypass, and never runs a class that reads only, because it has no read-only mode the board can set.
@@ -72,13 +74,20 @@ Rules for anyone who changes this repo, people and coding agents alike.
   (`macos/`), which keeps its own settings, and the browser's own from the board's pages while one is open
   (`src/ui/notices.js`). No script notification (`osascript`) and no background loop for notices.
 
+## Models
+
+- A built-in class, and every default, names a tier (`strongest`, `everyday` or `fast`), never a fixed model.
+  At a start the tier becomes the newest model the agent can use with how it signs in (`src/model-tiers.mjs`).
+- Never offer a model the sign-in refuses. Update the built-in list in `src/model-tiers.mjs` (`TABLE`, with its
+  date) with each release: it is used when an agent's own list cannot be read.
+
 ## Tests
 
 - The tool has no dependencies: Node 22 or newer and its standard library.
 - `npm test` runs every test (`node --test`). Run it once, alone, before a pull request. While you work, run
   the files you touched: `node --test --test-concurrency=2 test/<name>.test.mjs`.
 - Tests never touch a real install. They set `ARETUZA_HOME`, `HOME` and `CLAUDE_CONFIG_DIR` to temp folders,
-  and they call no real model, hub, Linear or code.widal.com: a stand-in takes its place (a small `claude`
+  and they call no real model, hub, Linear, OpenAI or code.widal.com: a stand-in takes its place (a small `claude`
   program first on the PATH, or a small web server on this computer).
 - To look at the board, run it from your checkout on made-up sessions, never against the person's own
   board, folders or terminal tabs: `node cli/aretuza.mjs ui --port <a free port> --no-open`, with
