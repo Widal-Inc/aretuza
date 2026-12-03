@@ -4,7 +4,7 @@
 // the Library line at the foot of the tower links the Library.
 import { paintBoardMark } from './logo.js'
 import { CALM_MS, paintDoor, paintPortraits, paintSpire, setClassLooks } from './tower.js'
-import { ago, esc, keep, markPrCount, mdToHtml } from './dom.js'
+import { ago, agoText, esc, keep, markPrCount, mdToHtml } from './dom.js'
 import { cacheEnds, CACHE_SOON, LET_IT_CHOOSE, limitsNow, stillUnsent, counts, decisionBoard, decisionLogSheet, limitLine, decisionMessage, decisionsSheet, floorsOf, itemList, label, lastSentences, logButton, needsYou, onBoard, openItems, questionsOf, recentLog } from './decisions.js'
 import { canType, messageForm, recommends, resumeQuestion, sendQuestion, whyNoTyping } from './reply.js'
 import { sharedLine, signalFacts } from './signals.js'
@@ -101,8 +101,8 @@ function matches(s) {
 // What was sent to a session from the board, or a decision that was logged but not sent yet, with Tell it now.
 function sentNote(s) {
   const u = ui.unsent.get(s.id)
-  if (u) return `<p class="sent unsent-note">You decided “${esc(u.text)}”, logged ${esc(since(u.at))}. Not sent yet: ${esc(label(s))} still waits. ${canType(s) ? `<button type="button" class="ghost link" data-act="tell" data-id="${esc(s.id)}">Tell it now</button>` : ''}</p>`
-  return ui.sent.get(s.id) ? `<p class="sent">Sent “${esc(ui.sent.get(s.id).text)}” ${esc(since(ui.sent.get(s.id).at))}</p>` : ''
+  if (u) return `<p class="sent unsent-note">You decided “${esc(u.text)}”, logged ${esc(agoText(u.at))}. Not sent yet: ${esc(label(s))} still waits. ${canType(s) ? `<button type="button" class="ghost link" data-act="tell" data-id="${esc(s.id)}">Tell it now</button>` : ''}</p>`
+  return ui.sent.get(s.id) ? `<p class="sent">Sent “${esc(ui.sent.get(s.id).text)}” ${esc(agoText(ui.sent.get(s.id).at))}</p>` : ''
 }
 // The message form, in the details panel, the Needs you dialog and the sheet of all decisions. A quick reply only
 // fills the box, and Send asks first with the exact text (reply.js). Where the board cannot type into the
@@ -160,7 +160,7 @@ function threadRow(s, t) {
   const can = Boolean(s.cwd)
   return `<li class="thread ${esc(t.status)}">
     <span class="tstate ${esc(t.status)}">${esc(TSTATE[t.status] || t.status)}</span>
-    <span class="ttitle">${esc(t.title)}${t.next ? `<span class="tnext">${esc(t.next)}</span>` : ''}${t.split ? `<span class="tsplit">split off ${esc(ago(t.split.at))} ago${t.split.model ? `, ${esc(t.split.model)}` : ''}</span>` : ''}</span>
+    <span class="ttitle">${esc(t.title)}${t.next ? `<span class="tnext">${esc(t.next)}</span>` : ''}${t.split ? `<span class="tsplit">split off ${esc(agoText(t.split.at))}${t.split.model ? `, ${esc(t.split.model)}` : ''}</span>` : ''}</span>
     ${t.status === 'done' ? '' : `<button data-act="split" data-id="${esc(s.id)}" data-key="${esc(t.key)}" ${can ? '' : 'disabled title="The folder of the session is not known"'}>Split off</button>`}
     ${splitForm(s, t)}
   </li>`
@@ -181,9 +181,9 @@ function ciFloor() {
   return `<section class="floor f-ci"><details class="ci-board" data-fold="ci" ${open ? 'open' : ''}>
     <summary class="ci-summary"><span class="sign">CI and deploys <b>${repos.length}</b></span><span class="ci-note${failing ? ' bad' : ''}">${failing ? `${failing} failing` : `for the ${repos.length === 1 ? 'repository' : 'repositories'} your sessions work in`}</span></summary>
     ${repos.map((r) => `<section class="repo">
-      <div class="repo-head"><a href="https://github.com/${esc(r.repo)}/actions" target="_blank" rel="noopener" class="repo-name">${esc(r.repo)}</a><span class="hint">${esc(r.sessions.join(', '))}</span><span class="hint">${r.at ? `read ${esc(since(r.at))}` : 'reading…'}</span></div>
+      <div class="repo-head"><a href="https://github.com/${esc(r.repo)}/actions" target="_blank" rel="noopener" class="repo-name">${esc(r.repo)}</a><span class="hint">${esc(r.sessions.join(', '))}</span><span class="hint">${r.at ? `read ${esc(agoText(r.at))}` : 'reading…'}</span></div>
       ${r.error ? `<p class="hint">${esc(r.error)}</p>` : ''}
-      ${r.environments?.length ? `<div class="envs">${r.environments.map((e) => { const [w, c] = ENV(e); return `<a class="env ${c}" href="${esc(e.url || e.page || '#')}" target="_blank" rel="noopener" title="${esc(e.ref)} ${esc(e.sha)}"><b>${esc(e.name)}</b> ${esc(w)} <span>${esc(since(e.at))} · ${esc(e.sha)}</span></a>` }).join('')}</div>` : (r.at && !r.error ? '<p class="hint">No deploys recorded on GitHub for this repository.</p>' : '')}
+      ${r.environments?.length ? `<div class="envs">${r.environments.map((e) => { const [w, c] = ENV(e); return `<a class="env ${c}" href="${esc(e.url || e.page || '#')}" target="_blank" rel="noopener" title="${esc(e.ref)} ${esc(e.sha)}"><b>${esc(e.name)}</b> ${esc(w)} <span>${esc(agoText(e.at))} · ${esc(e.sha)}</span></a>` }).join('')}</div>` : (r.at && !r.error ? '<p class="hint">No deploys recorded on GitHub for this repository.</p>' : '')}
       ${orderRuns(r).slice(0, 8).map((x) => { const st = RUN(x); return `<a class="runrow" href="${esc(x.url)}" target="_blank" rel="noopener"><span class="st ${st.cls}">${esc(st.word)}</span><span class="wf">${esc(x.workflowName)}</span><span class="br">${esc(x.headBranch)}</span><span class="tt">${esc(x.displayTitle)}</span><span class="ag">${esc(ago(Date.parse(x.updatedAt || x.createdAt)))}</span></a>` }).join('')}
     </section>`).join('')}
   </details></section>`
@@ -194,7 +194,6 @@ function orderRuns(r) {
   const rank = (x) => (failing.has(x) ? 0 : RUN(x).cls === 'run' ? 1 : 2)
   return [...(r.runs || [])].sort((a, b) => rank(a) - rank(b))
 }
-const since = (ms) => { const a = ago(ms); return a === 'just now' ? a : `${a} ago` }
 function latestFailing(r) {
   const seen = new Set(), out = []
   for (const x of r.runs || []) { const k = `${x.workflowName}|${x.headBranch}`; if (seen.has(k)) continue; seen.add(k); if (RUN(x).cls === 'bad') out.push(x) }
@@ -361,7 +360,7 @@ function plainStep(s) {
   const st = s.lastStep
   if (!st || !(s.state === 'working' || s.state === 'background')) return ''
   const what = st.kind === 'edit' || st.kind === 'read' ? shortPath(st.what).name : st.kind === 'tool' ? toolName(st.what) : String(st.what || '').replace(/^\/Users\/[^/]+/, '~')
-  return `${STEP_WORDS[st.kind] || 'working'}${what ? `: ${what.length > 90 ? what.slice(0, 90) + '…' : what}` : ''}${st.at ? ` (${since(st.at)})` : ''}`
+  return `${STEP_WORDS[st.kind] || 'working'}${what ? `: ${what.length > 90 ? what.slice(0, 90) + '…' : what}` : ''}${st.at ? ` (${agoText(st.at)})` : ''}`
 }
 // Under an ask, the plain explanation folds to three lines, so the ask and the last message stay in reach.
 function explainBlock(s, fold = false) {
@@ -428,7 +427,7 @@ function detailPanel() {
     body = steps.length ? steps.map((st) => { const isFile = st.kind === 'edit' || st.kind === 'read'; const sp = isFile ? shortPath(st.what) : null; const what = isFile ? `${esc(sp.name)}<span class="dir">${esc(sp.dir)}</span>` : esc(st.kind === 'tool' ? toolName(st.what) : st.what); const more = st.detail && st.detail !== st.what ? st.detail : ''; return `<div class="step ${st.sub ? 'sub' : ''} ${esc(st.kind)}"><span class="t">${st.at ? clock(st.at) : ''}</span><span class="k">${esc(KIND[st.kind] || st.kind)}${st.sub ? ' (sub)' : ''}</span>${more ? `<details class="w step-more" data-open-key="step-${esc(String(st.at))}-${more.length}"><summary>${what}</summary><code>${esc(more)}</code></details>` : `<span class="w" title="${esc(st.what || '')}">${what}</span>`}</div>` }).join('') : '<p class="partial">No steps in the part of the log read so far.</p>'
   } else if (ui.tab === 'files') {
     const files = d?.files || s.files || []
-    body = files.length ? files.map((f) => { const sp = shortPath(f.file); return `<div class="file" title="${esc(f.file)}"><span class="p">${esc(sp.name)}<span class="dir">${esc(sp.dir)}</span></span><span class="c">${f.edits} ${f.edits === 1 ? 'edit' : 'edits'}, ${esc(ago(f.last))} ago</span></div>` }).join('') : '<p class="partial">No file changed in the part of the log read so far.</p>'
+    body = files.length ? files.map((f) => { const sp = shortPath(f.file); return `<div class="file" title="${esc(f.file)}"><span class="p">${esc(sp.name)}<span class="dir">${esc(sp.dir)}</span></span><span class="c">${f.edits} ${f.edits === 1 ? 'edit' : 'edits'}, ${esc(agoText(f.last))}</span></div>` }).join('') : '<p class="partial">No file changed in the part of the log read so far.</p>'
   } else {
     // A long message scrolls in its own box, so both stay in reach; the box keeps its place when the panel is read again.
     body = `<p class="msg-label">You asked last</p><div class="msg msg-box" data-scroll="asked-${esc(s.id)}" tabindex="0">${esc(d?.lastPrompt || s.lastPrompt || '')}</div><p class="msg-label">It said last</p><div class="msg msg-box" data-scroll="said-${esc(s.id)}" tabindex="0">${esc(d?.lastText || s.lastText || '')}</div>`
@@ -451,7 +450,7 @@ function detailPanel() {
     ${askBlock(s)}
     ${explainBlock(s, needsYou(s))}
     ${needsYou(s) && fullText(s) ? `<section class="panel-last"><p class="msg-label">Its last message</p><div class="md msg-box" data-scroll="panel-last-${esc(s.id)}" tabindex="0" aria-label="Its last message">${mdToHtml(fullText(s))}</div></section>` : ''}
-    ${s.summary ? `${s.summary.explain ? `<details class="sum-fold" data-open-key="sum-fold"><summary>Goal, done and ${needsYou(s) ? 'what it needs' : 'now'}</summary>${summaryBlock(s)}</details>` : summaryBlock(s)}<p class="sum-meta">Summary ${esc(ago(s.summary.at))} ago, $${(s.summary.cost || 0).toFixed(4)} <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it again</button></p>` : (s.agent === 'Claude Code' && ui.board?.summaries?.on ? `<p class="sum-meta">The summary comes within a minute. <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it now</button></p>` : '')}
+    ${s.summary ? `${s.summary.explain ? `<details class="sum-fold" data-open-key="sum-fold"><summary>Goal, done and ${needsYou(s) ? 'what it needs' : 'now'}</summary>${summaryBlock(s)}</details>` : summaryBlock(s)}<p class="sum-meta">Summary ${esc(agoText(s.summary.at))}, $${(s.summary.cost || 0).toFixed(4)} <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it again</button></p>` : (s.agent === 'Claude Code' && ui.board?.summaries?.on ? `<p class="sum-meta">The summary comes within a minute. <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it now</button></p>` : '')}
     ${d?.decisions?.length ? `<p class="msg-label">Logged for this session ${logButton('ghost link')}</p>${recentLog(d.decisions)}` : ''}
     <details class="facts-fold" data-open-key="facts"><summary>More about this session</summary><dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}${k === 'Class' && s.cls?.lesson ? ` <button class="ghost link" data-act="lesson" data-lesson-id="${esc(s.cls.lesson.id)}">Lesson: ${esc(s.cls.lesson.title || s.cls.lesson.id)}</button>` : ''}</dd>`).join('')}${(s.prs || []).length ? `<dt>Pull requests</dt><dd class="prs">${s.prs.map(prLink).join(' ')}</dd>` : ''}</dl></details>
     <div class="tabs" role="tablist">${[['requests', `Requests${openThreads ? ` <b title="not done yet">${openThreads}</b>` : ''}`], ['timeline', 'Steps'], ['files', 'Files'], ['messages', 'Messages']].map(([k, v]) => `<button role="tab" data-tab="${k}" aria-selected="${ui.tab === k}">${v}</button>`).join('')}</div>
@@ -541,7 +540,7 @@ function needsHtml(s) {
       </section>
       ${s.summary?.explain ? `<section class="explain"><h4>What is going on</h4><details class="explain-fold" data-open-key="needs-explain"><summary><p>${esc(s.summary.explain)}</p></summary></details></section>` : ''}
       <section class="needs-last">
-        <h3>Its last message${s.lastTextAt ? ` <span class="n">${esc(since(s.lastTextAt))}</span>` : ''}</h3>
+        <h3>Its last message${s.lastTextAt ? ` <span class="n">${esc(agoText(s.lastTextAt))}</span>` : ''}</h3>
         ${full ? `<div class="md msg-box" data-scroll="needs-last-${esc(s.id)}" tabindex="0" aria-label="Its last message">${mdToHtml(full)}</div>` : '<p class="sheet-note">No message in the part of its log read so far.</p>'}
         ${!d && !s.hub && full ? '<p class="sheet-note">Reading the whole message…</p>' : ''}
       </section>

@@ -23,6 +23,11 @@ export function ago(ms) {
   if (h < 24) return `${h} h ${m % 60} min`
   return `${Math.floor(h / 24)} d ${h % 24} h`
 }
+/** The same with "ago": "just now", "12 min ago". Never "just now ago". */
+export function agoText(ms) {
+  const a = ago(ms)
+  return !a || a === 'just now' ? a : `${a} ago`
+}
 
 // The attributes that name a button or a field again after a rewrite, so the focus can go back to it.
 const NAMES = ['data-act', 'data-id', 'data-tab', 'data-ask', 'data-sid', 'data-key', 'data-where', 'data-choice', 'data-fill', 'data-lib', 'data-lib-view', 'data-lesson', 'data-shelf', 'data-close']

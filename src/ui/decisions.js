@@ -4,7 +4,7 @@
 // tell the session), Dismiss drops it with an optional reason, and a plain thing to do gets Done. Every
 // answer goes in the decision log. Plain functions and markup, so the page and the tests use the same
 // code. Everything a session wrote is escaped, never shown as markup.
-import { ago, esc } from './dom.js'
+import { ago, agoText, esc } from './dom.js'
 import { ANSWERED, FLOOR, KIND, WRITE, stateWord } from './words.js'
 import { PR_DONE } from './prs-view.js'
 import { canType, whyNoTyping } from './reply.js'
@@ -405,5 +405,5 @@ export function decisionLogSheet(log, { now = Date.now() } = {}) {
 }
 /** The last answers of one session, short, for its details. */
 export function recentLog(entries) {
-  return `<ul class="log-mini">${(entries || []).map((e) => `<li class="a-${esc(e.action)}"><p class="log-what">${what(e)}</p><p class="log-ask">${isPr(e) ? `Pull request ${esc(e.number)}, ${esc(e.title)}` : esc(e.ask)} <span class="log-meta">${esc(ago(e.at))}${ago(e.at) === 'just now' ? '' : ' ago'}${isPr(e) ? '' : `, ${e.sent ? 'sent to the session' : 'not sent'}`}</span></p></li>`).join('')}</ul>`
+  return `<ul class="log-mini">${(entries || []).map((e) => `<li class="a-${esc(e.action)}"><p class="log-what">${what(e)}</p><p class="log-ask">${isPr(e) ? `Pull request ${esc(e.number)}, ${esc(e.title)}` : esc(e.ask)} <span class="log-meta">${esc(agoText(e.at))}${isPr(e) ? '' : `, ${e.sent ? 'sent to the session' : 'not sent'}`}</span></p></li>`).join('')}</ul>`
 }

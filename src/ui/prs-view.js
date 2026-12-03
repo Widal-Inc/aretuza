@@ -2,7 +2,7 @@
 // tower; its top bar counts the ones that need you. Plain functions and markup, so the page and the tests use the
 // same code. The server (src/prs.mjs) gives each pull request its job, the reason, and who owns it; this
 // file only shows them. Everything GitHub or a session wrote is escaped, never shown as markup.
-import { ago, esc } from './dom.js'
+import { agoText as since, esc } from './dom.js'
 import { STATE, lower } from './words.js'
 import { JOB_ICON, lineIcon } from './icons.js'
 
@@ -34,7 +34,6 @@ export const NO_TAB = 'The board types only into a tab where the agent is the pr
 const MERGE_WORD = { squash: 'Squash and merge', merge: 'Merge commit', rebase: 'Rebase and merge' }
 /** The merge method words in a confirm: "squash", "a merge commit", "rebase". */
 export const METHOD_WORDS = { squash: 'squash', merge: 'a merge commit', rebase: 'rebase' }
-const since = (ms) => { const a = ago(ms); return a === 'just now' ? a : `${a} ago` }
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 const names = (list) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list[0] || '')
 const who = (r) => (String(r).startsWith('team:') ? `team ${String(r).slice(5)}` : r)
