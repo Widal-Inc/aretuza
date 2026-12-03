@@ -376,9 +376,12 @@ async function focus(pid) {
   return { app: t.app, title: t.title }
 }
 /** A message as it is typed: one line without control characters, at most 500 characters. */
+/** The longest message the board types into a tab. */
+export const MESSAGE_MAX = 2000
 export function cleanMessage(text) {
-  text = String(text ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 500)
+  text = String(text ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim()
   if (!text) throw new Error('Type what to send first.')
+  if (text.length > MESSAGE_MAX) throw new Error(`The message is ${text.length} characters long; at most ${MESSAGE_MAX} fit. Shorten it, or send it in the tab itself.`)
   return text
 }
 async function nudge(pid, text) {
@@ -388,9 +391,17 @@ async function nudge(pid, text) {
   if (!/\+/.test(p.stat)) throw new Error('The agent is not the foreground program of its tab, so nothing was typed.')
   const script = t.app === 'Terminal'
     ? 'on run argv\ntell application "Terminal"\nrepeat with w in windows\nrepeat with t in tabs of w\nif tty of t is item 1 of argv then\ndo script (item 2 of argv) in t\nreturn "ok"\nend if\nend repeat\nend repeat\nend tell\nreturn "none"\nend run'
-    : 'on run argv\ntell application "iTerm2"\nrepeat with w in windows\nrepeat with t in tabs of w\nrepeat with s in sessions of t\nif tty of s is item 1 of argv then\ntell s to write text (item 2 of argv)\nreturn "ok"\nend if\nend repeat\nend repeat\nend repeat\nend tell\nreturn "none"\nend run'
+    : 'on run argv\ntell application "iTerm2"\nrepeat with w in windows\nrepeat with t in tabs of w\nrepeat with s in sessions of t\nif tty of s is item 1 of argv then\ntell s to write text (item 2 of argv) newline no\nreturn "ok"\nend if\nend repeat\nend repeat\nend repeat\nend tell\nreturn "none"\nend run'
   const { stdout } = await run('osascript', ['-e', script, tty, text], { timeout: 5000 })
   if (stdout.trim() !== 'ok') throw new Error('The tab was not found any more.')
+  // Claude Code takes a long text that arrives at once as a paste, and the Return at its end then stays
+  // inside the paste, so nothing is sent. A Return of its own, a moment later, sends it. After a short
+  // message that was sent already, the Return meets an empty prompt and does nothing.
+  await new Promise((r) => setTimeout(r, 600))
+  const enter = t.app === 'Terminal'
+    ? 'on run argv\ntell application "Terminal"\nrepeat with w in windows\nrepeat with t in tabs of w\nif tty of t is item 1 of argv then\ndo script "" in t\nreturn "ok"\nend if\nend repeat\nend repeat\nend tell\nreturn "none"\nend run'
+    : 'on run argv\ntell application "iTerm2"\nrepeat with w in windows\nrepeat with t in tabs of w\nrepeat with s in sessions of t\nif tty of s is item 1 of argv then\ntell s to write text ""\nreturn "ok"\nend if\nend repeat\nend repeat\nend repeat\nend tell\nreturn "none"\nend run'
+  await run('osascript', ['-e', enter, tty], { timeout: 5000 })
   return { app: t.app, sent: text }
 }
 

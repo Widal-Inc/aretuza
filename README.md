@@ -6,7 +6,7 @@ Widal.Code shows what the AI coding agents on your machine spend, and what the s
 
 The project is called Widal.Code. Its command is `widal`, and its folder on your machine is `~/.widal`.
 
-Status: version 0.6.4, started on 2026-11-12. So far it has run on macOS only. No dependencies, Node 22 or newer. Made by Widal, Inc. Free and open source under the MIT licence (see "Licence").
+Status: version 0.6.5, started on 2026-11-12. So far it has run on macOS only. No dependencies, Node 22 or newer. Made by Widal, Inc. Free and open source under the MIT licence (see "Licence").
 
 ## All your sessions on one page
 
@@ -752,7 +752,7 @@ Keys: `j` and `k` or the arrows move between sessions, `n` goes to the next one 
 
 **How it finds a session and its tab.** Claude Code keeps a file for each running session, `<Claude folder>/sessions/<process id>.json`, with the session's id, folder, name and whether it is busy or idle. `ps` gives the terminal the process runs in, and AppleScript finds the Terminal or iTerm2 tab that owns that terminal. A tab is never found by its title. What a session did comes from the newest 3 MB of its log, read again as it grows. Codex sessions are found from the running `codex` programs and their logs.
 
-**Safety.** The page answers only under this computer's own address (127.0.0.1 or localhost), so a web page that points its own name at this computer cannot read the board. A message is typed only into the tab of an agent session that is on the board, and only while the agent is the program in front in that tab, never into a shell. It is one line of at most 500 characters. The page refuses calls from any other web page. What a session wrote is shown as text, never run as part of the page. The first time you use Go to tab or Write a message, macOS asks whether your terminal may control Terminal or iTerm2: allow it once.
+**Safety.** The page answers only under this computer's own address (127.0.0.1 or localhost), so a web page that points its own name at this computer cannot read the board. A message is typed only into the tab of an agent session that is on the board, and only while the agent is the program in front in that tab, never into a shell. It is one line of at most 2,000 characters, typed and then sent with a Return of its own, so that a long message is sent too. The page refuses calls from any other web page. What a session wrote is shown as text, never run as part of the page. The first time you use Go to tab or Write a message, macOS asks whether your terminal may control Terminal or iTerm2: allow it once.
 
 **Where it works.** macOS, with sessions in Terminal or iTerm2. On Linux the board shows the sessions, but Go to tab, Write a message and Resume need AppleScript and are off. Sessions inside an editor or the desktop app have no terminal tab, so their buttons are off.
 
