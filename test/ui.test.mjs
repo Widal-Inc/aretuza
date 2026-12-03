@@ -731,7 +731,7 @@ test('the decision board lists the open items by session, most urgent first, and
   assert.match(decisionBoard([{ id: 'x', state: 'parked', actions: [item('Done', true)] }]), /Nothing to decide/)
 })
 
-test('the board says the free account on code.widal.com is not connected, until a later step connects it', async () => {
+test('the board says the account on code.widal.com is not connected while this computer is not linked to it', async () => {
   const { account } = await import('../src/ui.mjs')
   assert.deepEqual(account(), { connected: false })
   const { server, url } = await startUi({ port: 0, open: false, log: false })

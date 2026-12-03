@@ -1,7 +1,9 @@
 // The Library of the sessions board, in its own dialog:
 //   - Lessons: how to build software with AI coding agents, from the basics to running many at once, in
 //     three tracks. Our own short text on the topics and order of Mihail Eric's Stanford course CS146S, The
-//     Modern Software Developer (src/library/curriculum.json). "Mark as learned" is kept in this browser.
+//     Modern Software Developer (src/library/curriculum.json). "Mark as learned" is kept in this browser and
+//     sent to the board's own server, which keeps it in the tool's folder and, on a computer linked to
+//     code.widal.com, on the person's account. The page never calls code.widal.com itself.
 //   - Field notes: the lessons that the summaries draw from what the sessions on this Mac did.
 //   - Your shelf: the person's own notes in the tool's folder, and their notes on talks under a Talks
 //     heading, private to this Mac. The page only shows them.
@@ -10,6 +12,7 @@
 // The Basics track is open to everyone. Practice and Advanced need a free account on code.widal.com: without
 // one their lessons show only the title and a lock. With the account (GET /api/account says connected) the
 // Library also shows the person's rank, a streak of days and badges, in one strip at the top of the lessons.
+// The account is connected when this computer is linked with "widal board login" and code.widal.com answered.
 import { esc, keep, mdToHtml } from './dom.js'
 import { rankOf, TOP_LEVEL } from './rank.js'
 import { badgesOf, dayKey, pixelIcon, streakOf } from './rewards.js'
@@ -19,6 +22,8 @@ const KINDS = { workshop: 'Workshops', resource: 'Resources', newsletter: 'Newsl
 // shelf: the id of the item that is open; from: 'shelf' for a note, 'talks' for a talk.
 const S = { data: null, failed: null, view: 'lessons', lesson: null, shelf: null, from: 'shelf', doc: null, html: null, listScroll: 0, painter: null, portrait: null, hooks: {}, opener: null, account: { connected: false }, badge: null }
 const SITE = 'https://code.widal.com'
+/** The command that links this computer to the account, after registering. */
+export const LINK_COMMAND = `widal board login ${SITE}`
 // The tracks anyone can read without an account.
 const FREE_TRACKS = new Set(['basics'])
 
@@ -57,6 +62,54 @@ function setLearned(id, on) {
   localSet('library-learned', JSON.stringify([...done]))
   if (on) noteActiveDay()
 }
+const LESSON_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+/** Adds lessons learned elsewhere (another browser, another computer) to this browser's list. Never takes one away. */
+export function addLearned(ids) {
+  const done = learned()
+  const more = (Array.isArray(ids) ? ids : []).filter((id) => typeof id === 'string' && id.length <= 64 && LESSON_ID.test(id) && !done.has(id))
+  if (!more.length) return false
+  localSet('library-learned', JSON.stringify([...done, ...more]))
+  return true
+}
+/** The account as the page keeps it: connected only on a plain yes from the board's server. */
+export const cleanAccount = (j) => (j?.connected === true ? j : { connected: false, linked: j?.linked === true, refused: j?.refused === true, board: typeof j?.board === 'string' ? j.board : null })
+// The board's server sends a write to code.widal.com a little after a change, at most once a minute. While
+// one waits, the page asks its own server again now and then, so the account shows the result.
+let again = null, tries = 0
+function askAgain(account) {
+  clearTimeout(again)
+  const linked = account?.connected === true || account?.linked === true
+  if (!linked || !(account.pending || account.syncing) || tries >= 20) { tries = 0; return }
+  tries++
+  again = setTimeout(() => loadAccount(true), 5000)
+}
+function tookAccount(j, retry = false) {
+  if (!retry) tries = 0
+  S.account = cleanAccount(j)
+  askAgain(j)
+}
+/**
+ * Sends the lessons learned in this browser to the board's own server (never to code.widal.com), and takes
+ * back every lesson learned on this computer and on the account. `unlearned` is a lesson just marked as not
+ * learned. Gives whether that lesson stays learned, because the account keeps it.
+ */
+export async function sendLearned(unlearned) {
+  try {
+    const r = await fetch('/api/library/learned', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ learned: [...learned()], ...(unlearned ? { unlearned: [unlearned] } : {}) }) })
+    const j = r.ok ? await r.json() : null
+    if (!j) return false
+    const kept = !!unlearned && Array.isArray(j.learned) && j.learned.includes(unlearned)
+    addLearned(j.learned)
+    tookAccount(j.account)
+    S.hooks.changed?.()
+    render()
+    return kept
+  } catch { return false }
+}
+/** Whether the account on code.widal.com keeps a lesson: then it cannot be marked as not learned. */
+export function keptOnAccount(id, account = S.account) {
+  return account?.connected === true && Array.isArray(account.learned) && account.learned.includes(id)
+}
 // The days with a lesson learned or a decision answered, for the streak; the number of decisions answered;
 // and whether a field note was read. All kept in this browser, and shown once the account is connected.
 function activeDays() {
@@ -94,20 +147,33 @@ export function nextLesson(all, done) {
 }
 const words = (list) => list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`
 
-/** The person's rank from the lessons learned in this browser. The tower draws its mages by its level. */
+/**
+ * The rank: from the lessons learned in this browser, or the rank code.widal.com gives when the account is
+ * connected and that one is higher (it counts the lessons of every computer). The tower draws its mages by it.
+ */
+export function rankWith(account, n) {
+  const here = rankOf(n)
+  const r = account?.connected === true ? account.rank : null
+  if (!r || !Number.isInteger(r.level) || r.level > TOP_LEVEL || r.level <= here.level || !Number.isFinite(r.lessons)) return here
+  return { ...rankOf(r.lessons), level: r.level, name: r.name || rankOf(r.lessons).name }
+}
 export function currentRank() {
   const all = lessonsOf(S.data?.curriculum)
   const done = learned()
-  return rankOf(all.length ? all.filter((l) => done.has(l.id)).length : done.size)
+  return rankWith(S.account, all.length ? all.filter((l) => done.has(l.id)).length : done.size)
 }
 
 // ---- data
-/** Reads whether the free account on code.widal.com is connected; until a later step builds that, it is not. */
-export async function loadAccount() {
+/**
+ * Reads from the board's own server whether the account on code.widal.com is connected, and adds the
+ * lessons the account holds to this browser's list. The server answers from what it knows at once.
+ */
+export async function loadAccount(retry = false) {
   try {
     const r = await fetch('/api/account')
     const j = r.ok ? await r.json() : null
-    S.account = j?.connected === true ? j : { connected: false }
+    if (j?.connected === true) addLearned(j.learned)
+    tookAccount(j, retry)
   } catch { S.account = { connected: false } }
   S.hooks.changed?.()
   render()
@@ -134,7 +200,7 @@ export function libraryFloor() {
   const notes = S.data?.fieldNotes?.length || 0
   const shelf = shelfCount()
   const pct = all.length ? Math.round((n / all.length) * 100) : 0
-  const meta = all.length ? [connected() ? rankOf(n).name : '', `${n} of ${all.length} learned`, `${notes} field ${notes === 1 ? 'note' : 'notes'}`, shelf ? `${shelf} on your shelf` : ''].filter(Boolean).join(' · ') : 'Lessons, field notes and your shelf'
+  const meta = all.length ? [connected() ? currentRank().name : '', `${n} of ${all.length} learned`, `${notes} field ${notes === 1 ? 'note' : 'notes'}`, shelf ? `${shelf} on your shelf` : ''].filter(Boolean).join(' · ') : 'Lessons, field notes and your shelf'
   const art = S.painter ? '<canvas class="lib-art" data-library width="96" height="36" aria-hidden="true"></canvas>' : '<span class="lib-shelves" aria-hidden="true"><i></i><i></i><i></i></span>'
   return `<section class="floor f-library">
     <h2 class="sign">Library${all.length ? ` <b>${n} of ${all.length}</b>` : ''}</h2>
@@ -208,12 +274,28 @@ export function lessonCard(l, all, done, next, account = S.account) {
   </button></li>`
 }
 const registerLink = (text = 'Register free') => `<a class="button-link lib-register-go" href="${SITE}" target="_blank" rel="noopener noreferrer">${text}</a>`
+const linkCommand = () => `<code class="lib-cmd">${esc(LINK_COMMAND)}</code> <button type="button" class="ghost lib-copy" data-lib="copy" aria-label="Copy the command">Copy</button>`
+/**
+ * The two steps to the account: register on code.widal.com, then link this computer with the command. On a
+ * computer that is linked already and waits for the board's first answer, it says so instead.
+ */
+export function registerSteps(account = S.account, lead = 'Register free on code.widal.com to keep your progress on every computer and turn on rewards and streaks.') {
+  if (account?.linked && account.refused) return `<div class="lib-register"><p class="lib-register-lead">This computer was linked to ${esc(account.board || 'code.widal.com')}, but the board no longer takes its link. Link it again: run this in a terminal.</p><p class="lib-register-cmd">${linkCommand()}</p></div>`
+  if (account?.linked) return `<div class="lib-register"><p class="lib-register-lead">This computer is linked to ${esc(account.board || 'code.widal.com')}. Your progress goes to your account there once the board answers.</p></div>`
+  return `<div class="lib-register">
+        <p class="lib-register-lead">${lead}</p>
+        <ol class="lib-register-steps">
+          <li><span>Register free with GitHub.</span> ${registerLink()}</li>
+          <li><span>Then link this computer: run this in a terminal, and on the page it opens pick "Just me" (or your team).</span> <span class="lib-register-cmd">${linkCommand()}</span></li>
+        </ol>
+      </div>`
+}
 
 // The rewards strip at the top of the lessons, for a person with the account: the rank and how far to the
 // next one, the streak, and the badges. A click on a badge says how it is earned, in the line below them.
 function rewardsStrip(all, done) {
   const n = all.filter((l) => done.has(l.id)).length
-  const rank = rankOf(n)
+  const rank = currentRank()
   const days = activeDays()
   const streak = streakOf(days)
   const badges = badgesOf({ curriculum: S.data?.curriculum, learned: done, days, decisions: decisions(), notesRead: localGet('library-notes-read') === '1' })
@@ -246,9 +328,9 @@ function lessonsList() {
   // With the account the rewards strip shows the rank's bar, so the line under it has no bar of its own.
   return `${connected() ? rewardsStrip(all, done) : ''}<div class="lib-progress">
       ${connected() ? '' : `<span class="lib-bar big" aria-hidden="true"><i style="width:${Math.round((n / all.length) * 100)}%"></i></span>`}
-      <span>${n} of ${all.length} lessons learned.${connected() ? '' : ' Your progress is kept in this browser only.'}</span>
+      <span>${n} of ${all.length} lessons learned.${connected() ? ` Kept on your account on ${esc(S.account.board || 'code.widal.com')}, on every computer you link.` : S.account?.linked ? ' Kept on this computer until the board answers.' : ' Your progress is kept on this computer only.'}</span>
       ${next ? `<button type="button" class="primary" data-lesson="${esc(next.id)}">${n ? 'Go on with' : 'Start with'}: ${esc(next.title)}</button>` : ''}
-      ${connected() ? '' : `<p class="lib-register">Register free on code.widal.com to keep your progress on every computer and turn on rewards and streaks. ${registerLink()}</p>`}
+      ${connected() ? '' : registerSteps()}
     </div>
     ${(S.data.curriculum.tracks || []).map((t) => `<section class="lib-track">
       <h3>${esc(t.title)} <span>${t.lessons.length} lessons, about ${t.lessons.reduce((a, l) => a + (l.minutes || 0), 0)} min</span></h3>
@@ -281,7 +363,7 @@ export function lessonPage(l, all, done, account = S.account) {
       <h3 class="lib-lesson-title" tabindex="-1">${esc(l.title)}</h3>
       <div class="lib-gate">
         <p>${pixelIcon('lock')} <b>${FREE_NOTE}.</b> Only the Basics track is open without an account. Registering is free and opens every lesson.</p>
-        ${registerLink()}
+        ${registerSteps(account, 'Two steps:')}
       </div>
       ${l.track.intro ? `<h4>What the ${esc(l.track.title)} track teaches</h4><p class="lib-intro">${esc(l.track.intro)}</p>` : ''}
       ${l.courseTopic ? `<p class="lib-topic"><b>Course topic</b> ${esc(l.courseTopic)}</p>` : ''}
@@ -302,7 +384,9 @@ export function lessonPage(l, all, done, account = S.account) {
       ${(l.steps || []).length ? `<h4>Try it</h4><ol class="lib-steps">${l.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}
     </div>
     <div class="lib-side">
-      <button type="button" class="lib-learn ${done.has(l.id) ? 'is-done' : 'primary'}" data-lib="learn" data-lesson-id="${esc(l.id)}" aria-pressed="${done.has(l.id)}">${done.has(l.id) ? 'Learned. Mark as not learned' : 'Mark as learned'}</button>
+      ${done.has(l.id) && keptOnAccount(l.id, account)
+        ? `<p class="lib-learn is-done is-kept"><b>Learned.</b> Your account keeps it on every computer.</p>`
+        : `<button type="button" class="lib-learn ${done.has(l.id) ? 'is-done' : 'primary'}" data-lib="learn" data-lesson-id="${esc(l.id)}" aria-pressed="${done.has(l.id)}">${done.has(l.id) ? 'Learned. Mark as not learned' : 'Mark as learned'}</button>`}
       ${l.onTheBoard ? `<aside class="lib-board"><h4>On your board</h4><p>${esc(l.onTheBoard)}</p></aside>` : ''}
       ${l.courseTopic ? `<p class="lib-topic"><b>Course topic</b> ${esc(l.courseTopic)}</p>` : ''}
       ${links.length ? `<h4>Read more</h4><ul class="lib-links">${links.map((k) => `<li><a href="${esc(k.url)}" target="_blank" rel="noopener noreferrer">${esc(k.title || k.url)}</a> <span>${esc(host(k.url))}</span></li>`).join('')}</ul>` : ''}
@@ -456,10 +540,15 @@ export function initLibrary(hooks = {}) {
     else if (act === 'back-shelf') { go({ shelf: null, doc: null }); const b = bodyEl(); if (b) b.scrollTop = S.listScroll }
     else if (act === 'learn') {
       const id = t.closest('[data-lib]').dataset.lessonId
-      setLearned(id, !learned().has(id))
+      const on = !learned().has(id)
+      setLearned(id, on)
       render()
       hooks.changed?.()
-      hooks.toast?.(learned().has(id) ? 'Marked as learned' : 'Marked as not learned')
+      hooks.toast?.(on ? 'Marked as learned' : 'Marked as not learned')
+      // The board's server keeps it, and sends it to the account when the computer is linked.
+      sendLearned(on ? null : id).then((kept) => { if (kept) hooks.toast?.('Your account on code.widal.com keeps this lesson, so it stays learned') })
+    } else if (act === 'copy') {
+      try { navigator.clipboard.writeText(LINK_COMMAND).then(() => hooks.toast?.('Copied. Paste it in a terminal'), () => {}) } catch {}
     } else if (act === 'session') { const id = t.closest('[data-lib]').dataset.sid; dlg.close(); hooks.openSession?.(id) }
   })
   // The tabs move with the arrow keys, as tabs do.
@@ -479,5 +568,6 @@ export function initLibrary(hooks = {}) {
     hooks.changed?.()
   })
   loadLibrary()
-  loadAccount()
+  // The lessons of this browser go to the board's own server, which answers with the account too.
+  sendLearned()
 }

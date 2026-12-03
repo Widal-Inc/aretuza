@@ -13,7 +13,7 @@ import { ACTIONS, actionsStatus, applied, apply, undo } from '../src/actions.mjs
 import { adviseData, adviseReport, allUnusedArgs, measureReport } from '../src/advise.mjs'
 import { defaultsReport, defaultsRows, runDefaults, runSince, setDefaults, startDefaults, takeNotes } from '../src/defaults.mjs'
 import { billing, billingText, storedLimits } from '../src/billing.mjs'
-import { boardCommand, readBoard, startBoardSync } from '../src/board.mjs'
+import { boardCommand, freeText, isFree, readBoard, startBoardSync } from '../src/board.mjs'
 import { coldStartHook, config, keepWarmHook, limitHook, limitParts, modelSwitchHook, saveConfig, statusLine } from '../src/claude-code.mjs'
 import { DEFAULT_KEEP, compactHintConfig, compactHintSettingsText, compactKeepText, saveCompactKeep } from '../src/compact.mjs'
 import { money, table, when } from '../src/format.mjs'
@@ -122,9 +122,10 @@ const USAGE = `widal: what your AI coding agents spend, and what the money pays 
   widal migrate                  bring an install made under an old name to the name widal
   widal doctor                   what is installed, and the limits
   widal desktop-mcp              the server that the Claude desktop app starts (see docs/desktop.md)
-  widal board login <address>    link this computer to your team's Widal.Code board, for example:
+  widal board login <address>    link this computer to your team's Widal.Code board, or to your free
+                                 account there for the Library, for example:
                                  widal board login https://code.widal.com
-  widal board status             the board, the team, the last sync, and whether the board still knows this computer
+  widal board status             the board, the team or the free account, the last sync, and whether the board still knows this computer
   widal board sync [--days 30]   send now what Widal.Code recorded (it also runs on its own every 10 minutes)
   widal board logout             unlink this computer: Widal.Code sends nothing more
   widal --version                the version of this tool
@@ -940,6 +941,8 @@ function doctor() {
 function boardRow() {
   const b = readBoard()
   if (!b) return 'not linked (link with: widal board login <address>)'
+  // A free account has no team board: no usage data is sent, so there is no sync to show.
+  if (isFree(b)) return `${freeText(b.url)}. See: widal board status`
   const last = Number.isFinite(b.lastSyncAt) ? `last sync ${when(b.lastSyncAt)}` : 'no sync yet'
   return `linked to ${b.url}${b.team ? ` (${b.team})` : ''}, ${last}${b.stopped ? ', background sync off: the board refused the token' : ''}. See: widal board status`
 }

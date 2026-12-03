@@ -62,7 +62,7 @@ It never does any of these:
 
 - **Change a setting.** Some answers propose a change and name a command for it, such as `widal apply effort-default`. That command is run in a terminal, by you, if you want the change. Widal.Code in the app runs no command.
 - **Show the text of a session.** No prompt, no answer, no command, no file name and no name of a task ever comes back from Widal.Code's reports of spend. Claude gets numbers, model names, project folder names, ticket names and dates. The security findings name where a risk is, such as a file and line, a cloud resource or a repository, and never what was found there.
-- **Send anything anywhere on its own.** Widal.Code in the app uses no network. The one exception is a computer that you linked to your team's Widal.Code board with `widal board login` in a terminal: Widal.Code then sends its numbers to that board, never the text of a session. See "The Widal.Code board" in the README.
+- **Send anything anywhere on its own.** Widal.Code in the app uses no network. The one exception is a computer that you linked to your team's Widal.Code board with `widal board login` in a terminal: Widal.Code then sends its numbers to that board, never the text of a session. A computer linked to a free account (no team board) sends no numbers. See "The Widal.Code board" in the README.
 
 Widal.Code keeps the numbers it read in a folder named `.widal` in your home folder, so that later answers are quick.
 

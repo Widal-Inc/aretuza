@@ -11,6 +11,12 @@
 // The token is the one secret Widal.Code keeps. It is in ~/.widal/board.json with mode 600, and it
 // is never printed in full.
 //
+// A person with no team, or who picks "Just me" on the approval page, links the computer to their free
+// account only (the board's docs/free-accounts.md). The board then answers with "team": null. Such a
+// computer sends no usage data: no sync runs, in the background or by hand, and the board would refuse
+// one with 403 and the reason "no_team". The link keeps only the person's Library progress on the board
+// (src/library-sync.mjs).
+//
 // When Widal.Code sends:
 //   - right after the link, and on "widal board sync";
 //   - in the background. The status line, and the hooks at the start of a session and at the end
@@ -90,6 +96,21 @@ const idText = (v) => (v.length <= 200 ? v : `h:${createHash('sha256').update(v)
 export const boardFile = () => join(home(), 'board.json')
 const lockFile = () => join(home(), 'board.lock')
 const startFile = () => join(home(), 'board.start')
+
+/** Whether a link is to the person's free account only, with no team board: then no usage data is sent. */
+export const isFree = (b) => b?.free === true
+
+/** The host of the board's address, as a person reads it: code.widal.com. */
+export function boardHost(url) {
+  try {
+    return new URL(url).host
+  } catch {
+    return String(url ?? 'the board')
+  }
+}
+
+/** The one line that says a computer is linked to a free account. */
+export const freeText = (url) => `Linked to your free account on ${boardHost(url)} (no team board)`
 
 /** What board.json holds, or undefined when the computer is not linked or the file is broken. */
 export function readBoard() {
@@ -204,7 +225,8 @@ function dropLock() {
  * in the last 10 minutes, and no sync runs now.
  */
 export function syncDue(now = Date.now(), board = readBoard()) {
-  if (!board || board.stopped) return false
+  // A computer linked to a free account has no team board, so it sends no usage data.
+  if (!board || board.stopped || isFree(board)) return false
   if (within(board.lastSyncAt, now, SYNC_EVERY)) return false
   if (within(readJson(startFile()), now, SYNC_EVERY)) return false
   return !lockHeld(now)
@@ -259,11 +281,12 @@ export function boardAddress(given) {
 }
 
 /**
- * One request to the board. Gives `{ status, json, location }`. A failure of the network, or no
- * answer within the time limit, throws a BoardError without a status. Redirects are not followed:
- * the token must go to the address the person linked, and nowhere else.
+ * One request to the board. Gives `{ status, json, location, retryAfter }`, `retryAfter` in seconds
+ * when the board sent it (with a 429). A failure of the network, or no answer within the time limit,
+ * throws a BoardError without a status. Redirects are not followed: the token must go to the address
+ * the person linked, and nowhere else.
  */
-async function request(url, path, { method = 'GET', token, body, gzipped = false, timeout = REQUEST_MS } = {}) {
+export async function request(url, path, { method = 'GET', token, body, gzipped = false, timeout = REQUEST_MS } = {}) {
   // The board reads the user agent kestrel/<version>, so it stays as it was before the change of name.
   const headers = { accept: 'application/json', 'user-agent': `kestrel/${version() ?? 'unknown'}` }
   if (token) headers.authorization = `Bearer ${token}`
@@ -282,12 +305,22 @@ async function request(url, path, { method = 'GET', token, body, gzipped = false
   } catch {
     json = undefined
   }
-  return { status: res.status, json, location: res.headers.get('location') }
+  const after = Number(res.headers.get('retry-after'))
+  return { status: res.status, json, location: res.headers.get('location'), retryAfter: Number.isFinite(after) && after >= 0 ? after : undefined }
 }
+
+/** Whether an answer says that the computer is linked to a free account, with no team: 403 with the reason "no_team". */
+const noTeam = (r) => r.status === 403 && r.json?.reason === 'no_team'
 
 /** The error for an answer that is not 200, in plain words. */
 function refusal(r, url) {
   const said = text(r.json?.error, 300)
+  // Not a removed computer: a computer linked to a free account, which has no team board for usage data.
+  if (noTeam(r)) {
+    const e = new BoardError(`${freeText(url)}: the board keeps no usage data for this computer, so Widal.Code sends none. To send it to a team board, run widal board login ${url} again and pick the team.`, r.status)
+    e.noTeam = true
+    return e
+  }
   if (r.status === 401 || r.status === 403) {
     return new BoardError(`The board does not take this computer's token any more: the computer was removed on the board, or the link is no longer valid. Background sync is off now. Link it again with: widal board login ${url}`, r.status)
   }
@@ -371,13 +404,16 @@ export async function login(given, { out = console.log, open = openBrowser, slee
     else throw new BoardError(`The board gave an answer Widal.Code does not know (${r.status}). Nothing was saved.`, r.status)
   }
   const old = readBoard()
+  // "team": null is a link to the person's free account only ("Just me"): no team board, no usage data.
+  const free = answer.team === null
   const board = {
     url,
     token: answer.token,
     machine: { id: Number.isInteger(answer.machine?.id) ? answer.machine.id : null, name: text(answer.machine?.name, 80) ?? name },
-    team: text(answer.team?.login, 100),
+    team: free ? null : text(answer.team?.login, 100),
     user: text(answer.user?.login, 100),
     linkedAt: Date.now(),
+    ...(free ? { free: true } : {}),
   }
   writeBoard(board)
   try {
@@ -385,12 +421,21 @@ export async function login(given, { out = console.log, open = openBrowser, slee
   } catch {
     // No mark of an earlier link.
   }
-  out(`Linked this computer (${board.machine.name}) to the team ${board.team ?? '(unknown)'} on ${url}, for ${board.user ?? '(unknown)'}.`)
+  if (free) out(`${freeText(url)}. This computer: ${board.machine.name}. Your account: ${board.user ?? '(unknown)'}.`)
+  else out(`Linked this computer (${board.machine.name}) to the team ${board.team ?? '(unknown)'} on ${url}, for ${board.user ?? '(unknown)'}.`)
   // The old link's token is of no more use. The board is told, so that it stops taking it.
   if (old && old.token !== board.token) {
     const told = await request(old.url, '/api/v1/logout', { method: 'POST', token: old.token, timeout: 10e3 }).then((r) => r.status === 200, () => false)
     out(told ? `The earlier link to ${old.url} is removed there.` : `The earlier link to ${old.url} is replaced. Remove that computer there with Revoke, if it is still listed.`)
   }
+  // The Library progress goes to the person's account at once, for a team link and a free one alike.
+  const library = await libraryNow()
+  if (free) {
+    out(`Widal.Code sends no usage data from this computer. It keeps your Library progress on your account: the lessons you mark as learned in the sessions board (widal ui), on every computer you link.${library ? ` ${library}` : ''}`)
+    out(`To send usage data to a team board later, run widal board login ${url} again and pick the team.`)
+    return { free: true }
+  }
+  if (library) out(library)
   out(`From now on Widal.Code sends what it records to the board, on its own, about every 10 minutes while you work: the model calls with their tokens and cost, the sessions, the commits, the security findings, the plan's limits, the accounts, the settings and the proposals. It never sends the text of prompts, answers, tool results or files. Stop it with: widal board logout`)
   out('The first sync runs now.')
   try {
@@ -404,9 +449,19 @@ export async function login(given, { out = console.log, open = openBrowser, slee
   }
 }
 
+/** The Library progress, sent to the board right after a link: one line, or undefined when it did not work. */
+async function libraryNow() {
+  try {
+    return await (await import('./library-sync.mjs')).afterLink()
+  } catch {
+    return undefined
+  }
+}
+
 /** One sentence that says what a sync sent. */
 export function sentText(r, url) {
   if (r.busy) return 'Another sync runs now. Nothing more was sent.'
+  if (r.free) return `${freeText(url)}, so Widal.Code sends no usage data. To send it to a team board, run widal board login ${url} again and pick the team.`
   const lists = [`${count(r.calls)} model ${r.calls === 1 ? 'call' : 'calls'}`, `${count(r.sessions)} ${r.sessions === 1 ? 'session' : 'sessions'}`, `${count(r.commits)} ${r.commits === 1 ? 'commit' : 'commits'}`, `${count(r.findings)} ${r.findings === 1 ? 'finding' : 'findings'}`]
   const parts = ["the plan's limits", `${count(r.accounts)} ${r.accounts === 1 ? 'account' : 'accounts'}`, 'the settings', ...(r.proposals ? ['the proposals'] : [])]
   return `Sent to ${url}: ${lists.join(', ')}, with ${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}, in ${r.requests} ${r.requests === 1 ? 'request' : 'requests'}.`
@@ -804,6 +859,8 @@ export function bodies(payload, { maxCalls = MAX_CALLS, maxBody = MAX_BODY } = {
 export async function sync({ days, now = Date.now(), maxCalls, maxBody } = {}) {
   const board = readBoard()
   if (!board) throw new Error(`This computer is not linked to a board. Link it with: widal board login ${EXAMPLE}`)
+  // A free account has no team board: nothing is built or sent.
+  if (isFree(board)) return { free: true }
   if (!takeLock(now)) return { busy: true }
   try {
     const payload = await buildPayload(board, { days, now })
@@ -823,6 +880,12 @@ export async function sync({ days, now = Date.now(), maxCalls, maxBody } = {}) {
     })
     return sent
   } catch (e) {
+    // The board says this computer is linked to a free account: no team board. That is not a removed
+    // computer, so the link stays, and no sync runs again.
+    if (e?.noTeam) {
+      updateBoard(board.token, { free: true, team: null, stopped: undefined, lastTry: undefined })
+      return { free: true }
+    }
     const refused = e?.status === 401 || e?.status === 403
     updateBoard(board.token, refused ? { stopped: { at: now, status: e.status } } : { lastTry: { at: now, error: plain(e?.message ?? 'failed').slice(0, 300) } })
     throw e
@@ -844,8 +907,15 @@ export async function status() {
     if (r.status === 200) {
       const seen = isTime(r.json?.machine?.lastSeenAt) ? `, last data at ${when(r.json.machine.lastSeenAt)}` : ''
       check = `the board knows this computer${seen}`
-      if (b.stopped) updateBoard(b.token, { stopped: undefined })
-      b.stopped = undefined
+      // "team": null is a free account. A team that the board names now is kept, for an older link too.
+      const free = r.json?.team === null
+      const team = free ? null : text(r.json?.team?.login, 100) ?? b.team
+      updateBoard(b.token, { stopped: undefined, free: free || undefined, team })
+      Object.assign(b, { stopped: undefined, free: free || undefined, team })
+    } else if (noTeam(r)) {
+      check = 'the board knows this computer, linked to your free account'
+      updateBoard(b.token, { stopped: undefined, free: true, team: null })
+      Object.assign(b, { stopped: undefined, free: true, team: null })
     } else if (r.status === 401 || r.status === 403) {
       check = `the board removed this computer, or the link is no longer valid. Link it again with: widal board login ${b.url}`
       updateBoard(b.token, { stopped: { at: Date.now(), status: r.status } })
@@ -853,6 +923,21 @@ export async function status() {
     } else check = `the board answered ${r.status}`
   } catch (e) {
     check = e.message
+  }
+  const library = await libraryRow()
+  if (isFree(b)) {
+    const rows = [
+      ['Board', b.url],
+      ['Team', 'none: a free account has no team board'],
+      ['Your account', b.user ?? '(unknown)'],
+      ['This computer', `${b.machine?.name ?? '(unknown)'}${Number.isInteger(b.machine?.id) ? ` (machine ${b.machine.id})` : ''}`],
+      ['Token', `${shortToken(b.token)}, in ${boardFile()} (only you can read it)`],
+      ['Linked', isTime(b.linkedAt) ? when(b.linkedAt) : '(unknown)'],
+      ['Usage data', 'none sent: there is no team board to send it to'],
+      ...(library ? [['Library', library]] : []),
+      ['Board check', check],
+    ]
+    return [`${freeText(b.url)}.`, '', table(rows), '', `Widal.Code sends only your Library progress: the ids of the lessons you mark as learned in widal ui. To send usage data to a team board, run widal board login ${b.url} again and pick the team.`, 'Unlink with: widal board logout'].join('\n')
   }
   const s = b.lastSent
   const last = isTime(b.lastSyncAt) && isObject(s)
@@ -869,8 +954,18 @@ export async function status() {
   ]
   if (isObject(b.lastTry) && isTime(b.lastTry.at) && !(b.lastSyncAt > b.lastTry.at)) rows.push(['Last try', `${when(b.lastTry.at)}, failed: ${b.lastTry.error ?? 'no reason given'}`])
   rows.push(['Background sync', b.stopped ? `off: the board refused the token on ${when(b.stopped.at)}. Link again with: widal board login ${b.url}` : 'on: the status line and the hooks start a sync when the last one is 10 minutes old or more'])
+  if (library) rows.push(['Library', library])
   rows.push(['Board check', check])
   return [table(rows), '', 'Widal.Code sends the model calls, sessions, commits, findings, limits, accounts, settings and proposals. Never the text of prompts, answers, tool results or files.', 'Stop it with: widal board logout'].join('\n')
+}
+
+/** The row about the Library progress in "widal board status", or undefined. */
+async function libraryRow() {
+  try {
+    return (await import('./library-sync.mjs')).progressRow()
+  } catch {
+    return undefined
+  }
 }
 
 /** "widal board logout": tells the board, which stops taking the token, and deletes board.json. A board that cannot be reached does not stop it. */
@@ -903,16 +998,19 @@ export async function logout() {
   return `${after} The board at ${b.url} could not be told: remove the computer there with Revoke on the Machines page.`
 }
 
-const HELP = `widal board: send what Widal.Code records on this computer to your team's Widal.Code board.
+const HELP = `widal board: send what Widal.Code records on this computer to your team's Widal.Code board, or
+keep your Library progress on your free account there.
 
   widal board login <address>    link this computer, for example: widal board login ${EXAMPLE}
+                                 On the board, pick a team, or "Just me" for your free account.
   widal board status             the board, the team, the last sync, and whether the board still knows this computer
   widal board sync [--days N]    send now (it also runs on its own, every 10 minutes while you work)
   widal board logout             unlink this computer: Widal.Code sends nothing more
 
-Widal.Code sends the model calls with their tokens and cost, the sessions, the commits, the security
-findings, the plan's limits, the accounts, the settings and the proposals. It never sends the text
-of prompts, answers, tool results or files.`
+To a team board Widal.Code sends the model calls with their tokens and cost, the sessions, the
+commits, the security findings, the plan's limits, the accounts, the settings and the proposals. It
+never sends the text of prompts, answers, tool results or files. A computer linked to a free account
+sends no usage data, only the ids of the Library lessons you mark as learned.`
 
 /**
  * The command "widal board". `args` are the words after "board". `days` and `quiet` are the
