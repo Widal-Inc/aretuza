@@ -50,9 +50,8 @@ Rules for anyone who changes this repo, people and coding agents alike.
   Look menus list it first and mark it. The person picks a look under Settings, Board, Look (or Look in the Settings
   menu); the board's server keeps it in `ui.json`, a look the person chose stays when the default changes, and the
   server writes it on the html element of each page (`data-look="quiet-a"` or `"quiet-b"`).
-- The looks Clean, Pixel art and the Tower of cards are gone since 0.7.0. A saved one shows the look that came from
-  it (`OLD_LOOKS` in `src/ui/look.js`): Pixel art the Quiet pixel tower, Clean and the Tower of cards the Drawn tower.
-  Add no third look without a reason the person asked for.
+- A look saved by an older version, which had other looks, shows the one of the two closest to it (`OLD_LOOKS` in
+  `src/ui/look.js`). Add no third look unless the person asks for one.
 - Both looks keep the same features. A new floor, card, line, button or dialog works and shows in both, from the
   same markup (`src/ui/quiet.js` for the cards and the roof). The details panel, the dialogs, the Library, the pull
   requests and Settings share one style in both looks (`src/ui/pages.css`); only the small pictures differ. The
