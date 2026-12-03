@@ -16,6 +16,8 @@ import { browserNoticesOn, sessionNotice, setBrowserNotices } from './notices.js
 import { ANSWERED, FLOOR, STATE, WRITE, forYou, headerCounts, lower, stateWord } from './words.js'
 import { prFloor } from './prs-view.js'
 import { notifyPrEvents, prAction } from './prs-actions.js'
+import { cleanIcon, icon, sessionIcon } from './icons.js'
+import { chooseLook, isClean, pageLook, showLook, watchLook } from './look.js'
 const $ = (s) => document.querySelector(s)
 
 const ui = {
@@ -162,7 +164,7 @@ function ciFloor() {
   const open = localGet('fold-ci') === '1'
   const failing = repos.reduce((n, r) => n + latestFailing(r).length, 0)
   return `<section class="floor f-ci"><details class="ci-board" data-fold="ci" ${open ? 'open' : ''}>
-    <summary class="ci-summary"><span class="sign">CI and deploys <b>${repos.length}</b></span><span class="ci-note${failing ? ' bad' : ''}">${failing ? `${failing} failing` : `for the ${repos.length === 1 ? 'repository' : 'repositories'} your sessions work in`}</span></summary>
+    <summary class="ci-summary"><span class="sign">${cleanIcon('deploy', { hidden: true })}CI and deploys <b>${repos.length}</b></span><span class="ci-note${failing ? ' bad' : ''}">${failing ? `${failing} failing` : `for the ${repos.length === 1 ? 'repository' : 'repositories'} your sessions work in`}</span></summary>
     ${repos.map((r) => `<section class="repo">
       <div class="repo-head"><a href="https://github.com/${esc(r.repo)}/actions" target="_blank" rel="noopener" class="repo-name">${esc(r.repo)}</a><span class="hint">${esc(r.sessions.join(', '))}</span><span class="hint">${r.at ? `read ${esc(since(r.at))}` : 'reading…'}</span></div>
       ${r.error ? `<p class="hint">${esc(r.error)}</p>` : ''}
@@ -230,8 +232,10 @@ function room(s) {
   const word = stateWord(s, { open, inline: true })
   // A plate shows the cost only when there is one today, and the cache only where it matters: on a room
   // that needs you, within the hour (cacheNote). Idle plates stay quiet.
-  const meta = [s.cls?.name, `${stateWord(s, { inline: true })} ${ago(s.since || s.lastAt)}`, s.costToday > 0 && `${money(s)} today`].filter(Boolean).join(' · ')
+  // The clean look's card also names the project, when the session has another name, and the files it changed.
+  const meta = [isClean() && s.project && s.project !== label(s) && s.project, s.cls?.name, `${stateWord(s, { inline: true })} ${ago(s.since || s.lastAt)}`, s.costToday > 0 && `${money(s)} today`, isClean() && s.filesCount && `${s.filesCount}${s.partial ? '+' : ''} ${s.filesCount === 1 ? 'file' : 'files'}`].filter(Boolean).join(' · ')
   return `<article class="room st-${esc(s.state)}${need ? ' wants' : ''}${s.cls ? ` cls-${esc(s.cls.id)}` : ''}${ui.selected === s.id ? ' sel' : ''}${ui.arrived.has(s.id) ? ' arrived' : ''}" data-id="${esc(s.id)}" data-agent="${esc(s.agent)}" tabindex="-1" aria-label="${esc(`${label(s)}: ${word}. ${roomWhat(s)}`)}">
+    ${isClean() ? `<span class="card-icon">${icon(sessionIcon(s, need), { size: 18 })}</span>` : ''}
     ${need && !pinned ? `<p class="bubble"><span>${esc(bubbleOf(s))}</span><span class="bubble-more">Read it all</span></p>` : ''}
     <canvas data-room data-state="${esc(s.state)}" data-agent="${esc(s.agent)}" data-seed="${esc(s.id)}" data-cache="${cacheMinutes(s)}"${s.state === 'working' ? ` data-step="${esc(s.lastStep?.kind || 'none')}"` : ''}${ui.arrived.has(s.id) ? ` data-arrived="${ui.arrived.get(s.id)}"` : ''} data-level="${ui.level}"${s.cls?.look ? ` data-class="${esc(s.cls.id)}"` : ''} width="48" height="36" aria-hidden="true"></canvas>
     <div class="plate">
@@ -264,10 +268,13 @@ function jumpToNote(id) {
   clearTimeout(jumpToNote.t)
   jumpToNote.t = setTimeout(() => document.querySelectorAll('.note.flash').forEach((n) => n.classList.remove('flash')), 2000)
 }
+// The icon of each floor's sign in the clean look.
+const SIGN_ICON = { [FLOOR.needs]: 'needs', [FLOOR.working]: 'working', [FLOOR.brewing]: 'background', [FLOOR.parked]: 'idle', [FLOOR.ended]: 'ended' }
+const signIcon = (title) => cleanIcon(SIGN_ICON[title], { hidden: true })
 function floor(cls, title, list, empty, top = '') {
   if (!list.length && !empty) return ''
   return `<section class="floor ${cls}">
-    ${top}<h2 class="sign">${esc(title)} <b>${list.length}</b></h2>
+    ${top}<h2 class="sign">${signIcon(title)}${esc(title)} <b>${list.length}</b></h2>
     ${list.length ? `<div class="rooms">${list.map(room).join('')}</div>` : `<p class="floor-empty">${esc(empty)}</p>`}
   </section>`
 }
@@ -275,7 +282,7 @@ function floor(cls, title, list, empty, top = '') {
 function part(title, list) {
   if (!list.length) return ''
   // A part is as wide as up to three of its rooms side by side; parts that do not fit move to the next row.
-  return `<div class="part" style="--n:${Math.min(list.length, 3)}"><h2 class="sign">${esc(title)} <b>${list.length}</b></h2><div class="rooms">${list.map(room).join('')}</div></div>`
+  return `<div class="part" style="--n:${Math.min(list.length, 3)}"><h2 class="sign">${signIcon(title)}${esc(title)} <b>${list.length}</b></h2><div class="rooms">${list.map(room).join('')}</div></div>`
 }
 // A search shows only the rooms and decisions that match, and says so above the tower.
 function searchNote(shown, total) {
@@ -316,7 +323,7 @@ function towerView() {
 // The Summon door at the foot of the tower: it starts a session with a fixed role, such as a Judge, in a new tab.
 function summonDoor() {
   return `<button type="button" class="summon-door" data-summon title="Start a session with a fixed role, such as a Judge or an Enricher, in a new terminal tab (s)">
-    <canvas class="door-art" width="44" height="36" aria-hidden="true"></canvas><span class="sign door-sign">Summon an agent</span>
+    <canvas class="door-art" width="44" height="36" aria-hidden="true"></canvas>${cleanIcon('summon', { hidden: true })}<span class="sign door-sign">Summon an agent</span>
   </button>`
 }
 // What the details say about a session's class: the round and what it works on when the board started it,
@@ -724,8 +731,11 @@ function draw() {
     ui.towerHtml = html
     // The looks of the classes of the sessions on the board, for the rooms of the sessions started as a class.
     setClassLooks(Object.fromEntries((ui.board?.sessions || []).filter((s) => s.cls?.look).map((s) => [s.cls.id, s.cls.look])))
-    mountTower(lanes, { motion: ui.motion }); fitHints(); const sp = $('.spire'); if (sp) paintSpire(sp); paintLibraryRooms(lanes)
-    const door = $('.door-art'); if (door) paintDoor(door)
+    // The pixel look paints the rooms, the spire, the Library and the door; the clean look draws no picture.
+    if (!isClean()) {
+      mountTower(lanes, { motion: ui.motion }); fitHints(); const sp = $('.spire'); if (sp) paintSpire(sp); paintLibraryRooms(lanes)
+      const door = $('.door-art'); if (door) paintDoor(door)
+    }
   }
   document.body.dataset.motion = ui.motion
   markViews()
@@ -758,6 +768,8 @@ async function refresh() {
       ui.prev.set(s.id, now)
     }
     ui.board = b
+    // A look chosen on another page or in another browser shows here at the next read.
+    if (b.look && !ui.choosingLook && showLook(b.look)) relook()
     // A notice for a pull request that started to need you (the same switch as for the sessions).
     notifyPrEvents(b.prs?.events, { enabled: browserNoticesOn() })
     for (const [id, u] of ui.unsent) if (!stillUnsent(u, b.sessions.find((x) => x.id === id))) { ui.unsent.delete(id); saveUnsent() }
@@ -991,6 +1003,14 @@ const setMotion = (m) => { ui.motion = MOTIONS.includes(m) ? m : 'needs'; localS
 $('#motion').value = ui.motion
 $('#motion').addEventListener('change', (e) => setMotion(e.target.value))
 try { matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => { ui.towerHtml = null; draw() }) } catch {}
+// The look: Clean or Pixel art, kept by the board's server for every browser (look.js). The tower is drawn again.
+function relook() { $('#look').value = pageLook(); ui.towerHtml = null; draw() }
+$('#look').value = pageLook()
+$('#look').addEventListener('change', async (e) => {
+  ui.choosingLook = true
+  try { await chooseLook(e.target.value); relook() } catch (err) { toast(err.message, true); $('#look').value = pageLook() } finally { ui.choosingLook = false }
+})
+watchLook(relook)
 $('#summaries').addEventListener('click', async () => {
   const on = !(ui.board?.summaries?.on)
   try { await post('/api/summaries', { on }); toast(on ? 'Summaries on: each session gets three lines from Claude Haiku, at most 60 an hour' : 'Summaries off'); refresh() } catch (e) { toast(e.message, true) }

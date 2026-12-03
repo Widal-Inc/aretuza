@@ -1,7 +1,9 @@
 // The Settings page of the board (/settings): the Team dashboard on code.widal.com, the hub, Linear for Summon
 // on the hub, the keys of the agents (Claude Code, Codex, Antigravity CLI), the default agents (the Summon
-// classes), notifications, the pull requests, the board's own settings and the Library. Its top bar is the one
-// every page of the board has.
+// classes), notifications, the pull requests, the board's own settings (the look, summaries, motion) and the
+// Library, in six tabs: Connections, Agents, Notifications, Pull requests, Board and Library. Each tab has its own
+// address (/settings#agents), and so has each part (/settings#linear opens the tab that holds it). Its top bar is
+// the one every page of the board has.
 // It reads everything from the board's server in one call (GET /api/settings) and changes one thing at a time.
 // A key or a token the person pastes goes to the board's server once and is never shown again: the server
 // answers with who is connected, never with the secret. Every question before a change is asked in the page
@@ -12,6 +14,8 @@ import { paintBoardMark } from './logo.js'
 import { MOTIONS } from './tower.js'
 import { browserNoticesOn, setBrowserNotices, testNotice } from './notices.js'
 import { markPrCount } from './dom.js'
+import { classIcon, cleanIcon, icon } from './icons.js'
+import { chooseLook, isClean, lookOptions, watchLook } from './look.js'
 
 const $ = (s) => document.querySelector(s)
 const S = { data: null, classes: null, agents: null, connect: null, test: null, hubUrl: '', busy: new Set() }
@@ -40,7 +44,9 @@ function toast(text, bad = false) {
   clearTimeout(toast.t)
   toast.t = setTimeout(() => (t.hidden = true), 4200)
 }
-const head = (id, title, sub) => `<header class="set-head"><h2 id="${id}-title">${esc(title)}</h2>${sub ? `<p class="set-sub">${esc(sub)}</p>` : ''}</header>`
+// In the clean look each part's heading has its icon.
+const HEAD_ICON = { team: 'team', hub: 'hub', linear: 'linear', keys: 'key', agents: 'helper', notifications: 'notification', prs: 'pr', board: 'board', library: 'library' }
+const head = (id, title, sub) => `<header class="set-head"><h2 id="${id}-title">${cleanIcon(HEAD_ICON[id], { hidden: true })}${esc(title)}</h2>${sub ? `<p class="set-sub">${esc(sub)}</p>` : ''}</header>`
 const onOff = (id, on, label) => `<button type="button" class="set-switch" id="${id}" role="switch" aria-checked="${on}" aria-label="${esc(label)}"><span>${on ? 'On' : 'Off'}</span></button>`
 const busy = (k) => S.busy.has(k)
 const whereOf = (team) => (team ? `team ${team}` : 'Just me')
@@ -185,6 +191,11 @@ function agentsCard() {
 let painter = null
 import('./tower.js').then((m) => { painter = m.paintClassCard || null; paintArt() }).catch(() => {})
 function paintArt() {
+  // The clean look shows each class's line icon in place of its picture.
+  if (isClean()) {
+    for (const cv of document.querySelectorAll('canvas[data-class-art]')) if (!cv.previousElementSibling?.matches('svg.icon')) cv.insertAdjacentHTML('beforebegin', icon(classIcon(cv.dataset.classArt), { size: 28, hidden: true, cls: 'set-agent-icon' }))
+    return
+  }
   if (!painter || !S.classes) return
   for (const cv of document.querySelectorAll('canvas[data-class-art]')) {
     const c = S.classes.find((x) => x.id === cv.dataset.classArt)
@@ -246,13 +257,15 @@ async function savePrs(change) {
   render(force(['prs']))
 }
 
-// ---- The board: motion and summaries.
+// ---- The board: the look, summaries and motion.
 function boardCard() {
   const sm = S.data?.summaries || {}
   const motion = MOTIONS.includes(localGet('motion')) ? localGet('motion') : 'needs'
   return `${head('board', 'The board', '')}
+    <div class="set-row"><label for="set-look"><b>Look</b><span class="set-note">Clean shows your sessions as calm cards with small icons. Pixel art shows them as mages in the rooms of a tower. Both have the same features. Kept on this computer, for every browser.</span></label>
+      <select id="set-look">${lookOptions()}</select></div>
     <div class="set-row"><span><b>Summaries</b><span class="set-note">Three lines per session from Claude Haiku, through your own Claude Code, about a tenth of a cent each, at most ${esc(sm.perHour ?? 60)} an hour.${sm.costToday ? ` $${esc(sm.costToday.toFixed(2))} today.` : ''}</span></span>${onOff('summaries-on', !!sm.on, 'Summaries')}</div>
-    <div class="set-row"><label for="set-motion"><b>Motion</b><span class="set-note">Which rooms of the tower move. Your system's reduced motion setting stops all of it.</span></label>
+    <div class="set-row"><label for="set-motion"><b>Motion</b><span class="set-note">What moves on the board: in pixel art the rooms of the tower, in the clean look a card that just started to need you. Your system's reduced motion setting stops all of it.</span></label>
       <select id="set-motion"><option value="needs" ${motion === 'needs' ? 'selected' : ''}>Needs you only</option><option value="all" ${motion === 'all' ? 'selected' : ''}>All</option><option value="off" ${motion === 'off' ? 'selected' : ''}>Off</option></select></div>`
 }
 
@@ -383,6 +396,10 @@ document.addEventListener('click', (e) => {
 })
 document.addEventListener('change', (e) => {
   if (e.target.id === 'pr-stale') { savePrs({ staleDays: Number(e.target.value) }); return }
+  if (e.target.id === 'set-look') {
+    chooseLook(e.target.value).then((look) => { toast(look === 'clean' ? 'Look: Clean. Every page of the board shows it now' : 'Look: Pixel art. Every page of the board shows it now'); render(force(['team', 'hub', 'linear', 'keys', 'agents', 'notifications', 'prs', 'board', 'library'])) }).catch((err) => toast(err.message, true))
+    return
+  }
   if (e.target.id === 'set-motion') { localSet('motion', MOTIONS.includes(e.target.value) ? e.target.value : 'needs'); toast('Motion saved: the board follows it at once') }
 })
 document.addEventListener('submit', async (e) => {
@@ -435,6 +452,51 @@ if (mark) paintBoardMark(mark)
 load()
 loadClasses()
 loadAgents()
-// A link such as /settings#linear (from the Summon card) opens at that part.
-const part = location.hash.slice(1)
-if (/^[a-z]+$/.test(part)) setTimeout(() => document.getElementById(part)?.scrollIntoView({ block: 'start' }), 300)
+// ---- The tabs. Each has its own address, /settings#<tab>, and so has each part: /settings#linear (from the Summon
+// card) opens the tab that holds it, at that part. A click on a tab is a new entry in the browser's history, so
+// Back goes to the tab before. The arrow keys, Home and End move between the tabs.
+const TABS = Object.freeze({ connections: ['team', 'hub', 'linear'], agents: ['keys', 'agents'], notifications: ['notifications'], prs: ['prs'], board: ['board'], library: ['library'] })
+/** The tab an address names, by its own name or by a part it holds; the first tab for anything else. */
+function tabOf(hash) {
+  const h = String(hash || '').replace(/^#/, '')
+  if (TABS[h]) return { tab: h, part: null }
+  const tab = Object.keys(TABS).find((t) => TABS[t].includes(h))
+  return tab ? { tab, part: h } : { tab: 'connections', part: null }
+}
+const tabs = () => [...document.querySelectorAll('.set-tabs [role="tab"]')]
+function showTab(name, { focus = false } = {}) {
+  for (const t of tabs()) {
+    const on = t.id === `tab-${name}`
+    t.setAttribute('aria-selected', String(on))
+    t.tabIndex = on ? 0 : -1
+    document.getElementById(t.getAttribute('aria-controls')).hidden = !on
+    if (on && focus) t.focus()
+  }
+}
+function followHash() {
+  const { tab, part } = tabOf(location.hash)
+  showTab(tab)
+  // The browser's own jump to a part happens before the tab shows, so the page scrolls here instead.
+  requestAnimationFrame(() => { if (part) document.getElementById(part)?.scrollIntoView({ block: 'start' }); else window.scrollTo(0, 0) })
+}
+document.querySelector('.set-tabs')?.addEventListener('click', (e) => {
+  const t = e.target.closest('[role="tab"]')
+  if (!t) return
+  const name = t.id.slice(4)
+  if (location.hash.slice(1) === name) return showTab(name)
+  location.hash = name
+})
+document.querySelector('.set-tabs')?.addEventListener('keydown', (e) => {
+  const list = tabs(), i = list.indexOf(document.activeElement)
+  if (i < 0) return
+  const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: list.length - 1 }[e.key]
+  if (to == null) return
+  e.preventDefault()
+  const t = list[(to + list.length) % list.length]
+  history.pushState(null, '', `#${t.id.slice(4)}`)
+  showTab(t.id.slice(4), { focus: true })
+})
+window.addEventListener('hashchange', followHash)
+followHash()
+// A look chosen in another tab of the board shows here at once.
+watchLook(() => render(force(['team', 'hub', 'linear', 'keys', 'agents', 'notifications', 'prs', 'board', 'library'])))

@@ -41,6 +41,7 @@ import { keyEntry, keyEnv, keysPlace, listKeys, providerOf, removeKey, saveKey }
 import { keysIn } from './check-log.mjs'
 import { encodeIco, encodePng } from './png.mjs'
 import { PR_ACTIONS, PR_KEY, PullRequests, autoTellable, checksOf, prSettingsOf } from './prs.mjs'
+import { LOOKS, cleanLook } from './ui/look.js'
 
 const run = promisify(execFile)
 const PUBLIC = join(ROOT, 'src', 'ui')
@@ -756,7 +757,7 @@ export async function board() {
   // The pull requests: read in the background, never waited for here; the tower shows the ones that need you.
   let prView = { state: 'off', needs: [], counts: { open: 0, needs: 0 }, events: [] }
   if (prsOn()) { pullRequests().refresh(sessions); prView = pullRequests().boardView(sessions) }
-  lastBoard = { at: Date.now(), sessions, limits, summaries: summaryStatus(), ci: ciView(sessions), prs: prView, hub: { connected: hub.connected, url: hub.url || null, at: hub.at || null, error: hub.error || null } }
+  lastBoard = { at: Date.now(), sessions, limits, look: boardLook(), summaries: summaryStatus(), ci: ciView(sessions), prs: prView, hub: { connected: hub.connected, url: hub.url || null, at: hub.at || null, error: hub.error || null } }
   return lastBoard
 }
 
@@ -983,6 +984,22 @@ function saveCache() {
   try { mkdirSync(home(), { recursive: true }); writeFileSync(join(home(), 'ui-summaries.json'), JSON.stringify(cache)) } catch {}
 }
 const uiSettings = () => ({ summaries: true, ...(readJson(join(home(), 'ui.json')) || {}) })
+// ---- The look of the board: Clean (the default, also for an install that never chose one) or Pixel art. Kept in
+// ui.json in the tool's folder, so it holds across browsers and restarts. The server writes it on the html element
+// of each page it serves (pageHtml), so a page never shows the other look first.
+/** The look the board shows: 'clean' or 'pixel'. */
+export const boardLook = () => cleanLook(uiSettings().look)
+/** Keeps the look the person chose. Anything but a known look is refused. */
+export function setLook(look) {
+  if (!LOOKS.includes(look)) throw new Error(`The look is ${LOOKS.map((l) => `"${l}"`).join(' or ')}.`)
+  mkdirSync(home(), { recursive: true })
+  writeFileSync(join(home(), 'ui.json'), JSON.stringify({ ...uiSettings(), look }))
+  return { look }
+}
+/** A page of the board with the look on its html element: <html lang="en" data-look="clean">. */
+export function pageHtml(html, look = boardLook()) {
+  return String(html).replace(/<html(\s[^>]*)?>/i, (tag, attrs = '') => `<html${attrs.replace(/\sdata-look="[^"]*"/g, '')} data-look="${cleanLook(look)}">`)
+}
 function setSummaries(on) {
   mkdirSync(home(), { recursive: true })
   writeFileSync(join(home(), 'ui.json'), JSON.stringify({ ...uiSettings(), summaries: !!on }))
@@ -2440,6 +2457,8 @@ export async function settingsView() {
     // POST /api/prs/settings), and how many need the person at the newest read of the board.
     prs: { on: prsOn(), settings: prSettings(), needs: lastBoard?.prs?.counts?.needs ?? null },
     summaries: summaryStatus(),
+    // The board's look: Clean or Pixel art (ui.json, changed with POST /api/look).
+    look: boardLook(),
     contact: CONTACT_URL,
   }
 }
@@ -2533,6 +2552,7 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       if (req.method === 'POST' && url.pathname === '/api/action') { const b = await body(req); return send(res, 200, markAction(b.id, b.key, b.done)) }
       if (req.method === 'POST' && url.pathname === '/api/decision') return send(res, 200, await recordDecision(await body(req)))
       if (req.method === 'POST' && url.pathname === '/api/summaries') return send(res, 200, setSummaries((await body(req)).on))
+      if (req.method === 'POST' && url.pathname === '/api/look') return send(res, 200, setLook((await body(req)).look))
       if (req.method === 'POST' && url.pathname === '/api/summarize') {
         const id = (await body(req)).id
         const s = (await board()).sessions.find((x) => x.id === id)
@@ -2554,7 +2574,11 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       // (libraryPage).
       const page = url.pathname === '/' ? 'index.html' : url.pathname === '/v2' || url.pathname === '/v2/' ? 'v2/index.html' : url.pathname === '/settings' || url.pathname === '/settings/' ? 'settings.html' : url.pathname === '/prs' || url.pathname === '/prs/' ? 'prs.html' : libraryPage(url.pathname) ? 'library.html' : url.pathname.replace(/\.\./g, '')
       const file = resolve(PUBLIC, `.${page.startsWith('/') ? '' : '/'}${page}`)
-      if (file.startsWith(PUBLIC + sep) && existsSync(file) && statSync(file).isFile()) { res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'text/plain' }); return res.end(readFileSync(file)) }
+      if (file.startsWith(PUBLIC + sep) && existsSync(file) && statSync(file).isFile()) {
+        // A page carries the board's look on its html element, so it is never kept by the browser after a change.
+        if (extname(file) === '.html') { res.writeHead(200, { 'content-type': TYPES['.html'], 'cache-control': 'no-store' }); return res.end(pageHtml(readFileSync(file, 'utf8'))) }
+        res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'text/plain' }); return res.end(readFileSync(file))
+      }
       send(res, 404, { error: 'not found' })
     } catch (e) {
       send(res, Number.isInteger(e.status) && e.status >= 400 && e.status < 600 ? e.status : 400, { error: e.message })

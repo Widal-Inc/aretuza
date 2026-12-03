@@ -19,7 +19,9 @@ Rules for anyone who changes this repo, people and coding agents alike.
   commit messages. Short sentences, one idea each. Name a thing by what it is, and say what a technical term
   means the first time.
 - No em dashes and no en dashes. Use commas, periods or parentheses. Some tests check for them.
-- The pictures are our own pixel art, drawn in code. No names, characters or art from games, books or films.
+- The pictures are our own pixel art, drawn in code, and the clean look's icons are our own line drawings
+  (`src/ui/icons.js`). No names, characters or art from games, books or films, no icon from an icon library or
+  font, and no emoji.
 - This repo is public. Nothing proprietary, no private notes, and no names or ids of clients. Do not name
   other tools that measure or cut what agents cost, or other coding agents, except the agents the tool
   supports: Claude Code, Codex, Cowork and Antigravity CLI.
@@ -38,6 +40,17 @@ Rules for anyone who changes this repo, people and coding agents alike.
   repositories, tokens or text of a real session. Look at each picture before you commit it.
 - The logo files come from the drawing in `src/ui/logo.js`: `node scripts/logo-png.mjs --assets` writes them
   again.
+
+## The two looks of the board
+
+- The sessions board has two looks: Clean, the default, with calm sections, session cards and small line icons,
+  and Pixel art, the tower of mages. The person picks one under Settings, The board (or Look in the Settings
+  menu); the board's server keeps it in `ui.json` and writes it on the html element of each page
+  (`data-look="clean"` or `"pixel"`).
+- Both looks keep the same features. A new floor, card, line, button or dialog works and shows in both, from
+  the same markup. The clean look's styles are in `src/ui/clean.css`, all under `:root[data-look="clean"]`, and
+  its icons come from `cleanIcon()`, which draws nothing in the pixel look. Leave the pixel look as it is.
+- A new meaning that the clean look shows as an icon gets its own icon in `src/ui/icons.js`, with a label.
 
 ## Safety rules of the sessions board
 

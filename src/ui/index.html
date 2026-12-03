@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="/summon.css">
 <link rel="stylesheet" href="/confirm.css">
 <link rel="stylesheet" href="/prs.css">
+<link rel="stylesheet" href="/clean.css">
 </head>
 <body>
 <header class="bar">
@@ -24,13 +25,13 @@
     <button type="button" class="ghost summon-open" id="summon-open" data-summon title="Start a session with a fixed role, such as a Judge or a Tester, in a new terminal tab or on your hub (s)"><span class="summon-long">Summon an agent</span><span class="summon-short">Summon</span></button>
     <label class="search"><span class="sr">Search sessions</span><input id="search" type="search" placeholder="Search  /" autocomplete="off"></label>
     <details class="settings" id="settings">
-      <summary title="Summaries, browser notices, motion, all settings and the experimental board">Settings</summary>
+      <summary title="Summaries, browser notices, the look, motion and all settings">Settings</summary>
       <div class="settings-menu">
         <button type="button" class="set-row" id="summaries" aria-pressed="false" title="Three lines per session from Claude Haiku: the goal, what is done, what it does or needs now"><span>Summaries</span><b>Off</b></button>
         <button type="button" class="set-row" id="notify" aria-pressed="false" title="A notice from this browser when a session or a pull request starts to need you, while the board is open in a tab. For notices with the board closed, use the Aretuza.Code menu bar app (All settings, Notifications)"><span>Browser notices</span><b>Off</b></button>
-        <label class="set-row motion-pick" title="Which rooms of the tower move"><span>Motion</span><select id="motion"><option value="needs">Needs you only</option><option value="all">All</option><option value="off">Off</option></select></label>
+        <label class="set-row look-pick" title="How the board looks: clean cards with small icons, or the tower in pixel art. Saved for every browser"><span>Look</span><select id="look"><option value="clean">Clean</option><option value="pixel">Pixel art</option></select></label>
+        <label class="set-row motion-pick" title="What moves on the board: in pixel art the rooms of the tower, in the clean look a card that just started to need you"><span>Motion</span><select id="motion"><option value="needs">Needs you only</option><option value="all">All</option><option value="off">Off</option></select></label>
         <a class="set-row" href="/settings" title="The Team dashboard, the hub, Linear, the default agents, notifications, pull requests and the Library"><span>All settings</span><b aria-hidden="true">›</b></a>
-        <a class="set-row" href="/v2" title="An experimental board with new ideas"><span>Board v2</span><b>experiment</b></a>
       </div>
     </details>
   </div>
