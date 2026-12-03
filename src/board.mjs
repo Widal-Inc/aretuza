@@ -253,7 +253,7 @@ export function startBoardSync(now = Date.now(), spawner = spawn) {
 // Talking to the board.
 
 /** A refusal or a failure of the board, with the HTTP status when there was an answer. */
-class BoardError extends Error {
+export class BoardError extends Error {
   constructor(message, status) {
     super(message)
     this.status = status
@@ -332,12 +332,12 @@ function refusal(r, url) {
 }
 
 /** The name of this computer, as the board shows it on its Machines page. */
-function computerName() {
+export function computerName() {
   return text(hostname().replace(/\.local$/, ''), 80) ?? 'A computer'
 }
 
 /** Opens a page in the browser: `open` on macOS, `xdg-open` on Linux. Nothing on another system, or when it fails. */
-function openBrowser(url) {
+export function openBrowser(url) {
   if (envSetting('NO_BROWSER')) return false
   const program = process.platform === 'darwin' ? 'open' : process.platform === 'linux' ? 'xdg-open' : undefined
   if (!program) return false
@@ -366,43 +366,70 @@ const seconds = (v, fallback, min, max) => Math.min(max, Math.max(min, Number.is
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /**
- * "aretuza board login <address>": links this computer to a board with a device code, saves
- * board.json, and runs the first sync. `out` prints a line, `open` opens a page in the browser,
- * `sleep` waits; tests stand in for them. Returns the result of the first sync, or undefined when
- * it did not work.
+ * The address of the board that a new link goes to when the person gives none: the sessions board's
+ * Connect button, and the course list of its Library. It is https://code.widal.com, or the address that
+ * ARETUZA_BOARD_ADDRESS names (a test board, or a team's own copy of the board).
  */
-export async function login(given, { out = console.log, open = openBrowser, sleep = wait, name = computerName() } = {}) {
-  const url = boardAddress(given)
-  const start = await request(url, '/api/v1/device/start', { method: 'POST', body: { name, os: process.platform } })
+export function defaultAddress() {
+  const named = envSetting('BOARD_ADDRESS')
+  return named ? boardAddress(named) : ADDRESS
+}
+
+/**
+ * The first step of a link: asks the board for a device code. `via` is "board" when the sessions board's
+ * Connect button asks, so the approval page can say so; the command sends none. Gives what the next steps
+ * need: the code the person sees, the board's page to approve it on, and the device code, which only this
+ * computer keeps.
+ */
+export async function startLink(url, { name = computerName(), via } = {}) {
+  const start = await request(url, '/api/v1/device/start', { method: 'POST', body: { name, os: process.platform, ...(via ? { via } : {}) } })
   const code = text(start.json?.user_code, 20)
   if (start.status !== 200 || typeof start.json?.device_code !== 'string' || !code) {
     throw new BoardError(`The board at ${url} did not start a link (answer ${start.status}). Check the address.`, start.status)
   }
   const page = onBoard(start.json.verification_uri, url) ?? `${url}/device`
-  out(`To link this computer to the board, open ${page} and enter the code ${code}.`)
-  out('Aretuza.Code opens that page in your browser now, and waits until you approve or deny the link there (Ctrl-C stops).')
-  open(onBoard(start.json.verification_uri_complete, url) ?? page)
-  let interval = seconds(start.json.interval, 5, 1, 60)
-  const until = Date.now() + seconds(start.json.expires_in, 900, 60, 3600) * 1000
-  let answer
-  while (!answer) {
-    if (Date.now() > until) throw new BoardError('The code has expired. Nothing was saved. Run "aretuza board login" again for a new one.')
-    await sleep(interval * 1000)
-    let r
-    try {
-      r = await request(url, '/api/v1/device/poll', { method: 'POST', body: { device_code: start.json.device_code } })
-    } catch {
-      continue // The network came and went: ask again at the next turn.
-    }
-    const error = r.json?.error
-    if (r.status === 200 && typeof r.json?.token === 'string' && TOKEN.test(r.json.token)) answer = r.json
-    else if (error === 'authorization_pending') continue
-    else if (error === 'slow_down') interval = Number.isFinite(r.json.interval) && r.json.interval > interval ? seconds(r.json.interval, interval + 5, 1, 60) : Math.min(60, interval + 5)
-    else if (error === 'access_denied') throw new BoardError('The link was denied on the board. Nothing was saved.', r.status)
-    else if (error === 'expired_token') throw new BoardError('The code has expired or was used. Nothing was saved. Run "aretuza board login" again for a new one.', r.status)
-    else if (r.status === 429 || r.status >= 500) continue
-    else throw new BoardError(`The board gave an answer Aretuza.Code does not know (${r.status}). Nothing was saved.`, r.status)
+  return {
+    url, name, code, page,
+    deviceCode: start.json.device_code,
+    open: onBoard(start.json.verification_uri_complete, url) ?? page,
+    interval: seconds(start.json.interval, 5, 1, 60),
+    until: Date.now() + seconds(start.json.expires_in, 900, 60, 3600) * 1000,
   }
+}
+
+/**
+ * One poll of a link that waits for the person: `{ answer }` once they approved, else `{}` (still
+ * waiting, or the network or the board failed for a moment). A "slow down" makes `link.interval`
+ * longer. A denied link, a code that expired and an answer that Aretuza.Code does not know throw, with
+ * `reason` "denied", "expired" or "unknown".
+ */
+export async function pollLink(link) {
+  let r
+  try {
+    r = await request(link.url, '/api/v1/device/poll', { method: 'POST', body: { device_code: link.deviceCode } })
+  } catch {
+    return {} // The network came and went: ask again at the next turn.
+  }
+  const error = r.json?.error
+  if (r.status === 200 && typeof r.json?.token === 'string' && TOKEN.test(r.json.token)) return { answer: r.json }
+  if (error === 'authorization_pending') return {}
+  if (error === 'slow_down') {
+    link.interval = Number.isFinite(r.json.interval) && r.json.interval > link.interval ? seconds(r.json.interval, link.interval + 5, 1, 60) : Math.min(60, link.interval + 5)
+    return {}
+  }
+  const fail = (message, reason) => Object.assign(new BoardError(message, r.status), { reason })
+  if (error === 'access_denied') throw fail('The link was denied on the board. Nothing was saved.', 'denied')
+  if (error === 'expired_token') throw fail('The code has expired or was used. Nothing was saved. Run "aretuza board login" again for a new one.', 'expired')
+  if (r.status === 429 || r.status >= 500) return {}
+  throw fail(`The board gave an answer Aretuza.Code does not know (${r.status}). Nothing was saved.`, 'unknown')
+}
+
+/**
+ * The last step of a link: saves the board's answer as board.json (mode 600), and tells the board of an
+ * earlier link that its token is of no more use. Gives the saved link, and `replaced` with the earlier
+ * board's address and whether it was told, when there was one.
+ */
+export async function saveLink(url, answer, name = computerName()) {
   const old = readBoard()
   // "team": null is a link to the person's free account only ("Just me"): no team board, no usage data.
   const free = answer.team === null
@@ -421,13 +448,35 @@ export async function login(given, { out = console.log, open = openBrowser, slee
   } catch {
     // No mark of an earlier link.
   }
+  if (!old || old.token === board.token) return { board }
+  const told = await request(old.url, '/api/v1/logout', { method: 'POST', token: old.token, timeout: 10e3 }).then((r) => r.status === 200, () => false)
+  return { board, replaced: { url: old.url, told } }
+}
+
+/**
+ * "aretuza board login <address>": links this computer to a board with a device code, saves
+ * board.json, and runs the first sync. `out` prints a line, `open` opens a page in the browser,
+ * `sleep` waits; tests stand in for them. Returns the result of the first sync, or undefined when
+ * it did not work.
+ */
+export async function login(given, { out = console.log, open = openBrowser, sleep = wait, name = computerName() } = {}) {
+  const url = boardAddress(given)
+  const link = await startLink(url, { name })
+  out(`To link this computer to the board, open ${link.page} and enter the code ${link.code}.`)
+  out('Aretuza.Code opens that page in your browser now, and waits until you approve or deny the link there (Ctrl-C stops).')
+  open(link.open)
+  let answer
+  while (!answer) {
+    if (Date.now() > link.until) throw new BoardError('The code has expired. Nothing was saved. Run "aretuza board login" again for a new one.')
+    await sleep(link.interval * 1000)
+    answer = (await pollLink(link)).answer
+  }
+  const { board, replaced } = await saveLink(url, answer, name)
+  const free = isFree(board)
   if (free) out(`${freeText(url)}. This computer: ${board.machine.name}. Your account: ${board.user ?? '(unknown)'}.`)
   else out(`Linked this computer (${board.machine.name}) to the team ${board.team ?? '(unknown)'} on ${url}, for ${board.user ?? '(unknown)'}.`)
-  // The old link's token is of no more use. The board is told, so that it stops taking it.
-  if (old && old.token !== board.token) {
-    const told = await request(old.url, '/api/v1/logout', { method: 'POST', token: old.token, timeout: 10e3 }).then((r) => r.status === 200, () => false)
-    out(told ? `The earlier link to ${old.url} is removed there.` : `The earlier link to ${old.url} is replaced. Remove that computer there with Revoke, if it is still listed.`)
-  }
+  // The old link's token is of no more use. The board was told, so that it stops taking it.
+  if (replaced) out(replaced.told ? `The earlier link to ${replaced.url} is removed there.` : `The earlier link to ${replaced.url} is replaced. Remove that computer there with Revoke, if it is still listed.`)
   // The Library progress goes to the person's account at once, for a team link and a free one alike.
   const library = await libraryNow()
   if (free) {

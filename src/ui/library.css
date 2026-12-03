@@ -1,5 +1,5 @@
-/* The Library: its room at the top of the tower, and its dialog with the lessons, the practice cards with the
-   person's reading under them, and the field notes. The dialog's head carries the tower's night sky; plates use the tower's parchment. */
+/* The Library: its room at the top of the tower, and its dialog with the lessons, the practice cards, the
+   courses and reading, and the field notes. The dialog's head carries the tower's night sky; plates use the tower's parchment. */
 :root {
   --lib-night: #11163a;
   --lib-night-2: #26306b;
@@ -169,8 +169,8 @@
 .lib-card.is-next .lib-num { background: var(--amber-bg); color: var(--amber); }
 .lib-card.is-next .lib-card-meta { color: var(--amber); font-weight: 600; }
 
-/* Without the free account: the two steps to it, inside the progress box. Register on code.widal.com, then
-   link this computer with the command. */
+/* Without the free account: the way to it, inside the progress box. The Connect button, and the command in a
+   terminal as the second way. */
 .lib-register { flex: 1 0 100%; margin: 2px 0 0; padding-top: 10px; border-top: 1px dashed var(--rule); color: var(--muted); }
 .lib-register p { margin: 0; }
 .lib-register-lead { margin: 0 0 8px; }
@@ -180,8 +180,29 @@
 .lib-register-cmd { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; vertical-align: middle; }
 .lib-cmd { display: inline-block; max-width: 100%; padding: 3px 8px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); color: var(--ink); font: 500 12.5px/1.4 ui-monospace, "SF Mono", Menlo, monospace; user-select: all; overflow-wrap: anywhere; }
 .lib-copy { padding: 3px 10px; border: 1px solid var(--rule); font-size: 12.5px; }
-.lib-register-go, .lib-gate .lib-register-go { padding: 5px 12px; border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 600; white-space: nowrap; }
-.lib-register-go:hover { opacity: 0.9; }
+.lib-connect p { margin: 0; }
+.lib-connect .lib-register-lead { margin: 0 0 8px; color: var(--ink); }
+.lib-connect-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.lib-connect-go, .lib-progress .lib-connect-go { margin-left: 0; padding: 6px 14px; font-weight: 600; }
+.lib-connect-hint, .lib-connect-wait { font-size: 12.5px; color: var(--muted); }
+.lib-connect-alt { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin-top: 10px !important; font-size: 12.5px; }
+.lib-connect-note { margin: 0 0 8px !important; padding: 6px 10px; border-left: 3px solid var(--amber-edge); background: var(--amber-bg); color: var(--ink); }
+.lib-connect-say { margin: 0 0 10px !important; max-width: 72ch; }
+/* The code to approve: large, spaced, so it is easy to compare with the one on the board's page. */
+.lib-code {
+  display: inline-block; margin-left: 6px; padding: 2px 10px;
+  border: 2px dashed var(--brass); background: var(--paper); color: var(--ink);
+  font: 700 19px/1.3 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.12em;
+}
+.lib-code:focus { outline: none; }
+/* With the account: who is connected, and Disconnect, which asks again in place. */
+.lib-account { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: -12px 0 24px; color: var(--muted); font-size: 13px; }
+.lib-account b { color: var(--ink); }
+.lib-dot { flex: none; width: 8px; height: 8px; background: var(--lib-good); box-shadow: 0 0 0 2px var(--lib-good-bg); }
+.lib-unlink { padding: 2px 10px; font-size: 12.5px; }
+.lib-unlink-ask { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding: 8px 12px; border: 1px solid var(--amber-edge); border-radius: 8px; background: var(--amber-bg); color: var(--ink); font-size: 13px; }
+.lib-unlink-ask > span { flex: 1 1 280px; }
+.lib-unlink-ask button { padding: 4px 12px; font-size: 13px; }
 .px-icon { display: inline-block; flex: none; vertical-align: -2px; }
 
 /* With the free account: the rank, the streak and the badges, in one compact strip on a parchment plate */
@@ -334,7 +355,7 @@
 .lib-try-acts button { padding: 5px 12px; font-size: 13px; }
 .lib-try-acts button:disabled { opacity: 0.5; cursor: not-allowed; }
 
-/* Reading: the person's notes and talks, smaller, under the practice cards */
+/* Your notes: the person's notes and talks, smaller, at the foot of Courses and reading */
 .lib-reading { margin-top: 32px; padding-top: 18px; border-top: 1px solid var(--rule); }
 .lib-reading .lib-part-title { font-size: 15.5px; }
 .lib-reading .lib-private-box { margin: 4px 0 14px; padding: 8px 12px; font-size: 12.5px; }
@@ -346,6 +367,58 @@
 .lib-reading .lib-shelf-sum { font-size: 12.5px; -webkit-line-clamp: 2; }
 .lib-reading .lib-empty { font-size: 13px; }
 .lib-doc-source { margin: -6px 0 16px; color: var(--muted); font-size: 14px; }
+
+/* Courses and reading: Mihail Eric's courses on parchment plates, the reading list by level, then your notes */
+.lib-courses { margin: 0 0 32px; }
+.lib-course-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(320px, 440px)); }
+.lib-course {
+  display: grid; align-content: start; gap: 6px;
+  padding: 14px 18px 16px;
+  background: var(--lib-plate); color: var(--lib-plate-ink);
+  border: 1px solid var(--lib-plate-edge); border-top: 3px solid var(--brass);
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.08);
+}
+.lib-course p { margin: 0; }
+.lib-course-kind { font: 650 12px/1.3 var(--sans); letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.8; }
+.lib-course-title { margin: 0; font: 700 18px/1.3 var(--sans); letter-spacing: -0.01em; }
+.lib-course-sum { font: 15.5px/1.5 var(--serif); }
+.lib-course-when { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13.5px; }
+.lib-course-when b { margin-right: 5px; font-weight: 650; }
+.lib-course-go {
+  justify-self: start; margin-top: 6px; padding: 6px 14px;
+  border: 1px solid var(--accent); border-radius: 6px; background: var(--accent); color: var(--on-accent);
+  font-weight: 600; text-decoration: none;
+}
+.lib-course-go:hover { opacity: 0.92; }
+.lib-free-title { margin: 22px 0 4px; font: 650 13px/1.3 var(--sans); color: var(--muted); }
+.lib-free { max-width: 92ch; }
+.lib-free p { margin: 2px 0 0; color: var(--muted); font-size: 13.5px; line-height: 1.45; }
+.lib-source { margin: 12px 0 0; color: var(--faint); font-size: 12.5px; }
+.lib-read { margin: 0 0 8px; padding-top: 20px; border-top: 1px solid var(--rule); }
+.lib-read-group { margin: 0 0 22px; }
+.lib-read-group h4 { margin: 10px 0 6px; font: 700 16px/1.3 var(--sans); }
+.lib-read-group h4 span { margin-left: 6px; font-weight: 400; font-size: 13px; color: var(--faint); }
+.lib-read-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0 28px; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); }
+.lib-read-item { padding: 10px 0 12px; border-top: 1px solid var(--rule); }
+.lib-read-item p { margin: 2px 0 0; }
+.lib-read-link { color: var(--link); font-weight: 600; text-decoration: none; }
+.lib-read-link:hover { text-decoration: underline; }
+.lib-read-meta { color: var(--faint); font-size: 12.5px; }
+.lib-read-why { color: var(--muted); font-size: 13.5px; line-height: 1.45; }
+.lib-read-fits { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 6px !important; font-size: 12px; color: var(--faint); }
+.lib-read-fits > span { margin-right: 2px; }
+.lib-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border: 1px solid var(--rule); border-radius: 999px; background: var(--paper); color: var(--ink); font-size: 12px; line-height: 1.5; }
+.lib-chip:hover { border-color: var(--faint); }
+/* One calm line under the lessons: his next live course. */
+.lib-band {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px;
+  margin: 4px 0 0; padding: 10px 14px;
+  background: var(--lib-plate); color: var(--lib-plate-ink);
+  border: 1px solid var(--lib-plate-edge); border-left: 3px solid var(--brass);
+}
+.lib-band-text { flex: 1 1 320px; margin: 0; font-size: 14px; line-height: 1.45; }
+.lib-band-kind { margin-right: 6px; font: 650 11.5px/1 var(--sans); letter-spacing: 0.05em; text-transform: uppercase; opacity: 0.75; }
+.lib-band button { color: var(--lib-plate-ink); border-color: var(--lib-plate-edge); }
 
 @media (max-width: 900px) {
   .lib-lesson { grid-template-columns: minmax(0, 1fr); }
@@ -368,7 +441,7 @@
   .lib-rewards { grid-template-columns: auto minmax(0, 1fr); padding-right: 12px; }
   .lib-streak, .lib-badges-box { grid-column: 1 / -1; }
   .lib-lesson-foot button { max-width: 100%; }
-  .lib-shelf, .lib-reading .lib-shelf, .lib-tries { grid-template-columns: minmax(0, 1fr); }
+  .lib-shelf, .lib-reading .lib-shelf, .lib-tries, .lib-course-list, .lib-read-list { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 560px) {
   .lib-shelves { width: 112px; }
