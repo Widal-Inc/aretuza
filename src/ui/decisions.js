@@ -160,15 +160,30 @@ export function limitForecast(readings, now = Date.now()) {
   return last.at + (100 - last.pct) / (dp / dt)
 }
 /**
- * The plan limit for the top bar: its words, and whether it warns (in amber): from 80%, or when the forecast
- * reaches 100% before the limit resets. `clock(ms)` writes a time of day.
+ * The plan limits as they stand now. A reading is kept until a session gives a new one, so a reading taken
+ * before its window reset can still say 100% hours after the reset. Such a window counts as reset: 0%, with
+ * `reset: true`. A reading taken after its reset time stays as it is.
  */
-export function limitLine(lim, readings = [], { now = Date.now(), clock = (ms) => new Date(ms).toISOString().slice(11, 16) } = {}) {
-  if (!lim?.five) return { text: '', warn: false }
+export function limitsNow(lim, now = Date.now()) {
+  if (!lim) return lim
+  const fix = (w) => (w && Number.isFinite(w.resetsAt) && w.resetsAt <= now && !(Number.isFinite(w.at) && w.at >= w.resetsAt) ? { ...w, pct: 0, reset: true } : w)
+  return { ...lim, five: fix(lim.five), week: fix(lim.week) }
+}
+/**
+ * The plan limit for the top bar: its words, and whether it warns (in amber): from 80%, or when the forecast
+ * reaches 100% before the limit resets. A window that reset since its reading says so. `clock(ms)` writes a
+ * time of day.
+ */
+export function limitLine(raw, readings = [], { now = Date.now(), clock = (ms) => new Date(ms).toISOString().slice(11, 16) } = {}) {
+  if (!raw?.five) return { text: '', warn: false }
+  const lim = limitsNow(raw, now)
   const pct = lim.five.pct, week = lim.week?.pct
-  const full = limitForecast(readings, now)
+  // The readings from before a reset say nothing about the pace of the new window.
+  const fresh = lim.five.reset ? [] : readings
+  const full = limitForecast(fresh, now)
   const soon = full != null && (!lim.five.resetsAt || full < lim.five.resetsAt)
-  const text = `5-hour limit ${pct}%${soon ? `, 100% at ${clock(full)} at this pace` : ''} · week ${week ?? '?'}%`
+  const five = lim.five.reset ? `5-hour limit 0%, reset at ${clock(lim.five.resetsAt)}` : `5-hour limit ${pct}%${soon ? `, 100% at ${clock(full)} at this pace` : ''}`
+  const text = `${five} · week ${week ?? '?'}%${lim.week?.reset ? ', reset' : ''}`
   return { text, warn: pct >= LIMIT_WARN || (week ?? 0) >= LIMIT_WARN || soon }
 }
 

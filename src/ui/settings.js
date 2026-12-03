@@ -1,0 +1,381 @@
+// The Settings page of the board (/settings): the Team dashboard on code.widal.com, the hub, Linear for Summon
+// on the hub, the default agents (the Summon classes), notifications, the pull requests, the board's own settings
+// and the Library. Its top bar is the one every page of the board has.
+// It reads everything from the board's server in one call (GET /api/settings) and changes one thing at a time.
+// A key or a token the person pastes goes to the board's server once and is never shown again: the server
+// answers with who is connected, never with the secret. Every question before a change is asked in the page
+// (confirm.js), never in a window of the browser. Everything the server or a class file wrote is shown as text.
+import { esc } from './dom.js'
+import { askToConfirm } from './confirm.js'
+import { paintBoardMark } from './logo.js'
+import { MOTIONS } from './tower.js'
+import { browserNoticesOn, setBrowserNotices, testNotice } from './notices.js'
+import { markPrCount } from './dom.js'
+
+const $ = (s) => document.querySelector(s)
+const S = { data: null, classes: null, connect: null, test: null, hubUrl: '', busy: new Set() }
+const BOARD = 'code.widal.com'
+const LINK_COMMAND = 'aretuza board login https://code.widal.com'
+function localGet(k) { try { return localStorage.getItem(k) } catch { return null } }
+function localSet(k, v) { try { localStorage.setItem(k, v) } catch {} }
+
+async function getJson(path) {
+  const r = await fetch(path)
+  const j = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error(j.error || 'The board did not answer.')
+  return j
+}
+async function post(path, data = {}) {
+  const r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) })
+  const j = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error(j.error || 'The board did not answer.')
+  return j
+}
+function toast(text, bad = false) {
+  const t = $('#toast')
+  t.textContent = text
+  t.className = `toast${bad ? ' bad' : ''}`
+  t.hidden = false
+  clearTimeout(toast.t)
+  toast.t = setTimeout(() => (t.hidden = true), 4200)
+}
+const head = (id, title, sub) => `<header class="set-head"><h2 id="${id}-title">${esc(title)}</h2>${sub ? `<p class="set-sub">${esc(sub)}</p>` : ''}</header>`
+const onOff = (id, on, label) => `<button type="button" class="set-switch" id="${id}" role="switch" aria-checked="${on}" aria-label="${esc(label)}"><span>${on ? 'On' : 'Off'}</span></button>`
+const busy = (k) => S.busy.has(k)
+const whereOf = (team) => (team ? `team ${team}` : 'Just me')
+
+// ---- Team dashboard (code.widal.com): the same link as the Library's Connect button, run by the board's server.
+function teamCard() {
+  const a = S.data?.team?.account || {}
+  const c = S.connect || S.data?.team?.connect || { state: 'idle' }
+  const host = c.board || a.board || BOARD
+  let body
+  if (c.state === 'starting' || (c.state === 'waiting' && !c.code)) body = `<p class="set-text" aria-live="polite">Asking ${esc(host)} for a code…</p>`
+  else if (c.state === 'waiting') {
+    body = `<p class="set-text">Your code is <b class="set-code" tabindex="-1">${esc(c.code)}</b></p>
+      <p class="set-note">A page on ${esc(host)} opened in your browser. Check that it shows this code, sign in with GitHub (that makes your free account the first time), pick "Just me" or your team, and approve.</p>
+      <p class="set-acts">${/^https:\/\/|^http:\/\/(127\.0\.0\.1|localhost)/.test(c.page || '') ? `<a class="button-link" href="${esc(c.page)}" target="_blank" rel="noopener noreferrer">Open the page again</a>` : ''}<button type="button" data-do="team-cancel">Cancel</button><span class="set-note" aria-live="polite">Waiting for you to approve. The code ends after 15 minutes.</span></p>`
+  } else if (a.connected || a.linked) {
+    const who = a.name || c.name
+    const team = a.team ?? c.team
+    body = `<p class="set-text"><i class="set-dot on" aria-hidden="true"></i>Connected${who ? ` as <b>${esc(who)}</b>` : ''}, ${esc(whereOf(team))}.</p>
+      <p class="set-note">${team ? `This computer sends its usage numbers to the team's dashboard, and your Library progress to your account.` : 'Your Library progress goes to your account, so it follows you to every computer you connect.'}${a.refused ? ` ${esc(host)} no longer takes this computer's link: connect again.` : ''}</p>
+      <p class="set-acts">${a.refused ? `<button type="button" class="primary" data-do="team-connect">Connect again</button>` : ''}<button type="button" data-do="team-disconnect">Disconnect</button></p>`
+  } else {
+    const note = c.state === 'denied' ? `The link was denied on ${host}. Nothing was saved.` : c.state === 'expired' ? 'The code ended before it was approved. Nothing was saved.' : c.state === 'failed' ? `Could not connect: ${c.error || 'no answer'}` : ''
+    body = `${note ? `<p class="set-error" role="status">${esc(note)}</p>` : ''}
+      <p class="set-text"><i class="set-dot" aria-hidden="true"></i>Not connected.</p>
+      <p class="set-note">The Team dashboard shows your team what its agents spend and where the tokens go. With "Just me" it is a free account that keeps your Library progress and opens every lesson.</p>
+      <p class="set-acts"><button type="button" class="primary" data-do="team-connect">${note ? 'Connect again' : `Connect to ${esc(host)}`}</button><span class="set-note">No account yet? The page that opens makes a free one with GitHub.</span></p>
+      <p class="set-note">Or in a terminal: <code>${esc(LINK_COMMAND)}</code></p>`
+  }
+  return `${head('team', 'Team dashboard', host)}${body}`
+}
+
+// ---- Hub: the person's sessions on a Widal.Factory hub, read with their personal token.
+function hubCard() {
+  const h = S.data?.hub || {}
+  const contact = S.data?.contact || 'https://www.widal.com/contact'
+  if (h.connected) {
+    const n = h.sessions
+    return `${head('hub', 'Hub', 'Your agents on a Widal.Factory hub')}
+      <p class="set-text"><i class="set-dot on" aria-hidden="true"></i>Connected to <b>${esc(h.url)}</b>.</p>
+      <p class="set-note">${n == null ? 'Reading your sessions there…' : `${n} ${n === 1 ? 'session' : 'sessions'} of yours on the hub now. The tower shows them in their own robe colour, with Open on the hub.`}</p>
+      ${h.error ? `<p class="set-error" role="status">${esc(h.error)}</p>` : ''}
+      <p class="set-note">The token is kept in ${esc(h.place || 'your keychain')}. To make it useless, revoke it on the hub's Set up page.</p>
+      <p class="set-acts"><a class="button-link" href="${esc(h.url)}" target="_blank" rel="noopener noreferrer">Open the hub</a><button type="button" data-do="hub-disconnect">Disconnect</button></p>`
+  }
+  return `${head('hub', 'Hub', 'Your agents on a Widal.Factory hub')}
+    <p class="set-text"><i class="set-dot" aria-hidden="true"></i>Not connected.</p>
+    <form class="set-form" data-form="hub" autocomplete="off">
+      <label for="hub-url">Your hub's address</label>
+      <input id="hub-url" name="url" type="url" inputmode="url" placeholder="https://factory.example.com" value="${esc(S.hubUrl || '')}" required spellcheck="false">
+      <label for="hub-token">Your personal token</label>
+      <input id="hub-token" name="token" type="password" placeholder="whub_…" required spellcheck="false" autocomplete="new-password">
+      <p class="set-note">Make it on the hub's Set up page, in the Aretuza.Code card. It goes to the board on this Mac only, which checks it with one read of your sessions, keeps it in ${esc(h.place || 'your login keychain')} and never shows it again.</p>
+      <p class="set-acts"><button type="submit" class="primary" ${busy('hub') ? 'disabled' : ''}>${busy('hub') ? 'Checking…' : 'Connect the hub'}</button></p>
+    </form>
+    <div class="set-aside">
+      <p class="set-text"><b>Not a client yet?</b> A hub runs your team's agents in your own cloud, on the tickets of your tracker, and this board shows them next to the sessions on your Mac.</p>
+      <p class="set-acts"><a class="button-link primary-link" href="${esc(contact)}" target="_blank" rel="noopener noreferrer">Talk to us</a><span class="set-note">Opens www.widal.com/contact, where you can book a call.</span></p>
+    </div>`
+}
+
+// ---- Linear: the person's own key, for Summon on the hub (a ticket assigned to them in Todo).
+function linearCard() {
+  const l = S.data?.linear || {}
+  const sub = 'For Summon on the hub'
+  if (l.connected) {
+    const teams = l.teams || []
+    const pick = teams.length > 1 ? `<form class="set-inline" data-form="linear-team"><label for="linear-team">Tickets go to the team</label>
+        <select id="linear-team" name="id">${l.team ? '' : '<option value="">Pick a team</option>'}${teams.map((t) => `<option value="${esc(t.id)}" ${l.team?.id === t.id ? 'selected' : ''}>${esc(t.name)} (${esc(t.key)})</option>`).join('')}</select>
+        <button type="submit">Save</button></form>` : l.team ? `<p class="set-note">Tickets go to the team ${esc(l.team.name)} (${esc(l.team.key)}).</p>` : '<p class="set-error">The key sees no team in Linear.</p>'
+    return `${head('linear', 'Linear', sub)}
+      <p class="set-text"><i class="set-dot on" aria-hidden="true"></i>Connected as <b>${esc(l.name || 'you')}</b>${l.email ? ` (${esc(l.email)})` : ''}.</p>
+      ${pick}
+      <p class="set-note">Summon on the hub makes a ticket in that team, assigned to you in Todo, with the class's instructions in it. Your hub's automatic pickup starts your coder on it within a few minutes. The key is kept in ${esc(l.place || 'your login keychain')}.</p>
+      <p class="set-acts"><button type="button" data-do="linear-check" ${busy('linear-check') ? 'disabled' : ''}>Check again</button><button type="button" data-do="linear-disconnect">Disconnect</button></p>`
+  }
+  return `${head('linear', 'Linear', sub)}
+    <p class="set-text"><i class="set-dot" aria-hidden="true"></i>Not connected.</p>
+    <form class="set-form" data-form="linear" autocomplete="off">
+      <label for="linear-key">Your personal API key</label>
+      <input id="linear-key" name="key" type="password" placeholder="lin_api_…" required spellcheck="false" autocomplete="new-password">
+      <p class="set-note">Make one in Linear: Settings, Security and access, Personal API keys. The board checks it with one read of who it belongs to and their teams, changes nothing, keeps it in ${esc(l.place || 'your login keychain')}, and never shows it again.</p>
+      <p class="set-acts"><button type="submit" class="primary" ${busy('linear') ? 'disabled' : ''}>${busy('linear') ? 'Checking…' : 'Check and save'}</button></p>
+    </form>`
+}
+
+// ---- Default agents: the Summon classes, with their art, what each does and may change.
+const cap = (t) => String(t || '').charAt(0).toUpperCase() + String(t || '').slice(1)
+function agentsCard() {
+  const list = S.classes
+  const body = !list ? '<p class="set-wait">Reading the classes…</p>' : `<ul class="set-agents">${list.map((c) => `<li class="set-agent">
+      <canvas data-class-art="${esc(c.id)}" width="40" height="46" aria-hidden="true"></canvas>
+      <div class="set-agent-text">
+        <b>${esc(c.name)}${c.source === 'person' ? ' <span class="set-tag">Your own</span>' : ''}</b>
+        <span>${esc(c.purpose)}</span>
+        <span class="set-agent-meta">${esc(cap(c.model))}${c.effort ? `, ${esc(c.effort)} effort` : ''} · May change: ${esc(c.short)}</span>
+      </div>
+      <a class="button-link" href="/#summon=${encodeURIComponent(c.id)}">Summon</a>
+    </li>`).join('')}</ul>`
+  return `${head('agents', 'Default agents', 'Summon a session with a fixed role, on this Mac or on your hub')}
+    ${body}
+    <p class="set-note">Summon opens the board with the class picked: you say what it works on, then check what it may do before anything starts. Your own class files in ~/.aretuza/classes change these or add more.</p>`
+}
+let painter = null
+import('./tower.js').then((m) => { painter = m.paintClassCard || null; paintArt() }).catch(() => {})
+function paintArt() {
+  if (!painter || !S.classes) return
+  for (const cv of document.querySelectorAll('canvas[data-class-art]')) {
+    const c = S.classes.find((x) => x.id === cv.dataset.classArt)
+    if (c?.look) try { painter(cv, c.look) } catch {}
+  }
+}
+
+// ---- Notifications. The board's server sends none. The native ones, also while the board is closed, come from
+// the Aretuza.Code menu bar app (macos/), which keeps its own settings (the macOS defaults of com.aretuza.code) and
+// its own Notifications menu, so this page only says how to start it. The browser's own notices come from the
+// board's pages while one is open (notices.js), and are switched and tested here.
+function testResult() {
+  const t = S.test
+  if (!t) return ''
+  const ask = `<span class="set-ask">Did it arrive? <button type="button" data-test-yes="browser">Yes</button><button type="button" data-test-no="browser">No</button></span>`
+  const st = t.browser == null ? { text: 'Asking the browser…' } : t.browser === 'shown' || t.browser === 'sent' ? { text: t.browser === 'shown' ? 'Shown by the browser.' : 'Sent to the browser.', ask: true, help: 'Your Mac may hold back notices from this browser: open System Settings, Notifications, pick your browser, and turn on Allow notifications. Focus or Do Not Disturb hold them back too.' } : t.browser === 'blocked' ? { text: 'Blocked by the browser.', help: 'Click the icon left of the address (127.0.0.1), open the site settings, set Notifications to Allow, and reload this page.' } : { text: 'This browser shows no notifications.', help: '' }
+  const tail = st.ask ? (t.answer === 'yes' ? ' <span class="set-ok">It arrived.</span>' : t.answer === 'no' ? ` <span class="set-help">${st.help}</span>` : ask) : st.help ? ` <span class="set-help">${st.help}</span>` : ''
+  return `<ul class="set-test"><li><b>In this browser:</b> ${st.text}${tail}</li></ul>`
+}
+function notifyCard() {
+  const n = S.data?.notify || {}
+  const mac = S.data?.platform === 'darwin'
+  return `${head('notifications', 'Notifications', 'When a session needs you')}
+    <h3 class="set-h3">On this Mac: the menu bar app</h3>
+    <p class="set-text">The Aretuza.Code menu bar app sends the notifications, also while this board is closed. They show as Aretuza.Code, and a click opens the board at that session. It notifies when a session asks you something, finishes a turn or has a new decision for you, when the cache of a session that waits for you ends within 5 minutes, and when a Widal.Factory session asks you something.</p>
+    ${mac ? '' : '<p class="set-error">The menu bar app needs a Mac with macOS 14 or newer.</p>'}
+    <p class="set-note">To start it, run <code>scripts/build-macos-app.sh</code> in a checkout of the Aretuza.Code repository, then <code>open dist/Aretuza.Code.app</code>. It needs macOS 14 or newer, and the first time macOS asks whether Aretuza.Code may show notifications.</p>
+    <p class="set-note">Which notifications come is set in the app, not on this page: the Notifications menu of its menu bar icon turns all of them, or each kind, on and off. The app keeps these settings itself.</p>
+    ${n.nudge ? '<p class="set-note"><code>aretuza nudge</code> is on too. It warns before a cache ends with a notice of its own, which macOS shows as Script Editor. <code>aretuza nudge off</code> leaves that warning to the menu bar app.</p>' : ''}
+    <h3 class="set-h3">In this browser</h3>
+    <div class="set-row"><span><b>Browser notices</b><span class="set-note">This browser's own notice when a session or a pull request starts to need you, only while a page of this board is open in a tab. A click opens the board at that session. With the menu bar app running, leave this off, or each notice comes twice.</span></span>${onOff('notify-browser', browserNoticesOn(), 'Browser notices')}</div>
+    <p class="set-acts"><button type="button" data-do="notify-test" ${S.test && S.test.browser == null ? 'disabled' : ''}>Send a test notification</button><span class="set-note">It tests this browser's notices only.</span></p>
+    ${testResult()}`
+}
+
+// ---- Pull requests: the board's own tells and Stale, kept by the board's server under "prs" in ui.json.
+const STALE_CHOICES = [3, 7, 14, 21, 30, 60]
+function prsCard() {
+  const p = S.data?.prs || {}
+  const set = p.settings || {}
+  const a = set.autoTell || {}
+  const days = set.staleDays || 14
+  const choices = STALE_CHOICES.includes(days) ? STALE_CHOICES : [...STALE_CHOICES, days].sort((x, y) => x - y)
+  return `${head('prs', 'Pull requests', 'Read from GitHub with your own gh sign-in')}
+    ${p.on === false ? '<p class="set-error">Pull requests are off for this run of the board (ARETUZA_UI_PRS=0, or ARETUZA_UI_CI=0).</p>' : ''}
+    <p class="set-text"><b>Tell sessions on their own.</b> Off until you turn it on. When a pull request of a session on this Mac gets a failing check, or new review comments, and that session waits for you with its agent in front in its tab, the board types the same message as Tell the session into it. Once for each failing check run and each comment, never while the session works, and never a merge. Each one is written in the decision log. What is there when you turn it on counts as seen. While one is on, the board reads GitHub every minute, also with its page closed.</p>
+    <div class="set-row"><span><b>When a check fails</b><span class="set-note">on a session's own pull request, tell the session.</span></span>${onOff('pr-checks', !!a.checks, 'Tell the session when a check fails on its pull request')}</div>
+    <div class="set-row"><span><b>When new review comments come</b><span class="set-note">on a session's own pull request, tell the session.</span></span>${onOff('pr-review', !!a.review, 'Tell the session about new review comments on its pull request')}</div>
+    <div class="set-row"><label for="pr-stale"><b>Stale after</b><span class="set-note">A pull request of yours with no activity for this long gets the job Stale.</span></label>
+      <select id="pr-stale">${choices.map((d) => `<option value="${d}" ${d === days ? 'selected' : ''}>${d} days</option>`).join('')}</select></div>
+    <p class="set-acts"><a class="button-link" href="/prs">Open the pull requests</a>${p.needs ? `<span class="set-note">${esc(p.needs)} ${p.needs === 1 ? 'needs' : 'need'} you now.</span>` : ''}</p>`
+}
+async function savePrs(change) {
+  try {
+    const r = await post('/api/prs/settings', change)
+    S.data.prs = { ...S.data.prs, settings: r.settings }
+    toast(change.staleDays ? `Stale after ${r.settings.staleDays} days with no activity` : Object.values(change.autoTell || {})[0] ? 'On. The board tells the session once for each new one, only while it waits for you.' : 'Off')
+  } catch (e) { toast(e.message, true) }
+  render(force(['prs']))
+}
+
+// ---- The board: motion and summaries.
+function boardCard() {
+  const sm = S.data?.summaries || {}
+  const motion = MOTIONS.includes(localGet('motion')) ? localGet('motion') : 'needs'
+  return `${head('board', 'The board', '')}
+    <div class="set-row"><span><b>Summaries</b><span class="set-note">Three lines per session from Claude Haiku, through your own Claude Code, about a tenth of a cent each, at most ${esc(sm.perHour ?? 60)} an hour.${sm.costToday ? ` $${esc(sm.costToday.toFixed(2))} today.` : ''}</span></span>${onOff('summaries-on', !!sm.on, 'Summaries')}</div>
+    <div class="set-row"><label for="set-motion"><b>Motion</b><span class="set-note">Which rooms of the tower move. Your system's reduced motion setting stops all of it.</span></label>
+      <select id="set-motion"><option value="needs" ${motion === 'needs' ? 'selected' : ''}>Needs you only</option><option value="all" ${motion === 'all' ? 'selected' : ''}>All</option><option value="off" ${motion === 'off' ? 'selected' : ''}>Off</option></select></div>`
+}
+
+// ---- Library
+function libraryCard() {
+  let n = 0
+  try { n = JSON.parse(localGet('library-learned') || '[]').length } catch {}
+  const a = S.data?.team?.account || {}
+  return `${head('library', 'Library', 'Learn to build software with coding agents')}
+    <p class="set-text">${n ? `${n} ${n === 1 ? 'lesson' : 'lessons'} learned in this browser.` : 'No lesson learned in this browser yet.'} ${a.connected ? 'Your progress also goes to your account on the Team dashboard.' : 'The basics are open to everyone; practice and advanced lessons open with a free account (Team dashboard, above).'}</p>
+    <p class="set-acts"><a class="button-link" href="/library">Open the Library</a></p>`
+}
+
+function render(parts = ['team', 'hub', 'linear', 'agents', 'notifications', 'prs', 'board', 'library']) {
+  const html = { team: teamCard, hub: hubCard, linear: linearCard, agents: agentsCard, notifications: notifyCard, prs: prsCard, board: boardCard, library: libraryCard }
+  for (const p of parts) {
+    const el = document.getElementById(p)
+    // A field that is being typed in keeps what is typed: that part is written again only after its own action.
+    if (!el || (el.contains(document.activeElement) && document.activeElement.matches('input:not([type="checkbox"]), select') && !parts.forced)) continue
+    el.innerHTML = html[p]()
+  }
+  if (parts.includes('agents')) paintArt()
+}
+const force = (parts) => Object.assign(parts, { forced: true })
+
+async function load() {
+  try {
+    S.data = await getJson('/api/settings')
+    if (!S.connect || !['starting', 'waiting'].includes(S.connect.state)) S.connect = S.data.team?.connect || null
+  } catch (e) { toast(`The settings were not read: ${e.message}`, true) }
+  markPrCount(S.data?.prs?.needs)
+  render()
+  if (S.connect && ['starting', 'waiting'].includes(S.connect.state)) pollConnect()
+}
+async function loadClasses() {
+  try { S.classes = (await getJson('/api/classes')).classes } catch { S.classes = [] }
+  render(['agents'])
+}
+
+// ---- actions
+let connectTimer = null
+function pollConnect() {
+  clearTimeout(connectTimer)
+  connectTimer = setTimeout(async () => {
+    try {
+      const was = S.connect?.state
+      S.connect = await getJson('/api/connect')
+      if (S.connect.state === 'connected' && was !== 'connected') { toast(`Connected to ${S.connect.board || BOARD}`); await load(); return }
+    } catch {}
+    render(['team'])
+    if (['starting', 'waiting'].includes(S.connect?.state)) pollConnect()
+  }, 2000)
+}
+async function act(what, el) {
+  try {
+    if (what === 'team-connect') {
+      S.connect = { state: 'starting' }; render(['team'])
+      S.connect = await post('/api/connect')
+      render(['team'])
+      document.querySelector('#team .set-code')?.focus({ preventScroll: true })
+      if (['starting', 'waiting'].includes(S.connect.state)) pollConnect()
+    } else if (what === 'team-cancel') {
+      S.connect = await post('/api/connect/cancel'); clearTimeout(connectTimer); render(['team'])
+    } else if (what === 'team-disconnect') {
+      const a = S.data?.team?.account || {}
+      const ok = await askToConfirm({ title: `Disconnect this computer from ${a.board || BOARD}?`, lead: `Your lessons stay learned, here and on your account, and Practice and Advanced lock again until you connect.${a.team ? ` It also stops sending usage numbers to the team ${a.team}.` : ''}`, yes: 'Disconnect', no: 'Keep it connected', danger: true })
+      if (!ok) return
+      const j = await post('/api/disconnect')
+      toast(j.said || 'Disconnected')
+      S.connect = null
+      await load()
+    } else if (what === 'hub-disconnect') {
+      const h = S.data?.hub || {}
+      const ok = await askToConfirm({ title: `Disconnect from ${h.url}?`, lead: 'The board forgets the token on this computer and stops showing your hub sessions. The token stays valid until you revoke it on the hub\'s Set up page.', yes: 'Disconnect', no: 'Keep it connected', danger: true })
+      if (!ok) return
+      await post('/api/hub/disconnect')
+      toast('Disconnected from the hub')
+      await load()
+    } else if (what === 'linear-check') {
+      S.busy.add('linear-check'); render(force(['linear']))
+      try { S.data.linear = await post('/api/linear/check'); toast('Linear answered: the key works') } finally { S.busy.delete('linear-check') }
+      render(force(['linear']))
+    } else if (what === 'linear-disconnect') {
+      const ok = await askToConfirm({ title: 'Disconnect Linear?', lead: 'The board forgets your Linear key on this computer, and Summon on the hub stops until you connect again. The key stays valid in Linear until you revoke it there.', yes: 'Disconnect', no: 'Keep it connected', danger: true })
+      if (!ok) return
+      S.data.linear = await post('/api/linear/disconnect')
+      toast('Linear disconnected')
+      render(force(['linear']))
+    } else if (what === 'notify-test') {
+      S.test = { browser: null, answer: null }
+      render(force(['notifications']))
+      S.test.browser = await testNotice()
+      render(force(['notifications']))
+    }
+  } catch (e) {
+    toast(e.message, true)
+    render(force(['team', 'hub', 'linear']))
+  }
+}
+document.addEventListener('click', (e) => {
+  const d = e.target.closest('[data-do]')
+  if (d) { act(d.dataset.do, d); return }
+  const yes = e.target.closest('[data-test-yes]'), no = e.target.closest('[data-test-no]')
+  if (yes || no) { S.test.answer = yes ? 'yes' : 'no'; render(force(['notifications'])); return }
+  const sw = e.target.closest('.set-switch')
+  if (!sw) return
+  const on = sw.getAttribute('aria-checked') !== 'true'
+  if (sw.id === 'notify-browser') {
+    setBrowserNotices(on).then((r) => {
+      if (r.error) toast(r.error, true)
+      else toast(r.on ? 'Browser notices on, in every tab of the board in this browser' : 'Browser notices off')
+      render(force(['notifications']))
+    })
+  } else if (sw.id === 'pr-checks') savePrs({ autoTell: { checks: on } })
+  else if (sw.id === 'pr-review') savePrs({ autoTell: { review: on } })
+  else if (sw.id === 'summaries-on') {
+    post('/api/summaries', { on }).then((sm) => { S.data.summaries = sm; toast(on ? 'Summaries on' : 'Summaries off'); render(force(['board'])) }).catch((err) => toast(err.message, true))
+  }
+})
+document.addEventListener('change', (e) => {
+  if (e.target.id === 'pr-stale') { savePrs({ staleDays: Number(e.target.value) }); return }
+  if (e.target.id === 'set-motion') { localSet('motion', MOTIONS.includes(e.target.value) ? e.target.value : 'needs'); toast('Motion saved: the board follows it at once') }
+})
+document.addEventListener('submit', async (e) => {
+  const f = e.target.closest('form[data-form]')
+  if (!f) return
+  e.preventDefault()
+  const kind = f.dataset.form
+  try {
+    if (kind === 'hub') {
+      S.busy.add('hub'); render(force(['hub']))
+      const url = f.elements.url.value, token = f.elements.token.value
+      S.hubUrl = url
+      try { S.data.hub = await post('/api/hub/connect', { url, token }) } finally { S.busy.delete('hub') }
+      toast(`Connected to ${S.data.hub.url}`)
+      render(force(['hub']))
+    } else if (kind === 'linear') {
+      S.busy.add('linear'); render(force(['linear']))
+      const key = f.elements.key.value
+      try { S.data.linear = await post('/api/linear/connect', { key }) } finally { S.busy.delete('linear') }
+      toast(`Linear: connected as ${S.data.linear.name || 'you'}`)
+      render(force(['linear']))
+    } else if (kind === 'linear-team') {
+      if (!f.elements.id.value) return toast('Pick a team first.', true)
+      S.data.linear = await post('/api/linear/team', { id: f.elements.id.value })
+      toast(`Tickets go to ${S.data.linear.team?.name}`)
+      render(force(['linear']))
+    }
+  } catch (err) {
+    toast(err.message, true)
+    // The form is written again without what was typed: a secret is never kept in the page.
+    render(force([kind === 'hub' ? 'hub' : 'linear']))
+  }
+})
+
+// Browser notices changed in another tab of the board show here at once.
+window.addEventListener('storage', (e) => { if (e.key === 'notify') render(force(['notifications'])) })
+
+const mark = $('.bar .mark')
+if (mark) paintBoardMark(mark)
+load()
+loadClasses()
+// A link such as /settings#linear (from the Summon card) opens at that part.
+const part = location.hash.slice(1)
+if (/^[a-z]+$/.test(part)) setTimeout(() => document.getElementById(part)?.scrollIntoView({ block: 'start' }), 300)

@@ -4,6 +4,15 @@
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
+/** Writes on the top bar's Pull requests link how many pull requests need the person; none shows no number. */
+export function markPrCount(n) {
+  const b = typeof document === 'undefined' ? null : document.querySelector('#prs-open b')
+  if (!b) return
+  const k = Number(n) > 0 ? Math.round(Number(n)) : 0
+  b.textContent = k ? String(k) : ''
+  b.hidden = !k
+}
+
 /** How long ago a time was, in short words: "just now", "12 min", "3 h 5 min", "2 d 4 h". */
 export function ago(ms) {
   if (!ms) return ''

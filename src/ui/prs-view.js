@@ -198,19 +198,6 @@ export function countsLine(view) {
   return `${plural(c.open, 'open pull request')}, ${c.needs || 0} ${c.needs === 1 ? 'needs' : 'need'} you`
 }
 
-/** The settings of the board's own tells, and of Stale, as a small form on the page. */
-export function settingsBlock(s = {}) {
-  const a = s.autoTell || {}
-  const days = s.staleDays || 14
-  return `<section class="pr-settings" id="pr-settings" aria-labelledby="pr-settings-title">
-    <h2 id="pr-settings-title">Tell sessions on their own</h2>
-    <p class="pr-group-note">Off until you turn it on. When a pull request of a session on this Mac gets a failing check, or new review comments, and that session waits for you with its agent in front in its tab, the board types the same message as Tell the session into it. Once for each failing check run and each comment, never while the session works, and never a merge. Each one is written in the decision log. What is there when you turn it on counts as seen.</p>
-    <label class="pr-toggle"><input type="checkbox" data-pr-setting="checks" ${a.checks ? 'checked' : ''}> When a check fails on a session's own pull request, tell the session</label>
-    <label class="pr-toggle"><input type="checkbox" data-pr-setting="review" ${a.review ? 'checked' : ''}> When a session's own pull request gets new review comments, tell the session</label>
-    <label class="pr-toggle pr-days">A pull request of yours is stale after <select data-pr-setting="staleDays">${[3, 7, 14, 21, 30, 60].map((d) => `<option value="${d}" ${d === days ? 'selected' : ''}>${d} days</option>`).join('')}${[3, 7, 14, 21, 30, 60].includes(days) ? '' : `<option value="${days}" selected>${days} days</option>`}</select> with no activity</label>
-  </section>`
-}
-
 // ---- the tower's floor: only the pull requests that need you, compact like the decision board
 /** How many pull requests the floor shows; "All pull requests" opens the rest. */
 export const FLOOR_SIZE = 5

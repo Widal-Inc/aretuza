@@ -1,7 +1,7 @@
-/* Pull requests: the link in the top bar, the Pull requests floor of the tower, and the /prs page. The floor uses
-   the decision board's parchment notes (tower.css); the page is a plain work list on the desk. Each job has its own
-   colour on the edge of a row and on the pin of a note: violet to review, red for failing checks, amber to answer
-   or rebase, green to merge, blue to ask for a review, grey for stale and waiting. */
+/* Pull requests: the Pull requests floor of the tower, and the /prs page. The link in the top bar is in style.css.
+   The floor uses the decision board's parchment notes (tower.css); the page is a plain work list on the desk. Each
+   job has its own colour on the edge of a row and on the pin of a note: violet to review, red for failing checks,
+   amber to answer or rebase, green to merge, blue to ask for a review, grey for stale and waiting. */
 :root {
   --job-review: #5b4a92; --job-fix: #b83a26; --job-answer: #9c5a00; --job-rebase: #9c5a00;
   --job-merge: #1f7a45; --job-ask: #2f5f9e; --job-stale: #66717e; --job-wait: #9aa3ad;
@@ -12,22 +12,6 @@
     --job-merge: #5cc48a; --job-ask: #8db4ec; --job-stale: #9ba6b3; --job-wait: #6b7682;
   }
 }
-
-/* ---- The views in the top bar: links that look like the Tower and Library buttons. */
-.views .view-link {
-  display: inline-flex; align-items: center; gap: 6px;
-  padding: 5px 11px; border: 1px solid var(--rule); background: transparent;
-  color: var(--ink); text-decoration: none; border-radius: 0; margin-left: -1px;
-}
-.views .view-link:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
-.views .view-link:last-child { border-radius: 0 6px 6px 0; }
-.views .view-link:hover { border-color: var(--faint); }
-.views .view-link[aria-current="page"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
-.views .view-link b { font-weight: 700; color: var(--amber); }
-.views .view-link[aria-current="page"] b { color: inherit; }
-/* On the tower the Library is a button and Pull requests a link after it: the button keeps its square right edge. */
-.views button + .view-link { border-radius: 0 6px 6px 0; }
-.views button:has(+ .view-link) { border-radius: 0; margin-left: -1px; }
 
 /* ---- The floor of the tower: parchment notes on a board, as the decisions. */
 .f-prs .sign { background: #2f4a6b; box-shadow: 0 0 0 2px #1a2a3c, 3px 3px 0 2px #121c28; }
@@ -57,7 +41,6 @@
 
 /* ---- The /prs page */
 .prs-page { background: var(--desk); }
-.prs-bar .brand { color: var(--ink); text-decoration: none; }
 .prs-main { width: 100%; max-width: 1040px; margin: 0 auto; padding: 18px 24px 80px; }
 .prs-head h1 { margin: 6px 0 4px; font-size: 24px; letter-spacing: -0.01em; }
 .prs-head h1:focus { outline: none; }
@@ -114,15 +97,11 @@
 .pr-links a { color: var(--link); }
 .pr-empty { padding: 16px; border: 1px dashed var(--rule); border-radius: 10px; color: var(--muted); background: var(--paper); }
 
-.pr-settings { margin: 30px 0 0; padding: 14px 16px; background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; }
-.pr-settings h2 { margin: 0; font-size: 16px; }
-.pr-toggle { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; }
-.pr-toggle input { width: 16px; height: 16px; accent-color: var(--accent); }
-.pr-days select { font: inherit; padding: 2px 6px; border: 1px solid var(--rule); border-radius: 6px; background: var(--desk); color: var(--ink); }
+.prs-settings-link { margin: 30px 0 0; font-size: 13.5px; color: var(--muted); }
+.prs-settings-link a { color: var(--link); }
 
 @media (max-width: 760px) {
   .prs-main { padding: 12px 16px 60px; }
-  .prs-bar .views { order: 2; }
   .pr-links { margin-left: 0; flex-basis: 100%; }
   .pr-row { padding: 10px 12px; }
 }

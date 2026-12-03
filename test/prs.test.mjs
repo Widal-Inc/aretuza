@@ -479,8 +479,6 @@ test('the page groups by job in the board\'s order, filters by repository and by
   assert.match(view.prsList({ state: 'reading', prs: [] }), /Reading your pull requests/)
   assert.match(view.prsList({ state: 'error', error: 'Sign in to GitHub with gh auth login to see your pull requests.', prs: [] }), /gh auth login/)
   assert.deepEqual(view.reposOf(list), [{ repo: 'acme/shop', n: 2 }, { repo: 'acme/web', n: 1 }])
-  assert.match(view.settingsBlock({ autoTell: { checks: true }, staleDays: 7 }), /<input type="checkbox" data-pr-setting="checks" checked>/)
-  assert.match(view.settingsBlock({ autoTell: { checks: true }, staleDays: 7 }), /<option value="7" selected>7 days<\/option>/)
 })
 
 test('the tower\'s floor shows only what needs you, at most five, with a link to the page; nothing when pull requests are off', () => {
@@ -581,7 +579,8 @@ test('the server reads pull requests with gh, serves /prs, runs an action throug
     assert.match(page.type, /text\/html/)
     assert.match(page.body, /<title>Pull requests · Aretuza\.Code<\/title>/)
     assert.match(page.body, /href="\/confirm\.css"/)
-    assert.match(page.body, /<a class="view-link" href="\/prs" aria-current="page"/)
+    assert.match(page.body, /<a class="view-link" id="prs-open" href="\/prs" aria-current="page"/)
+    assert.match(page.body, /<a id="library-open" href="\/library"/, 'the Library is linked at its own page')
     assert.match((await get('/')).body, /<a class="view-link" id="prs-open" href="\/prs"/)
     assert.equal((await get('/prs.js')).status, 200)
     // The prepared message reads the failing job's log with gh.

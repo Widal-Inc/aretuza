@@ -1,28 +1,36 @@
-// The Library of the sessions board, in its own dialog:
+// The Library of the sessions board, on its own page at /library (library.html, library-page.js):
 //   - Lessons: how to build software with AI coding agents, from the basics to running many at once, in
 //     three tracks. Our own short text on the topics and order of Mihail Eric's Stanford course CS146S, The
-//     Modern Software Developer (src/library/curriculum.json). "Mark as learned" is kept in this browser and
-//     sent to the board's own server, which keeps it in the tool's folder and, on a computer linked to
-//     code.widal.com, on the person's account. The page never calls code.widal.com itself.
+//     Modern Software Developer (src/library/curriculum.json). Each lesson has 2 to 4 questions: the person
+//     answers in their own words, and their own Claude Code grades the answer with Claude Haiku against the
+//     question's key points, which the page never gets before the answer (POST /api/library/answer). When
+//     every question of a lesson passes, the lesson counts as learned. "Explain it back" grades the person's
+//     own telling of the whole lesson the same way. "Mark as learned" by hand stays. What is learned is kept
+//     in this browser and sent to the board's own server, which keeps it in the tool's folder and, on a
+//     computer linked to code.widal.com, on the person's account. The page never calls code.widal.com itself.
 //   - Practice on your work: cards that each name a session that runs now, a lesson it can practice and one
 //     thing to try in it, from the summaries and from what the board sees (GET /api/library, "practice").
-//     Done hides a card for 7 days and counts as a decision answered.
+//     "Did I do it?" asks the board's server, which looks at the session's steps since the card came
+//     (POST /api/library/check). Done hides a card for 7 days and counts as a decision answered.
 //   - Courses and reading: Mihail Eric's live courses on Maven and his free resources, as code.widal.com lists
 //     them (GET /api/library/courses, which the board's server reads once a day, or the copy that ships);
 //     public pages to read more, by level, each with the lessons it fits (src/library/resources.json), which
 //     the lessons list under Read more; and the person's own notes and notes on talks in the tool's folder,
 //     private to this Mac. The page only shows them.
 //   - Field notes: the lessons that the summaries draw from what the sessions on this Mac did.
-// A room at the top of the tower opens it, and so do the Library button and the key l. Under the room, one
-// line names the most useful thing to try now.
+//   - Ask the Library: a question in plain words, answered from the lessons and the reading list, with the
+//     lessons and pages it used (POST /api/library/ask).
+// Each part has an address: /library (the lessons), /library/practice, /library/courses, /library/reading,
+// /library/notes, and /library/<lesson id> (or /library#<lesson id>) for one lesson. The tower's Library room,
+// its Try now line and the Library button in the top bar link there. Under the room, one line names the most
+// useful thing to try now.
 //
 // The Basics track is open to everyone. Practice and Advanced need a free account on code.widal.com: without
 // one their lessons show only the title and a lock. With the account (GET /api/account says connected) the
-// Library also shows the person's rank, a streak of days and badges, in one strip at the top of the lessons.
-// The account is connected when this computer is linked and code.widal.com answered. The Connect button links
-// it: the board's own server runs the link (POST /api/connect), the page shows the code to approve and asks
-// the server how it goes (GET /api/connect), and never sees the token. "aretuza board login" in a terminal
-// is the second way.
+// Library also shows the person's rank, a streak of days and badges. The account is connected when this
+// computer is linked and code.widal.com answered. The Connect button links it: the board's own server runs the
+// link (POST /api/connect), the page shows the code to approve and asks the server how it goes
+// (GET /api/connect), and never sees the token. "aretuza board login" in a terminal is the second way.
 import { esc, keep, mdToHtml } from './dom.js'
 import { rankOf, TOP_LEVEL } from './rank.js'
 import { badgesOf, dayKey, pixelIcon, streakOf } from './rewards.js'
@@ -34,9 +42,41 @@ const KINDS = { workshop: 'Workshops', resource: 'Resources', newsletter: 'Newsl
 // so Back goes there.
 // courses: the list of GET /api/library/courses. connect: the state of the Connect button on the board's
 // server. unlink: true while the person confirms Disconnect.
-const S = { data: null, failed: null, view: 'lessons', lesson: null, lessonBack: null, shelf: null, from: 'shelf', doc: null, html: null, listScroll: 0, practiceScroll: 0, painter: null, portrait: null, hooks: {}, opener: null, account: { connected: false }, badge: null, courses: null, connect: { state: 'idle' }, unlink: false }
+// page: true on the Library's own page; part: 'courses' or 'reading' when the address named that part.
+// answers: the last result of each question (GET /api/library/answers), with today's calls and cost.
+// drafts: what is typed in each answer box, by lesson and question, in this page only. grading: the box whose
+// answer is being graded. checks and checking: the answers of Did I do it?, by card. ask: Ask the Library.
+// cheer: the lesson just learned by its questions, shown with a short celebration, and the rank before it.
+// scrollTo: the heading an address named, scrolled to once it is drawn.
+const S = { data: null, failed: null, view: 'lessons', lesson: null, lessonBack: null, shelf: null, from: 'shelf', doc: null, html: null, listScroll: 0, practiceScroll: 0, painter: null, portrait: null, hooks: {}, account: { connected: false }, badge: null, courses: null, connect: { state: 'idle' }, unlink: false,
+  page: false, part: null, scrollTo: null, answers: null, drafts: {}, grading: null, checks: {}, checking: null, ask: { busy: false, r: null, error: null }, cheer: null, cheerRank: null, cheerTimer: null }
 /** The views of the Library, in the order of its tabs. */
 const VIEWS = ['lessons', 'shelf', 'reading', 'notes']
+/** The parts of the Library with an address of their own, /library/<part>, and the view each one opens. */
+export const PARTS = Object.freeze({ lessons: 'lessons', practice: 'shelf', courses: 'reading', reading: 'reading', notes: 'notes' })
+/**
+ * Where an address of the Library leads: { view, lesson, part }. /library is the lessons, /library/<part> a
+ * part, and /library/<lesson id> or /library#<lesson id> one lesson. A lesson id that is not in the curriculum
+ * shows the list of lessons.
+ */
+export function routeOf(path, hash = '') {
+  const seg = String(path || '').replace(/^\/library\/?/, '').replace(/\/+$/, '')
+  const id = seg || String(hash || '').replace(/^#/, '')
+  if (!id || id === 'lessons') return { view: 'lessons', lesson: null, part: 'lessons' }
+  if (PARTS[id]) return { view: PARTS[id], lesson: null, part: id }
+  if (id.length <= 64 && LESSON_ID.test(id)) return { view: 'lessons', lesson: id, part: 'lessons' }
+  return { view: 'lessons', lesson: null, part: 'lessons' }
+}
+/** The address of a place in the Library: the inverse of routeOf. */
+export function pathOf({ view, lesson, part } = {}) {
+  if (view === 'lessons' && lesson) return `/library/${lesson}`
+  if (view === 'reading') return part === 'reading' ? '/library/reading' : '/library/courses'
+  if (view === 'shelf') return '/library/practice'
+  if (view === 'notes') return '/library/notes'
+  return '/library'
+}
+/** A score of this much, of 3, passes a question (the server's PASS_SCORE). */
+const PASS = 2
 const SITE = 'https://code.widal.com'
 /** The command that links this computer to the account, after registering. */
 export const LINK_COMMAND = `aretuza board login ${SITE}`
@@ -45,7 +85,8 @@ const FREE_TRACKS = new Set(['basics'])
 
 function localGet(k) { try { return localStorage.getItem(k) } catch { return null } }
 function localSet(k, v) { try { localStorage.setItem(k, v) } catch {} }
-const dialog = () => document.getElementById('library')
+// The Library's own page: its <main id="library">. On the tower's page there is none, and nothing is drawn.
+const root = () => (typeof document === 'undefined' ? null : document.getElementById('library'))
 function since(ms) {
   if (!ms) return ''
   const m = Math.max(0, Math.round((Date.now() - ms) / 60e3))
@@ -186,20 +227,33 @@ const whoOf = (p) => p.session?.name || p.session?.project || 'A session'
  * One practice card: the session, the lesson (a button that opens it, with a lock when it needs the account),
  * the thing to try, Go to tab and Done. `lessons` is every lesson with its track.
  */
-export function practiceCard(p, lessons = [], account = S.account) {
+export function practiceCard(p, lessons = [], account = S.account, check = S.checks[p.id], checking = S.checking === p.id) {
   const l = lessons.find((x) => x.id === p.lesson.id)
   const gated = !!l && needsAccount(l, account)
   const who = whoOf(p)
   const where = p.session.project && p.session.project !== who ? p.session.project : ''
-  return `<li class="lib-try">
+  return `<li class="lib-try${check?.done === true ? ' is-did' : ''}">
     <p class="lib-try-who"><b>${esc(who)}</b>${esc([where, SOURCE[p.source] || '', p.at ? since(p.at) : ''].filter(Boolean).map((x) => ` · ${x}`).join(''))}</p>
     <button type="button" class="lib-try-lesson" data-lesson="${esc(p.lesson.id)}" data-from="practice" title="${esc(gated ? `${FREE_NOTE}. Open the lesson` : 'Open the lesson')}">${pixelIcon(gated ? 'lock' : 'book')}<span>${esc(p.lesson.title)}</span></button>
     <p class="lib-try-text">${esc(p.try)}</p>
+    ${checkLine(check, checking)}
     <div class="lib-try-acts">
       <button type="button" data-lib="focus" data-sid="${esc(p.session.id)}"${p.session.tab ? '' : ' disabled title="This session has no Terminal or iTerm2 tab"'}>Go to tab</button>
+      <button type="button" class="ghost" data-lib="check" data-practice-id="${esc(p.id)}"${checking ? ' disabled' : ''} title="Looks at what the session did since this card came">${checking ? 'Checking…' : check ? 'Check again' : 'Did I do it?'}</button>
       <button type="button" class="primary" data-lib="done" data-practice-id="${esc(p.id)}" title="Hides this card for ${PRACTICE_DONE_DAYS} days">Done</button>
     </div>
   </li>`
+}
+/**
+ * The answer of Did I do it? under a practice card: yes, not yet, or that the board cannot tell, with how the
+ * board knows (a rule over the session's steps, or Claude Haiku when no rule fits).
+ */
+export function checkLine(check, checking = false) {
+  if (checking) return '<p class="lib-try-check is-wait" role="status">Looking at what the session did since this card came…</p>'
+  if (!check) return ''
+  const kind = check.error ? 'is-err' : check.done === true ? 'is-yes' : check.done === false ? 'is-no' : 'is-unsure'
+  const how = check.error ? '' : check.by === 'ai' ? 'Checked by Claude Haiku from the session\'s steps.' : 'Checked from the session\'s steps, with no AI call.'
+  return `<p class="lib-try-check ${kind}" role="status">${check.done === true ? pixelIcon('star', 1.5) : ''}<span>${esc(check.error || check.say)}</span>${how ? ` <span class="lib-try-how">${esc(how)}</span>` : ''}</p>`
 }
 /** The one line under the Library's room in the tower: the most useful thing to try now, or nothing. */
 export function tryNowLine(items, done = practiceDone(), now = Date.now()) {
@@ -208,7 +262,7 @@ export function tryNowLine(items, done = practiceDone(), now = Date.now()) {
   // A line that starts with the session's name, as the board's own lines do, needs no name in front.
   const who = whoOf(p)
   const text = p.try.startsWith(`${who} `) ? p.try : `${who}: ${p.try}`
-  return `<button type="button" class="lib-try-now" data-library-open="shelf" title="${esc(`${text} Lesson: ${p.lesson.title}`)}"><b>Try now</b><span>${esc(text)}</span></button>`
+  return `<a class="lib-try-now" href="/library/practice" title="${esc(`${text} Lesson: ${p.lesson.title}`)}"><b>Try now</b><span>${esc(text)}</span></a>`
 }
 
 /** True when a lesson needs the free account and `account` is not connected: then only its title shows. */
@@ -269,6 +323,7 @@ export async function loadLibrary() {
     const r = await fetch('/api/library')
     if (!r.ok) throw new Error((await r.json()).error || 'failed')
     S.data = await r.json()
+    if (S.data?.answers) S.answers = S.data.answers
     S.failed = null
   } catch (e) { S.failed = e.message }
   S.hooks.changed?.()
@@ -307,7 +362,7 @@ function tookConnect(j) {
   S.connect = cleanConnect(j)
   clearTimeout(connectTimer)
   const waits = S.connect.state === 'waiting' || S.connect.state === 'starting'
-  if (waits && dialog()?.open) connectTimer = setTimeout(loadConnect, CONNECT_POLL_MS)
+  if (waits && root()) connectTimer = setTimeout(loadConnect, CONNECT_POLL_MS)
   // Linked now: the account follows, once code.widal.com answered the first sync.
   if (S.connect.state === 'connected' && was !== 'connected') { S.hooks.toast?.(`Connected to ${S.connect.board || 'code.widal.com'}`); loadAccount() }
   render()
@@ -326,11 +381,11 @@ async function connectNow() {
     const r = await fetch('/api/connect', JSON_POST)
     tookConnect(await r.json())
   } catch { tookConnect({ state: 'failed', error: 'The sessions board did not answer. Is aretuza ui still running?' }) }
-  dialog()?.querySelector('.lib-code, [data-lib="connect"]')?.focus?.({ preventScroll: true })
+  root()?.querySelector('.lib-code, [data-lib="connect"]')?.focus?.({ preventScroll: true })
 }
 async function cancelConnect() {
   try { tookConnect(await (await fetch('/api/connect/cancel', JSON_POST)).json()) } catch {}
-  dialog()?.querySelector('[data-lib="connect"]')?.focus?.({ preventScroll: true })
+  root()?.querySelector('[data-lib="connect"]')?.focus?.({ preventScroll: true })
 }
 async function disconnectNow() {
   S.unlink = false
@@ -342,7 +397,7 @@ async function disconnectNow() {
   } catch { S.hooks.toast?.('The sessions board did not answer. Nothing changed.') }
   S.hooks.changed?.()
   render()
-  dialog()?.querySelector('[data-lib="connect"], #library-title')?.focus?.({ preventScroll: true })
+  root()?.querySelector('[data-lib="connect"], #library-title')?.focus?.({ preventScroll: true })
 }
 
 // ---- the room at the top of the tower
@@ -359,7 +414,7 @@ export function libraryFloor() {
   const art = S.painter ? '<canvas class="lib-art" data-library width="96" height="36" aria-hidden="true"></canvas>' : '<span class="lib-shelves" aria-hidden="true"><i></i><i></i><i></i></span>'
   return `<section class="floor f-library">
     <h2 class="sign">Library${all.length ? ` <b>${n} of ${all.length}</b>` : ''}</h2>
-    <button type="button" class="lib-room" data-library-open aria-label="${esc(`Open the Library. ${meta}.${next ? ` Next lesson: ${next.title}.` : ''}`)}">
+    <a class="lib-room" href="/library" aria-label="${esc(`Open the Library. ${meta}.${next ? ` Next lesson: ${next.title}.` : ''}`)}">
       ${art}
       <span class="lib-plate">
         <b class="lib-plate-title">Learn to work with coding agents</b>
@@ -367,7 +422,7 @@ export function libraryFloor() {
         ${all.length ? `<span class="lib-bar" aria-hidden="true"><i style="width:${pct}%"></i></span>` : ''}
         <span class="lib-plate-meta">${esc(meta)}</span>
       </span>
-    </button>
+    </a>
     ${tryNowLine(S.data?.practice)}
   </section>`
 }
@@ -387,7 +442,7 @@ export function paintLibraryRooms(root, options = {}) {
   }
 }
 
-// ---- the dialog
+// ---- the page
 // The credit for the course the lessons follow: one line at the foot of the lessons, with a link to the course site.
 function credit() {
   const c = { ...COURSE, ...(S.data?.curriculum?.source || {}) }
@@ -402,8 +457,8 @@ function head() {
   const tab = (key, text, count, short = '') => `<button type="button" role="tab" id="lib-tab-${key}" data-lib-view="${key}" aria-controls="lib-body" aria-selected="${S.view === key}" tabindex="${S.view === key ? 0 : -1}">${short ? `<span class="lib-tab-long">${text}</span><span class="lib-tab-short">${short}</span>` : text}${count == null ? '' : ` <b>${count}</b>`}</button>`
   return `<header class="lib-head">
     <div class="lib-top">
-      <div><h2 id="library-title" tabindex="-1">Library</h2><p class="lib-tag">Learn to build software with AI coding agents, from the basics to running many at once.</p></div>
-      <button type="button" class="lib-close" data-lib="close" aria-label="Close the Library" title="Close (Esc)">×</button>
+      <div><h1 id="library-title" tabindex="-1">Library</h1><p class="lib-tag">Learn to build software with AI coding agents, from the basics to running many at once.</p></div>
+      ${standing(all, done)}
     </div>
     <div class="lib-nav" role="tablist" aria-label="Parts of the Library">
       ${tab('lessons', 'Lessons', all.length ? `${n} of ${all.length}` : null)}${tab('shelf', 'Practice on your work', S.data ? practiceItems().length : null, 'Practice')}${tab('reading', 'Courses and reading', null, 'Reading')}${tab('notes', 'Field notes', S.data ? S.data.fieldNotes?.length || 0 : null, 'Notes')}
@@ -411,9 +466,31 @@ function head() {
   </header>`
 }
 
+/**
+ * The person's standing at the top of every part of the Library: with the account, the rank, the lessons
+ * learned and the streak; without it, the lessons learned. One quiet line, never a strip of zeros.
+ */
+export function standing(all, done, account = S.account, days = activeDays()) {
+  if (!all.length) return ''
+  const n = all.filter((l) => done.has(l.id)).length
+  const learnedText = `<span class="lib-stand-n"><b>${n}</b> of ${all.length} learned</span>`
+  if (account?.connected !== true) return `<p class="lib-standing" aria-label="${esc(`${n} of ${all.length} lessons learned`)}">${pixelIcon('book', 1.5)}${learnedText}</p>`
+  const rank = rankWith(account, n)
+  const streak = streakOf(days)
+  return `<p class="lib-standing" aria-label="${esc(`Rank ${rank.name}, ${n} of ${all.length} lessons learned, ${streak.days} ${streak.days === 1 ? 'day' : 'days'} in a row`)}">${pixelIcon('hat', 1.5)}<span class="lib-stand-rank"><b>${esc(rank.name)}</b></span>${learnedText}<span class="lib-stand-streak${streak.days ? ' is-on' : ''}" title="${esc(streak.days ? `${streak.days} ${streak.days === 1 ? 'day' : 'days'} in a row with a lesson learned or a decision answered${streak.today ? '' : '. Keep it today'}` : 'Learn a lesson or answer a decision to start a streak')}">${pixelIcon('flame', 1.5)}<b>${streak.days}</b> ${streak.days === 1 ? 'day' : 'days'}</span></p>`
+}
+/** How many questions of a lesson are passed, from their last results. */
+export function passedOf(lesson, results = {}) {
+  return (lesson?.questions || []).filter((q) => (results?.[q.id]?.score ?? -1) >= PASS).length
+}
+/** Whether every question of a lesson is passed: then the lesson counts as learned. */
+export function passedAll(lesson, results = {}) {
+  const n = (lesson?.questions || []).length
+  return n > 0 && passedOf(lesson, results) === n
+}
 const FREE_NOTE = 'Free with an account on code.widal.com'
 /** One lesson's card in the list. A lesson that needs the account shows its title and a lock line only. */
-export function lessonCard(l, all, done, next, account = S.account) {
+export function lessonCard(l, all, done, next, account = S.account, results = S.answers?.results?.[l.id]) {
   if (needsAccount(l, account)) {
     return `<li><button type="button" class="lib-card is-gated" data-lesson="${esc(l.id)}">
     <span class="lib-num" aria-hidden="true">${pixelIcon('lock')}</span>
@@ -424,7 +501,9 @@ export function lessonCard(l, all, done, next, account = S.account) {
   const lock = lockedBy(l, done, all)
   const state = done.has(l.id) ? 'learned' : lock.length ? 'locked' : 'open'
   // A lesson that waits for others can be read anyway, so its line is a suggestion, not a lock.
-  const note = state === 'learned' ? 'Learned' : state === 'locked' ? `Best after ${words(lock)}` : next?.id === l.id ? 'Take this one next' : 'Open'
+  const qs = (l.questions || []).length
+  const got = passedOf(l, results)
+  const note = state === 'learned' ? 'Learned' : got ? `${got} of ${qs} questions passed` : state === 'locked' ? `Best after ${words(lock)}` : next?.id === l.id ? 'Take this one next' : 'Open'
   return `<li><button type="button" class="lib-card is-${state}${next?.id === l.id ? ' is-next' : ''}" data-lesson="${esc(l.id)}">
     <span class="lib-num" aria-hidden="true">${state === 'learned' ? '' : l.n}</span>
     <span class="lib-card-title">${esc(l.title)}</span>
@@ -537,9 +616,19 @@ function lessonsList() {
     </div>`}
     ${(S.data.curriculum.tracks || []).map((t) => `<section class="lib-track">
       <h3>${esc(t.title)} <span>${t.lessons.length} lessons, about ${t.lessons.reduce((a, l) => a + (l.minutes || 0), 0)} min</span></h3>
+      ${trackBar(t, all, done)}
       <p class="lib-intro">${esc(t.intro)}</p>
       <ol class="lib-cards">${all.filter((l) => l.track === t || l.track.id === t.id).map((l) => lessonCard(l, all, done, next)).join('')}</ol>
     </section>`).join('')}${courseBand()}`
+}
+/** How far the person is in one track: a bar and "3 of 7 learned", or the lock of a track that needs the account. */
+export function trackBar(t, all, done, account = S.account) {
+  const mine = all.filter((l) => l.track === t || l.track?.id === t.id)
+  if (!mine.length) return ''
+  if (needsAccount(mine[0], account)) return `<p class="lib-track-bar is-gated">${pixelIcon('lock', 1.5)}<span>${FREE_NOTE}</span></p>`
+  const n = mine.filter((l) => done.has(l.id)).length
+  const pct = Math.round((n / mine.length) * 100)
+  return `<p class="lib-track-bar${n === mine.length ? ' is-done' : ''}"><span class="lib-bar" role="progressbar" aria-label="${esc(`${t.title}: ${n} of ${mine.length} lessons learned`)}" aria-valuemin="0" aria-valuemax="${mine.length}" aria-valuenow="${n}"><i style="width:${pct}%"></i></span><span>${n === mine.length ? `${pixelIcon('star', 1.5)} All ${mine.length} learned` : `${n} of ${mine.length} learned`}</span></p>`
 }
 /**
  * One calm line under the lessons: Mihail Eric's next live course, with a button to his courses in Courses
@@ -557,8 +646,10 @@ export function courseBand(feed = S.courses) {
 }
 function lessonView(id) {
   const all = lessonsOf(S.data?.curriculum)
+  // Until the lessons are read, a lesson's address waits for them; an id that is not a lesson shows the list.
+  if (!all.length) return `<p class="lib-empty">${S.failed ? `The lessons could not be read: ${esc(S.failed)}` : 'Reading the lesson…'}</p>`
   const l = all.find((x) => x.id === id)
-  if (!l) { S.lesson = null; return lessonsList() }
+  if (!l) { S.lesson = null; syncUrl(false); return lessonsList() }
   return lessonPage(l, all, learned(), S.account, S.lessonBack === 'shelf' ? 'practice' : S.lessonBack === 'reading' ? 'reading' : 'lessons')
 }
 const backButton = (back) => `<button type="button" class="ghost lib-back" data-lib="back">${back === 'practice' ? 'Back to practice on your work' : back === 'reading' ? 'Back to courses and reading' : 'Back to all lessons'}</button>`
@@ -572,7 +663,7 @@ const lessonFoot = (prev, next) => `<nav class="lib-lesson-foot" aria-label="Oth
  * lesson was opened from a practice card, or 'reading' from the reading list, so its Back button goes there.
  * `reading` is the reading list, whose pages that fit the lesson go under Read more.
  */
-export function lessonPage(l, all, done, account = S.account, back = 'lessons', reading = readingOf()) {
+export function lessonPage(l, all, done, account = S.account, back = 'lessons', reading = readingOf(), answers = S.answers) {
   const at = all.findIndex((x) => x.id === l.id)
   const prev = all[at - 1], next = all[at + 1]
   if (needsAccount(l, account)) {
@@ -580,7 +671,7 @@ export function lessonPage(l, all, done, account = S.account, back = 'lessons', 
     <div class="lib-main">
       ${backButton(back)}
       <p class="lib-crumb">${esc(l.track.title)} · lesson ${l.n} of ${l.of}${l.minutes ? ` · about ${l.minutes} min` : ''}</p>
-      <h3 class="lib-lesson-title" tabindex="-1">${esc(l.title)}</h3>
+      <h2 class="lib-lesson-title" tabindex="-1">${esc(l.title)}</h2>
       <div class="lib-gate">
         <p>${pixelIcon('lock')} <b>${FREE_NOTE}.</b> Only the Basics track is open without an account. The account is free and opens every lesson.</p>
         ${connectBox(account, 'Connect this computer to your free account:')}
@@ -600,21 +691,123 @@ export function lessonPage(l, all, done, account = S.account, back = 'lessons', 
     <div class="lib-main">
       ${backButton(back)}
       <p class="lib-crumb">${esc(l.track.title)} · lesson ${l.n} of ${l.of}${l.minutes ? ` · about ${l.minutes} min` : ''}${done.has(l.id) ? ' · <b class="lib-ok">learned</b>' : ''}</p>
-      <h3 class="lib-lesson-title" tabindex="-1">${esc(l.title)}</h3>
+      <h2 class="lib-lesson-title" tabindex="-1">${esc(l.title)}</h2>
       ${lock.length ? `<p class="lib-locked"><b>Best after</b> ${esc(words(lock))}. You can read it now; it makes more sense after ${lock.length === 1 ? 'that one' : 'those'}.</p>` : ''}
       <p class="lib-summary">${esc(l.summary)}</p>
       ${(l.steps || []).length ? `<h4>Try it</h4><ol class="lib-steps">${l.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}
+      ${S.cheer === l.id ? cheer(l, all, done) : ''}
+      ${quizPart(l, answers)}
     </div>
     <div class="lib-side">
-      ${done.has(l.id) && keptOnAccount(l.id, account)
-        ? `<p class="lib-learn is-done is-kept"><b>Learned.</b> Your account keeps it on every computer.</p>`
-        : `<button type="button" class="lib-learn ${done.has(l.id) ? 'is-done' : 'primary'}" data-lib="learn" data-lesson-id="${esc(l.id)}" aria-pressed="${done.has(l.id)}">${done.has(l.id) ? 'Learned. Mark as not learned' : 'Mark as learned'}</button>`}
+      ${learnBox(l, done, account, answers)}
       ${l.onTheBoard ? `<aside class="lib-board"><h4>On your board</h4><p>${esc(l.onTheBoard)}</p></aside>` : ''}
       ${l.courseTopic ? `<p class="lib-topic"><b>Course topic</b> ${esc(l.courseTopic)}</p>` : ''}
       ${links.length || more.length ? `<h4>Read more</h4><ul class="lib-links">${links.map((k) => `<li><a href="${esc(k.url)}" target="_blank" rel="noopener noreferrer">${esc(k.title || k.url)}</a> <span>${esc(host(k.url))}</span></li>`).join('')}${more.map((r) => `<li><a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a> <span>${esc(r.by || host(r.url))}</span></li>`).join('')}</ul>` : ''}
     </div>
     ${lessonFoot(prev, next)}
   </article>`
+}
+// ---- the questions of a lesson, Explain it back, and the celebration when a lesson is learned
+/**
+ * What the side of a lesson says about learning it: learned (kept on the account, or with Mark as not
+ * learned), or how many questions pass, a button to them, and Mark as learned by hand, which says that the
+ * questions are the real way.
+ */
+export function learnBox(l, done, account = S.account, answers = S.answers) {
+  if (done.has(l.id) && keptOnAccount(l.id, account)) return `<p class="lib-learn is-done is-kept"><b>Learned.</b> Your account keeps it on every computer.</p>`
+  if (done.has(l.id)) return `<button type="button" class="lib-learn is-done" data-lib="learn" data-lesson-id="${esc(l.id)}" aria-pressed="true">Learned. Mark as not learned</button>`
+  const qs = (l.questions || []).length
+  if (!qs) return `<button type="button" class="lib-learn primary" data-lib="learn" data-lesson-id="${esc(l.id)}" aria-pressed="false">Mark as learned</button>`
+  const got = passedOf(l, answers?.results?.[l.id])
+  return `<div class="lib-learn-box">
+      <p class="lib-learn-count"><b>${got} of ${qs}</b> questions passed</p>
+      <span class="lib-bar" aria-hidden="true"><i style="width:${Math.round((got / qs) * 100)}%"></i></span>
+      <button type="button" class="primary lib-learn-go" data-lib="to-quiz">${got ? 'Go on with the questions' : 'Answer the questions'}</button>
+      <p class="lib-learn-note">The questions are the real way to learn it: when each one passes, the lesson counts as learned on its own.</p>
+      <button type="button" class="ghost lib-learn-hand" data-lib="learn" data-lesson-id="${esc(l.id)}" aria-pressed="false">Mark as learned without the questions</button>
+    </div>`
+}
+// The words over a grade, by its score, kind at every score.
+const GRADE_SAYS = ['Not yet. Read the lesson again, then try once more.', 'On the way. Some of it is there.', 'Passed. Most of it is there.', 'Full marks. You have it.']
+/** One grade: the score as three marks, what was right, what is missing, the hint, what next, and the key points. */
+export function gradeView(r, key = '') {
+  if (!r) return ''
+  const score = Math.max(0, Math.min(3, Number(r.score) || 0))
+  const kind = score >= 3 ? 'is-full' : score >= PASS ? 'is-pass' : score >= 1 ? 'is-near' : 'is-miss'
+  const list = (items, cls) => `<ul class="${cls}">${items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`
+  return `<div class="lib-grade ${kind}" role="status">
+      <p class="lib-grade-head"><span class="lib-dots" role="img" aria-label="${esc(`Score ${score} of 3`)}">${[1, 2, 3].map((i) => `<i${i <= score ? ' class="on"' : ''}></i>`).join('')}</span><b>${esc(GRADE_SAYS[score])}</b>${r.at ? ` <span class="lib-grade-when">${esc(since(r.at))}</span>` : ''}</p>
+      ${r.right?.length ? `<p class="lib-grade-k">What you got</p>${list(r.right, 'lib-grade-right')}` : ''}
+      ${r.missing?.length ? `<p class="lib-grade-k">What is missing</p>${list(r.missing, 'lib-grade-missing')}` : ''}
+      ${r.hint ? `<p class="lib-grade-hint"><b>Hint</b> ${esc(r.hint)}</p>` : ''}
+      ${r.next ? `<p class="lib-grade-next">${esc(r.next)}</p>` : ''}
+      ${r.points?.length ? `<details class="lib-grade-points"${key ? ` data-open-key="pts-${esc(key)}"` : ''}><summary>What a full answer covers</summary>${list(r.points, '')}</details>` : ''}
+    </div>`
+}
+const draftKey = (lessonId, q) => `${lessonId}|${q}`
+/** One answer box: the text typed so far, and the button that sends it to be graded. */
+function answerForm(l, q, last, { rows = 3, label = 'Your answer', place = 'Your answer, in your own words' } = {}) {
+  const key = draftKey(l.id, q.id)
+  const busy = S.grading === key
+  const id = `lib-ans-${l.id}-${q.id}`
+  return `<form class="lib-answer" data-answer-lesson="${esc(l.id)}" data-answer-q="${esc(q.id)}">
+      <label class="sr" for="${esc(id)}">${esc(label)}</label>
+      <textarea id="${esc(id)}" name="answer" rows="${rows}" maxlength="2000" placeholder="${esc(place)}"${busy ? ' readonly' : ''}>${esc(S.drafts[key] || '')}</textarea>
+      <p class="lib-answer-row"><button type="submit" class="${last && last.score >= PASS ? 'ghost' : 'primary'}"${busy || (S.grading && !busy) ? ' disabled' : ''}>${busy ? 'Checking…' : last ? 'Check again' : 'Check my answer'}</button>${busy ? '<span class="lib-answer-wait" aria-live="polite">Your Claude Code reads it with Claude Haiku. This takes a few seconds.</span>' : ''}</p>
+    </form>`
+}
+/** The line on what the grading costs and where the answer goes, with today's calls and cost. */
+export function aiNote(answers = S.answers) {
+  const t = answers?.today || { calls: 0, cost: 0 }
+  const left = Number.isFinite(answers?.left) ? answers.left : null
+  const off = answers && answers.perHour === 0
+  if (off) return 'Grading is turned off on this computer (ARETUZA_UI_LIBRARY_PER_HOUR is 0). You can still mark a lesson as learned by hand.'
+  return `Your own Claude Code grades each answer with Claude Haiku, about a tenth of a cent per answer. Only the question, its key points and your answer go to it, nowhere else. The board keeps the last result of each question, not your answer. Today: ${t.calls} ${t.calls === 1 ? 'call' : 'calls'}, $${(t.cost || 0).toFixed(3)}${left != null ? `; ${left} of ${answers.perHour} left this hour` : ''}.`
+}
+/**
+ * The questions of a lesson, each with its last grade and a box to answer, then Explain it back. A lesson
+ * without questions shows nothing here.
+ */
+export function quizPart(l, answers = S.answers) {
+  const qs = l.questions || []
+  if (!qs.length) return ''
+  const res = answers?.results?.[l.id] || {}
+  const got = passedOf(l, res)
+  return `<section class="lib-quiz" id="lib-quiz" aria-labelledby="lib-quiz-title">
+      <h4 id="lib-quiz-title" tabindex="-1">Check what you learned <span>${got} of ${qs.length} passed</span></h4>
+      <p class="lib-quiz-lead">Answer in your own words; there is no need to match the text. A score of ${PASS} of 3 passes, and when every question passes, the lesson counts as learned.</p>
+      <ol class="lib-qs">${qs.map((q, i) => {
+        const last = res[q.id]
+        const state = last ? (last.score >= PASS ? 'is-passed' : 'is-tried') : 'is-new'
+        return `<li class="lib-q ${state}" id="${esc(`q-${q.id}`)}">
+        <p class="lib-q-ask"><span class="lib-q-n" aria-hidden="true">${last && last.score >= PASS ? pixelIcon('star', 1.25) : i + 1}</span><span>${esc(q.ask)}</span></p>
+        ${gradeView(last, draftKey(l.id, q.id))}
+        ${last && last.score >= PASS && S.grading !== draftKey(l.id, q.id) ? `<details class="lib-again" data-open-key="${esc(`again-${draftKey(l.id, q.id)}`)}"><summary>Answer again</summary>${answerForm(l, q, last)}</details>` : answerForm(l, q, last)}
+      </li>`
+      }).join('')}</ol>
+      ${l.explain ? `<section class="lib-explain" aria-labelledby="lib-explain-title">
+        <h4 id="lib-explain-title">Explain it back</h4>
+        <p class="lib-quiz-lead">Tell the whole lesson in your own words, as you would to a colleague. It is graded the same way, against the lesson's key points. It does not count for learned; it shows what stuck.</p>
+        ${gradeView(res.explain, draftKey(l.id, 'explain'))}
+        ${answerForm(l, { id: 'explain' }, res.explain, { rows: 5, label: 'Your explanation', place: 'This lesson is about…' })}
+      </section>` : ''}
+      <p class="lib-ai-note">${esc(aiNote(answers))}</p>
+    </section>`
+}
+/**
+ * The short celebration when the questions made a lesson learned: a line with a few stars, the new rank when
+ * it went up, and the next lesson. The stars move once, briefly, and not at all with reduced motion.
+ */
+export function cheer(l, all, done, account = S.account, rankBefore = S.cheerRank) {
+  const n = all.filter((x) => done.has(x.id)).length
+  const rank = rankWith(account, n)
+  const up = account?.connected === true && rankBefore != null && rank.level > rankBefore
+  const next = nextLesson(openLessons(all), done)
+  return `<div class="lib-cheer" role="status">
+      <span class="lib-cheer-stars" aria-hidden="true">${pixelIcon('star', 2)}${pixelIcon('star', 1.5)}${pixelIcon('star', 2)}</span>
+      <p><b>Lesson learned.</b> Every question passed. ${n} of ${all.length} lessons learned${up ? `, and you are now ${esc(rank.name)}` : ''}.</p>
+      ${next ? `<button type="button" class="primary" data-lesson="${esc(next.id)}">Next: ${esc(next.title)}</button>` : ''}
+    </div>`
 }
 function notesView() {
   const notes = S.data?.fieldNotes || []
@@ -640,7 +833,7 @@ const shelfGroup = (title, items, attr) => `<section class="lib-shelf-group"><h3
 // Practice on your work: a card for each thing to try on a session that runs now, then the Reading part.
 function practiceView() {
   const on = S.hooks.summariesOn?.()
-  const title = `<h3 class="lib-part-title" id="lib-practice-title" tabindex="-1">Practice on your work${S.data ? ` <span>${practiceItems().length}</span>` : ''}</h3>`
+  const title = `<h2 class="lib-part-title" id="lib-practice-title" tabindex="-1">Practice on your work${S.data ? ` <span>${practiceItems().length}</span>` : ''}</h2>`
   const lead = `<p class="lib-lead">Things to try on the sessions that run now, each with the lesson it practices. They come from your sessions' summaries, where Claude Haiku picks a lesson and one thing to try, and from what the board sees, such as a failing check, a full context window or a cache about to run out. Done hides a card for ${PRACTICE_DONE_DAYS} days${connected() ? ' and counts for your streak' : ''}.</p>`
   if (!S.data) return `<section class="lib-practice" aria-labelledby="lib-practice-title">${title}${lead}<p class="lib-empty">Reading what to practice…</p></section>`
   const items = practiceItems()
@@ -690,7 +883,7 @@ export function courseCard(c) {
 export function coursesPart(feed = S.courses) {
   const courses = Array.isArray(feed?.courses) ? feed.courses : []
   const free = (Array.isArray(feed?.resources) ? feed.resources : []).filter((r) => safeUrl(r?.url) && r.title)
-  const title = '<h3 class="lib-part-title" id="lib-courses-title" tabindex="-1">Courses by Mihail Eric</h3>'
+  const title = '<h2 class="lib-part-title" id="lib-courses-title" tabindex="-1">Courses by Mihail Eric</h2>'
   const lead = `<p class="lib-lead">Mihail Eric teaches CS146S, The Modern Software Developer, at Stanford University. The lessons in this Library follow its topics and order. He also teaches live courses on Maven, for one person and for whole teams.</p>`
   if (!feed) return `<section class="lib-courses" aria-labelledby="lib-courses-title">${title}${lead}<p class="lib-empty">Reading the courses…</p></section>`
   const from = feed.from && feed.from !== 'shipped' ? `The list comes from ${esc(feed.from)}, which reads his public pages on Maven every day.` : 'This is the list that ships with Aretuza.Code. The newest one comes from code.widal.com once it can be reached.'
@@ -721,7 +914,7 @@ export function readingItem(r, all = [], account = S.account) {
 }
 /** The reading list by level. */
 export function readingPart(resources = readingOf(), all = lessonsOf(S.data?.curriculum)) {
-  const title = `<h3 class="lib-part-title" id="lib-read-title">Reading <span>${resources.length}</span></h3>`
+  const title = `<h2 class="lib-part-title" id="lib-read-title">Reading <span>${resources.length}</span></h2>`
   const lead = '<p class="lib-lead">Public articles, docs and guides by others, picked to read more on the lessons, from the basics to running many agents. Each one names the lessons it fits, and each lesson lists them under Read more.</p>'
   if (!S.data) return `<section class="lib-read" aria-labelledby="lib-read-title">${title}<p class="lib-empty">Reading the list…</p></section>`
   return `<section class="lib-read" aria-labelledby="lib-read-title">${title}${lead}${LEVELS.map(([id, name]) => {
@@ -738,7 +931,7 @@ function notesPart() {
   const { notes, talks } = shelfParts(shelf)
   const where = [shelf?.dir || '~/.aretuza/library/shelf', shelf?.talks?.dir || '~/.aretuza/library/talks']
   const banner = `<p class="lib-private-box"><b>Private to this Mac.</b> Your own notes, in ${esc(where[0])}, and your notes on talks, in ${esc(where[1])}. The board reads them only to show them here, and never sends them anywhere: not to a model, not to the Ask bar, not to a team board.</p>`
-  const head = `<h3 class="lib-part-title">Your notes <span>${notes.length + talks.length}</span></h3>`
+  const head = `<h2 class="lib-part-title">Your notes <span>${notes.length + talks.length}</span></h2>`
   if (!notes.length && !talks.length) return `<section class="lib-reading">${head}${banner}<p class="lib-empty">No notes yet. Put your own notes in that folder as markdown files, with an index.json that lists them, and they show here. Notes on talks go in the talks folder the same way.</p></section>`
   const kinds = [...new Set(notes.map((i) => i.kind || 'other'))].sort((a, b) => (Object.keys(KINDS).indexOf(a) + 99) % 99 - (Object.keys(KINDS).indexOf(b) + 99) % 99)
   // The notes by kind, then the talks under their own heading.
@@ -757,7 +950,7 @@ function docView() {
   return `<article class="lib-doc">
     <button type="button" class="ghost lib-back" data-lib="back-shelf">Back to courses and reading</button>
     <p class="lib-crumb">${esc([KINDS[kind]?.replace(/s$/, '') || kind, item.date].filter(Boolean).join(' · '))}${kind || item.date ? ' · ' : ''}<b class="lib-private">private to this Mac</b></p>
-    <h3 class="lib-lesson-title" tabindex="-1">${esc(title)}</h3>
+    <h2 class="lib-lesson-title" tabindex="-1">${esc(title)}</h2>
     ${talk && source ? `<p class="lib-doc-source">${esc(source)}</p>` : ''}
     ${d?.error ? `<p class="lib-empty">${esc(d.error)}</p>` : d ? `<div class="md lib-md">${noVideoLinks(mdToHtml(text))}</div>` : '<p class="lib-empty">Reading…</p>'}
   </article>`
@@ -771,57 +964,74 @@ function body() {
   return `${S.lesson ? lessonView(S.lesson) : lessonsList()}${foot}`
 }
 function render() {
-  const dlg = dialog()
-  if (!dlg?.open) return
+  const el = root()
+  if (!el) return
   const where = S.view === 'lessons' ? `lessons-${S.lesson || 'all'}` : S.view === 'reading' ? `reading-${S.shelf ? `${S.from}-${S.shelf}` : 'all'}` : S.view
   const html = `${head()}<div class="lib-body" id="lib-body" role="tabpanel" aria-labelledby="lib-tab-${S.view}" data-scroll="lib-${esc(where)}" tabindex="-1">${body()}</div>`
   if (html === S.html) return
   S.html = html
-  // The dialog keeps its own children (a notice can show in it); only the part inside is written again.
-  const inner = document.getElementById('library-in') || dlg
-  keep(inner, () => { inner.innerHTML = html })
+  // A box being typed in keeps its text (S.drafts), the focus and the place of the cursor.
+  const a = document.activeElement
+  const caret = a && el.contains(a) && /^(TEXTAREA|INPUT)$/.test(a.tagName) && a.id ? { id: a.id, from: a.selectionStart, to: a.selectionEnd, top: a.scrollTop } : null
+  keep(el, () => { el.innerHTML = html })
+  if (caret) {
+    const b = document.getElementById(caret.id)
+    if (b) { if (document.activeElement !== b) b.focus({ preventScroll: true }); try { b.setSelectionRange(caret.from, caret.to) } catch {} b.scrollTop = caret.top }
+  }
   // The person's own mage in the rewards strip, drawn by the tower at their rank.
-  for (const c of inner.querySelectorAll('canvas[data-mage]')) {
+  for (const c of el.querySelectorAll('canvas[data-mage]')) {
     try { S.portrait(c, { level: currentRank().level }) } catch { S.portrait = null }
   }
+  // An address that names a part further down the page scrolls there once that part is drawn with its data.
+  if (S.scrollTo && S.data) {
+    const t = el.querySelector(S.scrollTo)
+    if (t) { S.scrollTo = null; requestAnimationFrame(() => t.scrollIntoView({ block: 'start' })) }
+  }
+  const l = S.view === 'lessons' && S.lesson ? lessonsOf(S.data?.curriculum).find((x) => x.id === S.lesson) : null
+  const part = { lessons: 'Lessons', shelf: 'Practice on your work', reading: S.part === 'reading' ? 'Reading' : 'Courses and reading', notes: 'Field notes' }[S.view]
+  document.title = `${l ? l.title : part} · Library · Aretuza.Code`
 }
-// The part that scrolls: the body, or on a phone the whole dialog (library.css).
-function bodyEl() {
-  const b = dialog()?.querySelector('.lib-body')
-  return b && getComputedStyle(b).overflowY === 'visible' ? document.getElementById('library-in') : b
+// The page scrolls as a whole.
+const scroller = () => document.scrollingElement || document.documentElement
+/** Puts the address of the place that shows in the browser's address bar, as a new entry or in place. */
+function syncUrl(push = true) {
+  if (!S.page || typeof history === 'undefined') return
+  const want = pathOf({ view: S.view, lesson: S.lesson, part: S.part })
+  if (location.pathname === want && !location.hash) return
+  try { history[push ? 'pushState' : 'replaceState']({ library: want }, '', want) } catch {}
 }
-function go(change, focus) {
+function go(change, focus, { push = true } = {}) {
   Object.assign(S, change)
-  localSet('library-view', S.view)
+  if (S.view !== 'reading') S.part = null
+  syncUrl(push)
   render()
-  if (focus) dialog()?.querySelector(focus)?.focus({ preventScroll: true })
+  if (focus) root()?.querySelector(focus)?.focus({ preventScroll: true })
 }
 // `from` is 'practice' for a lesson opened from a practice card: its Back button then goes to the cards.
 // A lesson opened from another lesson keeps where Back goes.
 function openLesson(id, from) {
-  if (!S.lesson && S.view === 'lessons') S.listScroll = bodyEl()?.scrollTop || 0
-  if (from === 'practice') { S.practiceScroll = bodyEl()?.scrollTop || 0; S.lessonBack = 'shelf' }
-  else if (from === 'reading') { S.practiceScroll = bodyEl()?.scrollTop || 0; S.lessonBack = 'reading' }
+  if (!S.lesson && S.view === 'lessons') S.listScroll = scroller().scrollTop
+  if (from === 'practice') { S.practiceScroll = scroller().scrollTop; S.lessonBack = 'shelf' }
+  else if (from === 'reading') { S.practiceScroll = scroller().scrollTop; S.lessonBack = 'reading' }
   else if (!S.lesson || S.view !== 'lessons') S.lessonBack = null
+  if (S.cheer !== id) S.cheer = null
   go({ view: 'lessons', lesson: id }, '.lib-lesson-title')
-  const b = bodyEl()
-  if (b) b.scrollTop = 0
+  scroller().scrollTop = 0
 }
 function backToLessons() {
   const was = S.lesson
+  S.cheer = null
   if (S.lessonBack === 'shelf' || S.lessonBack === 'reading') {
     const view = S.lessonBack
     S.lessonBack = null
     go({ view, lesson: null, shelf: null })
-    const b = bodyEl()
-    if (b) b.scrollTop = S.practiceScroll
-    dialog()?.querySelector(`${view === 'shelf' ? '.lib-try-lesson' : '.lib-chip'}[data-lesson="${CSS.escape(was || '')}"]`)?.focus({ preventScroll: true })
+    scroller().scrollTop = S.practiceScroll
+    root()?.querySelector(`${view === 'shelf' ? '.lib-try-lesson' : '.lib-chip'}[data-lesson="${CSS.escape(was || '')}"]`)?.focus({ preventScroll: true })
     return
   }
   go({ lesson: null })
-  const b = bodyEl()
-  if (b) b.scrollTop = S.listScroll
-  dialog()?.querySelector(`.lib-card[data-lesson="${CSS.escape(was || '')}"]`)?.focus({ preventScroll: true })
+  scroller().scrollTop = S.listScroll
+  root()?.querySelector(`.lib-card[data-lesson="${CSS.escape(was || '')}"]`)?.focus({ preventScroll: true })
 }
 // Done on a practice card: hidden for PRACTICE_DONE_DAYS days, and counted as a decision answered.
 function practiceDoneClick(id) {
@@ -833,12 +1043,13 @@ function practiceDoneClick(id) {
   S.hooks.changed?.()
   S.hooks.toast?.(`Done. This card stays hidden for ${PRACTICE_DONE_DAYS} days.`)
   // The focus goes to the card that took its place, else to the title of the cards.
-  const dones = dialog()?.querySelectorAll('.lib-try [data-lib="done"]') || []
-  ;(dones[Math.min(at, dones.length - 1)] || dialog()?.querySelector('#lib-practice-title'))?.focus?.({ preventScroll: true })
+  const dones = root()?.querySelectorAll('.lib-try [data-lib="done"]') || []
+  ;(dones[Math.min(at, dones.length - 1)] || root()?.querySelector('#lib-practice-title'))?.focus?.({ preventScroll: true })
 }
 async function openDoc(id, from = 'shelf') {
-  S.listScroll = bodyEl()?.scrollTop || 0
-  go({ shelf: id, from, doc: null }, '.lib-lesson-title')
+  S.listScroll = scroller().scrollTop
+  go({ shelf: id, from, doc: null }, '.lib-lesson-title', { push: false })
+  scroller().scrollTop = 0
   try {
     const r = await fetch(`/api/library/${from === 'talks' ? 'talks' : 'shelf'}/${encodeURIComponent(id)}`)
     const j = await r.json()
@@ -848,43 +1059,178 @@ async function openDoc(id, from = 'shelf') {
   render()
 }
 
-/** Opens the Library, at the part it was left on, or at `view`. */
-export function openLibrary(view) {
-  const dlg = dialog()
-  if (!dlg) return
-  if (view) { S.view = view; S.lesson = null; S.shelf = null }
-  if (!dlg.open) { S.opener = document.activeElement; S.html = null; dlg.showModal() }
+// ---- grading, Ask the Library and Did I do it?, all through the board's own server
+async function postJson(path, data) {
+  const r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) })
+  let j = null
+  try { j = await r.json() } catch {}
+  if (!r.ok) throw new Error(j?.error || 'The sessions board did not answer. Is aretuza ui still running?')
+  return j
+}
+/** Reads the last result of each question, and today's calls and cost. */
+export async function loadAnswers() {
+  try {
+    const r = await fetch('/api/library/answers')
+    if (r.ok) S.answers = await r.json()
+  } catch {}
   render()
-  dlg.querySelector('#library-title')?.focus({ preventScroll: true })
-  loadLibrary()
-  loadAccount()
-  loadCourses()
-  loadConnect()
+}
+const takeSpend = (r) => { if (S.answers && r?.today) S.answers = { ...S.answers, today: r.today, left: Number.isFinite(r.left) ? r.left : S.answers.left } }
+/** Sends one answer to be graded. When it passes the last question of the lesson, the lesson is learned. */
+async function sendAnswer(form) {
+  const lessonId = form.dataset.answerLesson, q = form.dataset.answerQ
+  const key = draftKey(lessonId, q)
+  const text = String(form.elements.answer?.value || '').trim()
+  S.drafts[key] = form.elements.answer?.value || ''
+  if (S.grading) return
+  if (text.length < 12) { S.hooks.toast?.('Write a little more: a sentence or two in your own words.', true); form.elements.answer?.focus(); return }
+  S.grading = key
+  render()
+  const all = lessonsOf(S.data?.curriculum)
+  const rankBefore = currentRank().level
+  try {
+    const r = await postJson('/api/library/answer', { lesson: lessonId, question: q, answer: text })
+    const results = S.answers?.results || {}
+    const kept = { score: r.score, right: r.right, missing: r.missing, hint: r.hint, next: r.next, at: r.at, points: r.points }
+    S.answers = { ...(S.answers || {}), results: { ...results, [lessonId]: { ...(results[lessonId] || {}), [q]: kept } } }
+    takeSpend(r)
+    S.grading = null
+    if (r.score >= PASS) S.drafts[key] = ''
+    const l = all.find((x) => x.id === lessonId)
+    if (r.passed && l && !learned().has(lessonId)) {
+      setLearned(lessonId, true)
+      S.cheer = lessonId
+      S.cheerRank = rankBefore
+      S.hooks.toast?.(`Learned: ${l.title}`)
+      sendLearned()
+      S.hooks.changed?.()
+      clearTimeout(S.cheerTimer)
+      S.cheerTimer = setTimeout(() => { if (S.cheer === lessonId) { S.cheer = null; render() } }, 12000)
+    } else if (q !== 'explain') S.hooks.toast?.(r.score >= PASS ? `Passed: ${r.passedCount} of ${r.of} questions` : 'Graded. Read what is missing, then try again.')
+    render()
+    // The grade is read out where it shows; the focus goes to it on the page.
+    root()?.querySelector(S.cheer === lessonId ? '.lib-cheer' : `#${CSS.escape(`q-${q}`)} .lib-grade, .lib-explain .lib-grade`)?.scrollIntoView?.({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' })
+  } catch (e) {
+    S.grading = null
+    render()
+    S.hooks.toast?.(e.message, true)
+  }
+}
+/** Whether motion is off: the system's reduced motion, or the board's Motion setting. */
+const calm = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches || document.body.dataset.motion === 'off' } catch { return true } }
+/** Did I do it? on a practice card. */
+async function checkCard(id) {
+  const p = practiceItems().find((x) => x.id === id)
+  if (!p || S.checking) return
+  S.checking = id
+  render()
+  try {
+    const r = await postJson('/api/library/check', { card: { session: p.session.id, lesson: p.lesson.id, signal: p.signal, at: p.at, try: p.try } })
+    S.checks = { ...S.checks, [id]: { done: r.done ?? null, say: String(r.say || ''), by: r.by === 'ai' ? 'ai' : 'rule' } }
+    takeSpend(r)
+  } catch (e) { S.checks = { ...S.checks, [id]: { error: e.message } } }
+  S.checking = null
+  render()
+}
+/** The answer of Ask the Library, with the lessons and pages it used. */
+export function askAnswer(a, all = []) {
+  if (!a) return ''
+  if (a.error) return `<p class="lib-ask-err">${esc(a.error)}</p>`
+  const cites = (a.cites || []).map((c) => c.kind === 'lesson' ? `<button type="button" class="lib-chip" data-lesson="${esc(c.id)}">${pixelIcon('book', 1.25)}${esc(c.title)}</button>` : safeUrl(c.url) ? `<a class="lib-chip" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${esc(c.title)}</a>` : '').filter(Boolean)
+  const some = Number.isFinite(a.lessons) && Number.isFinite(a.all) && a.lessons < a.all
+  return `<p class="lib-ask-text">${esc(a.answer)}</p>
+    ${cites.length ? `<p class="lib-ask-cites"><span>From</span>${cites.join('')}</p>` : ''}
+    <p class="ask-cost">Answered for $${(Number(a.cost) || 0).toFixed(3)}${some ? `, from the ${a.lessons} lessons open to you. Connect the free account for all ${a.all}` : ''}.</p>`
+}
+async function askLibrary(form) {
+  const input = form.querySelector('input')
+  const q = String(input?.value || '').trim()
+  const out = document.getElementById('lib-ask-answer')
+  if (!q || S.ask.busy || !out) return
+  S.ask = { busy: true, r: null, error: null }
+  out.hidden = false
+  out.textContent = 'Asking the Library…'
+  try {
+    const r = await postJson('/api/library/ask', { question: q })
+    takeSpend(r)
+    S.ask = { busy: false, r, error: null }
+    out.innerHTML = askAnswer(r)
+    render()
+  } catch (e) {
+    S.ask = { busy: false, r: null, error: e.message }
+    out.innerHTML = askAnswer({ error: e.message })
+  }
 }
 
-/** Opens the Library at one lesson, for a link from outside it, such as a class's lesson on the Summon card. */
+/** Draws the Library's page again, when something it shows from the board changed (summaries on or off, the sessions). */
+export function redrawLibrary() {
+  render()
+}
+/** The address of a part of the Library, or of the lessons, for a link from the tower. */
+export function libraryHref(part) {
+  return part && PARTS[part] ? (part === 'lessons' ? '/library' : `/library/${part}`) : '/library'
+}
+/** Opens the Library's page, at a part of it ('practice', 'courses', 'reading', 'notes') or at the lessons. */
+export function openLibrary(part) {
+  location.href = libraryHref(part)
+}
+/** Opens the Library's page at one lesson, for a link from outside it, such as a class's lesson on the Summon card. */
 export function openLessonPage(id) {
-  openLibrary('lessons')
-  openLesson(String(id))
+  const lid = String(id || '')
+  location.href = LESSON_ID.test(lid) ? `/library/${lid}` : '/library'
 }
 
-/** Wires the Library to the page. `hooks`: changed() redraws the tower, openSession(id), hasSession(id), focusTab(id), summariesOn(), toast(text). */
+/**
+ * Wires the Library's room in the tower to the board's page. `hooks`: changed() redraws the tower,
+ * summariesOn(), toast(text). The room and its Try now line are links to the Library's page.
+ */
 export function initLibrary(hooks = {}) {
   S.hooks = hooks
-  const v = localGet('library-view')
-  if (VIEWS.includes(v)) S.view = v
   // The practice items follow the sessions, so they are read again every minute while the page is in view.
   setInterval(() => { if (document.visibilityState !== 'hidden') loadPractice() }, PRACTICE_POLL_MS)
   // The tower's drawing of the Library, when tower.js has one: an optional export, so the page works without it.
-  // The person's own mage in the rewards strip is drawn by tower.js too, when it has paintMage.
-  import('./tower.js').then((m) => { if (typeof m.paintMage === 'function') S.portrait = m.paintMage; if (typeof m.paintLibrary === 'function') { S.painter = m.paintLibrary; hooks.changed?.() } }).catch(() => {})
-  const dlg = dialog()
-  if (!dlg) return
-  dlg.addEventListener('click', (e) => {
+  import('./tower.js').then((m) => { if (typeof m.paintLibrary === 'function') { S.painter = m.paintLibrary; hooks.changed?.() } }).catch(() => {})
+  loadLibrary()
+  // The lessons of this browser go to the board's own server, which answers with the account too.
+  sendLearned()
+}
+
+/** Shows the place an address names, without a new entry in the browser's history. */
+function followAddress() {
+  const r = routeOf(location.pathname, location.hash)
+  S.shelf = null
+  S.cheer = null
+  if (r.lesson) { S.lessonBack = null; go({ view: 'lessons', lesson: r.lesson }, null, { push: false }) }
+  else go({ view: r.view, lesson: null, part: r.view === 'reading' ? r.part : null }, null, { push: false })
+  // Reading scrolls to its own heading, below the courses, once the list is there (render); the rest starts at the top.
+  S.scrollTo = r.part === 'reading' ? '#lib-read-title' : null
+  scroller().scrollTop = 0
+  if (S.scrollTo) { S.html = null; render() }
+}
+
+/**
+ * Starts the Library's own page (library.html). `hooks`: summariesOn(), toast(text, bad), hasSession(id),
+ * openSession(id) and focusTab(id). The address picks the part to show, and the browser's Back and Forward
+ * move between the places the person opened.
+ */
+export function initLibraryPage(hooks = {}) {
+  S.hooks = hooks
+  S.page = true
+  const el = root()
+  if (!el) return
+  // An old address with a lesson after #, such as /library#context-window, becomes /library/context-window.
+  const first = routeOf(location.pathname, location.hash)
+  if (location.hash && first.lesson) { try { history.replaceState({ library: true }, '', `/library/${first.lesson}`) } catch {} }
+  followAddress()
+  window.addEventListener('popstate', () => followAddress())
+  window.addEventListener('hashchange', () => followAddress())
+  setInterval(() => { if (document.visibilityState !== 'hidden') loadPractice() }, PRACTICE_POLL_MS)
+  // The person's own mage in the rewards strip is drawn by tower.js, when it has paintMage.
+  import('./tower.js').then((m) => { if (typeof m.paintMage === 'function') { S.portrait = m.paintMage; S.html = null; render() } }).catch(() => {})
+  document.addEventListener('click', (e) => {
     const t = e.target
-    if (t === dlg) { dlg.close(); return } // a click on the backdrop
     const tab = t.closest('[data-lib-view]')
-    if (tab) { go({ view: tab.dataset.libView, lesson: null, shelf: null }, `[data-lib-view="${tab.dataset.libView}"]`); return }
+    if (tab) { go({ view: tab.dataset.libView, lesson: null, shelf: null, part: null }, `[data-lib-view="${tab.dataset.libView}"]`); scroller().scrollTop = 0; return }
     const lesson = t.closest('[data-lesson]')
     if (lesson) { openLesson(lesson.dataset.lesson, lesson.dataset.from); return }
     const shelf = t.closest('[data-shelf]')
@@ -892,16 +1238,16 @@ export function initLibrary(hooks = {}) {
     const talk = t.closest('[data-talk]')
     if (talk) { openDoc(talk.dataset.talk, 'talks'); return }
     const act = t.closest('[data-lib]')?.dataset.lib
-    if (act === 'close') dlg.close()
-    else if (act === 'back') backToLessons()
+    if (!act) return
+    if (act === 'back') backToLessons()
     else if (act === 'badge') { const id = t.closest('[data-lib]').dataset.badge; S.badge = S.badge === id ? null : id; render() }
-    else if (act === 'back-shelf') { go({ shelf: null, doc: null }); const b = bodyEl(); if (b) b.scrollTop = S.listScroll }
+    else if (act === 'back-shelf') { go({ shelf: null, doc: null }, null, { push: false }); scroller().scrollTop = S.listScroll }
+    else if (act === 'to-quiz') { const q = root()?.querySelector('#lib-quiz'); q?.scrollIntoView({ block: 'start', behavior: calm() ? 'auto' : 'smooth' }); root()?.querySelector('.lib-q:not(.is-passed) textarea, .lib-q textarea')?.focus({ preventScroll: true }) }
     else if (act === 'learn') {
       const id = t.closest('[data-lib]').dataset.lessonId
       const on = !learned().has(id)
       setLearned(id, on)
       render()
-      hooks.changed?.()
       hooks.toast?.(on ? 'Marked as learned' : 'Marked as not learned')
       // The board's server keeps it, and sends it to the account when the computer is linked.
       sendLearned(on ? null : id).then((kept) => { if (kept) hooks.toast?.('Your account on code.widal.com keeps this lesson, so it stays learned') })
@@ -909,33 +1255,43 @@ export function initLibrary(hooks = {}) {
       try { navigator.clipboard.writeText(LINK_COMMAND).then(() => hooks.toast?.('Copied. Paste it in a terminal'), () => {}) } catch {}
     } else if (act === 'connect') connectNow()
     else if (act === 'connect-cancel') cancelConnect()
-    else if (act === 'disconnect') { S.unlink = true; render(); dialog()?.querySelector('[data-lib="disconnect-no"]')?.focus({ preventScroll: true }) }
-    else if (act === 'disconnect-no') { S.unlink = false; render(); dialog()?.querySelector('[data-lib="disconnect"]')?.focus({ preventScroll: true }) }
+    else if (act === 'disconnect') { S.unlink = true; render(); root()?.querySelector('[data-lib="disconnect-no"]')?.focus({ preventScroll: true }) }
+    else if (act === 'disconnect-no') { S.unlink = false; render(); root()?.querySelector('[data-lib="disconnect"]')?.focus({ preventScroll: true }) }
     else if (act === 'disconnect-yes') disconnectNow()
-    else if (act === 'courses') { go({ view: 'reading', lesson: null, shelf: null }, '#lib-courses-title'); const b = bodyEl(); if (b) b.scrollTop = 0 }
-    else if (act === 'session') { const id = t.closest('[data-lib]').dataset.sid; dlg.close(); hooks.openSession?.(id) }
+    else if (act === 'courses') { go({ view: 'reading', lesson: null, shelf: null, part: 'courses' }, '#lib-courses-title'); root()?.querySelector('#lib-courses-title')?.scrollIntoView({ block: 'start' }) }
+    else if (act === 'session') location.href = `/#s=${encodeURIComponent(t.closest('[data-lib]').dataset.sid)}`
     else if (act === 'focus') hooks.focusTab?.(t.closest('[data-lib]').dataset.sid)
     else if (act === 'done') practiceDoneClick(t.closest('[data-lib]').dataset.practiceId)
+    else if (act === 'check') checkCard(t.closest('[data-lib]').dataset.practiceId)
+  })
+  // What is typed in an answer box is kept while the page is open, so a redraw never loses it.
+  document.addEventListener('input', (e) => {
+    const f = e.target.closest?.('form.lib-answer')
+    if (f) S.drafts[draftKey(f.dataset.answerLesson, f.dataset.answerQ)] = e.target.value
+  })
+  document.addEventListener('submit', (e) => {
+    const f = e.target
+    if (f.matches('form.lib-answer')) { e.preventDefault(); sendAnswer(f); return }
+    if (f.matches('form#lib-ask')) { e.preventDefault(); askLibrary(f) }
+  })
+  // In an answer box, Cmd or Ctrl with Return sends it.
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && e.target.closest?.('form.lib-answer')) { e.preventDefault(); e.target.closest('form').requestSubmit() }
   })
   // The tabs move with the arrow keys, as tabs do.
-  dlg.addEventListener('keydown', (e) => {
+  el.addEventListener('keydown', (e) => {
     const tab = e.target.closest?.('[role="tab"]')
     if (!tab || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
     e.preventDefault()
-    const tabs = [...dlg.querySelectorAll('[role="tab"]')]
+    const tabs = [...el.querySelectorAll('[role="tab"]')]
     const i = tabs.indexOf(tab)
     const to = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length
-    go({ view: tabs[to].dataset.libView, lesson: null, shelf: null }, `[data-lib-view="${tabs[to].dataset.libView}"]`)
-  })
-  dlg.addEventListener('close', () => {
-    S.html = null
-    S.unlink = false
-    clearTimeout(connectTimer)
-    const back = S.opener?.isConnected ? S.opener : document.getElementById('library-open')
-    back?.focus?.({ preventScroll: true })
-    hooks.changed?.()
+    go({ view: tabs[to].dataset.libView, lesson: null, shelf: null, part: null }, `[data-lib-view="${tabs[to].dataset.libView}"]`)
   })
   loadLibrary()
+  loadAccount()
+  loadCourses()
+  loadConnect()
   // The lessons of this browser go to the board's own server, which answers with the account too.
   sendLearned()
 }

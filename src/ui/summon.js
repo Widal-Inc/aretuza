@@ -3,10 +3,15 @@
 // board, a folder, a question); then check a card with the command it will run, its first prompt, which can
 // be edited, and what it may and may not do. Nothing starts before the person clicks Summon on that card,
 // and nothing is ever typed into a tab that is open already. The server checks every field again.
+//
+// With a hub connected, the form also asks where it runs: This Mac, as above, or Hub. On the hub the task goes
+// to the person's hub agents as a Linear ticket, assigned to them in Todo, with the class's instructions in it;
+// the card shows the ticket's title and text, which can be edited, before anything is sent. This needs the
+// person's own Linear key (Settings, Linear). A direct start of a session on the hub comes later.
 import { esc } from './dom.js'
 import { learned, openLessonPage } from './library.js'
 
-const S = { step: 'pick', classes: null, folder: null, team: null, errors: [], cls: null, target: null, dir: null, plan: null, request: null, busy: false, error: null, edited: false, hooks: {} }
+const S = { step: 'pick', classes: null, folder: null, team: null, errors: [], cls: null, target: null, dir: null, plan: null, request: null, busy: false, error: null, edited: false, hooks: {}, places: null, where: 'mac', result: null }
 const dialog = () => document.getElementById('summon')
 const inner = () => document.getElementById('summon-in')
 const MODELS = [['haiku', 'Haiku'], ['sonnet', 'Sonnet'], ['opus', 'Opus'], ['fable', 'Fable']]
@@ -84,7 +89,7 @@ function sessionOption(s, picked) {
 }
 function folderField(c, hidden) {
   const known = [...new Set(sessions().map((s) => s.cwd))]
-  const dir = S.dir || ''
+  const dir = S.request?.dir ?? S.dir ?? ''
   return `<div class="sum-field" data-folder-field ${hidden ? 'hidden' : ''}>
     <label for="sum-dir">Folder</label>
     <input id="sum-dir" name="dir" list="sum-dirs" value="${esc(dir)}" placeholder="/Users/you/project" autocomplete="off" spellcheck="false">
@@ -94,7 +99,8 @@ function folderField(c, hidden) {
 }
 function inputField(c, i) {
   const id = `sum-${i.name}`
-  const value = S.request?.inputs?.[i.name] ?? (typeof i.default === 'string' && !i.default.includes('{') ? i.default : Array.isArray(i.default) ? i.default.join('\n') : '')
+  const given = S.request?.inputs?.[i.name]
+  const value = Array.isArray(given) ? given.join('\n') : given ?? (typeof i.default === 'string' && !i.default.includes('{') ? i.default : Array.isArray(i.default) ? i.default.join('\n') : '')
   const label = `${esc(i.label)}${i.required ? '' : ' <span class="opt">(optional)</span>'}`
   const hint = i.hint ? `<span class="hint">${esc(i.hint)}</span>` : typeof i.default === 'string' && i.default.includes('{') ? `<span class="hint">Leave it empty for ${esc(i.default.replace('{default_branch}', 'the default branch').replace('{spec_dir}/{slug}.md', 'a file named after the request'))}.</span>` : ''
   if (i.type === 'boolean') return `<div class="sum-field sum-check"><label><input type="checkbox" name="${esc(i.name)}" ${(S.request?.inputs?.[i.name] ?? i.default) ? 'checked' : ''}> ${esc(i.label)}</label></div>`
@@ -123,6 +129,7 @@ function formView() {
       </div>
       ${S.error ? `<p class="sum-error" role="alert">${esc(S.error)}</p>` : ''}
       <form class="sum-form" data-summon-form novalidate>
+        ${whereField()}
         ${targetInput ? `<div class="sum-field">
           <label for="sum-target">${esc(targetInput.label)}${targetInput.required ? '' : ' <span class="opt">(optional)</span>'}</label>
           <select id="sum-target" name="target">
@@ -141,9 +148,62 @@ function formView() {
     </div>`
 }
 
+// Where it runs: only with a hub connected. This Mac is the default.
+function whereField() {
+  const hub = S.places?.hub
+  if (!hub?.connected) return ''
+  const linear = S.places?.linear
+  const onHub = S.where === 'hub'
+  return `<fieldset class="sum-where"><legend>Run on</legend>
+      <label><input type="radio" name="where" value="mac" ${onHub ? '' : 'checked'}> <b>This Mac</b> <span class="hint">A new terminal tab here, with the rules you check on the next card.</span></label>
+      <label><input type="radio" name="where" value="hub" ${onHub ? 'checked' : ''}> <b>Hub</b> <span class="hint">A Linear ticket for your hub agents, assigned to you in Todo, with this class's instructions in it. Your hub's automatic pickup starts it within a few minutes.</span></label>
+      <p class="hint sum-later-note">A direct start of a session on the hub comes later. For now the hub takes its work as tickets.</p>
+      ${onHub && !linear?.connected ? '<p class="sum-warn">To run on the hub, connect Linear first, with your own key: <a href="/settings#linear">Settings, Linear</a>.</p>' : ''}
+      ${onHub && linear?.connected && !linear.team ? '<p class="sum-warn">Pick the Linear team for your hub tickets first: <a href="/settings#linear">Settings, Linear</a>.</p>' : ''}
+    </fieldset>`
+}
+
+// ---- step 3 on the hub: the ticket to check before it goes
+function hubView() {
+  const c = S.cls, p = S.plan, t = p.ticket, l = p.linear || {}
+  const ready = l.connected && l.team
+  const facts = [
+    ['Hub', p.hub?.url],
+    ['Linear team', l.team ? `${l.team.name} (${l.team.key})` : 'not picked yet'],
+    ['Assigned to', l.name ? `you (${l.name})` : 'you'],
+    ['State', 'Todo'],
+    p.repo && ['Repository', p.repo],
+    p.branch && ['Branch', p.branch],
+  ].filter((x) => x && x[1])
+  return `${head('Check before it goes', `Hand ${an(c.name)} task to your hub`, 'As a Linear ticket that your hub agents take.')}
+    <div class="sheet-body" data-scroll="summon-hub">
+      ${S.error ? `<p class="sum-error" role="alert">${esc(S.error)}</p>` : ''}
+      ${ready ? '' : '<p class="sum-warn">Connect Linear and pick its team first: <a href="/settings#linear">Settings, Linear</a>. Then come back here.</p>'}
+      <dl class="facts sum-facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+      <div class="sum-field"><label for="sum-ticket-title">Title</label><input id="sum-ticket-title" value="${esc(S.ticketTitle ?? t.title)}" maxlength="200" autocomplete="off"></div>
+      <div class="sum-field"><label for="sum-ticket-text">Text <span class="opt">(you can change it; it holds the class's instructions and rules)</span></label><textarea id="sum-ticket-text" class="sum-first-text" rows="14" spellcheck="false">${esc(S.ticketText ?? t.description)}</textarea></div>
+      <p class="sheet-note">Your hub takes a ticket that is assigned to you and enters Todo when your automatic pickup is on (My agents on the hub). The hub's coder works with the hub's own rules; this class's rules go in the text as instructions.</p>
+    </div>
+    <footer class="sheet-foot"><div class="sheet-acts">
+      <button type="button" class="ghost" data-summon-edit>Back</button>
+      <button type="button" class="primary" data-summon-go ${S.busy || !ready ? 'disabled' : ''}>${S.busy ? 'Making the ticket…' : 'Make the ticket'}</button>
+    </div></footer>`
+}
+// After the ticket is made: its key, a link to it, and the hub.
+function doneView() {
+  const r = S.result, i = r.issue || {}
+  return `${head('Handed to your hub', `${i.identifier || 'The ticket'} is in Todo`, i.title || '')}
+    <div class="sheet-body" data-scroll="summon-done">
+      <p>Linear has the ticket, assigned to you in ${esc(i.team?.name || 'your team')}. Your hub's automatic pickup starts your coder on it within a few minutes, and its session shows in the tower once it runs.</p>
+      <p class="sum-acts" style="justify-content:flex-start">${i.url ? `<a class="button-link" href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">Open ${esc(i.identifier || 'the ticket')} in Linear</a>` : ''}${r.hub?.url ? `<a class="button-link" href="${esc(r.hub.url)}/my-agents?tab=work" target="_blank" rel="noopener noreferrer">See it on the hub</a>` : ''}</p>
+    </div>
+    <footer class="sheet-foot"><div class="sheet-acts"><button type="button" class="primary" data-summon-close>Close</button></div></footer>`
+}
+
 // ---- step 3: the card to check before it starts
 function confirmView() {
   const c = S.cls, p = S.plan
+  if (p.where === 'hub') return hubView()
   const facts = [
     ['Folder', `${p.folder}${p.branch ? `, branch ${p.branch}` : ''}`],
     p.target && ['Works on', `${p.target.name}${p.target.branch ? ` on ${p.target.branch}` : ''}${p.target.model ? `, written with ${String(p.target.model).replace(/^claude-/, '')}` : ''}`],
@@ -182,7 +242,7 @@ function confirmView() {
 function render(focus = '#summon-title') {
   const el = inner()
   if (!el) return
-  el.innerHTML = S.step === 'pick' ? pickView() : S.step === 'form' ? formView() : confirmView()
+  el.innerHTML = S.step === 'pick' ? pickView() : S.step === 'form' ? formView() : S.step === 'done' ? doneView() : confirmView()
   paintArt()
   if (focus) el.querySelector(focus)?.focus({ preventScroll: true })
 }
@@ -196,19 +256,24 @@ async function loadClasses() {
   } catch (e) { S.error = e.message }
 }
 
+/** Where the class can run: this Mac always; the hub when it is connected, with Linear for the ticket. */
+async function loadPlaces() {
+  try { S.places = await (await fetch('/api/summon/where')).json() } catch { S.places = null }
+}
 /**
  * Opens the Summon dialog. `target` is a session id to preset as what the class works on; `cls` a class id to open
- * at; `dir` a folder for a class with no session; `inputs` values to preset in its form, such as a pull request; and
- * `fromPr` the pull request it was summoned from (owner/name#number), which the decision log names.
+ * at, as a link from the Settings page does; `dir` a folder for a class with no session; `inputs` values to preset
+ * in its form, such as a pull request; and `fromPr` the pull request it was summoned from (owner/name#number),
+ * which the decision log names.
  */
 export async function openSummon({ target = null, cls = null, dir = null, inputs = null, fromPr = null } = {}) {
   const dlg = dialog()
   if (!dlg) return
   const t = target ? sessions().find((s) => s.id === target) : null
-  Object.assign(S, { step: 'pick', cls: null, plan: null, request: null, error: null, busy: false, edited: false, target: t ? t.id : null, dir: t?.cwd || dir || null, preset: inputs || null, fromPr: fromPr || null })
+  Object.assign(S, { step: 'pick', cls: null, plan: null, request: null, error: null, busy: false, edited: false, target: t ? t.id : null, dir: t?.cwd || dir || null, preset: inputs || null, fromPr: fromPr || null, where: 'mac', result: null, ticketTitle: null, ticketText: null })
   if (!dlg.open) { S.opener = document.activeElement; dlg.showModal() }
   render()
-  await loadClasses()
+  await Promise.all([loadClasses(), loadPlaces()])
   const pick = cls && S.classes?.find((c) => c.id === cls)
   if (pick && S.step === 'pick') { S.cls = pick; S.request = startRequest(); S.step = 'form'; render(); return }
   if (S.step === 'pick') render(null)
@@ -230,7 +295,8 @@ function requestFrom(form) {
   const target = form.elements.target?.value || null
   if (target) inputs.target_session = target
   const dir = target ? null : form.elements.dir?.value.trim() || null
-  return { class: c.id, dir, target, inputs, ...(S.fromPr ? { fromPr: S.fromPr } : {}) }
+  const where = form.elements.where?.value === 'hub' ? 'hub' : 'mac'
+  return { class: c.id, dir, target, inputs, ...(where === 'hub' ? { where } : {}), ...(S.fromPr ? { fromPr: S.fromPr } : {}) }
 }
 async function post(body) {
   const r = await fetch('/api/summon', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
@@ -259,11 +325,11 @@ export function initSummon(hooks = {}) {
     const t = e.target
     if (t === dlg || t.closest('[data-summon-close]')) { dlg.close(); return }
     const pick = t.closest('[data-summon-class]')
-    if (pick) { S.cls = S.classes.find((c) => c.id === pick.dataset.summonClass); S.request = startRequest(); S.error = null; S.step = 'form'; render(); return }
+    if (pick) { S.cls = S.classes.find((c) => c.id === pick.dataset.summonClass); S.request = startRequest(); S.error = null; S.step = 'form'; S.where = 'mac'; render(); return }
     const lesson = t.closest('[data-summon-lesson]')
     if (lesson) { dlg.close(); openLessonPage(lesson.dataset.summonLesson); return }
     if (t.closest('[data-summon-back]')) { S.step = 'pick'; S.error = null; render(); return }
-    if (t.closest('[data-summon-edit]')) { S.step = 'form'; S.error = null; render(); return }
+    if (t.closest('[data-summon-edit]')) { S.step = 'form'; S.error = null; S.ticketTitle = null; S.ticketText = null; render(); return }
     const trust = t.closest('[data-summon-trust]')
     if (trust) {
       let files = []
@@ -286,6 +352,19 @@ export function initSummon(hooks = {}) {
       }
       return
     }
+    if (t.closest('[data-summon-go]') && S.plan?.where === 'hub') {
+      if (S.busy) return
+      S.ticketTitle = inner().querySelector('#sum-ticket-title')?.value
+      S.ticketText = inner().querySelector('#sum-ticket-text')?.value
+      S.busy = true; render(null)
+      try {
+        S.result = await post({ ...S.request, where: 'hub', title: S.ticketTitle, description: S.ticketText })
+        S.busy = false; S.error = null; S.step = 'done'
+        hooks.toast?.(`Made ${S.result.issue?.identifier || 'the ticket'} in Linear for your hub agents`)
+        render('#summon-title')
+      } catch (err) { S.error = err.message; S.busy = false; render('.sum-error') }
+      return
+    }
     if (t.closest('[data-summon-go]')) {
       if (S.busy) return
       S.busy = true; render(null)
@@ -302,13 +381,22 @@ export function initSummon(hooks = {}) {
     if (e.target.matches('[data-summon-model]')) { S.firstPrompt = inner().querySelector('#sum-first')?.value; return preview(e.target.value) }
     // A session picked as the target brings its own folder, so the folder field hides.
     if (e.target.matches('#sum-target')) { const f = inner().querySelector('[data-folder-field]'); if (f) f.hidden = !!e.target.value }
+    // This Mac or the hub: the form is written again with what is typed in it, and the note for the hub.
+    if (e.target.matches('input[name="where"]')) {
+      const form = e.target.closest('form')
+      S.request = requestFrom(form)
+      S.where = e.target.value === 'hub' ? 'hub' : 'mac'
+      render('input[name="where"]:checked')
+    }
   })
   dlg.addEventListener('input', (e) => { if (e.target.matches('#sum-first')) { S.edited = true; S.firstPrompt = e.target.value } })
   dlg.addEventListener('submit', (e) => {
     if (!e.target.matches('[data-summon-form]')) return
     e.preventDefault()
     S.request = requestFrom(e.target)
+    S.where = S.request.where === 'hub' ? 'hub' : 'mac'
     S.edited = false
+    S.ticketTitle = null; S.ticketText = null
     preview()
   })
   dlg.addEventListener('close', () => {

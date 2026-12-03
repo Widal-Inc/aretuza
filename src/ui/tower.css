@@ -1,11 +1,7 @@
 /* The tower view: a night scene in pixel art. Labels stay in the page's normal font on parchment
    plates, so they read at a glance; only the drawings are pixel art. */
 .lanes { box-sizing: border-box; }
-.views { display: inline-flex; gap: 0; }
-.views button { border-radius: 0; }
-.views button:first-child { border-radius: 6px 0 0 6px; }
-.views button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
-.views button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+/* The top bar's views and Summon an agent are in style.css: every page of the board shares them. */
 
 .scene {
   position: relative;
@@ -157,7 +153,7 @@ dialog .toast { bottom: auto; top: 12px; }
 }
 
 /* ---- The top bar: the counts come first and never hide; the limit next to them turns amber when it warns;
-   Summaries, desktop notices, motion and the experimental board are in one Settings menu. On a desktop the bar
+   Summaries, browser notices, motion and the experimental board are in one Settings menu. On a desktop the bar
    stays one row (the details panel sits under it); the limit text shortens first, with its full text as a tip. */
 .bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px 22px; }
 .brand { flex: none; }

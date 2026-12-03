@@ -87,6 +87,29 @@ button, input { font: inherit; color: inherit; }
 .counts b { color: var(--ink); font-weight: 650; }
 .counts .needs b { color: var(--amber); }
 .bar-right { display: flex; align-items: center; gap: 12px; }
+/* The top bar of every page of the board (the tower, the Library, the pull requests and Settings): the views
+   Tower, Library and Pull requests are links to their pages, the one that shows is marked, and Pull requests
+   carries how many need you. Summon an agent stands apart from them: an action, not a view. */
+a.brand { color: var(--ink); text-decoration: none; }
+.views { display: inline-flex; gap: 0; }
+.views a { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border: 1px solid var(--rule); border-radius: 0; background: transparent; color: var(--ink); text-decoration: none; white-space: nowrap; }
+.views a + a { margin-left: -1px; }
+.views a:hover { border-color: var(--faint); }
+.views a:first-child { border-radius: 6px 0 0 6px; }
+.views a:last-child { border-radius: 0 6px 6px 0; }
+.views a[aria-current="page"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.views a b { font-weight: 700; color: var(--amber); }
+.views a[aria-current="page"] b { color: inherit; }
+.summon-open { white-space: nowrap; }
+/* Away from the tower, Summon an agent is a link to the tower's Summon dialog, drawn like the tower's button, and so
+   is a plain link in the bar, such as Settings on the /prs page. */
+a.summon-open, a.bar-link { display: inline-block; padding: 5px 11px; border: 1px solid var(--rule); border-radius: 6px; color: var(--ink); text-decoration: none; white-space: nowrap; }
+a.summon-open:hover, a.bar-link:hover { border-color: var(--faint); }
+.summon-short { display: none; }
+@media (max-width: 1240px) { .summon-long { display: none; } .summon-short { display: inline; } }
+/* On a phone the parts of the bar's right side flow as parts of the bar itself, so they wrap onto a second row
+   instead of being cut off: the logo and the views first, then Summon an agent and Settings, then the counts. */
+@media (max-width: 560px) { .bar-right { display: contents; } }
 .limit { color: var(--muted); white-space: nowrap; }
 .search input {
   width: 200px; padding: 6px 10px; border: 1px solid var(--rule); border-radius: 6px; background: var(--desk);

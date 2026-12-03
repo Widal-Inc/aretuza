@@ -301,7 +301,7 @@ test('the skill says when to use the tool, names only reports and the plugin\'s 
 test('no file of the tool holds an en dash or an em dash', () => {
   // The dashes are built from their codes, so that this file holds none either.
   const dashes = new RegExp(`[${String.fromCharCode(0x2013)}${String.fromCharCode(0x2014)}]`)
-  const files = ['package.json', 'README.md', '.claude-plugin', 'cli', 'commands', 'hooks', 'skills', 'src', 'test']
+  const files = ['package.json', 'README.md', 'AGENTS.md', 'CLAUDE.md', 'docs/desktop.md', '.claude-plugin', 'cli', 'commands', 'hooks', 'skills', 'src', 'test']
     .filter((path) => existsSync(join(ROOT, path)))
     .flatMap(walk)
     // Claude Code writes its type files for mods into .claude-plugin/types when it loads the plugin from this folder. They are not the tool's, and git ignores them.
@@ -639,10 +639,10 @@ test('"aretuza" with no arguments shows the name and the version above every com
   const version = json('package.json').version
   const plain = m.run([])
   assert.deepEqual([plain.status, plain.stderr], [0, ''])
-  assert.ok(plain.stdout.startsWith(`Aretuza.Code ${version}\n\naretuza: what your AI coding agents spend, and what the money pays for.\n`))
+  assert.ok(plain.stdout.startsWith(`Aretuza.Code ${version}\n\naretuza: your AI coding agents on one board, what they spend, and what the money pays for.\n`))
   assert.match(plain.stdout, /^ {2}aretuza summary \[--days 7\] {5}spend by day, project and model, and what it paid for$/m)
   // "help" shows the commands without it.
-  assert.ok(m.run(['help']).stdout.startsWith('aretuza: what your AI coding agents spend'))
+  assert.ok(m.run(['help']).stdout.startsWith('aretuza: your AI coding agents on one board'))
   const connect = m.run(['connect'])
   assert.equal(connect.status, 0)
   assert.ok(connect.stdout.endsWith(`\n\nAretuza.Code ${version}\n`))

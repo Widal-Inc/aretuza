@@ -18,7 +18,9 @@
   <a class="brand" href="/" title="Back to the tower"><canvas class="mark" width="32" height="32" aria-hidden="true"></canvas>Aretuza.Code <span class="brand-sub">pull requests</span></a>
   <div class="counts" id="pr-counts" aria-live="polite"></div>
   <div class="bar-right">
-    <nav class="views" aria-label="View"><a class="view-link" href="/" title="Your sessions as a tower, what needs you at the top">Tower</a><a class="view-link" href="/#library" title="Lessons, practice on your sessions, courses and reading">Library</a><a class="view-link" href="/prs" aria-current="page" title="Your pull requests, grouped by your job">Pull requests</a></nav>
+    <nav class="views" aria-label="View"><a id="tower-view" href="/" title="Your sessions as a tower, what needs you at the top (t)">Tower</a><a id="library-open" href="/library" title="Lessons on working with coding agents with questions to answer, things to practice on your sessions, courses and reading, and field notes">Library</a><a class="view-link" id="prs-open" href="/prs" aria-current="page" title="Your pull requests on GitHub, grouped by your job">Pull requests <b hidden></b></a></nav>
+    <button type="button" class="ghost summon-open" id="summon-open" data-summon title="Start a session with a fixed role, such as a Judge or a Tester, in a new terminal tab or on your hub (s)"><span class="summon-long">Summon an agent</span><span class="summon-short">Summon</span></button>
+    <a class="bar-link" href="/settings" title="The Team dashboard, the hub, Linear, the default agents, notifications, pull requests and the Library">Settings</a>
   </div>
 </header>
 
@@ -34,7 +36,7 @@
     <button type="button" class="ghost" id="pr-refresh" title="Ask GitHub again now">Read again</button>
   </form>
   <div id="pr-list" aria-live="polite"></div>
-  <div id="pr-settings-host"></div>
+  <p class="prs-settings-link">Whether the board tells a session on its own about a failing check or new review comments on its pull request, and when a pull request counts as stale: <a href="/settings#prs">Settings, Pull requests</a>.</p>
 </main>
 
 <div class="toast" id="toast" role="status" hidden></div>

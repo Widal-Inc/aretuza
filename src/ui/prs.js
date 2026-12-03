@@ -1,17 +1,20 @@
 // The /prs page: every pull request the board reads, grouped by your job, with a filter by repository and a search.
 // It reads /api/prs every 10 seconds; the board's server reads GitHub in the background, so the page never waits
-// for GitHub. The buttons are the same as on the tower's floor (prs-actions.js).
+// for GitHub. The buttons are the same as on the tower's floor (prs-actions.js). The top bar is the same as on the
+// other pages of the board, with Summon an agent opening the Summon dialog on this page. The settings of the
+// pull requests (the board's own tells, and Stale) are on the Settings page (/settings#prs).
 import { paintBoardMark } from './logo.js'
-import { esc, keep } from './dom.js'
-import { countsLine, prsList, reposOf, settingsBlock, statusWords } from './prs-view.js'
+import { esc, keep, markPrCount } from './dom.js'
+import { countsLine, prsList, reposOf, statusWords } from './prs-view.js'
 import { notifyPrEvents, post, prAction } from './prs-actions.js'
 import { initSummon, openSummon } from './summon.js'
 import { confirmOpen } from './confirm.js'
+import { browserNoticesOn } from './notices.js'
 
 const $ = (s) => document.querySelector(s)
 function localGet(k) { try { return localStorage.getItem(k) } catch { return null } }
 function localSet(k, v) { try { localStorage.setItem(k, v) } catch {} }
-const S = { view: null, repo: localGet('prs-repo') || '', q: '', listHtml: null, settingsHtml: null, jumped: false, picks: new Map() }
+const S = { view: null, repo: localGet('prs-repo') || '', q: '', listHtml: null, jumped: false, picks: new Map() }
 
 function toast(text, bad = false) {
   const t = $('#toast')
@@ -28,6 +31,7 @@ function draw() {
   const v = S.view
   $('#pr-status').textContent = statusWords(v)
   $('#pr-counts').innerHTML = countsLine(v) ? `<span class="needs">${esc(countsLine(v))}</span>` : ''
+  markPrCount(v?.counts?.needs)
   document.title = v?.counts?.needs ? `(${v.counts.needs}) Pull requests · Aretuza.Code` : 'Pull requests · Aretuza.Code'
   // The repositories in the list; one picked before stays picked while it has pull requests.
   const repos = reposOf(v?.prs)
@@ -44,8 +48,6 @@ function draw() {
     keep(list, () => { list.innerHTML = html })
     for (const [k, val] of S.picks) { const el = list.querySelector(`[${k}]`); if (el) el.value = val }
   }
-  const set = settingsBlock(v?.settings || {})
-  if (set !== S.settingsHtml && !document.activeElement?.closest?.('#pr-settings')) { S.settingsHtml = set; $('#pr-settings-host').innerHTML = set }
   // A link to one pull request (#pr-...) scrolls to it once, the first time it is on the page.
   if (!S.jumped && location.hash.startsWith('#pr-')) {
     const row = document.getElementById(decodeURIComponent(location.hash.slice(1)))
@@ -60,7 +62,7 @@ async function load() {
     if (!r.ok) throw new Error(j.error || 'failed')
     S.view = j
     draw()
-    notifyPrEvents(j.events, { enabled: localGet('notify') === '1' })
+    notifyPrEvents(j.events, { enabled: browserNoticesOn() })
   } catch { /* the server restarts; the next tick tries again */ }
 }
 
@@ -76,23 +78,13 @@ document.addEventListener('click', (e) => {
   for (const m of document.querySelectorAll('details.more[open]')) if (!m.contains(e.target) || e.target.closest('.more-menu button')) m.open = false
   const a = e.target.closest('[data-pr-act]')
   if (a) { e.preventDefault(); prAction(a, ctx); return }
+  if (e.target.closest('[data-summon]')) { openSummon(); return }
   if (e.target.closest('[data-pr-clear]')) { S.repo = ''; S.q = ''; $('#pr-q').value = ''; localSet('prs-repo', ''); draw() }
 })
-document.addEventListener('change', async (e) => {
+document.addEventListener('change', (e) => {
   const t = e.target
   if (t.matches('[data-pr-method], [data-pr-reviewer]')) { const k = t.matches('[data-pr-method]') ? `data-pr-method="${t.dataset.prMethod}"` : `data-pr-reviewer="${t.dataset.prReviewer}"`; S.picks.set(k, t.value); return }
-  if (t.matches('#pr-repo')) { S.repo = t.value; localSet('prs-repo', S.repo); draw(); return }
-  if (t.matches('[data-pr-setting]')) {
-    const k = t.dataset.prSetting
-    const body = k === 'staleDays' ? { staleDays: Number(t.value) } : { autoTell: { [k]: t.checked } }
-    try {
-      const r = await post('/api/prs/settings', body)
-      if (S.view) S.view.settings = r.settings
-      toast(k === 'staleDays' ? `Stale after ${r.settings.staleDays} days with no activity` : t.checked ? 'On. The board tells the session once for each new one, only while it waits for you.' : 'Off')
-      S.settingsHtml = null
-      draw()
-    } catch (err) { toast(err.message, true); t.checked = !t.checked }
-  }
+  if (t.matches('#pr-repo')) { S.repo = t.value; localSet('prs-repo', S.repo); draw() }
 })
 $('#pr-q').addEventListener('input', (e) => { S.q = e.target.value; draw() })
 $('#pr-filters').addEventListener('submit', (e) => e.preventDefault())
@@ -101,8 +93,10 @@ $('#pr-refresh').addEventListener('click', async () => {
 })
 document.addEventListener('keydown', (e) => {
   if (e.target.closest('input, textarea, select, dialog')) { if (e.key === 'Escape' && e.target.matches('#pr-q')) e.target.blur(); return }
+  if (e.metaKey || e.ctrlKey || e.altKey) return
   if (e.key === '/') { e.preventDefault(); $('#pr-q').focus() }
   else if (e.key === 't') location.href = '/'
+  else if (e.key === 's') { e.preventDefault(); openSummon() }
 })
 window.addEventListener('hashchange', () => { S.jumped = false; draw() })
 
