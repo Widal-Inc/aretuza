@@ -6,6 +6,7 @@ import { ago, esc, keep, mdToHtml } from './dom.js'
 import { cacheEnds, cacheNote, CACHE_SOON, stillUnsent, unsentLine, counts, decisionBoard, decisionLogSheet, limitLine, decisionMessage, decisionsSheet, floorsOf, itemList, label, lastSentences, logButton, needsYou, onBoard, openItems, questionsOf, recentLog } from './decisions.js'
 import { currentRank, initLibrary, libraryFloor, noteDecision, openLessonPage, openLibrary, paintLibraryRooms } from './library.js'
 import { initSummon, openSummon } from './summon.js'
+import { readHash } from './link.js'
 import { ANSWERED, FLOOR, STATE, WRITE, forYou, headerCounts, lower, stateWord } from './words.js'
 const $ = (s) => document.querySelector(s)
 
@@ -978,9 +979,22 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === '?') $('#help').showModal()
 })
 
-const fromHash = () => { const m = location.hash.match(/s=([^&]+)/); const t = location.hash.match(/tab=(\w+)/); if (t) ui.tab = t[1]; const id = m ? decodeURIComponent(m[1]) : null; if (id && /(^|&)m=1/.test(location.hash.slice(1))) ui.nudgeOpen = id; return id }
-ui.selected = fromHash()
-window.addEventListener('hashchange', () => { const id = fromHash(); if (id) select(id, true) })
+// The board opens at one session with #s=<id> (link.js): the menu bar app opens that address from a notification.
+const fromHash = () => { const h = readHash(location.hash); if (h.tab) ui.tab = h.tab; if (h.message) ui.nudgeOpen = h.id; return h.id }
+/**
+ * Shows the session that the address names: chooses it, opens its details and scrolls to its room. A dialog
+ * that covers the tower closes first, unless the person is typing in it.
+ */
+function openLinked(id) {
+  const typed = typedForm()
+  for (const d of document.querySelectorAll('dialog[open]')) if (!typed || !d.contains(typed)) d.close()
+  markViews()
+  select(id, true)
+  if (!byId(id)) toast('That session is not on the board now')
+}
+const linked = fromHash()
+ui.selected = linked
+window.addEventListener('hashchange', () => { const id = fromHash(); if (id) openLinked(id) })
 let firstDraw = true
 const _refresh = refresh
 // The logo before the product's name, in the board's colours.
@@ -994,7 +1008,9 @@ async function boot() {
     const first = ui.order.find((id) => needsYou(byId(id))) || ui.order[0]
     if (first) select(first, true, false)
   }
-  if (ui.selected) loadDetail()
+  // A tab that opens at one session (#s=<id>) shows that session, and scrolls to it.
+  if (firstDraw && linked && ui.selected === linked) openLinked(linked)
+  else if (ui.selected) loadDetail()
   firstDraw = false
 }
 boot()
