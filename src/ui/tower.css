@@ -111,6 +111,8 @@
 .room.arrived { animation: arrive 0.6s steps(3, end) 2; }
 @keyframes arrive { 50% { border-color: var(--needs); } }
 .ground { height: 22px; background: linear-gradient(#2f5a3a 0 6px, #24452d 6px); margin: 0 -18px; }
+/* On a phone the tower already spans the screen: the ground stays inside it, so the page never scrolls sideways. */
+@media (max-width: 640px) { .ground { margin: 0; } }
 
 @media (prefers-reduced-motion: reduce) { .bubble, .room.arrived { animation: none; } }
 @media (max-width: 560px) {
