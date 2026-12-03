@@ -1,5 +1,6 @@
 // The Settings page of the board (/settings): the Team dashboard on code.widal.com, the hub, Linear for Summon
-// on the hub, the default agents (the Summon classes), notifications, the board's own settings and the Library.
+// on the hub, the keys of the agents (Claude Code, Codex, Antigravity CLI), the default agents (the Summon
+// classes), notifications, the board's own settings and the Library.
 // It reads everything from the board's server in one call (GET /api/settings) and changes one thing at a time.
 // A key or a token the person pastes goes to the board's server once and is never shown again: the server
 // answers with who is connected, never with the secret. Every question before a change is asked in the page
@@ -10,7 +11,7 @@ import { paintBoardMark } from './logo.js'
 import { MOTIONS } from './tower.js'
 
 const $ = (s) => document.querySelector(s)
-const S = { data: null, classes: null, connect: null, test: null, hubUrl: '', busy: new Set() }
+const S = { data: null, classes: null, agents: null, connect: null, test: null, hubUrl: '', busy: new Set() }
 const BOARD = 'code.widal.com'
 const LINK_COMMAND = 'aretuza board login https://code.widal.com'
 function localGet(k) { try { return localStorage.getItem(k) } catch { return null } }
@@ -123,6 +124,44 @@ function linearCard() {
     </form>`
 }
 
+// ---- Keys: a key per model provider for the agents the person starts. The key goes to the board's server once
+// and never comes back: the page sees the provider, its kind, when it was saved and its last 4 characters.
+const day = (t) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+function agentState(a) {
+  if (!a) return 'Reading…'
+  if (!a.installed) return `not on this computer (no ${a.program})`
+  if (a.signedIn === true) return `installed, signed in with ${a.how}`
+  if (a.signedIn === false) return `installed, not signed in`
+  return `installed; ${a.how || 'the board cannot see its sign-in'}`
+}
+function keysCard() {
+  const k = S.data?.keys
+  if (!k) return `${head('keys', 'Keys', 'For the agents you start')}<p class="set-wait">Reading…</p>`
+  const rows = k.keys.map((x) => {
+    const a = (S.agents || []).find((y) => y.id === x.agent)
+    const what = `<p class="set-text"><b>${esc(x.name)}</b> <span class="set-note">for ${esc(x.agentName)}: ${esc(agentState(a))}</span></p>`
+    if (x.saved) {
+      return `<li class="set-key" data-key-provider="${esc(x.provider)}">${what}
+        <p class="set-text"><i class="set-dot on" aria-hidden="true"></i>${esc(cap(x.kind))} ending in <b class="set-code">${esc(x.last4)}</b>, saved ${esc(day(x.savedAt))}. Sessions get it as ${esc(x.env)}.</p>
+        <p class="set-acts"><button type="button" data-do="key-remove" data-provider="${esc(x.provider)}">Remove</button></p></li>`
+    }
+    return `<li class="set-key" data-key-provider="${esc(x.provider)}">${what}
+      <form class="set-form set-inline" data-form="key" data-provider="${esc(x.provider)}" autocomplete="off">
+        <label for="key-${esc(x.provider)}">Paste ${esc(x.what)}</label>
+        <input id="key-${esc(x.provider)}" name="key" type="password" required spellcheck="false" autocomplete="new-password">
+        <button type="submit" ${busy(`key-${x.provider}`) ? 'disabled' : ''}>${busy(`key-${x.provider}`) ? 'Saving…' : 'Save'}</button>
+      </form>
+      <p class="set-note">No key saved: ${esc(x.agentName)} signs in its own way.</p></li>`
+  }).join('')
+  return `${head('keys', 'Keys', 'For the agents you start: Claude Code, Codex and Antigravity CLI')}
+    <ul class="set-keys">${rows}</ul>
+    <p class="set-note">A key goes to the board on this Mac once, is kept in ${esc(k.place)}, and is never shown again. Sessions you start with that agent (Summon, Split off, Resume, aretuza start) get it in their environment only, and it is on no command line. In a terminal: aretuza keys.</p>`
+}
+async function loadAgents(fresh = false) {
+  try { S.agents = (await getJson(`/api/agents${fresh ? '?fresh=1' : ''}`)).agents } catch { S.agents = [] }
+  render(['keys'])
+}
+
 // ---- Default agents: the Summon classes, with their art, what each does and may change.
 const cap = (t) => String(t || '').charAt(0).toUpperCase() + String(t || '').slice(1)
 function agentsCard() {
@@ -132,7 +171,7 @@ function agentsCard() {
       <div class="set-agent-text">
         <b>${esc(c.name)}${c.source === 'person' ? ' <span class="set-tag">Your own</span>' : ''}</b>
         <span>${esc(c.purpose)}</span>
-        <span class="set-agent-meta">${esc(cap(c.model))}${c.effort ? `, ${esc(c.effort)} effort` : ''} · May change: ${esc(c.short)}</span>
+        <span class="set-agent-meta">${esc(cap(c.model))}${c.effort ? `, ${esc(c.effort)} effort` : ''}${['codex', 'gemini'].filter((a) => c.agents?.[a]?.ok).map((a) => `; on ${a === 'codex' ? 'Codex' : 'Antigravity CLI'} ${esc(c.agents[a].model)}`).join('')} · May change: ${esc(c.short)}</span>
       </div>
       <a class="button-link" href="/#summon=${encodeURIComponent(c.id)}">Summon</a>
     </li>`).join('')}</ul>`
@@ -202,8 +241,8 @@ function libraryCard() {
     <p class="set-acts"><a class="button-link" href="/library">Open the Library</a></p>`
 }
 
-function render(parts = ['team', 'hub', 'linear', 'agents', 'notifications', 'board', 'library']) {
-  const html = { team: teamCard, hub: hubCard, linear: linearCard, agents: agentsCard, notifications: notifyCard, board: boardCard, library: libraryCard }
+function render(parts = ['team', 'hub', 'linear', 'keys', 'agents', 'notifications', 'board', 'library']) {
+  const html = { team: teamCard, hub: hubCard, linear: linearCard, keys: keysCard, agents: agentsCard, notifications: notifyCard, board: boardCard, library: libraryCard }
   for (const p of parts) {
     const el = document.getElementById(p)
     // A field that is being typed in keeps what is typed: that part is written again only after its own action.
@@ -276,6 +315,15 @@ async function act(what, el) {
       S.data.linear = await post('/api/linear/disconnect')
       toast('Linear disconnected')
       render(force(['linear']))
+    } else if (what === 'key-remove') {
+      const x = (S.data?.keys?.keys || []).find((k) => k.provider === el.dataset.provider)
+      if (!x) return
+      const ok = await askToConfirm({ title: `Remove the ${x.name} key?`, lead: `The board deletes it from ${S.data.keys.place}. Sessions you start with ${x.agentName} after this sign in its own way. The key stays valid with ${x.name} until you revoke it there.`, yes: 'Remove the key', no: 'Keep it', danger: true })
+      if (!ok) return
+      S.data.keys = await post('/api/keys/remove', { provider: x.provider })
+      toast(`Removed the ${x.name} key`)
+      render(force(['keys']))
+      loadAgents(true)
     } else if (what === 'notify-test') {
       S.test = { mac: null, browser: null, answers: {} }
       render(force(['notifications']))
@@ -352,6 +400,16 @@ document.addEventListener('submit', async (e) => {
       try { S.data.linear = await post('/api/linear/connect', { key }) } finally { S.busy.delete('linear') }
       toast(`Linear: connected as ${S.data.linear.name || 'you'}`)
       render(force(['linear']))
+    } else if (kind === 'key') {
+      const provider = f.dataset.provider
+      S.busy.add(`key-${provider}`); render(force(['keys']))
+      const key = f.elements.key.value
+      f.elements.key.value = ''
+      try { S.data.keys = await post('/api/keys/add', { provider, key }) } finally { S.busy.delete(`key-${provider}`) }
+      const x = S.data.keys.keys.find((k) => k.provider === provider)
+      toast(`Saved the ${x?.name || provider} key, ending in ${x?.last4 || '…'}`)
+      render(force(['keys']))
+      loadAgents(true)
     } else if (kind === 'linear-team') {
       if (!f.elements.id.value) return toast('Pick a team first.', true)
       S.data.linear = await post('/api/linear/team', { id: f.elements.id.value })
@@ -361,7 +419,7 @@ document.addEventListener('submit', async (e) => {
   } catch (err) {
     toast(err.message, true)
     // The form is written again without what was typed: a secret is never kept in the page.
-    render(force([kind === 'hub' ? 'hub' : 'linear']))
+    render(force([kind === 'hub' ? 'hub' : kind === 'key' ? 'keys' : 'linear']))
   }
 })
 
@@ -369,6 +427,7 @@ const mark = $('.set-bar .mark')
 if (mark) paintBoardMark(mark)
 load()
 loadClasses()
+loadAgents()
 // A link such as /settings#linear (from the Summon card) opens at that part.
 const part = location.hash.slice(1)
 if (/^[a-z]+$/.test(part)) setTimeout(() => document.getElementById(part)?.scrollIntoView({ block: 'start' }), 300)

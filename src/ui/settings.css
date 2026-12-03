@@ -98,3 +98,13 @@ body.settings-page { padding-bottom: 48px; }
   .set-agent { display: grid; grid-template-columns: 60px minmax(0, 1fr); align-items: start; }
   .set-agent .button-link { grid-column: 2; justify-self: start; }
 }
+
+/* Keys: one row per provider, with its agent's state, and its saved key or a field to paste one. */
+.set-keys { list-style: none; margin: 0; padding: 0; }
+.set-key { padding: 10px 0; border-top: 1px solid var(--rule); }
+.set-key:first-child { border-top: 0; padding-top: 2px; }
+.set-key .set-text { margin-bottom: 4px; }
+.set-key .set-code { font-size: 14px; }
+.set-key .set-form.set-inline { display: flex; max-width: none; }
+.set-key .set-form.set-inline label { flex-basis: 100%; margin-top: 2px; }
+.set-key .set-form.set-inline input { flex: 1 1 220px; width: auto; }

@@ -12,6 +12,11 @@ process.env.HOME = join(dir, 'home-folder')
 process.env.ARETUZA_HOME = join(dir, 'home')
 process.env.CLAUDE_CONFIG_DIR = join(dir, 'claude')
 process.env.CODEX_HOME = join(dir, 'codex')
+// No real agent is ever asked: the board looks for claude, codex and agy only in this folder, which holds a
+// made-up claude that answers "auth status" as signed in and starts nothing. Codex and agy are not there.
+process.env.ARETUZA_AGENT_PATH = join(dir, 'agents')
+mkdirSync(join(dir, 'agents'), { recursive: true })
+writeFileSync(join(dir, 'agents', 'claude'), '#!/bin/sh\nif [ "$1" = auth ] && [ "$2" = status ]; then echo \'{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty"}\'; exit 0; fi\nexit 1\n', { mode: 0o755 })
 // No summary is ever written in these tests: that would call a model.
 process.env.ARETUZA_UI_SUMMARIES_PER_HOUR = '0'
 // Nor is GitHub asked about CI.
@@ -2144,7 +2149,7 @@ test('the tower has a Summon door, the details name the class with its lesson, a
   // The card shows the command, the first prompt and the rules, and only its button starts the class.
   assert.ok(summon.includes('The command it runs') && summon.includes('It may not') && summon.includes('id="sum-first"'))
   assert.equal((summon.match(/dry: true/g) || []).length, 1, 'the form asks for a plan first')
-  assert.ok(/data-summon-go[\s\S]*post\(\{ \.\.\.S\.request, model: S\.plan\.model, firstPrompt: first \}\)/.test(summon))
+  assert.ok(/data-summon-go[\s\S]*post\(\{ \.\.\.S\.request, agent: S\.plan\.agent, model: S\.plan\.model, firstPrompt: first \}\)/.test(summon))
   assert.ok(!/\/api\/nudge/.test(summon), 'Summon never types into a tab')
   // The Trust button sends the hash of each file as its notice showed it.
   assert.ok(summon.includes('data-trust-files="${esc(JSON.stringify(files))}"') && summon.includes('JSON.stringify({ dir: trust.dataset.trustDir, files })'))

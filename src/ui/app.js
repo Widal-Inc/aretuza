@@ -115,11 +115,21 @@ function prLink(p) {
 const RUN = (r) => r.status !== 'completed' ? { word: r.status === 'queued' ? 'queued' : 'running', cls: 'run' } : r.conclusion === 'success' ? { word: 'passed', cls: 'good' } : ['failure', 'timed_out', 'startup_failure'].includes(r.conclusion) ? { word: 'failed', cls: 'bad' } : { word: r.conclusion || 'done', cls: '' }
 const ENV = (e) => ({ success: ['live', 'good'], failure: ['failed', 'bad'], error: ['failed', 'bad'], in_progress: ['deploying', 'run'], queued: ['queued', 'run'], pending: ['pending', 'run'], inactive: ['replaced', ''] }[e.state] || [e.state, ''])
 const TSTATE = { done: 'Done', in_progress: 'In progress', waiting_on_you: 'Waits for you', not_started: 'Not started', dropped: 'Dropped' }
+// Split off starts the new session on the agent picked here: the session's own by default, or another one.
+const SPLIT_AGENTS = [['claude', 'Claude Code'], ['codex', 'Codex'], ['gemini', 'Antigravity CLI']]
+const SPLIT_MODELS = {
+  claude: [['', 'same as now'], ['haiku', 'Haiku'], ['sonnet', 'Sonnet'], ['opus', 'Opus'], ['fable', 'Fable']],
+  codex: [['', 'Codex default'], ['gpt-6.2-sol', 'GPT-6.2 Sol'], ['gpt-6.2-astra', 'GPT-6.2 Astra'], ['gpt-5.6-sol', 'GPT-5.6 Sol'], ['gpt-5.6-terra', 'GPT-5.6 Terra'], ['gpt-5.6-luna', 'GPT-5.6 Luna']],
+  gemini: [['gemini-4-neon', 'Gemini 4 Neon'], ['gemini-4-hydrogen', 'Gemini 4 Hydrogen'], ['gemini-4-carbon', 'Gemini 4 Carbon']],
+}
+const ownAgent = (s) => ({ Codex: 'codex', 'Antigravity CLI': 'gemini' }[s.agent] || 'claude')
 function splitForm(s, t) {
   if (ui.splitOpen !== `${s.id}|${t.key}`) return ''
+  const agent = ui.splitAgent || ownAgent(s)
   return `<form class="split" data-split="${esc(s.id)}" data-key="${esc(t.key)}">
     <span class="hint">New session for this thread, in ${esc(s.project || 'its folder')}:</span>
-    <label>Model <select name="model"><option value="">same as now</option><option value="haiku">Haiku</option><option value="sonnet">Sonnet</option><option value="opus">Opus</option><option value="fable">Fable</option></select></label>
+    <label>Agent <select name="agent" data-split-agent>${SPLIT_AGENTS.map(([v, n]) => `<option value="${v}" ${v === agent ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <label>Model <select name="model">${SPLIT_MODELS[agent].map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select></label>
     <label>Effort <select name="effort"><option value="">default</option><option>low</option><option>medium</option><option>high</option><option>xhigh</option></select></label>
     <button class="primary" type="submit">Start</button>
   </form>`
@@ -776,14 +786,14 @@ const closable = (s) => !s.hub && !!s.pid && CLOSABLE.includes(s.state)
 async function closeSession(id) {
   const s = byId(id)
   if (!s || !closable(s)) return
-  const again = s.agent === 'Codex' ? 'and codex resume in its folder starts it again' : 'and Resume on the board starts it again'
+  const again = s.agent === 'Codex' ? 'and codex resume in its folder starts it again' : s.agent === 'Antigravity CLI' ? 'and agy --continue in its folder starts it again' : 'and Resume on the board starts it again'
   const ok = await askToConfirm({ title: `Close ${label(s)}?`, lead: `This ends the ${s.agent} session, as /exit does. Its tab stays open at the shell, its history is kept, ${again}.`, yes: 'Close session', no: 'Keep it running', danger: true })
   if (!ok) return
   try { await post('/api/close', { pid: s.pid }); toast(`Closed ${label(s)}`); refresh() } catch (e) { toast(e.message, true) }
 }
 async function resumeSession(id) {
   const s = byId(id)
-  try { const r = await post('/api/resume', { id }); toast(`Resumed ${label(s)} in a new ${r.app} tab`) } catch (e) { toast(e.message, true) }
+  try { const r = await post('/api/resume', { id }); toast(`Resumed ${label(s)} on ${s?.agent || 'Claude Code'}, in a new ${r.app} tab`) } catch (e) { toast(e.message, true) }
 }
 async function focusTab(id) {
   const s = byId(id)
@@ -842,7 +852,7 @@ document.addEventListener('click', (e) => {
     if (a === 'focus') focusTab(id)
     if (a === 'resume') resumeSession(id)
     if (a === 'end') closeSession(id)
-    if (a === 'split') { const k = `${id}|${act.dataset.key}`; ui.splitOpen = ui.splitOpen === k ? null : k; draw() }
+    if (a === 'split') { const k = `${id}|${act.dataset.key}`; ui.splitOpen = ui.splitOpen === k ? null : k; ui.splitAgent = null; draw() }
     // Write a message on a note opens the message form: in the sheet of all decisions when it is open, else in the details panel.
     if (a === 'reply') { ui.ask = null; ui.nudgeOpen = id; select(id, true) }
     if (a === 'summarize') { toast('Writing the summary…'); post('/api/summarize', { id }).then(() => refresh()).catch((err) => toast(err.message, true)) }
@@ -859,13 +869,22 @@ document.addEventListener('click', (e) => {
   }
   if (card && !e.target.closest('form, a, summary, label, input')) select(card.dataset.id, true)
 })
+// Another agent for Split off brings its own models. The panel is not drawn again while its form has the focus,
+// so the model list changes in place.
+document.addEventListener('change', (e) => {
+  const sel = e.target.closest?.('[data-split-agent]')
+  if (!sel || !SPLIT_MODELS[sel.value]) return
+  ui.splitAgent = sel.value
+  const m = sel.form?.elements.model
+  if (m) m.innerHTML = SPLIT_MODELS[sel.value].map(([v, n]) => `<option value="${v}">${esc(n)}</option>`).join('')
+})
 // What is typed in an answer form is kept, so a redraw of the page never loses it.
 document.addEventListener('input', (e) => { if (e.target.name === 'text' && e.target.closest('form.ask-form')) ui.askDraft = e.target.value })
 document.addEventListener('submit', async (e) => {
   const f = e.target
   if (f.matches('form.split')) {
     e.preventDefault()
-    try { const r = await post('/api/split', { id: f.dataset.split, key: f.dataset.key, model: f.elements.model.value, effort: f.elements.effort.value }); ui.splitOpen = null; toast(`Split off "${r.title}" into a new ${r.app} tab`); refresh() } catch (err) { toast(err.message, true) }
+    try { const r = await post('/api/split', { id: f.dataset.split, key: f.dataset.key, agent: f.elements.agent?.value || null, model: f.elements.model.value, effort: f.elements.effort.value }); ui.splitOpen = null; ui.splitAgent = null; toast(`Split off "${r.title}" into a new ${r.agentName || 'Claude Code'} session in a ${r.app} tab`); refresh() } catch (err) { toast(err.message, true) }
     return
   }
   if (f.matches('form.ask-form')) { e.preventDefault(); submitAsk(f, e.submitter); return }
