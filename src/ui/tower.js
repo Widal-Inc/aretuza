@@ -10,6 +10,12 @@
 //
 // The candle in each room burns down with the minutes the session's cache stays warm.
 // A room is 96 by 72 pixels, and tower.css shows each pixel as 2 by 2 screen pixels.
+//
+// The mages grow stronger with the person's rank in the Library (rank.js), each level adding to the last:
+//   1 a gold trim on the robe's hem   2 a belt with a small gem   3 a glowing staff tip
+//   4 a cat beside the mage           5 a faint starry pattern on the robe and a calm glow around it
+// None of it moves on its own: it moves only with a room that already moves.
+import { TOP_LEVEL } from './rank.js'
 
 export const W = 96, H = 72
 const FPS = 6
@@ -203,6 +209,33 @@ const OWL = [
   '..k...k..',
 ]
 
+// The cat that keeps a mage company from rank 4 on, sitting up, and asleep by the fire in a parked room.
+// F fur, f fur shade, c chest and paws, Y eye, n nose.
+const CAT = [
+  '.F.....F...',
+  '.FF...FF...',
+  '.FFFfFFF...',
+  '.FYFFFYF...',
+  '.FFFnFFF...',
+  '..FFcFF....',
+  '..FcccF....',
+  '.FFcccFF..F',
+  '.FFcccFF..F',
+  'FFFcccFFF.F',
+  'FFfcccfFFFF',
+  '.cc...cc...',
+]
+const CAT_ASLEEP = [
+  '.F.F.......',
+  '.FFFFFFFF..',
+  'FFfFFFFFFF.',
+  'FFFFFfFFFfF',
+  'cFFFFFFFFFF',
+  '.ffffffffF.',
+]
+const CAT_COLORS = { F: '#d98a3a', f: '#a8622a', c: '#f2d2a8', Y: '#7be07b', n: '#f29a9a' }
+const grid = (rows) => rows.map((r) => r.split(''))
+
 // Hair styles change a few pixels of the head; `dy` moves them for a mage that sits lower.
 function styled(rows, style, dy = 0) {
   const g = rows.map((r) => r.split(''))
@@ -213,10 +246,37 @@ function styled(rows, style, dy = 0) {
   return g
 }
 
+// Where the rank's marks go on each pose: the row of the hem, the row of the belt, and the places of the
+// stars on the robe (row, column), always on the robe's own color.
+const MARKS = {
+  stand: { hem: 30, belt: 22, stars: [[18, 5], [20, 11], [23, 4], [24, 11], [25, 6], [26, 10], [27, 3], [28, 11]] },
+  sit: { hem: 21, belt: 16, stars: [[15, 4], [18, 12], [18, 4], [19, 11], [20, 3], [20, 9]] },
+}
+const levelOf = (v) => Math.max(0, Math.min(TOP_LEVEL, Math.floor(Number(v) || 0)))
+
+// Adds the marks of a rank to a mage's grid of letters: G gold trim, g gold dot, Z gem, T star.
+function ranked(g, level, pose) {
+  const at = pose === SIT ? MARKS.sit : MARKS.stand
+  const set = (y, x, c, on) => { if (g[y]?.[x] !== undefined && on.includes(g[y][x])) g[y][x] = c }
+  if (level >= 1) {
+    for (let x = 0; x < g[at.hem].length; x++) set(at.hem, x, 'G', 'B')
+    for (let x = 2; x < g[at.hem - 1].length; x += 2) set(at.hem - 1, x, 'g', 'Rr')
+  }
+  if (level >= 2) {
+    const row = g[at.belt]
+    const on = row.map((c, x) => ('RrBYy'.includes(c) ? x : -1)).filter((x) => x >= 0)
+    for (let x = on[0]; x <= on.at(-1); x++) row[x] = 'Y'
+    row[7] = 'y'; row[8] = 'Z'; row[9] = 'y'
+  }
+  if (level >= 5) for (const [y, x] of at.stars) set(y, x, 'T', 'R')
+  return g
+}
+
 function paletteOf(look) {
   return {
     H: look.hat[0], h: look.hat[1], j: tint(look.hat[0], 0.22), b: look.band, A: look.hair, S: look.skin[0], s: look.skin[1], M: look.skin[0],
     W: '#f4f0e8', E: '#1a1420', R: look.robe[0], r: look.robe[1], B: look.robe[2], Y: '#3a2a1c', y: C.brass, K: '#2a2024',
+    G: C.brassHi, g: C.brass, Z: '#ff4f6a', T: tint(look.robe[0], 0.42),
   }
 }
 
@@ -240,18 +300,28 @@ function sprite(ctx, grid, x0, y0, pal, shut = false) {
   }
 }
 
-function staff(ctx, x, top, bottom, gem) {
+// From rank 3 the gem on the staff is larger and glows softly.
+function staff(ctx, x, top, bottom, gem, level = 0) {
+  if (level >= 3) glow(ctx, x, top + 1, gem, [[7, 0.05], [5, 0.08], [3, 0.16]])
   px(ctx, x, top + 2, '#8a5a32', 1, bottom - top - 2)
   px(ctx, x + 1, top + 3, C.line, 1, bottom - top - 3)
   px(ctx, x - 1, top + 2, C.brassLo, 3, 1)
   px(ctx, x, top, gem, 1, 2); px(ctx, x - 1, top + 1, gem); px(ctx, x + 1, top + 1, tint(gem, -0.3))
+  if (level >= 3) { px(ctx, x, top - 1, tint(gem, 0.5)); px(ctx, x - 1, top, rgba(gem, 0.7)); px(ctx, x + 1, top, rgba(gem, 0.7)) }
   px(ctx, x, top, '#ffffff')
 }
 
-function mage(ctx, look, pose, x0, y0, gem) {
+// The calm glow around a mage of the top rank.
+function aura(ctx, cx, cy, look) {
+  glow(ctx, cx, cy, tint(look.robe[2], 0.3), [[20, 0.035], [16, 0.04], [12, 0.045]])
+}
+
+function mage(ctx, look, pose, x0, y0, gem, level = 0) {
   const lifted = pose === CAST
-  staff(ctx, x0 + 15, lifted ? y0 - 6 : y0 + 2, lifted ? y0 + 21 : y0 + 34, gem)
-  sprite(ctx, styled(pose, look.style), x0, y0, paletteOf(look))
+  if (level >= 5) aura(ctx, x0 + 8, y0 + 18, look)
+  staff(ctx, x0 + 15, lifted ? y0 - 6 : y0 + 2, lifted ? y0 + 21 : y0 + 34, gem, level)
+  sprite(ctx, ranked(styled(pose, look.style), level, pose), x0, y0, paletteOf(look))
+  if (level >= 4) sprite(ctx, grid(CAT), x0 - 13, y0 + 22, CAT_COLORS)
 }
 
 // ---- the room: the same wall, window, shelf and floor in every state, so a session keeps its room.
@@ -603,6 +673,7 @@ function back(ctx, room) {
   const look = lookOf(room.seed, room.agent)
   const r = rng(`${room.seed}:room`)
   const state = room.state
+  const level = levelOf(room.level)
   wall(ctx)
   skyWindow(ctx, 3, 8, r)
   starMap(ctx, 26, 8, r)
@@ -612,8 +683,14 @@ function back(ctx, room) {
   if (state === 'parked' || state === 'ended') {
     hearth(ctx, state === 'parked')
     armchair(ctx, 12, 34)
-    if (state === 'parked') sprite(ctx, styled(SIT, look.style, -2), 19, 30, paletteOf(look), true)
+    if (state === 'parked') {
+      if (level >= 5) aura(ctx, 27, 46, look)
+      sprite(ctx, ranked(styled(SIT, look.style, -2), level, SIT), 19, 30, paletteOf(look), true)
+    }
     armchair(ctx, 12, 34, true)
+    // A dozing mage of rank 3 or more leans the staff by the chair, and its cat sleeps by the fire.
+    if (state === 'parked' && level >= 3) staff(ctx, 46, 30, 58, GLOW.none, level)
+    if (state === 'parked' && level >= 4) sprite(ctx, grid(CAT_ASLEEP), 48, 57, CAT_COLORS)
     candle(ctx, 70, 24, state === 'parked' ? room.cache : 0, 0)
     if (state === 'parked') { ctx.fillStyle = 'rgba(8, 10, 30, 0.32)'; ctx.fillRect(0, 0, W, H); glow(ctx, 60, 48, '#ff8c3c', [[12, 0.06], [7, 0.08]]); zzz(ctx, 38, 22) }
     else {
@@ -633,6 +710,7 @@ function back(ctx, room) {
 function front(ctx, room, frame) {
   const look = lookOf(room.seed, room.agent)
   const state = room.state
+  const level = levelOf(room.level)
   const f = room.still ? 0 : frame
   if (state === 'working') {
     const step = Object.hasOwn(PROPS, room.step || '') ? room.step : 'none'
@@ -641,14 +719,14 @@ function front(ctx, room, frame) {
     PROPS[step](ctx, 51, DESK + 2, f)
     candle(ctx, 72, DESK + 2, room.cache, f)
     const cast = room.still || frame % 24 < 18
-    mage(ctx, look, cast ? CAST : STAND, 26, 29, cast ? tint(color, 0.4) : color)
+    mage(ctx, look, cast ? CAST : STAND, 26, 29, cast ? tint(color, 0.4) : color, level)
     if (!room.still && cast) sparks(ctx, 41, 23, 59, DESK - 6, frame, color)
     return
   }
   if (state === 'background') {
     cauldron(ctx, f)
     candle(ctx, 19, 35, room.cache, f)
-    mage(ctx, look, STAND, 22, 29, '#7be07b')
+    mage(ctx, look, STAND, 22, 29, '#7be07b', level)
     return
   }
   if (state === 'asks' || state === 'yourturn') {
@@ -656,13 +734,16 @@ function front(ctx, room, frame) {
     // A question pulses the lantern and makes it sway; a finished turn keeps it steady.
     const pulse = state === 'asks' && !room.still
     const sway = pulse && frame % 8 >= 4 ? 1 : 0
-    mage(ctx, look, CAST, 28, 29, '#ffcf6b')
+    mage(ctx, look, CAST, 28, 29, '#ffcf6b', level)
     px(ctx, 43, 23, '#8a5a32', 4, 1)
     lantern(ctx, 45, 24 + sway, pulse && frame % 8 < 4)
   }
 }
 
-/** Paints one room for one session at one frame. `room.step` is the kind of step a working session is on. */
+/**
+ * Paints one room for one session at one frame. `room.step` is the kind of step a working session is on, and
+ * `room.level` the person's rank level from 0 to 5, which makes the mage look stronger.
+ */
 export function paintRoom(ctx, room, frame) {
   CW = W; CH = H
   ctx.clearRect(0, 0, W, H)
@@ -748,7 +829,7 @@ function roomsIn(root) {
     if (c.width !== W) c.width = W
     if (c.height !== H) c.height = H
     const ctx = c.getContext('2d')
-    const room = { state: c.dataset.state, agent: c.dataset.agent, seed: c.dataset.seed, cache: Number(c.dataset.cache) || 0 }
+    const room = { state: c.dataset.state, agent: c.dataset.agent, seed: c.dataset.seed, cache: Number(c.dataset.cache) || 0, level: levelOf(c.dataset.level) }
     if (room.state === 'working') room.step = stepOf(c)
     return { ctx, room, back: null }
   })
@@ -785,6 +866,21 @@ export function mountTower(root, { paused = false } = {}) {
       for (const p of painted) if (MOVES.has(p.room.state) && p.ctx.canvas.isConnected) draw(p)
     }, 1000 / FPS)
   }
+}
+
+/** The size of a mage's picture alone, as paintMage draws it. */
+export const MAGE_W = 38, MAGE_H = 42
+/**
+ * Paints one mage alone, standing, on a clear canvas of MAGE_W by MAGE_H pixels: the person's own mage in
+ * the Library, at their rank `level` from 0 to 5. Nothing moves.
+ */
+export function paintMage(canvas, { level = 0, seed = 'library', agent = 'Claude Code', gem = GLOW.none } = {}) {
+  if (canvas.width !== MAGE_W) canvas.width = MAGE_W
+  if (canvas.height !== MAGE_H) canvas.height = MAGE_H
+  const ctx = canvas.getContext('2d')
+  CW = MAGE_W; CH = MAGE_H
+  ctx.clearRect(0, 0, MAGE_W, MAGE_H)
+  mage(ctx, lookOf(seed, agent), STAND, 15, 6, gem, levelOf(level))
 }
 
 /** Paints the spire on top of the tower: slate tiles, a lit window, the moon and stars, on a 180 by 66 canvas. */
