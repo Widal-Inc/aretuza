@@ -94,8 +94,8 @@
   .plate .cache.soon { color: var(--red); }
   .plate .cache.soon::before { background: var(--red); border-radius: 50%; }
   .plate .unsent { color: var(--amber); }
-  .stuck-line, .shared-line { order: 5; display: flex; align-items: center; gap: 6px; font: 600 var(--t-xs)/1.4 var(--sans); color: var(--amber); }
-  .shared-line { color: var(--muted); }
+  /* The one warning line of a card (signals.js): under what it does, above the facts. */
+  .plate .plate-warn { order: 5; color: var(--amber); font: 600 var(--t-xs)/1.4 var(--sans); }
   .meta { order: 6; margin-top: 3px; color: var(--muted); font: var(--t-xs)/1.45 var(--sans); }
   .todo-chip {
     padding: 0 7px; border: 1px solid var(--amber-edge); border-radius: 999px;
@@ -203,6 +203,14 @@
   .f-ci .env.run b, .f-ci .runrow .st.run { color: var(--amber); }
   .f-ci .runrow { color: var(--ink); border-top-color: var(--rule); }
   .f-ci .runrow .st, .f-ci .runrow .br, .f-ci .runrow .ag { color: var(--muted); }
+
+  /* ---- The shared files line at the top of Needs you, as a card like the search note */
+  .shared-line {
+    margin: 0 0 14px; padding: 8px 12px; background: var(--paper); color: var(--ink);
+    border: 1px solid var(--rule); border-radius: var(--card-r); box-shadow: none; color-scheme: light dark; font: var(--t-sm)/1.45 var(--sans);
+  }
+  .shared-line b { font-weight: 600; }
+  .shared-line button.link { color: var(--link); font-weight: 600; }
 
   /* ---- Since you looked: one line at the top of the tower after the person was away */
   .since-line {
