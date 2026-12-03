@@ -941,8 +941,9 @@ test('each rule finds its practice item in made-up board data, and none in a cal
     { id: 'f1', name: 'one', project: 'app', state: 'working', cwd: '/w/app-one', repo: 'o/app', files: [{ file: '/w/app-one/src/x.ts', last: t - 10 * min }], lastAt: t },
     { id: 'f2', name: 'two', project: 'app', state: 'working', cwd: '/w/app-two', repo: 'o/app', files: [{ file: '/w/app-two/src/x.ts', last: t - 20 * min }, { file: '/w/app-two/src/y.ts', last: t - 5 * min }], lastAt: t },
     { id: 'cost', name: 'dear', project: 'dear', state: 'working', costToday: SIGNAL.costToday + 5, billing: 'subscription', lastAt: t },
-    { id: 'stuck', name: 'loop', project: 'loop', state: 'working', commandRun: { n: 20, since: t - 40 * min }, lastAt: t },
-    { id: 'stuck-jobs', name: 'busy', project: 'busy', state: 'working', commandRun: { n: 18, since: t - 30 * min }, summary: { threads: [{ status: 'in_progress' }, { status: 'not_started' }, { status: 'waiting_on_you' }, { status: 'done' }] }, lastAt: t },
+    { id: 'stuck', name: 'loop', project: 'loop', state: 'working', stuck: { kind: 'run', n: 20, minutes: 40, since: t - 40 * min, what: null, failed: 0 }, lastAt: t },
+    { id: 'stuck-again', name: 'again', project: 'again', state: 'working', stuck: { kind: 'repeat', n: 7, minutes: 9, since: t - 9 * min, what: 'Run the nightly job tests', failed: 7 }, lastAt: t },
+    { id: 'stuck-jobs', name: 'busy', project: 'busy', state: 'working', stuck: { kind: 'run', n: 18, minutes: 30, since: t - 30 * min, what: null, failed: 2 }, summary: { threads: [{ status: 'in_progress' }, { status: 'not_started' }, { status: 'waiting_on_you' }, { status: 'done' }] }, lastAt: t },
     { id: 'gone', name: 'gone', state: 'ended', ctx: 900000, costToday: 99, cwd: '/w/shop', actions: [{ text: 'a' }, { text: 'b' }, { text: 'c' }] },
     { id: 'hub', name: 'hub', hub: true, state: 'working', ctx: 900000, costToday: 99 },
   ]
@@ -970,16 +971,18 @@ test('each rule finds its practice item in made-up board data, and none in a cal
   assert.match(say('cost'), /dear used about \$25 of API value today/)
   assert.deepEqual(of('stuck'), ['reppit'])
   assert.match(say('stuck'), /loop has run 20 commands in 40 min without changing a file\. If it is stuck, ask it to stop and write a short plan/)
+  assert.deepEqual(of('stuck-again'), ['reppit'])
+  assert.match(say('stuck-again'), /^again ran the same command 7 times in 9 min \(Run the nightly job tests\), and it failed each time\. If it is stuck/)
   assert.deepEqual(of('stuck-jobs'), ['one-session-one-job'])
   assert.match(say('stuck-jobs'), /and it holds 3 jobs\. Split one job off/)
   assert.deepEqual([of('gone'), of('hub')], [[], []], 'an ended session and a hub session give nothing')
   const ids = new Set(lessonIndex().map((l) => l.id))
   for (const x of got) assert.ok(ids.has(x.lesson) && x.try && !/[\u2013\u2014]/.test(x.try) && x.at && x.score > 0, `${x.s.id}: ${x.lesson}`)
-  // Below where the rules start, nothing: a short run of commands, a run that is still young, sessions in two
-  // worktrees of one repository that share no file, and a cache that still has time.
+  // Below where the rules start, nothing: a session the board does not find stuck, sessions in two worktrees of
+  // one repository that share no file, and a cache that still has time.
   const quiet = practiceSignals([
-    { id: 'q1', state: 'working', commandRun: { n: 30, since: t - 10 * min }, lastAt: t },
-    { id: 'q2', state: 'working', commandRun: { n: 5, since: t - 90 * min }, lastAt: t },
+    { id: 'q1', state: 'working', stuck: null, lastAt: t },
+    { id: 'q2', state: 'working', lastAt: t },
     { id: 'q3', state: 'working', cwd: '/w/a1', repo: 'o/a', files: [{ file: '/w/a1/src/a.ts', last: t }], lastAt: t },
     { id: 'q4', state: 'working', cwd: '/w/a2', repo: 'o/a', files: [{ file: '/w/a2/src/b.ts', last: t }], lastAt: t },
     { id: 'q5', state: 'yourturn', since: t, cacheUntil: t + 40 * min },
@@ -989,6 +992,101 @@ test('each rule finds its practice item in made-up board data, and none in a cal
   const other = practiceSignals([calm, { ...calm, id: 'calm2', name: 'calm2', cwd: '/w/calm2', lastAt: t - 30 * min }], [{ repo: 'o/calm', runs: [{ workflowName: 'Deploy', headBranch: 'main', status: 'completed', conclusion: 'failure' }] }], t)
   assert.deepEqual(other.map((x) => [x.s.id, x.lesson]), [['calm', 'prove-it-works']])
   assert.match(other[0].try, /^CI fails on o\/calm: the run "Deploy" on main/)
+})
+
+test('a session seems stuck when it runs the same command again and again, or many commands without changing a file', async () => {
+  const { stuckOf, SIGNAL } = await import('../src/ui.mjs')
+  const t = Date.parse('2026-12-03T18:00:00Z'), min = 60e3
+  const ran = (m, err = false, extra = {}) => ({ at: t - m * min, kind: 'command', what: 'Run the nightly job tests', detail: 'pytest tests/test_nightly.py', err, ...extra })
+  const edit = (m) => ({ at: t - m * min, kind: 'edit', what: '/w/jobs/nightly.py', file: '/w/jobs/nightly.py' })
+  const files = new Map([['/w/jobs/nightly.py', { file: '/w/jobs/nightly.py', edits: 1, last: t - 30 * min }]])
+  // The same failing test 7 times in 9 minutes, after one change half an hour ago.
+  const loop = { steps: [edit(30), ...[9, 8, 7, 6, 5, 4, 3].map((m) => ran(m, true))], files }
+  assert.deepEqual(stuckOf(loop, t), { kind: 'repeat', n: 7, minutes: 9, since: t - 9 * min, what: 'Run the nightly job tests', failed: 7 })
+  // A test run after each change is progress; runs older than the window count no more; helper agents' steps are theirs.
+  assert.equal(stuckOf({ steps: [ran(9), edit(8), ran(7), edit(6), ran(5), edit(4), ran(3)], files }, t), null)
+  assert.equal(stuckOf({ steps: [ran(30), ran(28), ran(26), ran(24)], files }, t), null)
+  assert.equal(stuckOf({ steps: [9, 8, 7, 6, 5].map((m) => ran(m, true, { sub: true })), files }, t), null)
+  assert.equal(SIGNAL.stuckRepeat, 4)
+  assert.equal(stuckOf({ steps: [ran(9), ran(7), ran(5), ran(3)], files }, t).n, 4)
+  // A fix that keeps failing: 6 runs in 10 minutes with changes in between, 4 or more of them failing.
+  const failing = { steps: [ran(9, true), edit(8.5), ran(8, true), edit(7.5), ran(7, true), edit(6.5), ran(6, true), edit(5.5), ran(5), edit(4.5), ran(4)], files }
+  assert.deepEqual([stuckOf(failing, t).kind, stuckOf(failing, t).n, stuckOf(failing, t).failed], ['repeat', 6, 4])
+  const passing = { steps: failing.steps.map((x) => ({ ...x, err: false })), files }
+  assert.equal(stuckOf(passing, t), null, 'six passing runs with changes in between are progress')
+  // A long run of different commands with no change to a file, in a session that changes files.
+  const run = { steps: [edit(60), ...Array.from({ length: 20 }, (_, i) => ({ at: t - (40 - 2 * i) * min, kind: 'command', what: `step ${i}`, detail: `cmd ${i}`, err: i % 5 === 0 }))], files }
+  assert.deepEqual(stuckOf(run, t), { kind: 'run', n: 20, minutes: 40, since: t - 40 * min, what: null, failed: 4 })
+  assert.equal(stuckOf({ ...run, files: new Map() }, t), null, 'a session that only reads, such as a review, runs commands by design')
+  assert.equal(stuckOf({ steps: run.steps.slice(0, 10), files }, t), null, 'fewer than 15 commands')
+  // The log marks the step of a command that failed.
+  const s = freshState()
+  eat(s, JSON.stringify({ type: 'assistant', timestamp: '2026-12-03T17:59:00Z', message: { content: [{ type: 'tool_use', id: 'a1', name: 'Bash', input: { command: 'npm test' } }, { type: 'tool_use', id: 'a2', name: 'Bash', input: { command: 'npm run lint' } }] } }))
+  eat(s, JSON.stringify({ type: 'user', timestamp: '2026-12-03T17:59:10Z', message: { content: [{ type: 'tool_result', tool_use_id: 'a1', is_error: true, content: 'Exit code 1' }, { type: 'tool_result', tool_use_id: 'a2', content: 'ok' }] } }))
+  assert.deepEqual(s.steps.map((x) => !!x.err), [true, false])
+  assert.equal(s.errors, 1)
+})
+
+test('two sessions overlap when they changed the same file lately, work in one folder, or on one branch; idle, ended and hub sessions do not', async () => {
+  const { overlapsOf, SIGNAL } = await import('../src/ui.mjs')
+  const t = Date.parse('2026-12-03T18:00:00Z'), min = 60e3
+  const f = (file, m = 10) => ({ file, edits: 1, last: t - m * min })
+  const sessions = [
+    { id: 'p', name: 'left', state: 'working', cwd: '/r/one', repo: 'o/r', branch: 'feat/x', files: [f('/r/one/src/a.ts'), f('/r/one/src/b.ts', 20)] },
+    { id: 'q', name: 'right', state: 'yourturn', cwd: '/r/two', repo: 'o/r', branch: 'feat/y', files: [f('/r/two/src/a.ts', 5), f('/r/two/src/b.ts', 30), f('/r/two/src/c.ts')] },
+    { id: 'r', name: 'same-folder', state: 'working', cwd: '/r/one', repo: 'o/r', branch: 'feat/x', files: [f('/r/one/src/z.ts', 5 * 60)] },
+    { id: 'old', name: 'old', state: 'working', cwd: '/r/three', repo: 'o/r', files: [f('/r/three/src/a.ts', SIGNAL.sharedFileHours * 60 + 5)] },
+    { id: 'idle', name: 'idle', state: 'parked', cwd: '/r/one', repo: 'o/r', files: [f('/r/one/src/a.ts')] },
+    { id: 'gone', name: 'gone', state: 'ended', cwd: '/r/one', repo: 'o/r', files: [f('/r/one/src/a.ts')] },
+    { id: 'hub', name: 'hub', hub: true, state: 'working', cwd: '/r/one', repo: 'o/r', files: [f('/r/one/src/a.ts')] },
+  ]
+  const o = overlapsOf(sessions, t)
+  assert.deepEqual([...o.keys()], ['p', 'q', 'r', 'old'], 'one list for each session that runs, idle for less than hours')
+  assert.deepEqual(o.get('p'), [
+    { id: 'q', name: 'right', files: ['src/a.ts', 'src/b.ts'], filesCount: 2, copy: true, sameFolder: false, branch: null, at: t - 5 * min },
+    { id: 'r', name: 'same-folder', files: [], filesCount: 0, copy: false, sameFolder: true, branch: 'feat/x', at: null },
+  ], 'shared files first, as paths in its own folder, then the session in the same folder and on the same branch')
+  assert.deepEqual(o.get('q').map((x) => [x.id, x.files]), [['p', ['src/a.ts', 'src/b.ts']]])
+  assert.deepEqual(o.get('old'), [], 'a change older than the window counts no more')
+  // Two sessions on one branch of one repository in two folders.
+  const twin = overlapsOf([{ id: 'a', state: 'working', cwd: '/x/1', repo: 'o/x', branch: 'main' }, { id: 'b', state: 'working', cwd: '/x/2', repo: 'o/x', branch: 'main' }], t)
+  assert.equal(twin.get('a')[0].branch, 'main')
+  assert.equal(twin.get('a')[0].sameFolder, false)
+})
+
+test('/api/board says which sessions seem stuck and which may change the same files, from their logs', async () => {
+  const { spawn } = await import('node:child_process')
+  const cwd = join(dir, 'overlap-project')
+  mkdirSync(projectDir(cwd), { recursive: true })
+  mkdirSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions'), { recursive: true })
+  const ago = (m) => new Date(Date.now() - m * 60e3).toISOString()
+  const use = (m, id, name, input) => line({ type: 'assistant', timestamp: ago(m), message: { content: [{ type: 'tool_use', id, name, input }] } })
+  const result = (m, id, err) => line({ type: 'user', timestamp: ago(m), message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: err, content: err ? 'MemoryError' : 'ok' }] } })
+  const busy = '77777777-2222-4333-8444-555555555555', idle = '88888888-2222-4333-8444-555555555555'
+  let looping = use(30, 'e1', 'Edit', { file_path: join(cwd, 'jobs/nightly.py') })
+  for (let k = 0; k < 6; k++) looping += use(9 - k, `t${k}`, 'Bash', { command: 'pytest tests/test_nightly.py', description: 'Run the nightly job tests' }) + result(9 - k - 0.2, `t${k}`, true)
+  const other = use(20, 'e2', 'Edit', { file_path: join(cwd, 'jobs/nightly.py') }) + line({ type: 'assistant', timestamp: ago(2), message: { content: [{ type: 'text', text: 'I changed the job too. Shall I go on?' }] } })
+  const kids = [spawn('sleep', ['120'], { detached: true, stdio: 'ignore' }), spawn('sleep', ['120'], { detached: true, stdio: 'ignore' })]
+  writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions', `${kids[0].pid}.json`), JSON.stringify({ pid: kids[0].pid, sessionId: busy, cwd, name: 'nightly', status: 'busy', statusUpdatedAt: Date.now() - 60e3, kind: 'interactive' }))
+  writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions', `${kids[1].pid}.json`), JSON.stringify({ pid: kids[1].pid, sessionId: idle, cwd, name: 'helper', status: 'idle', statusUpdatedAt: Date.now() - 120e3, kind: 'interactive' }))
+  writeFileSync(join(projectDir(cwd), `${busy}.jsonl`), looping)
+  writeFileSync(join(projectDir(cwd), `${idle}.jsonl`), other)
+  const { server, url } = await startUi({ port: 0, open: false, log: false })
+  try {
+    const b = await (await fetch(url + 'api/board')).json()
+    const a = b.sessions.find((x) => x.id === busy), c = b.sessions.find((x) => x.id === idle)
+    assert.equal(a.state, 'working')
+    assert.deepEqual([a.stuck.kind, a.stuck.n, a.stuck.failed, a.stuck.what], ['repeat', 6, 6, 'Run the nightly job tests'])
+    assert.ok(a.stuck.minutes >= 8 && a.stuck.minutes <= 10)
+    assert.equal(c.state, 'asks')
+    assert.equal(c.stuck, null, 'only a session that runs is looked at')
+    assert.deepEqual(a.overlaps.map((o) => [o.id, o.name, o.files, o.sameFolder]), [[idle, 'helper', ['jobs/nightly.py'], true]])
+    assert.deepEqual(c.overlaps.map((o) => o.id), [busy])
+    for (const s of b.sessions) assert.ok(Array.isArray(s.overlaps) && 'stuck' in s, `${s.id} has both fields`)
+  } finally {
+    server.close()
+    for (const k of kids) k.kill()
+  }
 })
 
 test('the practice items are one per session and lesson, at most 12, none for an ended session, the most useful first', async () => {
@@ -1021,7 +1119,7 @@ test('the practice items are one per session and lesson, at most 12, none for an
   assert.equal(PRACTICE_MAX, 12)
   assert.equal(big.length, 12)
   assert.deepEqual(big.slice(0, 2).map((p) => p.session.id), ['s0', 's1'], 'as useful: the newest first')
-  const loud = { id: 'x', name: 'x', state: 'asks', since: t - min, cacheUntil: t + 2 * min, ctx: 300000, costToday: 50, commandRun: { n: 40, since: t - 60 * min }, actions: [{ text: 'a' }, { text: 'b' }, { text: 'c' }], lastAt: t }
+  const loud = { id: 'x', name: 'x', state: 'asks', since: t - min, cacheUntil: t + 2 * min, ctx: 300000, costToday: 50, stuck: { kind: 'run', n: 40, minutes: 60, since: t - 60 * min, what: null, failed: 0 }, actions: [{ text: 'a' }, { text: 'b' }, { text: 'c' }], lastAt: t }
   assert.equal(practiceOf([loud], [], t).length, 3)
   assert.deepEqual(practiceOf([loud], [], t).map((p) => p.lesson.id), ['cache-and-cost', 'answer-asks', 'reppit'])
 })
