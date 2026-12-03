@@ -34,7 +34,8 @@ import { nudgeConfig } from './nudge.mjs'
 import { LibrarySync } from './library-sync.mjs'
 import { LibraryCourses, readingList } from './library-courses.mjs'
 import { BoardConnect } from './board-connect.mjs'
-import { EXPLAIN, LibraryTutor, answerInput, askInput, lessonsIn, publicCurriculum, said } from './library-learn.mjs'
+import { EXPLAIN, LibraryTutor, answerInput, askInput, lessonsIn, publicCurriculum, questionOf, said } from './library-learn.mjs'
+import { readTutorials, tutorialView, withTutorials } from './library-tutorials.mjs'
 import { CLASS_ID, canRun, classArgs, classRecords, cleanRunFiles, codexClassArgs, effortFor, fillTemplate, geminiClassArgs, geminiFirstPrompt, geminiSettings, isCheckRule, loadClasses, pickAgent, pickModel, plainRules, plainRulesOn, readsOnly, realDir, recordByName, rulesOf, runFileOf, saveRecord, sessionName, settingsFileOf, shortMay, slugOf, trusted, trustTeam, writeRunFile, writeSettingsFile } from './classes.mjs'
 import { AGENTS, AGENT_IDS, CODEX_KEY_ARGS, GEMINI_LEVELS, LEVELS, agentId, agentStatus, agentsStatus, forgetStatus, geminiBase, levelsOf, needAgent, pickModelFor, promptFlagOf, readyOrThrow, savedWords, signInSettings, startArgs } from './agents.mjs'
 import { OWN, PROVIDERS, chooseAccount, keyEnv, keysPlace, kindWords, listKeys, providerOf, removeKey, saveKey, setDefaultKey } from './keys.mjs'
@@ -2029,6 +2030,9 @@ async function ask(question) {
 // now, field notes from the sessions' own work, and the person's private shelf.
 //   - The lessons (src/library/curriculum.json) are our own short text. They follow the topics and order of
 //     Mihail Eric's Stanford course CS146S, The Modern Software Developer, and link to public pages only.
+//   - Each lesson has an in-depth tutorial in seven parts, with more questions (src/library/lessons/<id>.md and
+//     <id>.questions.json, read by src/library-tutorials.mjs). The lessons take the tutorials' minutes and more
+//     questions here; the page asks for a tutorial's text when it opens that lesson (GET /api/library/lessons/<id>).
 //   - The practice cards name a lesson, the sessions that run now that can practice it, and one thing to try
 //     in them: from the summaries (the field "practice") and from rules over what the board knows
 //     (practiceSignals), one card for each lesson (practiceOf).
@@ -2037,10 +2041,25 @@ async function ask(question) {
 //     index.json, and their notes on talks in <tool folder>/library/talks, listed the same way. They may
 //     hold private material, so the board reads them only to show them on this page. Nothing from the
 //     shelf or the talks goes to a model, to the Ask bar, to a team board or anywhere else.
-let curriculum = null
-/** The lessons that ship with the tool, read once. */
+let curriculum = null, tutorials = null
+/** The tutorials of the lessons, by lesson id, read once (src/library-tutorials.mjs). */
+const libraryTutorials = () => (tutorials ??= readTutorials(join(ROOT, 'src', 'library', 'lessons')))
+/** The lessons that ship with the tool, with their tutorials' minutes, parts and more questions, read once. */
 export function libraryCurriculum() {
-  return (curriculum ??= JSON.parse(readFileSync(join(ROOT, 'src', 'library', 'curriculum.json'), 'utf8')))
+  return (curriculum ??= withTutorials(JSON.parse(readFileSync(join(ROOT, 'src', 'library', 'curriculum.json'), 'utf8')), libraryTutorials()))
+}
+/**
+ * The tutorial of one lesson as the page shows it: its parts, each with its HTML (made from the file's Markdown,
+ * with every text escaped). A lesson of a track that needs the free account gives its tutorial only with the
+ * account, as its questions are graded only then.
+ */
+export function libraryLesson(id) {
+  const lesson = typeof id === 'string' && id.length <= 64 ? lessonsIn(libraryCurriculum()).find((l) => l.id === id) : null
+  if (!lesson) throw said('That is not a lesson of the Library.', 404)
+  if (!canOpen(lesson)) throw said('This lesson needs a free account on code.widal.com. Connect it in the Library first.', 403)
+  const t = tutorialView(libraryTutorials(), id)
+  if (!t) throw said('This lesson has no tutorial yet.', 404)
+  return t
 }
 const SECRET = /\b(sk-[\w-]{8,}|ghp_\w{8,}|gho_\w{8,}|github_pat_\w{8,}|AKIA[0-9A-Z]{8,}|kbm_\w{8,}|xox[abprs]-[\w-]{8,})/
 /** A lesson as the field notes keep it: one plain line, never one that holds what looks like a key. */
@@ -2354,7 +2373,7 @@ export function answersView() {
     const l = lessons.find((x) => x.id === id)
     if (!l || !qs || typeof qs !== 'object') continue
     for (const [qid, r] of Object.entries(qs)) {
-      const points = qid === EXPLAIN ? l.keyPoints : (l.questions || []).find((q) => q.id === qid)?.rubric
+      const points = qid === EXPLAIN ? l.keyPoints : questionOf(l, qid)?.rubric
       if (points && r && typeof r === 'object') (results[id] ??= {})[qid] = { ...r, points }
     }
   }
@@ -2641,6 +2660,7 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       if (url.pathname === '/api/library/practice') return send(res, 200, { practice: await practiceNow() })
       if (url.pathname === '/api/account') return send(res, 200, account())
       if (url.pathname === '/api/library/courses') return send(res, 200, libraryCourses().view())
+      if (url.pathname.startsWith('/api/library/lessons/')) return send(res, 200, libraryLesson(decodeURIComponent(url.pathname.slice(21))))
       if (req.method === 'POST' && url.pathname === '/api/connect') return send(res, 200, await connector().start())
       if (req.method === 'POST' && url.pathname === '/api/connect/cancel') return send(res, 200, connector().cancel())
       if (url.pathname === '/api/connect') return send(res, 200, connector().view())

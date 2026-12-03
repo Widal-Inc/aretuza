@@ -26,6 +26,10 @@ Rules for anyone who changes this repo, people and coding agents alike.
   other tools that measure or cut what agents cost, or other coding agents, except the agents the tool
   supports: Claude Code, Codex, Cowork and Antigravity CLI.
 - The Library links articles, docs and course pages. It never links a video.
+- A lesson's tutorial (`src/library/lessons/<id>.md`) has a front matter (id, title, minutes) and the seven parts in
+  order, and uses only the Markdown the board shows: `##` and `###` headings, paragraphs, `-` and `1.` lists, code
+  blocks that name bash, text, json, markdown or yaml, inline code, bold and links to https. Its more questions
+  (`<id>.questions.json`) use ids that the lesson's own questions do not. A test reads every file.
 
 ## Keep the docs current, in the same pull request
 

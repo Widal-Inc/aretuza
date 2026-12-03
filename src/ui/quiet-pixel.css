@@ -180,6 +180,9 @@
   .summon-door:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
   .scene { padding-bottom: 4px; }
 
+  /* ---- The Library's tutorials: the marks of the parts read are small squares on the pixel grid. */
+  .lib-toc-mark { width: 10px; height: 10px; border: var(--qa-px) solid var(--faint); border-radius: 0; }
+
   @media (max-width: 640px) {
     .scene { padding: 10px 8px 0; }
     .floor { padding: 12px 10px 14px; border-left-width: 4px; border-right-width: 4px; }

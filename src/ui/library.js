@@ -20,8 +20,15 @@
 //   - Field notes: the lessons that the summaries draw from what the sessions on this Mac did.
 //   - Ask the Library: a question in plain words, answered from the lessons and the reading list, with the
 //     lessons and pages it used (POST /api/library/ask).
+//   - The tutorials: each lesson has an in-depth tutorial in seven parts (Why it matters, How it works, a
+//     Walkthrough, Try it on your work, Common mistakes, a Checklist and Going deeper), and more questions that go
+//     deeper. The board's server reads them from src/library/lessons/ and gives the page each part as HTML that it
+//     made from the file's Markdown, with every text escaped (GET /api/library/lessons/<id>). The lesson's page
+//     shows the short text first, as In short, then the tutorial with a list of its parts, then every question.
+//     The list marks the parts the person scrolled through: kept in this browser only, never sent anywhere.
 // Each part has an address: /library (the lessons), /library/practice, /library/courses, /library/reading,
-// /library/notes, and /library/<lesson id> (or /library#<lesson id>) for one lesson. The tower's Library room,
+// /library/notes, and /library/<lesson id> (or /library#<lesson id>) for one lesson, with /library/<lesson
+// id>#<part> for a part of its tutorial, such as /library/context-window#walkthrough. The tower's Library room,
 // its Try now line and the Library button in the top bar link there. Under the room, one line names the most
 // useful thing to try now.
 //
@@ -54,8 +61,11 @@ const KINDS = { workshop: 'Workshops', resource: 'Resources', newsletter: 'Newsl
 // answer is being graded. checks and checking: the answers of Did I do it?, by card. ask: Ask the Library.
 // cheer: the lesson just learned by its questions, shown with a short celebration, and the rank before it.
 // scrollTo: the heading an address named, scrolled to once it is drawn.
+// tutorials: each lesson's tutorial as the page read it, { state: 'loading', 'ok' or 'error', parts, error }.
+// seen: the ranges of the open lesson's page that the person scrolled through, for the parts read.
 const S = { data: null, failed: null, view: 'lessons', lesson: null, lessonBack: null, shelf: null, from: 'shelf', doc: null, html: null, listScroll: 0, practiceScroll: 0, portrait: null, hooks: {}, account: { connected: false }, badge: null, courses: null, connect: { state: 'idle' }, unlink: false,
-  page: false, part: null, scrollTo: null, answers: null, drafts: {}, grading: null, checks: {}, checking: null, ask: { busy: false, r: null, error: null }, cheer: null, cheerRank: null, cheerTimer: null }
+  page: false, part: null, scrollTo: null, answers: null, drafts: {}, grading: null, checks: {}, checking: null, ask: { busy: false, r: null, error: null }, cheer: null, cheerRank: null, cheerTimer: null,
+  tutorials: {}, seen: null }
 /** The views of the Library, in the order of its tabs. */
 const VIEWS = ['lessons', 'shelf', 'reading', 'notes']
 /** The parts of the Library with an address of their own, /library/<part>, and the view each one opens. */
@@ -161,6 +171,7 @@ function askAgain(account) {
 function tookAccount(j, retry = false) {
   if (!retry) tries = 0
   S.account = cleanAccount(j)
+  if (S.account.connected) for (const [id, t] of Object.entries(S.tutorials)) if (t.state === 'error') delete S.tutorials[id]
   askAgain(j)
 }
 /**
@@ -485,7 +496,7 @@ export function lessonCard(l, all, done, next, account = S.account, results = S.
   return `<li><button type="button" class="lib-card is-${state}${next?.id === l.id ? ' is-next' : ''}" data-lesson="${esc(l.id)}">
     <span class="lib-num" aria-hidden="true">${state === 'learned' ? '' : l.n}</span>
     <span class="lib-card-title">${esc(l.title)}</span>
-    <span class="lib-card-meta">${esc(`${l.minutes ? `${l.minutes} min · ` : ''}${note}`)}</span>
+    <span class="lib-card-meta">${esc(`${l.minutes ? `${minutesText(l.minutes)} · ` : ''}${note}`)}</span>
   </button></li>`
 }
 const linkCommand = () => `<code class="lib-cmd">${esc(LINK_COMMAND)}</code> <button type="button" class="ghost lib-copy" data-lib="copy" aria-label="Copy the command">Copy</button>`
@@ -593,7 +604,7 @@ function lessonsList() {
       ${connectBox()}
     </div>`}
     ${(S.data.curriculum.tracks || []).map((t) => `<section class="lib-track">
-      <h3>${esc(t.title)} <span>${t.lessons.length} lessons, about ${t.lessons.reduce((a, l) => a + (l.minutes || 0), 0)} min</span></h3>
+      <h3>${esc(t.title)} <span>${t.lessons.length} lessons, about ${minutesText(t.lessons.reduce((a, l) => a + (Number(l.minutes) || 0), 0))}</span></h3>
       ${trackBar(t, all, done)}
       <p class="lib-intro">${esc(t.intro)}</p>
       <ol class="lib-cards">${all.filter((l) => l.track === t || l.track.id === t.id).map((l) => lessonCard(l, all, done, next)).join('')}</ol>
@@ -628,6 +639,8 @@ function lessonView(id) {
   if (!all.length) return `<p class="lib-empty">${S.failed ? `The lessons could not be read: ${esc(S.failed)}` : 'Reading the lesson…'}</p>`
   const l = all.find((x) => x.id === id)
   if (!l) { S.lesson = null; syncUrl(false); return lessonsList() }
+  // The tutorial's text comes from the board's server when the lesson opens, and only when the person may read it.
+  if (tutorialParts(l).length && !needsAccount(l, S.account) && !S.tutorials[l.id]) loadTutorial(l.id)
   return lessonPage(l, all, learned(), S.account, S.lessonBack === 'shelf' ? 'practice' : S.lessonBack === 'reading' ? 'reading' : 'lessons')
 }
 const backButton = (back) => `<button type="button" class="ghost lib-back" data-lib="back">${back === 'practice' ? 'Back to practice on your work' : back === 'reading' ? 'Back to courses and reading' : 'Back to all lessons'}</button>`
@@ -637,18 +650,23 @@ const lessonFoot = (prev, next) => `<nav class="lib-lesson-foot" aria-label="Oth
     </nav>`
 /**
  * One lesson. A lesson that needs the account shows its title, what its track teaches and the lock, and
- * none of its text: no summary, no steps, no links and no Mark as learned. `back` is 'practice' when the
+ * none of its text: no summary, no tutorial, no steps, no links and no Mark as learned. `back` is 'practice' when the
  * lesson was opened from a practice card, or 'reading' from the reading list, so its Back button goes there.
- * `reading` is the reading list, whose pages that fit the lesson go under Read more.
+ * `reading` is the reading list, whose pages that fit the lesson go under Read more. `tutorial` is the lesson's
+ * tutorial as the page read it ({ state, parts }), or null before it was asked for.
+ *
+ * An open lesson: its short text first, as In short (the summary, the steps to try and where to see it on the
+ * board), then the tutorial's parts, then Read more and every question. Beside it on a wide screen, the list of
+ * the parts (it stays in view) and how far the questions are; on a narrow one, the list folds under the title.
  */
-export function lessonPage(l, all, done, account = S.account, back = 'lessons', reading = readingOf(), answers = S.answers) {
+export function lessonPage(l, all, done, account = S.account, back = 'lessons', reading = readingOf(), answers = S.answers, tutorial = S.tutorials[l.id] || null) {
   const at = all.findIndex((x) => x.id === l.id)
   const prev = all[at - 1], next = all[at + 1]
   if (needsAccount(l, account)) {
     return `<article class="lib-lesson is-gated">
     <div class="lib-main">
       ${backButton(back)}
-      <p class="lib-crumb">${esc(l.track.title)} · lesson ${l.n} of ${l.of}${l.minutes ? ` · about ${l.minutes} min` : ''}</p>
+      <p class="lib-crumb">${esc(l.track.title)} · lesson ${l.n} of ${l.of}${l.minutes ? ` · about ${minutesText(l.minutes)}` : ''}</p>
       <h2 class="lib-lesson-title" tabindex="-1">${esc(l.title)}</h2>
       <div class="lib-gate">
         <p>${pixelIcon('lock')} <b>${FREE_NOTE}.</b> Only the Basics track is open without an account. The account is free and opens every lesson.</p>
@@ -661,29 +679,234 @@ export function lessonPage(l, all, done, account = S.account, back = 'lessons', 
   </article>`
   }
   const lock = lockedBy(l, done, all)
-  const links = (l.links || []).filter((k) => safeUrl(k.url))
-  // The lesson's own links, then the pages of the reading list that fit it.
-  const more = readingFor(l.id, reading, links)
-  // The reading on the left; on the right what goes with it: the mark, the board, the course topic and the links.
-  return `<article class="lib-lesson">
+  const parts = tutorialParts(l)
+  const shown = tutorial?.state === 'ok' ? tutorial.parts : []
+  // The lesson's own links, then the pages of the reading list that fit it, without a page the tutorial links already.
+  const linked = new Set(shown.flatMap((p) => [...String(p.html).matchAll(/href="(https:\/\/[^"]+)"/g)].map((m) => plainUrl(m[1]))))
+  const links = (l.links || []).filter((k) => safeUrl(k.url) && !linked.has(plainUrl(k.url)))
+  const more = readingFor(l.id, reading, l.links || []).filter((r) => !linked.has(plainUrl(r.url)))
+  return `<article class="lib-lesson${parts.length ? ' has-tutorial' : ''}">
     <div class="lib-main">
       ${backButton(back)}
-      <p class="lib-crumb">${esc(l.track.title)} · lesson ${l.n} of ${l.of}${l.minutes ? ` · about ${l.minutes} min` : ''}${done.has(l.id) ? ' · <b class="lib-ok">learned</b>' : ''}</p>
+      <p class="lib-crumb">${esc(l.track.title)} · lesson ${l.n} of ${l.of}${l.minutes ? ` · about ${minutesText(l.minutes)}` : ''}${done.has(l.id) ? ' · <b class="lib-ok">learned</b>' : ''}</p>
       <h2 class="lib-lesson-title" tabindex="-1">${esc(l.title)}</h2>
       ${lock.length ? `<p class="lib-locked"><b>Best after</b> ${esc(words(lock))}. You can read it now; it makes more sense after ${lock.length === 1 ? 'that one' : 'those'}.</p>` : ''}
-      <p class="lib-summary">${esc(l.summary)}</p>
-      ${(l.steps || []).length ? `<h4>Try it</h4><ol class="lib-steps">${l.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}
+      ${parts.length ? contentsList(l, parts, 'fold') : ''}
+      <section class="lib-short" aria-labelledby="lib-short-title">
+        <h3 class="lib-short-title" id="lib-short-title">In short</h3>
+        <p class="lib-summary">${esc(l.summary)}</p>
+        ${(l.steps || []).length ? `<h4>Try it</h4><ol class="lib-steps">${l.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}
+        ${l.onTheBoard ? `<aside class="lib-board"><h4>On your board</h4><p>${esc(l.onTheBoard)}</p></aside>` : ''}
+      </section>
+      ${parts.length ? tutorialPart(parts, tutorial) : ''}
+      ${links.length || more.length || l.courseTopic ? `<section class="lib-more">
+        ${links.length || more.length ? `<h4>Read more</h4><ul class="lib-links">${links.map((k) => `<li><a href="${esc(k.url)}" target="_blank" rel="noopener noreferrer">${esc(k.title || k.url)}</a> <span>${esc(host(k.url))}</span></li>`).join('')}${more.map((r) => `<li><a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a> <span>${esc(r.by || host(r.url))}</span></li>`).join('')}</ul>` : ''}
+        ${l.courseTopic ? `<p class="lib-topic"><b>Course topic</b> ${esc(l.courseTopic)}</p>` : ''}
+      </section>` : ''}
       ${S.cheer === l.id ? cheer(l, all, done) : ''}
       ${quizPart(l, answers)}
     </div>
     <div class="lib-side">
+      ${parts.length ? contentsList(l, parts, 'rail') : ''}
       ${learnBox(l, done, account, answers)}
-      ${l.onTheBoard ? `<aside class="lib-board"><h4>On your board</h4><p>${esc(l.onTheBoard)}</p></aside>` : ''}
-      ${l.courseTopic ? `<p class="lib-topic"><b>Course topic</b> ${esc(l.courseTopic)}</p>` : ''}
-      ${links.length || more.length ? `<h4>Read more</h4><ul class="lib-links">${links.map((k) => `<li><a href="${esc(k.url)}" target="_blank" rel="noopener noreferrer">${esc(k.title || k.url)}</a> <span>${esc(host(k.url))}</span></li>`).join('')}${more.map((r) => `<li><a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a> <span>${esc(r.by || host(r.url))}</span></li>`).join('')}</ul>` : ''}
     </div>
     ${lessonFoot(prev, next)}
   </article>`
+}
+
+// ---- the tutorial of a lesson: its seven parts, the list of them, and which ones the person has read
+/** Minutes in words: "40 min", or "4 h 10 min" from an hour on. */
+export function minutesText(n) {
+  const m = Math.max(0, Math.round(Number(n) || 0))
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`
+}
+const PART_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+/** The parts of a lesson's tutorial that the curriculum names: [{ id, title, minutes }], or [] without a tutorial. */
+export function tutorialParts(l) {
+  return (Array.isArray(l?.tutorial?.parts) ? l.tutorial.parts : []).filter((p) => typeof p?.id === 'string' && PART_ID.test(p.id) && typeof p.title === 'string')
+}
+// An address as it is compared: with plain characters, and without a slash at its end.
+const plainUrl = (u) => String(u).replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/\/+$/, '')
+/**
+ * The list of a tutorial's parts, each a link to its address (/library/<lesson>#<part>) with its reading time, and
+ * the questions at its end. `kind` is 'rail', the list beside the lesson that stays in view on a wide screen, or
+ * 'fold', the list that folds under the title on a narrow one. Which parts are read is marked on the page itself
+ * (markContents), from this browser's storage.
+ */
+export function contentsList(l, parts, kind = 'rail') {
+  const list = `<ol class="lib-toc-list">${parts.map((p) => `<li data-toc-part="${esc(p.id)}"><a href="/library/${esc(l.id)}#${esc(p.id)}" data-toc="${esc(p.id)}"><span class="lib-toc-mark" aria-hidden="true"></span><span class="lib-toc-name">${esc(p.title)}<span class="sr lib-toc-said"></span></span>${p.minutes ? `<span class="lib-toc-min">${minutesText(p.minutes)}</span>` : ''}</a></li>`).join('')}</ol>`
+  const qs = (l.questions || []).length + (l.deeper || []).length
+  const quiz = qs ? `<a class="lib-toc-quiz" href="/library/${esc(l.id)}#questions" data-toc="questions">Check what you learned <span>${qs} questions</span></a>` : ''
+  const total = Number(l.tutorial?.minutes || l.minutes) || 0
+  const time = total ? `about ${minutesText(total)}` : ''
+  if (kind === 'fold') {
+    return `<details class="lib-toc lib-toc-fold" data-open-key="${esc(`toc-${l.id}`)}">
+        <summary><b>Contents</b> <span>${parts.length} parts${time ? `, ${time}` : ''}<span class="lib-toc-count" data-toc-count></span></span></summary>
+        ${list}${quiz}
+      </details>`
+  }
+  return `<nav class="lib-toc lib-toc-rail" aria-label="Parts of this lesson">
+        <p class="lib-toc-head"><b>In this lesson</b> <span>${parts.length} parts${time ? `, ${time}` : ''}<span class="lib-toc-count" data-toc-count></span></span></p>
+        ${list}${quiz}
+      </nav>`
+}
+/** The tutorial's parts, each with its own address, or a line while it is read or when it could not be. */
+export function tutorialPart(parts, tutorial) {
+  if (tutorial?.state !== 'ok') {
+    return `<p class="lib-empty lib-tut-wait" role="status">${tutorial?.state === 'error' ? `The tutorial could not be read: ${esc(tutorial.error || 'no answer')}. The short text above and the questions below still work.` : 'Reading the tutorial…'}</p>`
+  }
+  const list = tutorial.parts.filter((p) => PART_ID.test(String(p?.id)))
+  // The HTML of each part is the board's own: its server made it from the lesson's Markdown and escaped every text.
+  return `<div class="lib-tutorial">${list.map((p, i) => `<section class="lib-part" id="${esc(p.id)}" data-part="${esc(p.id)}" aria-labelledby="${esc(`lib-part-${p.id}`)}">
+        <p class="lib-part-kicker">Part ${i + 1} of ${list.length}${p.minutes ? ` · ${minutesText(p.minutes)}` : ''}</p>
+        <h3 class="lib-part-h" id="${esc(`lib-part-${p.id}`)}" tabindex="-1">${esc(p.title)}</h3>
+        <div class="lib-prose">${String(p.html || '')}</div>
+      </section>`).join('')}</div>`
+}
+/** Reads a lesson's tutorial from the board's own server, once; the page is drawn again when it is there. */
+async function loadTutorial(id) {
+  if (S.tutorials[id]) return
+  S.tutorials[id] = { state: 'loading' }
+  let t
+  try {
+    const r = await fetch(`/api/library/lessons/${encodeURIComponent(id)}`)
+    const j = await r.json().catch(() => null)
+    t = r.ok && Array.isArray(j?.parts)
+      ? { state: 'ok', parts: j.parts.filter((p) => PART_ID.test(String(p?.id)) && typeof p.title === 'string' && typeof p.html === 'string').map((p) => ({ id: p.id, title: p.title, minutes: Number(p.minutes) || 0, html: p.html })) }
+      : { state: 'error', error: j?.error || 'no answer' }
+  } catch { t = { state: 'error', error: 'the sessions board did not answer. Is aretuza ui still running?' } }
+  S.tutorials[id] = t
+  render()
+}
+
+/** The parts of each lesson's tutorial the person has read: lesson id to part ids. Kept in this browser only, never sent. */
+export function readParts(raw = localGet('library-read')) {
+  let m = null
+  try { m = JSON.parse(raw || '{}') } catch {}
+  const out = {}
+  if (m && typeof m === 'object' && !Array.isArray(m)) {
+    for (const [k, v] of Object.entries(m)) if (k.length <= 64 && LESSON_ID.test(k) && Array.isArray(v)) out[k] = [...new Set(v.filter((x) => typeof x === 'string' && x.length <= 64 && PART_ID.test(x)))].slice(0, 20)
+  }
+  return out
+}
+function setReadParts(id, parts) {
+  const m = readParts()
+  m[id] = [...parts]
+  localSet('library-read', JSON.stringify(m))
+}
+/** The ranges of the page seen, [[top, bottom], ...] in pixels of the page, sorted and joined, with one more range. */
+export function addSeen(ranges, top, bottom) {
+  const all = [...(Array.isArray(ranges) ? ranges : []), [top, bottom]].filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b) && b > a).sort((x, y) => x[0] - y[0])
+  const out = []
+  for (const [a, b] of all) {
+    const last = out.at(-1)
+    if (last && a <= last[1] + 1) last[1] = Math.max(last[1], b)
+    else out.push([a, b])
+  }
+  return out
+}
+/** How much of [top, bottom] the ranges cover, from 0 to 1. */
+export function coverOf(ranges, top, bottom) {
+  if (!(bottom > top)) return 0
+  let n = 0
+  for (const [a, b] of Array.isArray(ranges) ? ranges : []) n += Math.max(0, Math.min(b, bottom) - Math.max(a, top))
+  return Math.min(1, n / (bottom - top))
+}
+/** A part counts as read once the person scrolled through this much of it. */
+export const READ_COVER = 0.9
+/**
+ * Marks the list of parts: each part read, how many of them, and the part on screen now (`current`, or null). It
+ * changes the page only when one of these changed.
+ */
+function markContents(done, current) {
+  const el = root()
+  const items = el ? [...el.querySelectorAll('[data-toc-part]')] : []
+  if (!items.length) return
+  const ids = [...new Set(items.map((li) => li.dataset.tocPart))]
+  const read = ids.filter((id) => done.has(id))
+  // Each list keeps what it shows in data-marked, so a list drawn again is marked again and an unchanged one is left alone.
+  const now = `${S.lesson}|${read.join(',')}|${current || ''}`
+  const lists = [...el.querySelectorAll('.lib-toc')]
+  if (lists.every((x) => x.dataset.marked === now)) return
+  for (const x of lists) x.dataset.marked = now
+  for (const li of items) {
+    const on = done.has(li.dataset.tocPart)
+    li.classList.toggle('is-read', on)
+    const said = li.querySelector('.lib-toc-said')
+    if (said) said.textContent = on ? ', read' : ''
+    const a = li.querySelector('a')
+    if (li.dataset.tocPart === current) a?.setAttribute('aria-current', 'location')
+    else a?.removeAttribute('aria-current')
+  }
+  for (const c of el.querySelectorAll('[data-toc-count]')) c.textContent = read.length ? `, ${read.length} of ${ids.length} read` : ''
+}
+/**
+ * Follows the reading of the open lesson's tutorial. With `scrolled`, the part of the page in view now counts as
+ * seen; a part is read once READ_COVER of it was seen, kept in this browser. The list of parts marks the parts read
+ * and the one on screen. A jump from the list moves at once, so the parts it passes are not seen.
+ */
+function followReading(scrolled = false) {
+  if (!S.page || S.view !== 'lessons' || !S.lesson || S.tutorials[S.lesson]?.state !== 'ok') return
+  const el = root()
+  const parts = el ? el.querySelectorAll('.lib-part[data-part]') : []
+  if (!parts.length) return
+  const y = window.scrollY, h = window.innerHeight
+  const bar = Math.max(0, document.querySelector('header.bar')?.getBoundingClientRect().bottom || 0)
+  if (S.seen?.lesson !== S.lesson) S.seen = { lesson: S.lesson, ranges: [] }
+  if (scrolled) S.seen.ranges = addSeen(S.seen.ranges, y + bar, y + h)
+  const done = new Set(readParts()[S.lesson] || [])
+  const line = bar + Math.min(160, h * 0.25)
+  let current = null, more = false
+  for (const p of parts) {
+    const r = p.getBoundingClientRect()
+    if (r.top <= line && r.bottom > line) current = p.dataset.part
+    if (scrolled && !done.has(p.dataset.part) && coverOf(S.seen.ranges, r.top + y, r.bottom + y) >= READ_COVER) { done.add(p.dataset.part); more = true }
+  }
+  if (more) setReadParts(S.lesson, done)
+  markContents(done, current)
+}
+/**
+ * Goes to a part of the open lesson's tutorial, or to its questions ('questions'), at once, and puts the part's
+ * address in the address bar without a new entry in the browser's history. Gives false when it is not on the page.
+ */
+function goToPart(part) {
+  const el = root()
+  const target = part === 'questions' ? el?.querySelector('#lib-quiz') : el?.querySelector(`.lib-part[data-part="${CSS.escape(part)}"]`)
+  if (!target) return false
+  scrollBelowBar(target)
+  try { history.replaceState(history.state, '', `${location.pathname}#${part}`) } catch {}
+  target.querySelector('h3[tabindex]')?.focus({ preventScroll: true })
+  return true
+}
+/**
+ * Scrolls the page at once so that an element starts just below the top bar, which stays on top and has two rows on
+ * a phone.
+ */
+function scrollBelowBar(target) {
+  const bar = Math.max(0, document.querySelector('header.bar')?.getBoundingClientRect().bottom || 0)
+  window.scrollTo({ top: Math.max(0, target.getBoundingClientRect().top + window.scrollY - bar - 14), behavior: 'instant' })
+}
+/** The part an address's # names on a lesson's page: a part's id, or 'questions'; null for anything else. */
+export function partOfHash(hash) {
+  const h = String(hash || '').replace(/^#/, '')
+  return h.length <= 64 && PART_ID.test(h) ? h : null
+}
+/** Copies a code block of a tutorial. Where the browser does not let it, the code is selected, to copy by hand. */
+function copyCode(box) {
+  const code = box?.querySelector('pre code')
+  if (!code) return
+  const button = box.querySelector('[data-lib="copy-code"]')
+  const pick = () => {
+    try { const r = document.createRange(); r.selectNodeContents(code); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r) } catch {}
+    S.hooks.toast?.('The code is selected: press Cmd C to copy it', true)
+  }
+  const done = () => {
+    S.hooks.toast?.('Copied')
+    if (!button) return
+    button.textContent = 'Copied'
+    setTimeout(() => { if (button.isConnected) button.textContent = 'Copy' }, 1600)
+  }
+  try { navigator.clipboard.writeText(code.textContent).then(done, pick) } catch { pick() }
 }
 // ---- the questions of a lesson, Explain it back, and the celebration when a lesson is learned
 /**
@@ -742,27 +965,38 @@ export function aiNote(answers = S.answers) {
   if (off) return 'Grading is turned off on this computer (ARETUZA_UI_LIBRARY_PER_HOUR is 0). You can still mark a lesson as learned by hand.'
   return `Your own Claude Code grades each answer with Claude Haiku, about a tenth of a cent per answer. Only the question, its key points and your answer go to it, nowhere else. The board keeps the last result of each question, not your answer. Today: ${t.calls} ${t.calls === 1 ? 'call' : 'calls'}, $${(t.cost || 0).toFixed(3)}${left != null ? `; ${left} of ${answers.perHour} left this hour` : ''}.`
 }
+/** One question: its number (a star once passed), its last grade, and the box to answer it. */
+function questionItem(l, q, n, res) {
+  const last = res[q.id]
+  const state = last ? (last.score >= PASS ? 'is-passed' : 'is-tried') : 'is-new'
+  return `<li class="lib-q ${state}" id="${esc(`q-${q.id}`)}">
+        <p class="lib-q-ask"><span class="lib-q-n" aria-hidden="true">${last && last.score >= PASS ? pixelIcon('star', 1.25) : n}</span><span>${esc(q.ask)}</span></p>
+        ${gradeView(last, draftKey(l.id, q.id))}
+        ${last && last.score >= PASS && S.grading !== draftKey(l.id, q.id) ? `<details class="lib-again" data-open-key="${esc(`again-${draftKey(l.id, q.id)}`)}"><summary>Answer again</summary>${answerForm(l, q, last)}</details>` : answerForm(l, q, last)}
+      </li>`
+}
 /**
- * The questions of a lesson, each with its last grade and a box to answer, then Explain it back. A lesson
- * without questions shows nothing here.
+ * The questions of a lesson, each with its last grade and a box to answer, then the tutorial's questions that go
+ * deeper, then Explain it back. Only the lesson's own questions count for learned. A lesson without questions shows
+ * nothing here.
  */
 export function quizPart(l, answers = S.answers) {
   const qs = l.questions || []
   if (!qs.length) return ''
+  const deeper = l.deeper || []
   const res = answers?.results?.[l.id] || {}
   const got = passedOf(l, res)
+  const gotDeeper = deeper.filter((q) => (res[q.id]?.score ?? -1) >= PASS).length
+  const which = qs.length === 1 ? 'question 1 passes' : `questions 1 to ${qs.length} pass`
   return `<section class="lib-quiz" id="lib-quiz" aria-labelledby="lib-quiz-title">
-      <h4 id="lib-quiz-title" tabindex="-1">Check what you learned <span>${got} of ${qs.length} passed</span></h4>
-      <p class="lib-quiz-lead">Answer in your own words; there is no need to match the text. A score of ${PASS} of 3 passes, and when every question passes, the lesson counts as learned.</p>
-      <ol class="lib-qs">${qs.map((q, i) => {
-        const last = res[q.id]
-        const state = last ? (last.score >= PASS ? 'is-passed' : 'is-tried') : 'is-new'
-        return `<li class="lib-q ${state}" id="${esc(`q-${q.id}`)}">
-        <p class="lib-q-ask"><span class="lib-q-n" aria-hidden="true">${last && last.score >= PASS ? pixelIcon('star', 1.25) : i + 1}</span><span>${esc(q.ask)}</span></p>
-        ${gradeView(last, draftKey(l.id, q.id))}
-        ${last && last.score >= PASS && S.grading !== draftKey(l.id, q.id) ? `<details class="lib-again" data-open-key="${esc(`again-${draftKey(l.id, q.id)}`)}"><summary>Answer again</summary>${answerForm(l, q, last)}</details>` : answerForm(l, q, last)}
-      </li>`
-      }).join('')}</ol>
+      <h3 id="lib-quiz-title" tabindex="-1">Check what you learned <span>${got} of ${qs.length} passed</span></h3>
+      <p class="lib-quiz-lead">Answer in your own words; there is no need to match the text. A score of ${PASS} of 3 passes, and when ${which}, the lesson counts as learned.</p>
+      <ol class="lib-qs">${qs.map((q, i) => questionItem(l, q, i + 1, res)).join('')}</ol>
+      ${deeper.length ? `<section class="lib-deeper" aria-labelledby="lib-deeper-title">
+        <h4 id="lib-deeper-title">Go deeper <span>${gotDeeper} of ${deeper.length} passed</span></h4>
+        <p class="lib-quiz-lead">More questions from the tutorial, some on a case from real work. They are graded the same way, and they do not change whether the lesson counts as learned.</p>
+        <ol class="lib-qs">${deeper.map((q, i) => questionItem(l, q, qs.length + i + 1, res)).join('')}</ol>
+      </section>` : ''}
       ${l.explain ? `<section class="lib-explain" aria-labelledby="lib-explain-title">
         <h4 id="lib-explain-title">Explain it back</h4>
         <p class="lib-quiz-lead">Tell the whole lesson in your own words, as you would to a colleague. It is graded the same way, against the lesson's key points. It does not count for learned; it shows what stuck.</p>
@@ -960,11 +1194,15 @@ function render() {
   for (const c of el.querySelectorAll('canvas[data-mage]')) {
     try { S.portrait(c, { level: currentRank().level }) } catch { S.portrait = null }
   }
-  // An address that names a part further down the page scrolls there once that part is drawn with its data.
-  if (S.scrollTo && S.data) {
+  // An address that names a part further down the page scrolls there once that part is drawn with its data. On a
+  // lesson, that waits for its tutorial, which comes above the questions.
+  const waits = S.view === 'lessons' && S.lesson && S.tutorials[S.lesson]?.state === 'loading'
+  if (S.scrollTo && S.data && !waits) {
     const t = el.querySelector(S.scrollTo)
-    if (t) { S.scrollTo = null; requestAnimationFrame(() => t.scrollIntoView({ block: 'start' })) }
+    if (t) { S.scrollTo = null; requestAnimationFrame(() => scrollBelowBar(t)) }
   }
+  // The list of a tutorial's parts marks the ones read in this browser.
+  followReading(false)
   const l = S.view === 'lessons' && S.lesson ? lessonsOf(S.data?.curriculum).find((x) => x.id === S.lesson) : null
   const part = { lessons: 'Lessons', shelf: 'Practice on your work', reading: S.part === 'reading' ? 'Reading' : 'Courses and reading', notes: 'Field notes' }[S.view]
   document.title = `${l ? l.title : part} · Library · Aretuza.Code`
@@ -975,7 +1213,8 @@ const scroller = () => document.scrollingElement || document.documentElement
 function syncUrl(push = true) {
   if (!S.page || typeof history === 'undefined') return
   const want = pathOf({ view: S.view, lesson: S.lesson, part: S.part })
-  if (location.pathname === want && !location.hash) return
+  // On a lesson's own address, a # that names a part of its tutorial stays.
+  if (location.pathname === want && (!location.hash || (S.lesson && want !== '/library'))) return
   try { history[push ? 'pushState' : 'replaceState']({ library: want }, '', want) } catch {}
 }
 function go(change, focus, { push = true } = {}) {
@@ -993,6 +1232,9 @@ function openLesson(id, from) {
   else if (from === 'reading') { S.practiceScroll = scroller().scrollTop; S.lessonBack = 'reading' }
   else if (!S.lesson || S.view !== 'lessons') S.lessonBack = null
   if (S.cheer !== id) S.cheer = null
+  S.scrollTo = null
+  // A tutorial that could not be read is asked for again.
+  if (S.tutorials[id]?.state === 'error') delete S.tutorials[id]
   go({ view: 'lessons', lesson: id }, '.lib-lesson-title')
   scroller().scrollTop = 0
 }
@@ -1084,7 +1326,7 @@ async function sendAnswer(form) {
       S.hooks.changed?.()
       clearTimeout(S.cheerTimer)
       S.cheerTimer = setTimeout(() => { if (S.cheer === lessonId) { S.cheer = null; render() } }, 12000)
-    } else if (q !== 'explain') S.hooks.toast?.(r.score >= PASS ? `Passed: ${r.passedCount} of ${r.of} questions` : 'Graded. Read what is missing, then try again.')
+    } else if (q !== 'explain') S.hooks.toast?.(r.score >= PASS ? (r.deeper ? 'Passed. This question goes deeper and does not count for learned' : `Passed: ${r.passedCount} of ${r.of} questions`) : 'Graded. Read what is missing, then try again.')
     render()
     // The grade is read out where it shows; the focus goes to it on the page.
     root()?.querySelector(S.cheer === lessonId ? '.lib-cheer' : `#${CSS.escape(`q-${q}`)} .lib-grade, .lib-explain .lib-grade`)?.scrollIntoView?.({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' })
@@ -1174,12 +1416,16 @@ export function initLibrary(hooks = {}) {
 /** Shows the place an address names, without a new entry in the browser's history. */
 function followAddress() {
   const r = routeOf(location.pathname, location.hash)
+  // On a lesson's own address, a # names a part of its tutorial, or its questions.
+  const part = r.lesson && /^\/library\/./.test(location.pathname) ? partOfHash(location.hash) : null
+  if (part && S.view === 'lessons' && S.lesson === r.lesson && S.data) { if (goToPart(part)) return }
   S.shelf = null
   S.cheer = null
   if (r.lesson) { S.lessonBack = null; go({ view: 'lessons', lesson: r.lesson }, null, { push: false }) }
   else go({ view: r.view, lesson: null, part: r.view === 'reading' ? r.part : null }, null, { push: false })
-  // Reading scrolls to its own heading, below the courses, once the list is there (render); the rest starts at the top.
-  S.scrollTo = r.part === 'reading' ? '#lib-read-title' : null
+  // Reading scrolls to its own heading, below the courses, once the list is there (render), and a part of a lesson to
+  // that part once its tutorial is there; the rest starts at the top.
+  S.scrollTo = r.part === 'reading' ? '#lib-read-title' : part === 'questions' ? '#lib-quiz' : part ? `.lib-part[data-part="${part}"]` : null
   scroller().scrollTop = 0
   if (S.scrollTo) { S.html = null; render() }
 }
@@ -1196,7 +1442,7 @@ export function initLibraryPage(hooks = {}) {
   if (!el) return
   // An old address with a lesson after #, such as /library#context-window, becomes /library/context-window.
   const first = routeOf(location.pathname, location.hash)
-  if (location.hash && first.lesson) { try { history.replaceState({ library: true }, '', `/library/${first.lesson}`) } catch {} }
+  if (location.hash && first.lesson && !/^\/library\/./.test(location.pathname)) { try { history.replaceState({ library: true }, '', `/library/${first.lesson}`) } catch {} }
   followAddress()
   window.addEventListener('popstate', () => followAddress())
   window.addEventListener('hashchange', () => followAddress())
@@ -1205,6 +1451,13 @@ export function initLibraryPage(hooks = {}) {
   import('./tower.js').then((m) => { if (typeof m.paintMage === 'function') { S.portrait = m.paintMage; S.html = null; render() } }).catch(() => {})
   document.addEventListener('click', (e) => {
     const t = e.target
+    // A part in the list of a tutorial's parts: there at once, with its address. A click with Cmd or Ctrl opens it in a new tab.
+    const toc = t.closest('a[data-toc]')
+    if (toc && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) && el.contains(toc)) {
+      e.preventDefault()
+      if (goToPart(toc.dataset.toc)) toc.closest('details')?.removeAttribute('open')
+      return
+    }
     const tab = t.closest('[data-lib-view]')
     if (tab) { go({ view: tab.dataset.libView, lesson: null, shelf: null, part: null }, `[data-lib-view="${tab.dataset.libView}"]`); scroller().scrollTop = 0; return }
     const lesson = t.closest('[data-lesson]')
@@ -1227,7 +1480,8 @@ export function initLibraryPage(hooks = {}) {
       hooks.toast?.(on ? 'Marked as learned' : 'Marked as not learned')
       // The board's server keeps it, and sends it to the account when the computer is linked.
       sendLearned(on ? null : id).then((kept) => { if (kept) hooks.toast?.('Your account on code.widal.com keeps this lesson, so it stays learned') })
-    } else if (act === 'copy') {
+    } else if (act === 'copy-code') copyCode(t.closest('.lib-pre'))
+    else if (act === 'copy') {
       try { navigator.clipboard.writeText(LINK_COMMAND).then(() => hooks.toast?.('Copied. Paste it in a terminal'), () => {}) } catch {}
     } else if (act === 'connect') connectNow()
     else if (act === 'connect-cancel') cancelConnect()
@@ -1254,6 +1508,10 @@ export function initLibraryPage(hooks = {}) {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && e.target.closest?.('form.lib-answer')) { e.preventDefault(); e.target.closest('form').requestSubmit() }
   })
+  // The parts of a tutorial that the person scrolls through count as read, in this browser only. A new size of the
+  // window moves every part, so what was seen is measured again from there.
+  window.addEventListener('scroll', () => followReading(true), { passive: true })
+  window.addEventListener('resize', () => { S.seen = null })
   // The tabs move with the arrow keys, as tabs do.
   el.addEventListener('keydown', (e) => {
     const tab = e.target.closest?.('[role="tab"]')
