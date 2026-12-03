@@ -48,7 +48,7 @@
   ],
   "agents": {
     "claude": {
-      "model": "haiku",
+      "model": "fast",
       "effort": null,
       "permissionMode": "dontAsk",
       "allow": [
@@ -186,14 +186,14 @@
       ]
     },
     "codex": {
-      "model": "gpt-5.6-luna",
+      "model": "fast",
       "effort": "medium",
       "sandbox": "workspace-write",
       "approval": "on-request",
       "note": "Codex has no per-path edit rules, so on Codex the Scribe could edit code too. The prompt still limits it to Markdown."
     },
     "gemini": {
-      "model": "gemini-4-hydrogen",
+      "model": "fast",
       "effort": "medium",
       "mode": "accept-edits",
       "note": "Antigravity CLI has no per-path edit rules, so on Gemini the Scribe could edit code too. Its instructions still limit it to Markdown."

@@ -53,7 +53,7 @@
   ],
   "agents": {
     "claude": {
-      "model": "opus",
+      "model": "strongest",
       "effort": "high",
       "permissionMode": "dontAsk",
       "modelRule": {
@@ -196,7 +196,7 @@
       ]
     },
     "codex": {
-      "model": "gpt-5.6-sol",
+      "model": "strongest",
       "effort": "high",
       "sandbox": "read-only",
       "approval": "never"

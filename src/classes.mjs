@@ -35,6 +35,7 @@ import { mkdirSync, readFileSync, readdirSync, realpathSync, statSync, unlinkSyn
 import { join } from 'node:path'
 import { CODEX_MODEL, GEMINI_LEVELS, GEMINI_MODEL, LEVELS } from './agents.mjs'
 import { ROOT } from './app.mjs'
+import { isTier } from './model-tiers.mjs'
 import { home } from './paths.mjs'
 
 /** No class may push, merge, release, use cloud tools, delete in bulk, or read keys and secrets. */
@@ -48,7 +49,9 @@ export const ALWAYS = [
   'Read(~/.netrc)', 'Read(~/.npmrc)', 'Read(~/.aretuza/**)', 'Read(~/.widal/**)',
 ]
 export const CLASS_ID = /^[a-z][a-z0-9-]{0,30}$/
-const MODEL_NAME = /^(haiku|sonnet|opus|fable|claude-[a-z0-9][a-z0-9.-]{0,60})$/
+// A model in a class file: a tier (strongest, everyday or fast), which always means the newest model of that tier
+// the agent can use (model-tiers.mjs), or a fixed model name, which stays as it is.
+const MODEL_NAME = /^(strongest|everyday|fast|haiku|sonnet|opus|fable|claude-[a-z0-9][a-z0-9.-]{0,60})$/
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 /** Codex's sandboxes and approvals a class may use: never danger-full-access, never a bypass. */
 export const CODEX_SANDBOXES = ['read-only', 'workspace-write']
@@ -104,6 +107,8 @@ const has = (v) => (Array.isArray(v) ? v.length > 0 : v != null && String(v).tri
 const union = (...lists) => [...new Set(lists.flat().filter((x) => typeof x === 'string'))]
 const clone = (o) => JSON.parse(JSON.stringify(o))
 const cap = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1)
+/** A class's model in words: a tier is "the strongest model", any other model its own name. */
+export const modelWords = (m) => (isTier(m) ? `the ${String(m).toLowerCase()} model` : cap(m))
 
 // ---- where the files are
 export const builtInDir = () => join(ROOT, 'src', 'classes')
@@ -169,9 +174,12 @@ export function mergeClass(lower, upper) {
 }
 // The models from the cheapest to the dearest, by their list prices in prices.mjs.
 const PRICE_ORDER = ['haiku', 'sonnet', 'opus', 'fable']
-/** The family of a model name: haiku, sonnet, opus, fable, openai for a Codex model, or null. */
+// The Claude family a tier means on Claude Code.
+const TIER_FAMILY = { strongest: 'opus', everyday: 'sonnet', fast: 'haiku' }
+/** The family of a model name: haiku, sonnet, opus, fable, openai for a Codex model, or null. A tier counts as its Claude family. */
 export function familyOf(model) {
   const m = String(model || '').toLowerCase()
+  if (TIER_FAMILY[m]) return TIER_FAMILY[m]
   for (const f of PRICE_ORDER) if (m.includes(f)) return f
   if (/(^|[^a-z])(gpt|codex|o\d)/.test(m)) return 'openai'
   if (/gemini/.test(m)) return 'gemini'
@@ -275,8 +283,8 @@ export function teamChanges(before, file, { mine = null } = {}) {
   if (!same(w.model, c.model)) {
     const keep = mine?.agents?.claude?.model
     out.push(keep && c.model && dearer(c.model, keep)
-      ? `It asks for ${cap(c.model)}, but your own file picks ${cap(keep)}, which costs less, so ${cap(keep)} stays.`
-      : `It runs on ${cap(c.model)}${w.model ? ` instead of ${cap(w.model)}` : ''}.`)
+      ? `It asks for ${modelWords(c.model)}, but your own file picks ${modelWords(keep)}, which costs less, so ${modelWords(keep)} stays.`
+      : `It runs on ${modelWords(c.model)}${w.model ? ` instead of ${modelWords(w.model)}` : ''}.`)
   }
   if (!same(w.effort, c.effort)) out.push(`Its effort is ${c.effort ?? 'the model\'s default'}${w.effort ? ` instead of ${w.effort}` : ''}.`)
   if (!same(w.permissionMode, c.permissionMode)) out.push(`Its permission mode is ${c.permissionMode}${w.permissionMode ? ` instead of ${w.permissionMode}` : ''}${MODE_WORDS[c.permissionMode] ? `: ${MODE_WORDS[c.permissionMode]}` : ''}.`)
@@ -376,7 +384,7 @@ export function checkClass(c) {
   if (!cl || typeof cl !== 'object') no('it has no settings for Claude Code')
   if (cl.permissionMode === 'bypassPermissions' || cl.dangerouslySkipPermissions) no('it would skip every permission check')
   if (!MODES.includes(cl.permissionMode)) no(`its permission mode is not one of ${MODES.join(', ')}`)
-  if (!MODEL_NAME.test(String(cl.model))) no('its model is not a model name such as sonnet or opus')
+  if (!MODEL_NAME.test(String(cl.model))) no('its model is not a tier (strongest, everyday or fast) or a model name such as sonnet or opus')
   if (cl.effort != null && !EFFORTS.includes(cl.effort)) no(`its effort is not one of ${EFFORTS.join(', ')}`)
   for (const k of ['allow', 'deny', 'allowWhenWeb']) {
     if (cl[k] == null) continue
@@ -402,7 +410,7 @@ export function checkClass(c) {
   const x = c.agents?.codex
   if (x != null) {
     if (typeof x !== 'object' || Array.isArray(x)) no('its settings for Codex are not an object')
-    if (!CODEX_MODEL.test(String(x.model))) no('its Codex model is not an OpenAI model name such as gpt-5.6-sol')
+    if (!CODEX_MODEL.test(String(x.model)) && !isTier(x.model)) no('its Codex model is not a tier (strongest, everyday or fast) or an OpenAI model name such as gpt-6-astra')
     if (x.effort != null && !LEVELS.includes(x.effort)) no(`its Codex effort is not one of ${LEVELS.join(', ')}`)
     if (!CODEX_SANDBOXES.includes(x.sandbox)) no(`its Codex sandbox is not one of ${CODEX_SANDBOXES.join(', ')}`)
     if (!CODEX_APPROVALS.includes(x.approval)) no(`its Codex approval is not one of ${CODEX_APPROVALS.join(', ')}`)
@@ -412,7 +420,7 @@ export function checkClass(c) {
   if (g != null) {
     if (typeof g !== 'object' || Array.isArray(g)) no('its settings for Antigravity CLI are not an object')
     if (readsOnly(c)) no('it reads only, and Antigravity CLI has no read-only mode the board can set')
-    if (!GEMINI_MODEL.test(String(g.model))) no('its Gemini model is not a model name such as gemini-4-neon')
+    if (!GEMINI_MODEL.test(String(g.model)) && !isTier(g.model)) no('its Gemini model is not a tier (strongest, everyday or fast) or a model name such as gemini-4-hydrogen')
     const levels = GEMINI_LEVELS[g.model] || LEVELS
     if (g.effort != null && !levels.includes(g.effort)) no(`its Gemini effort is not one of ${levels.join(', ')}`)
     if (!GEMINI_MODES.includes(g.mode)) no(`its Antigravity CLI mode is not one of ${GEMINI_MODES.join(', ')}`)
@@ -533,7 +541,7 @@ export function pickModel(c, targetModel, chosen = null) {
     const author = fam === 'openai' ? 'Codex' : cap(fam)
     return { model: m, reason: `The author ran on ${author}, so the ${c.name} runs on ${cap(m)}.`, ask: false }
   }
-  return { model: cl.model, reason: `The ${c.name} runs on ${cap(cl.model)} unless you pick another model.`, ask: false }
+  return { model: cl.model, reason: isTier(cl.model) ? `The ${c.name} runs on the newest ${String(cl.model).toLowerCase()} model unless you pick another one.` : `The ${c.name} runs on ${cap(cl.model)} unless you pick another model.`, ask: false }
 }
 /** The effort for a model: Claude Haiku takes no effort level, so the flag is left out for it. */
 export const effortFor = (model, effort) => (effort && familyOf(model) !== 'haiku' ? effort : null)

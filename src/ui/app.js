@@ -120,21 +120,28 @@ function prLink(p) {
 const RUN = (r) => r.status !== 'completed' ? { word: r.status === 'queued' ? 'queued' : 'running', cls: 'run' } : r.conclusion === 'success' ? { word: 'passed', cls: 'good' } : ['failure', 'timed_out', 'startup_failure'].includes(r.conclusion) ? { word: 'failed', cls: 'bad' } : { word: r.conclusion || 'done', cls: '' }
 const ENV = (e) => ({ success: ['live', 'good'], failure: ['failed', 'bad'], error: ['failed', 'bad'], in_progress: ['deploying', 'run'], queued: ['queued', 'run'], pending: ['pending', 'run'], inactive: ['replaced', ''] }[e.state] || [e.state, ''])
 const TSTATE = { done: 'Done', in_progress: 'In progress', waiting_on_you: 'Waits for you', not_started: 'Not started', dropped: 'Dropped' }
-// Split off starts the new session on the agent picked here: the session's own by default, or another one.
+// Split off starts the new session on the agent picked here: the session's own by default, or another one. The
+// models come from the board's server: the tiers first (each the newest model of that tier the agent can use), then
+// the models the agent's sign-in may use, then the ones it refuses, which cannot be picked. The new session keeps
+// the account of the one it splits from.
 const SPLIT_AGENTS = [['claude', 'Claude Code'], ['codex', 'Codex'], ['gemini', 'Antigravity CLI']]
-const SPLIT_MODELS = {
-  claude: [['', 'same as now'], ['haiku', 'Haiku'], ['sonnet', 'Sonnet'], ['opus', 'Opus'], ['fable', 'Fable']],
-  codex: [['', 'Codex default'], ['gpt-6.2-sol', 'GPT-6.2 Sol'], ['gpt-6.2-astra', 'GPT-6.2 Astra'], ['gpt-5.6-sol', 'GPT-5.6 Sol'], ['gpt-5.6-terra', 'GPT-5.6 Terra'], ['gpt-5.6-luna', 'GPT-5.6 Luna']],
-  gemini: [['gemini-4-neon', 'Gemini 4 Neon'], ['gemini-4-hydrogen', 'Gemini 4 Hydrogen'], ['gemini-4-carbon', 'Gemini 4 Carbon']],
+const SPLIT_FIRST = { claude: ['', 'same as now'], codex: ['', 'Codex default'], gemini: null }
+const SPLIT_TIERS = { claude: ['strongest', 'Strongest'], codex: ['strongest', 'Strongest'], gemini: ['everyday', 'Everyday'] }
+let pickers = null
+async function loadPickers() { try { pickers = (await (await fetch('/api/agents')).json()).pickers || null } catch {} }
+function splitOptions(agent) {
+  const first = SPLIT_FIRST[agent] ? [{ value: SPLIT_FIRST[agent][0], label: SPLIT_FIRST[agent][1] }] : []
+  const list = pickers?.[agent]?.length ? pickers[agent] : [{ value: SPLIT_TIERS[agent][0], label: SPLIT_TIERS[agent][1] }]
+  return [...first, ...list].map((m) => `<option value="${esc(m.value)}" ${m.disabled ? 'disabled' : ''}>${esc(m.label)}</option>`).join('')
 }
 const ownAgent = (s) => ({ Codex: 'codex', 'Antigravity CLI': 'gemini' }[s.agent] || 'claude')
 function splitForm(s, t) {
   if (ui.splitOpen !== `${s.id}|${t.key}`) return ''
   const agent = ui.splitAgent || ownAgent(s)
   return `<form class="split" data-split="${esc(s.id)}" data-key="${esc(t.key)}">
-    <span class="hint">New session for this thread, in ${esc(s.project || 'its folder')}:</span>
+    <span class="hint">New session for this thread, in ${esc(s.project || 'its folder')}${s.account ? `, on the account ${esc(s.account)}` : ''}:</span>
     <label>Agent <select name="agent" data-split-agent>${SPLIT_AGENTS.map(([v, n]) => `<option value="${v}" ${v === agent ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-    <label>Model <select name="model">${SPLIT_MODELS[agent].map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select></label>
+    <label>Model <select name="model">${splitOptions(agent)}</select></label>
     <label>Effort <select name="effort"><option value="">default</option><option>low</option><option>medium</option><option>high</option><option>xhigh</option></select></label>
     <button class="primary" type="submit">Start</button>
   </form>`
@@ -230,7 +237,8 @@ function room(s) {
   const word = stateWord(s, { open, inline: true })
   // A plate shows the cost only when there is one today, and the cache only where it matters: on a room
   // that needs you, within the hour (cacheNote). Idle plates stay quiet.
-  const meta = [s.cls?.name, `${stateWord(s, { inline: true })} ${ago(s.since || s.lastAt)}`, s.costToday > 0 && `${money(s)} today`].filter(Boolean).join(' · ')
+  // The account a session the board started runs on: the name of its saved key, nothing for the agent's own sign-in.
+  const meta = [s.cls?.name, s.account && `account ${s.account}`, `${stateWord(s, { inline: true })} ${ago(s.since || s.lastAt)}`, s.costToday > 0 && `${money(s)} today`].filter(Boolean).join(' · ')
   return `<article class="room st-${esc(s.state)}${need ? ' wants' : ''}${s.cls ? ` cls-${esc(s.cls.id)}` : ''}${ui.selected === s.id ? ' sel' : ''}${ui.arrived.has(s.id) ? ' arrived' : ''}" data-id="${esc(s.id)}" data-agent="${esc(s.agent)}" tabindex="-1" aria-label="${esc(`${label(s)}: ${word}. ${roomWhat(s)}`)}">
     ${need && !pinned ? `<p class="bubble"><span>${esc(bubbleOf(s))}</span><span class="bubble-more">Read it all</span></p>` : ''}
     <canvas data-room data-state="${esc(s.state)}" data-agent="${esc(s.agent)}" data-seed="${esc(s.id)}" data-cache="${cacheMinutes(s)}"${s.state === 'working' ? ` data-step="${esc(s.lastStep?.kind || 'none')}"` : ''}${ui.arrived.has(s.id) ? ` data-arrived="${ui.arrived.get(s.id)}"` : ''} data-level="${ui.level}"${s.cls?.look ? ` data-class="${esc(s.cls.id)}"` : ''} width="48" height="36" aria-hidden="true"></canvas>
@@ -415,6 +423,7 @@ function detailPanel() {
   const facts = [
     ['Class', classLine(s)],
     ['Agent', `${s.agent}${s.model ? `, ${s.model.replace('claude-', '')}` : ''}`],
+    ['Account', s.account || ''],
     ['State', stateWord(s, { open: openItems(s).length }) + (s.since ? `, ${ago(s.since)}` : '')],
     ['Background', (s.background || []).join('; ')],
     ['Folder', (s.cwd || '').replace(/^\/Users\/[^/]+/, '~')],
@@ -800,7 +809,7 @@ async function closeSession(id) {
 }
 async function resumeSession(id) {
   const s = byId(id)
-  try { const r = await post('/api/resume', { id }); toast(`Resumed ${label(s)} on ${s?.agent || 'Claude Code'}, in a new ${r.app} tab`) } catch (e) { toast(e.message, true) }
+  try { const r = await post('/api/resume', { id }); toast(`Resumed ${label(s)} on ${s?.agent || 'Claude Code'}${r.account ? `, account ${r.account}` : ''}, in a new ${r.app} tab.${r.note ? ` ${r.note}` : ''}`) } catch (e) { toast(e.message, true) }
 }
 async function focusTab(id) {
   const s = byId(id)
@@ -883,10 +892,10 @@ document.addEventListener('click', (e) => {
 // so the model list changes in place.
 document.addEventListener('change', (e) => {
   const sel = e.target.closest?.('[data-split-agent]')
-  if (!sel || !SPLIT_MODELS[sel.value]) return
+  if (!sel || !SPLIT_TIERS[sel.value]) return
   ui.splitAgent = sel.value
   const m = sel.form?.elements.model
-  if (m) m.innerHTML = SPLIT_MODELS[sel.value].map(([v, n]) => `<option value="${v}">${esc(n)}</option>`).join('')
+  if (m) m.innerHTML = splitOptions(sel.value)
 })
 // What is typed in an answer form is kept, so a redraw of the page never loses it.
 document.addEventListener('input', (e) => { if (e.target.name === 'text' && e.target.closest('form.ask-form')) ui.askDraft = e.target.value })
@@ -894,7 +903,7 @@ document.addEventListener('submit', async (e) => {
   const f = e.target
   if (f.matches('form.split')) {
     e.preventDefault()
-    try { const r = await post('/api/split', { id: f.dataset.split, key: f.dataset.key, agent: f.elements.agent?.value || null, model: f.elements.model.value, effort: f.elements.effort.value }); ui.splitOpen = null; ui.splitAgent = null; toast(`Split off "${r.title}" into a new ${r.agentName || 'Claude Code'} session in a ${r.app} tab`); refresh() } catch (err) { toast(err.message, true) }
+    try { const r = await post('/api/split', { id: f.dataset.split, key: f.dataset.key, agent: f.elements.agent?.value || null, model: f.elements.model.value, effort: f.elements.effort.value }); ui.splitOpen = null; ui.splitAgent = null; toast(`Split off "${r.title}" into a new ${r.agentName || 'Claude Code'} session${r.model ? ` on ${r.model}` : ''}${r.account ? `, account ${r.account}` : ''}, in a ${r.app} tab`); refresh() } catch (err) { toast(err.message, true) }
     return
   }
   if (f.matches('form.ask-form')) { e.preventDefault(); submitAsk(f, e.submitter); return }
@@ -1065,6 +1074,7 @@ const _refresh = refresh
 const brandMark = $('.brand .mark')
 if (brandMark) paintBoardMark(brandMark)
 async function boot() {
+  loadPickers()
   await _refresh()
   // On a wide screen the details show the first session that needs you, but the page stays at its top,
   // where the decision board is: opening the board never scrolls it.
