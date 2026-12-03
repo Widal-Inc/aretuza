@@ -335,6 +335,21 @@ function header() {
   document.title = needs ? `(${needs}) Sessions · Widal.Code` : 'Sessions · Widal.Code'
 }
 
+// What a session does, for someone with no context: the summary's plain explanation, and the step it is on
+// right now in everyday words, read from its log (newer than the summary, which is written every few minutes).
+const STEP_WORDS = { command: 'running a command', edit: 'changing a file', read: 'reading a file', search: 'searching the code', subagent: 'handing part of the work to a helper agent', web: 'looking something up on the web', tool: 'using a tool' }
+function plainStep(s) {
+  const st = s.lastStep
+  if (!st || !(s.state === 'working' || s.state === 'background')) return ''
+  const what = st.kind === 'edit' || st.kind === 'read' ? shortPath(st.what).name : st.kind === 'tool' ? toolName(st.what) : String(st.what || '').replace(/^\/Users\/[^/]+/, '~')
+  return `${STEP_WORDS[st.kind] || 'working'}${what ? `: ${what.length > 90 ? what.slice(0, 90) + '…' : what}` : ''}${st.at ? ` (${since(st.at)})` : ''}`
+}
+function explainBlock(s) {
+  const text = s.summary?.explain
+  const step = plainStep(s)
+  if (!text && !step) return ''
+  return `<section class="explain"><h4>What is going on</h4>${text ? `<p>${esc(text)}</p>` : ''}${step ? `<p class="explain-now"><b>Right now</b> ${esc(step)}</p>` : ''}</section>`
+}
 function detailPanel() {
   const s = (ui.board?.sessions || []).find((x) => x.id === ui.selected)
   const el = $('#detail')
@@ -386,6 +401,7 @@ function detailPanel() {
     </div>
     ${ui.view === 'tower' ? nudgeBox(s) : ''}
     ${ui.sent.get(s.id) ? `<p class="sent">Sent “${esc(ui.sent.get(s.id).text)}” ${esc(ago(ui.sent.get(s.id).at))} ago</p>` : ''}
+    ${explainBlock(s)}
     ${s.summary ? `${summaryBlock(s)}<p class="sum-meta">Summary ${esc(ago(s.summary.at))} ago, $${(s.summary.cost || 0).toFixed(4)} <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it again</button></p>` : (s.agent === 'Claude Code' && ui.board?.summaries?.on ? `<p class="sum-meta">The summary comes within a minute. <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it now</button></p>` : '')}
     ${(s.actions || []).length ? `<p class="msg-label">For you</p>${cardTodos(s)}` : ''}
     <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>

@@ -596,13 +596,14 @@ export function summaryPrompt(s, log, goal, requests = []) {
   return `You write the status of one AI coding agent session for the person who started it. They run several sessions at once and read this to know what is going on without opening the session. Use only the facts below; do not guess. States: working, background (finished its turn, waits for its own background work, and goes on when it ends), asks (waits for an answer to a question), yourturn (finished a turn and waits), parked (idle for hours), ended.
 
 Reply with one JSON object and nothing else:
-{"goal": "what the person wants from this session, at most 14 words",
+{"explain": "3 or 4 short sentences for someone who has not looked at this session and knows little about software: what it works on and why that matters, what it is doing at this moment in everyday words (say what a step is for, for example 'running the tests to check that the change works', never a bare command), how far it has come, and what comes next or what it waits for",
+ "goal": "what the person wants from this session, at most 14 words",
  "done": "what the session has done so far that matters, at most 24 words",
  "now": "what it does right now, or what it needs from the person to go on, at most 20 words",
  "asks": ["each concrete thing the person must do, give, confirm or decide for the session to go on, as an instruction of at most 16 words, taken from the session's last message; [] when it needs nothing"],
  "threads": [{"title": "one thing the person asked the session for, at most 10 words", "status": "done, in_progress, waiting_on_you, not_started or dropped", "next": "what is left, at most 16 words, or empty when done", "requests": [the numbers of the requests about it]}]}
 For "threads": group the numbered requests into the separate pieces of work the person asked for (at most 10, the newest work first); merge follow-ups into their thread; "dropped" is work the person asked for that the session never did or answered. Judge each status from the steps, the files and the last message.
-Plain words, no markdown, no names of states. Put a thing in "asks" only when the session asks the person for it; never invent one.
+Plain words, no markdown, no names of states. In "explain", explain any technical word you cannot avoid. Put a thing in "asks" only when the session asks the person for it; never invent one.
 
 SESSION:
 ${JSON.stringify(data)}`
@@ -618,7 +619,7 @@ function queueSummaries(sessions) {
     const key = summaryKey(s)
     // A change of state always gets a new summary; a session that keeps working gets one every five minutes.
     const busy = (x) => x === 'working' || x === 'background'
-    if (c && (!Array.isArray(c.asks) || !Array.isArray(c.threads))) { if (!queue.some((q) => q.id === s.id)) queue.push({ id: s.id, key, s }); continue }
+    if (c && (!Array.isArray(c.asks) || !Array.isArray(c.threads) || typeof c.explain !== 'string')) { if (!queue.some((q) => q.id === s.id)) queue.push({ id: s.id, key, s }); continue }
     if (c && (c.key === key || (busy(s.state) && busy(c.state) && Date.now() - c.at < 300e3))) continue
     if (c && (s.state === 'parked' || s.state === 'ended') && c.state === s.state) continue
     if (!queue.some((q) => q.id === s.id)) queue.push({ id: s.id, key, s })
@@ -654,7 +655,7 @@ async function summarize(s, key) {
     title: short(t.title, 120), status: STATES.includes(t.status) ? t.status : 'in_progress', next: short(t.next, 160),
     requests: (Array.isArray(t.requests) ? t.requests : []).map(Number).filter((n) => n >= 1 && n <= shown.length).sort((x, y) => x - y).map((n) => shown[n - 1].text).slice(0, 6),
   })).filter((t) => t.title)
-  const item = { goal: short(obj.goal, 160), done: short(obj.done, 240), now: short(obj.now, 200), asks, threads, requests: requests.length, at: Date.now(), cost: r.total_cost_usd || 0, key, state: s.state }
+  const item = { explain: short(obj.explain, 700), goal: short(obj.goal, 160), done: short(obj.done, 240), now: short(obj.now, 200), asks, threads, requests: requests.length, at: Date.now(), cost: r.total_cost_usd || 0, key, state: s.state }
   summaryCache().items[s.id] = item
   saveCache()
   return item
