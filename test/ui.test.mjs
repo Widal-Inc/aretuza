@@ -841,3 +841,353 @@ test('the rewards strip shows only with the account, and the board counts answer
   assert.ok(/if \(needsYou\(s\)\) noteDecision\(\)/.test(app) && /if \(box\.checked\) noteDecision\(\)/.test(app))
   for (const f of ['library.js', 'rank.js', 'rewards.js', 'tower.js', 'library.css']) assert.ok(!/[\u2013\u2014]/.test(readFileSync(new URL(`../src/ui/${f}`, import.meta.url), 'utf8')), `no en or em dash in ${f}`)
 })
+
+// ---- classes: sessions with a fixed role that the board starts in a new tab (src/classes.mjs, Summon)
+const CLASSES = ['scout', 'enricher', 'builder', 'tester', 'judge', 'warden', 'scribe']
+
+test('the seven built-in classes load, each with the base deny rules, its own first prompt marker and a look the tower can draw', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { loadClasses, ALWAYS } = await import('../src/classes.mjs')
+  const { classes, errors } = loadClasses()
+  assert.deepEqual(errors, [])
+  assert.deepEqual([...classes.keys()].sort(), [...CLASSES].sort())
+  for (const id of CLASSES) {
+    const c = classes.get(id)
+    assert.equal(c.source, 'built-in')
+    for (const r of ALWAYS) assert.ok(c.agents.claude.deny.includes(r), `${id} denies ${r}`)
+    assert.ok(c.firstPrompt.startsWith(`widal-class: ${id}\n`), `${id}: the first prompt starts with its marker`)
+    assert.ok(!/(^|\s)(-p|--print)(\s|$)/.test(c.firstPrompt + c.systemPrompt), `${id}: no prompt holds -p as a word`)
+    assert.equal(c.look.hat.rows.length, 10)
+    assert.ok(c.look.hat.rows.every((r) => r.length === 18) && c.look.emblem.rows.every((r) => r.length === 6))
+    assert.ok(c.look.item.rows.every((r) => r.length === c.look.item.rows[0].length))
+    const text = readFileSync(new URL(`../src/classes/${id}.json`, import.meta.url), 'utf8')
+    assert.ok(!/[\u2013\u2014]/.test(text), `${id}: no em or en dash`)
+  }
+  assert.equal(classes.get('builder').agents.claude.permissionMode, 'acceptEdits')
+  assert.ok(CLASSES.filter((id) => id !== 'builder').every((id) => classes.get(id).agents.claude.permissionMode === 'dontAsk'))
+})
+
+test('classes load with precedence: built in, then the person\'s own, then a team\'s, which counts only once trusted', async () => {
+  const { mkdirSync, writeFileSync, rmSync } = await import('node:fs')
+  const { loadClasses, trustTeam, ALWAYS } = await import('../src/classes.mjs')
+  const mine = join(process.env.WIDAL_HOME, 'classes')
+  const repo = join(dir, 'team-repo')
+  mkdirSync(mine, { recursive: true })
+  mkdirSync(join(repo, '.widal', 'classes'), { recursive: true })
+  try {
+    // The person's own Judge runs on Sonnet and may not run make; their Scribe is hidden.
+    writeFileSync(join(mine, 'judge.json'), JSON.stringify({ id: 'judge', agents: { claude: { model: 'sonnet', deny: ['Bash(make test *)'] } } }))
+    writeFileSync(join(mine, 'scribe.json'), JSON.stringify({ id: 'scribe', disabled: true }))
+    let { classes } = loadClasses()
+    const judge = classes.get('judge')
+    assert.equal(judge.source, 'person')
+    assert.equal(judge.agents.claude.model, 'sonnet')
+    assert.ok(judge.agents.claude.deny.includes('Bash(make test *)') && judge.agents.claude.deny.includes('Edit'), 'a deny list is added to, never replaced')
+    assert.ok(!classes.has('scribe'), 'disabled hides a class')
+
+    // The team's files: the Builder may run its checks, the Judge would run on Fable, a class of its own, and the Scribe again.
+    const team = (id, o) => writeFileSync(join(repo, '.widal', 'classes', `${id}.json`), JSON.stringify({ schema: 'widal-class/1', id, ...o }))
+    team('builder', { inputs: [{ name: 'checks', default: ['Bash(npm run check *)'] }] })
+    team('judge', { agents: { claude: { model: 'fable', allow: ['Bash(make lint *)'] } } })
+    team('scribe', { disabled: false, name: 'Scribe' })
+    const linter = JSON.parse(JSON.stringify(loadClasses().classes.get('scout')))
+    team('linter', { ...linter, id: 'linter', name: 'Linter', source: undefined, look: linter.look })
+    let r = loadClasses({ repo })
+    assert.deepEqual(r.team.pending.map((p) => p.id).sort(), ['builder', 'judge', 'linter', 'scribe'])
+    assert.ok(!r.classes.has('linter'), 'a team class is ignored until the person trusts it')
+    assert.equal(r.classes.get('builder').inputs.find((i) => i.name === 'checks').default, undefined, 'an untrusted team file changes nothing')
+    assert.ok(r.team.pending.find((p) => p.id === 'judge').changes.some((t) => /may also run make lint without asking/.test(t)), 'the change is told in plain words first')
+    assert.ok(r.team.pending.find((p) => p.id === 'linter').changes[0].includes('adds a class of its own'))
+
+    trustTeam(repo, r.team.pending)
+    r = loadClasses({ repo })
+    assert.deepEqual(r.team.pending, [])
+    assert.equal(r.classes.get('linter').source, 'team')
+    assert.deepEqual(r.classes.get('builder').inputs.find((i) => i.name === 'checks').default, ['Bash(npm run check *)'])
+    const j = r.classes.get('judge')
+    assert.equal(j.source, 'team')
+    assert.equal(j.agents.claude.model, 'sonnet', 'the person\'s cheaper model stays')
+    assert.ok(j.agents.claude.allow.includes('Bash(make lint *)') && j.agents.claude.deny.includes('Bash(make test *)'))
+    for (const rule of ALWAYS) assert.ok(j.agents.claude.deny.includes(rule))
+    assert.ok(!r.classes.has('scribe'), 'the person\'s "disabled" stays, even where the team file wins')
+
+    // Any change to a trusted file asks again.
+    team('builder', { inputs: [{ name: 'checks', default: ['Bash(npm run check *)', 'Bash(make *)'] }] })
+    r = loadClasses({ repo })
+    assert.deepEqual(r.team.pending.map((p) => p.id), ['builder'])
+    assert.deepEqual(r.classes.get('builder').inputs.find((i) => i.name === 'checks').default, undefined)
+  } finally {
+    rmSync(mine, { recursive: true, force: true })
+    rmSync(repo, { recursive: true, force: true })
+  }
+})
+
+test('a class that would skip the permission checks, allow any command or slip in a flag is refused', async () => {
+  const { checkClass, loadClasses } = await import('../src/classes.mjs')
+  const base = loadClasses().classes.get('judge')
+  const variant = (claude) => ({ ...base, agents: { claude: { ...base.agents.claude, ...claude } } })
+  assert.equal(checkClass(variant({})).id, 'judge')
+  assert.throws(() => checkClass(variant({ permissionMode: 'bypassPermissions' })), /skip every permission check/)
+  for (const open of ['Bash', 'Bash(*)', '*']) assert.throws(() => checkClass(variant({ allow: [open] })), /run any command/)
+  assert.throws(() => checkClass(variant({ allow: ['--dangerously-skip-permissions'] })), /not a permission rule/)
+  assert.throws(() => checkClass(variant({ deny: ['Bash(x)\n--chrome'] })), /not a permission rule/)
+  assert.throws(() => checkClass(variant({ model: 'opus; rm -rf ~' })), /model/)
+  assert.throws(() => checkClass({ ...base, systemPrompt: '' }), /system prompt/)
+})
+
+test('the command line of each class has its flags in the order checked, its deny lists, and ends with an option that takes one value', async () => {
+  const { readFileSync, statSync, unlinkSync } = await import('node:fs')
+  const { loadClasses, classArgs, rulesOf, pickModel, ALWAYS, effortFor } = await import('../src/classes.mjs')
+  const { endOptions, launchCommand } = await import('../src/ui.mjs')
+  const { classes } = loadClasses()
+  const sid = '44444444-2222-4333-8444-555555555555'
+  const values = { spec_dir: 'docs/specs', checks: ['Bash(npm run check *)'], web: true }
+  for (const id of CLASSES) {
+    const c = classes.get(id)
+    const { model } = pickModel(c, 'claude-opus-5-5')
+    const args = classArgs(c, { sessionId: sid, name: `${id}-proj-1a2b`, model, effort: c.agents.claude.effort, runFile: '/run/x.md', values })
+    assert.deepEqual(args.slice(0, 6), ['--session-id', sid, '-n', `${id}-proj-1a2b`, '--model', model], id)
+    const e = effortFor(model, c.agents.claude.effort)
+    assert.equal(args.includes('--effort'), !!e, `${id}: the effort flag only for a model that takes one`)
+    assert.equal(args[args.indexOf('--append-system-prompt-file') + 1], '/run/x.md')
+    assert.deepEqual(args.slice(-2), ['--permission-mode', c.agents.claude.permissionMode], `${id} ends with --permission-mode`)
+    const deny = args.slice(args.indexOf('--disallowedTools') + 1, -2)
+    for (const r of ALWAYS) assert.ok(deny.includes(r), `${id} denies ${r}`)
+    assert.deepEqual(deny, rulesOf(c, values).deny)
+    assert.deepEqual(endOptions(args), args, `${id}: nothing to move, the prompt cannot be swallowed by a list`)
+    // A carve-out with ! comes after the rule it carves from.
+    for (const [i, r] of deny.entries()) if (/^Edit\(!/.test(r)) assert.ok(deny.indexOf('Edit(**)') < i, `${id}: ${r} after Edit(**)`)
+    const { command, file } = launchCommand({ cwd: '/tmp/x y', args, prompt: `widal-class: ${id}\nGo.` })
+    assert.ok(command.startsWith("cd '/tmp/x y' && p=\"$(cat "), command.slice(0, 60))
+    assert.ok(command.endsWith(`--permission-mode ${c.agents.claude.permissionMode} "$p"`))
+    assert.ok(command.includes("'Bash(git push *)'"), 'a rule with a space is quoted')
+    assert.equal(statSync(file).mode & 0o777, 0o600)
+    assert.equal(readFileSync(file, 'utf8'), `widal-class: ${id}\nGo.`)
+    unlinkSync(file)
+  }
+  const flags = (id, v = values) => { const c = classes.get(id); return rulesOf(c, v) }
+  for (const id of ['scout', 'judge', 'warden']) for (const r of ['Edit', 'Write', 'NotebookEdit', 'mcp__*', 'Bash(node *)', 'Bash(curl *)']) assert.ok(flags(id).deny.includes(r), `${id} denies ${r}`)
+  assert.ok(flags('scout').allow.includes('WebSearch') && !flags('scout', { web: false }).allow.includes('WebSearch'), 'the Scout searches the web only when allowed')
+  assert.ok(flags('enricher').allow.includes('Edit(docs/specs/**)') && flags('enricher').deny.includes('Edit(!docs/specs/**)'))
+  assert.ok(!flags('enricher', {}).allow.some((r) => r.includes('{')), 'a rule whose placeholder is empty is dropped')
+  assert.throws(() => flags('enricher', { spec_dir: 'docs) Bash(curl' }), /not one permission rule/, 'a value cannot add a rule of its own')
+  assert.ok(flags('builder').allow.includes('Bash(npm run check *)') && flags('builder').allow.includes('Bash(git commit *)'))
+  assert.ok(flags('builder').deny.includes('Bash(git push *)') && flags('builder').deny.includes('Bash(npm install *)'))
+  assert.ok(flags('tester').deny.includes('Edit(!**/test/**)') && flags('tester').deny.includes('Bash(git commit *)'))
+  assert.ok(flags('scribe').allow.includes('Edit(**/*.md)') && flags('scribe').deny.includes('Edit(!**/*.md)'))
+  assert.ok(flags('warden').allow.includes('Bash(widal check *)') && flags('warden').deny.includes('Bash(osv-scanner fix *)'))
+  // A reviewer runs on another model than the author's.
+  assert.equal(pickModel(classes.get('judge'), 'claude-opus-5-5').model, 'sonnet')
+  assert.equal(pickModel(classes.get('judge'), 'claude-sonnet-5-5').model, 'opus')
+  assert.equal(pickModel(classes.get('warden'), 'claude-opus-5-5').model, 'fable')
+  assert.equal(pickModel(classes.get('judge'), 'gpt-5.6-sol').model, 'opus')
+  assert.equal(pickModel(classes.get('judge'), null).ask, true, 'when the author\'s model is not known, the card asks')
+  assert.equal(effortFor('haiku', 'high'), null, 'Claude Haiku takes no effort level')
+})
+
+test('the board hides only real print-mode runs, never a session whose first prompt holds " -p "', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { isPrintRun } = await import('../src/ui.mjs')
+  assert.equal(isPrintRun('claude -p --model claude-haiku-5-5 --output-format json write the summary'), true)
+  assert.equal(isPrintRun('/Users/me/.local/bin/claude --print hello'), true)
+  assert.equal(isPrintRun('node /x/node_modules/@anthropic-ai/claude-code/cli.js -p hi'), true)
+  assert.equal(isPrintRun('claude --model opus --add-dir /a /b -p go'), true)
+  assert.equal(isPrintRun('claude --model opus why does mkdir -p fail'), false, 'the -p is part of the prompt')
+  assert.equal(isPrintRun('claude --session-id 1a2b3c4d-0000-4000-8000-000000000000 -n judge-x-1a2b --disallowedTools Bash(rm -rf *) --permission-mode dontAsk widal-class: judge Review -p'), false)
+  assert.equal(isPrintRun('claude --resume 1a2b3c4d-0000-4000-8000-000000000000'), false)
+  assert.equal(isPrintRun('claude'), false)
+  const ui = readFileSync(new URL('../src/ui.mjs', import.meta.url), 'utf8')
+  assert.ok(ui.includes('isPrintRun(proc.command)') && !ui.includes('/\\s(-p|--print)(\\s|$)/.test(proc.command)'), 'the board uses the check on the options only')
+})
+
+test('Split off and every launch end the options before the prompt, so a list option such as --add-dir cannot swallow it', async () => {
+  const { unlinkSync } = await import('node:fs')
+  const { endOptions, launchCommand, carriedFlags } = await import('../src/ui.mjs')
+  const carried = carriedFlags('claude --dangerously-skip-permissions --add-dir /tmp/x Fix it')
+  assert.deepEqual(carried, ['--dangerously-skip-permissions', '--add-dir', '/tmp/x'])
+  assert.deepEqual(endOptions(carried), ['--add-dir', '/tmp/x', '--dangerously-skip-permissions'], 'the list option moves to the front')
+  assert.deepEqual(endOptions(['--add-dir', '/a', '/b']), ['--add-dir', '/a', '/b', '--'], 'only lists: "--" ends the options')
+  assert.deepEqual(endOptions(['--add-dir', '/a', '--model', 'opus']), ['--add-dir', '/a', '--model', 'opus'], 'already ends with a single value')
+  assert.deepEqual(endOptions(['--permission-mode', 'plan', '--add-dir', '/a', '--effort', 'low', '--allowedTools', 'Read', 'Grep']), ['--add-dir', '/a', '--allowedTools', 'Read', 'Grep', '--permission-mode', 'plan', '--effort', 'low'])
+  const { command, file } = launchCommand({ cwd: '/repo', args: carried, prompt: 'Take over the thread.' })
+  assert.ok(command.endsWith('claude --add-dir /tmp/x --dangerously-skip-permissions "$p"'), command)
+  unlinkSync(file)
+  assert.equal(launchCommand({ cwd: '/repo', args: ['--resume', 'abc', '--add-dir', '/x'] }).command, "cd '/repo' && claude --resume abc --add-dir /x", 'without a prompt nothing moves')
+})
+
+test('summon checks every input like split and resume do, and refuses what is not right', async () => {
+  const { mkdirSync, writeFileSync, realpathSync, rmSync } = await import('node:fs')
+  const { forgetRecords, recordsFile } = await import('../src/classes.mjs')
+  const proj = join(dir, 'summon-project')
+  mkdirSync(join(proj, 'docs'), { recursive: true })
+  writeFileSync(join(proj, 'docs', 'plan.md'), '# Plan\n')
+  const { server, url } = await startUi({ port: 0, open: false, log: false })
+  const post = (body, origin = url.slice(0, -1)) => fetch(url + 'api/summon', { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify(body) })
+  const error = async (body) => (await (await post({ dry: true, ...body })).json()).error
+  try {
+    assert.equal((await post({ class: 'scout', dir: proj, inputs: { task: 'x' } }, 'https://example.com')).status, 403)
+    assert.match(await error({ class: '../scout' }), /not a class/)
+    assert.match(await error({ class: 'nobody', dir: proj }), /no class "nobody"/)
+    assert.match(await error({ class: 'scout' }), /Pick the folder/)
+    assert.match(await error({ class: 'scout', dir: 'relative/path', inputs: { task: 'x' } }), /full path/)
+    assert.match(await error({ class: 'scout', dir: join(dir, 'not-there'), inputs: { task: 'x' } }), /not there/)
+    assert.match(await error({ class: 'scout', dir: proj }), /Question is needed/)
+    assert.match(await error({ class: 'scout', dir: proj, inputs: { task: 'x' }, model: 'opus; rm -rf ~' }), /not a model name/)
+    assert.match(await error({ class: 'scout', dir: proj, inputs: { task: 'x' }, effort: 'huge' }), /effort is one of/)
+    assert.match(await error({ class: 'judge', dir: proj }), /Pick what the Judge works on/)
+    assert.match(await error({ class: 'judge', dir: proj, inputs: { target_session: '../x' } }), /not a session id/)
+    assert.match(await error({ class: 'judge', dir: proj, inputs: { target_session: '77777777-2222-4333-8444-555555555555' } }), /not on the board/)
+    assert.match(await error({ class: 'judge', dir: proj, inputs: { pr: '12; rm -rf ~' } }), /pull request is its number/)
+    assert.match(await error({ class: 'judge', dir: proj, inputs: { pr: '12', base: '--upload-pack=x' } }), /branch name/)
+    assert.match(await error({ class: 'builder', dir: proj, inputs: { slice: '1' } }), /needs a plan file, or a report/)
+    assert.match(await error({ class: 'builder', dir: proj, inputs: { plan_file: '../../etc/passwd' } }), /path inside the folder/)
+    assert.match(await error({ class: 'builder', dir: proj, inputs: { plan_file: 'docs/none.md' } }), /not in the folder/)
+    assert.match(await error({ class: 'builder', dir: proj, inputs: { plan_file: 'docs/plan.md', checks: ['Bash(*)'] } }), /not a command rule/)
+    assert.match(await error({ class: 'builder', dir: proj, inputs: { plan_file: 'docs/plan.md', checks: ['--dangerously-skip-permissions'] } }), /not a command rule/)
+    assert.match(await error({ class: 'enricher', dir: proj, inputs: { task: 'x', spec_dir: '/etc' } }), /path inside the folder/)
+    assert.match(await error({ class: 'scout', dir: proj, inputs: { task: 'use sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789abcdefghij' } }), /looks like a secret/)
+    assert.match(await error({ class: 'scout', dir: proj, inputs: { task: 'x' }, firstPrompt: 'key ghp_abcdefghijklmnopqrstuvwxyz0123456789' }), /looks like a secret/)
+
+    // A plan that is right: the command, the first prompt with its marker, and what it may and may not do. Nothing is written.
+    const plan = await (await post({ class: 'builder', dir: proj, inputs: { plan_file: 'docs/plan.md', slice: '2', checks: ['Bash(npm run check *)'] }, dry: true })).json()
+    assert.ok(plan.command.includes("'Bash(npm run check *)'") && plan.command.endsWith('--permission-mode acceptEdits "$p"'), plan.command.slice(-80))
+    assert.ok(plan.firstPrompt.startsWith('widal-class: builder\n') && plan.firstPrompt.includes('Plan: docs/plan.md') && !plan.firstPrompt.includes('Findings to fix'), 'a line whose placeholders are all empty is left out')
+    assert.ok(plan.may.includes('commit on the current branch') && plan.mayNot.includes('push'))
+    assert.equal(plan.model, 'sonnet')
+    // The person edits the first prompt without the marker: it comes back.
+    const edited = await (await post({ class: 'scout', dir: proj, inputs: { task: 'x' }, firstPrompt: 'Only look at the tests.', dry: true })).json()
+    assert.equal(edited.firstPrompt, 'widal-class: scout\nOnly look at the tests.')
+
+    // The Judge offers no fourth round on a branch.
+    const real = realpathSync(proj)
+    writeFileSync(recordsFile(), JSON.stringify(Object.fromEntries([1, 2, 3].map((n) => [`5555555${n}-2222-4333-8444-555555555555`, { class: 'judge', repoKey: real, targetBranch: null, round: n, at: Date.now() - (4 - n) * 60e3 }]))))
+    forgetRecords()
+    assert.match(await error({ class: 'judge', dir: proj, inputs: { pr: '12' } }), /3 rounds of the Judge are done.*Enricher/)
+  } finally {
+    server.close()
+    rmSync(recordsFile(), { force: true })
+    forgetRecords()
+  }
+})
+
+test('a summon writes the system prompt for the person only, keeps a record by session id, and opens the tab with the planned command', async () => {
+  const { mkdirSync, readFileSync, statSync, rmSync } = await import('node:fs')
+  const { forgetRecords, recordsFile, runFileOf } = await import('../src/classes.mjs')
+  const { summon, resumeFlags } = await import('../src/ui.mjs')
+  const proj = join(dir, 'summon-project')
+  mkdirSync(proj, { recursive: true })
+  process.env.WIDAL_UI_DRY_LAUNCH = '1' // build the command, open no tab
+  try {
+    const r = await summon({ class: 'scout', dir: proj, inputs: { task: 'Where is the config read?', web: false } })
+    assert.match(r.name, /^scout-summon-project-[0-9a-f]{4}$/)
+    assert.ok(SESSION_ID.test(r.sessionId))
+    assert.ok(r.command.includes(`--session-id ${r.sessionId} -n ${r.name} --model haiku --append-system-prompt-file ${runFileOf(r.sessionId)}`))
+    assert.ok(!r.command.includes('WebSearch'), 'web access unticked')
+    const run = runFileOf(r.sessionId)
+    assert.equal(statSync(run).mode & 0o777, 0o600)
+    assert.ok(readFileSync(run, 'utf8').startsWith('You are a Scout'))
+    forgetRecords()
+    const rec = JSON.parse(readFileSync(recordsFile(), 'utf8'))[r.sessionId]
+    assert.equal(rec.class, 'scout')
+    assert.equal(rec.look.robe[0], '#3d7a3a')
+    // Resume passes the class's flags again, without the new session's id and name.
+    const again = resumeFlags(r.sessionId)
+    assert.ok(!again.includes('--session-id') && !again.includes('-n'))
+    assert.deepEqual(again.slice(0, 2), ['--model', 'haiku'])
+    assert.ok(again.includes('--append-system-prompt-file') && again.includes('Bash(git push *)'))
+    assert.deepEqual(again.slice(-2), ['--permission-mode', 'dontAsk'])
+    rmSync(run)
+    assert.ok(!resumeFlags(r.sessionId).includes('--append-system-prompt-file'), 'a system prompt file that is gone is left out')
+  } finally {
+    delete process.env.WIDAL_UI_DRY_LAUNCH
+    rmSync(recordsFile(), { force: true })
+    forgetRecords()
+  }
+})
+
+test('the board knows a summoned session\'s class by its record, else by a name the person gave or the marker of its first prompt', async () => {
+  const { readFileSync, writeFileSync, rmSync } = await import('node:fs')
+  const { forgetRecords, recordsFile } = await import('../src/classes.mjs')
+  const cwd = join(dir, 'project')
+  const look = { ...JSON.parse(readFileSync(new URL('../src/classes/judge.json', import.meta.url), 'utf8')).look, id: 'judge' }
+  const session = (id, extra = {}, first = 'Fix the bug') => {
+    writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions', `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: id, cwd, status: 'idle', statusUpdatedAt: Date.now() - 60e3, kind: 'interactive', ...extra }))
+    writeFileSync(join(projectDir(cwd), `${id}.jsonl`), line({ type: 'user', timestamp: new Date().toISOString(), message: { content: first } }) + line({ type: 'assistant', timestamp: new Date().toISOString(), message: { content: [{ type: 'text', text: 'Done.' }] } }))
+  }
+  const find = async (id) => (await board()).sessions.find((x) => x.id === id)
+  try {
+    const a = '66666661-2222-4333-8444-555555555555'
+    session(a, { name: 'judge-project-1a2b', nameSource: 'user' })
+    writeFileSync(recordsFile(), JSON.stringify({ [a]: { class: 'judge', className: 'Judge', source: 'built-in', round: 2, maxRounds: 3, target: { name: 'project-1', branch: 'feature/x' }, look, lesson: 'review-by-risk', at: Date.now() } }))
+    forgetRecords()
+    const s = await find(a)
+    assert.equal(s.cls.id, 'judge')
+    assert.equal(s.cls.how, 'record')
+    assert.equal(s.cls.round, 2)
+    assert.deepEqual(s.cls.target, { name: 'project-1', branch: 'feature/x' })
+    assert.equal(s.cls.lesson.title, 'Review by risk, not line by line')
+    assert.equal(s.cls.look.robe[0], '#2e2f3e')
+    // Without the record: the name the person gave.
+    writeFileSync(recordsFile(), '{}'); forgetRecords()
+    assert.equal((await find(a)).cls.how, 'name')
+    // A name Claude Code made up from a folder called "builder" is no Builder.
+    const b = '66666662-2222-4333-8444-555555555555'
+    session(b, { name: 'builder-a3', nameSource: 'derived' })
+    assert.equal((await find(b)).cls, null)
+    // The marker on the first line of the first prompt.
+    const c = '66666663-2222-4333-8444-555555555555'
+    session(c, { name: 'project-2', nameSource: 'derived' }, 'widal-class: tester\nFolder: /repo')
+    const t = await find(c)
+    assert.equal(t.cls.id, 'tester')
+    assert.equal(t.cls.how, 'marker')
+  } finally {
+    rmSync(recordsFile(), { force: true })
+    forgetRecords()
+  }
+})
+
+test('the room of a summoned session wears its class: robe, banner, held item and desk prop, the agent in the buckle, the rank on top', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { paintRoom, paintClassCard, paintDoor, lookOf, W, H, CARD_W, CARD_H } = await import('../src/ui/tower.js')
+  const recorder = (calls) => ({ fillStyle: '', clearRect() {}, drawImage() {}, fillRect(x, y, w, h) { calls.push([this.fillStyle, x, y, w, h]) } })
+  for (const id of CLASSES) {
+    const look = { ...JSON.parse(readFileSync(new URL(`../src/classes/${id}.json`, import.meta.url), 'utf8')).look, id }
+    for (const state of ['working', 'background', 'asks', 'yourturn', 'parked', 'ended']) {
+      const calls = [], plain = []
+      paintRoom(recorder(calls), { state, agent: 'Codex', seed: 's', cache: 20, step: 'edit', level: 5, cls: look }, 3)
+      paintRoom(recorder(plain), { state, agent: 'Codex', seed: 's', cache: 20, step: 'edit', level: 5 }, 3)
+      assert.ok(calls.every(([, x, y]) => x >= -8 && x < W + 8 && y >= -8 && y < H + 8), `${id} ${state}: drawn inside the room`)
+      const colors = new Set(calls.map(([c]) => c))
+      assert.ok(colors.has(look.robe[0]), `${id} ${state}: the class's robe or banner`)
+      if (state !== 'ended') assert.ok(!colors.has('#14957a'), `${id} ${state}: not the agent's robe`)
+      assert.notEqual(JSON.stringify(calls), JSON.stringify(plain))
+    }
+    const standing = lookOf('s', 'Codex', look)
+    assert.equal(standing.buckle, '#9fe6d4', 'the buckle shows the agent')
+    const card = [], c = { width: 0, height: 0, getContext: () => recorder(card) }
+    paintClassCard(c, look)
+    assert.deepEqual([c.width, c.height], [CARD_W, CARD_H])
+    assert.ok(card.every(([, x, y, w, h]) => x >= 0 && y >= 0 && x + w <= CARD_W && y + h <= CARD_H))
+  }
+  const door = [], d = { width: 0, height: 0, getContext: () => recorder(door) }
+  paintDoor(d)
+  assert.ok(door.length > 100 && door.every(([, x, y, w, h]) => x >= 0 && y >= 0 && x + w <= 44 && y + h <= 36))
+})
+
+test('the tower has a Summon door, the details name the class with its lesson, and the card shows the command before anything starts', async () => {
+  const { readFileSync } = await import('node:fs')
+  const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8')
+  const summon = readFileSync(new URL('../src/ui/summon.js', import.meta.url), 'utf8')
+  const html = readFileSync(new URL('../src/ui/index.html', import.meta.url), 'utf8')
+  assert.ok(app.includes('<div class="ground">${summonDoor()}</div>'), 'the door stands at the foot of the tower')
+  assert.ok(app.includes("e.key === 's'") && html.includes('<dt>s</dt>'), 's opens Summon, and the keys say so')
+  assert.ok(app.includes("data-act=\"summon\"") && app.includes('Summon for this session'))
+  assert.ok(app.includes("['Class', classLine(s)]") && app.includes('data-act="lesson"'))
+  assert.ok(app.includes('data-class="${esc(s.cls.id)}"') && app.includes('setClassLooks('))
+  assert.ok(html.includes('<dialog id="summon"'))
+  // The card shows the command, the first prompt and the rules, and only its button starts the class.
+  assert.ok(summon.includes('The command it runs') && summon.includes('It may not') && summon.includes('id="sum-first"'))
+  assert.equal((summon.match(/dry: true/g) || []).length, 1, 'the form asks for a plan first')
+  assert.ok(/data-summon-go[\s\S]*post\(\{ \.\.\.S\.request, model: S\.plan\.model, firstPrompt: first \}\)/.test(summon))
+  assert.ok(!/\/api\/nudge/.test(summon), 'Summon never types into a tab')
+})

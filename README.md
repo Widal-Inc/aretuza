@@ -17,6 +17,7 @@ Status: version 0.6.7, started on 2026-11-12. So far it has run on macOS only. N
 - **What is going on:** click a mage and its details open with a few plain sentences on what the session is working on, how far it has got and whether it needs you, written for someone who has not looked at it before, and a line that says what it does right now.
 - **Requests:** what you asked each session, grouped into threads, with the ones that are not done yet. **Split off** moves one thread into a new session of its own, with the model and effort you pick.
 - **Actions:** Go to tab brings the session's Terminal or iTerm2 tab to the front, Write a message types into it, Close session ends a session that is done, and Resume starts an ended session again. `widal start "<task>" --model sonnet` starts a new session in a new tab.
+- **Summon:** the door at the foot of the tower starts a session with a fixed role in a new terminal tab: a Scout that researches, an Enricher that writes a spec, a Builder, a Tester, a Judge that reviews on another model, a Warden that checks security, or a Scribe that updates the docs. You see the command and what it may and may not do before it starts.
 - **Library:** lessons on building software with AI coding agents, from the basics to running many at once, built on Mihail Eric's Stanford course CS146S, The Modern Software Developer. Also field notes, the lessons your own sessions taught, and your private shelf of notes, which stays on this Mac.
 
 ![The sessions board as a tower: sessions that need you at the top with what they need, working sessions below, idle and ended ones at the foot, and the details of one session at the side](docs/images/board.png)
@@ -750,12 +751,32 @@ It prints the address, http://127.0.0.1:4777, and opens it. `--port 5000` takes 
 - **Go to tab** brings the Terminal or iTerm2 tab that runs the session to the front.
 - **Write a message** types one line into that tab and sends it with Return, as if you typed it. Quick buttons send "Continue.", a status question, or "Yes, go ahead.". A session that works gets the message in its queue. You write the message in the details panel of the session, which a click on its room opens, or in the sheet of all decisions.
 - **Close session** ends a session that is done: one that waits for you, or has been idle for hours, and runs nothing of its own. The board asks first, then ends the Claude Code or Codex process the way `/exit` does, so a text you left half typed in its prompt is not sent. Its tab stays open at the shell, its history is kept, and the session moves to Ended. The board does not close a session that works or waits for its own background work.
-- **Resume in a new tab** starts a session that has ended again: a new terminal tab in the session's folder runs `claude --resume` with its id.
+- **Resume in a new tab** starts a session that has ended again: a new terminal tab in the session's folder runs `claude --resume` with its id. A session started as a class gets its class's rules and model again.
 - **Copy resume** copies that command.
 - **Split off** moves one thread of a session into a new session of its own, so that each session keeps one job. A new terminal tab starts Claude Code in the same folder, with the same permission mode and extra folders as the first session, and with a first prompt that hands over the thread: what you asked about it, its state, what is left, the files the first session changed and its pull requests. You pick the model and the effort for the new session, or keep the defaults. The first session goes on as it was. The board marks the thread as split off (kept in `ui-threads.json` in the tool's folder).
 - **Notify me** sends a desktop notice when a session starts to need you. The browser tab shows how many do.
 
-Keys: `j` and `k` or the arrows move between sessions, `n` goes to the next one that needs you, `Enter` opens the details, `g` goes to the tab (or resumes an ended session), `m` writes a message, `o` reads in full what a session that needs you asks, `d` shows all decisions, `l` opens the Library, `/` searches, `a` asks, `Esc` closes, `?` lists the keys.
+**Summon an agent.** The door at the foot of the tower, Summon for this session in a session's details, or `s` starts a new Claude Code session with a fixed role, called a class, in a new Terminal or iTerm2 tab. Seven classes come with the tool:
+
+| Class | What it does | Model | What it may change |
+|---|---|---|---|
+| Scout | Finds out how something works today, in the code or on the web, and reports facts with sources | Haiku | Nothing |
+| Enricher | Turns a vague request into a spec: research, two options, your choice, then a plan in small slices | Opus | The spec file under `docs/specs` |
+| Builder | Builds one slice of a plan, runs its check after each step, commits, and never pushes | Sonnet | Files in the folder, and commits |
+| Tester | Writes and runs tests for another session's change and lists what is not covered | Sonnet | Test files only |
+| Judge | Reviews one change on another model than the one that wrote it, at most three rounds per branch | Opus, or Sonnet when the author ran on Opus | Nothing |
+| Warden | Reviews one change for security problems | Opus, or Fable when the author ran on Opus | Nothing |
+| Scribe | Updates the README, the docs and the changelog for a change | Haiku | Markdown files only |
+
+You pick a class, then what it works on: a session on the board (the class uses its folder and branch), a pull request, or a folder and a question. A card then shows the command it will run, its first prompt, which you can change, and what it may and may not do. Nothing starts until you click Summon on that card, and the board never types into a tab that is already open. A class that a Library lesson teaches is suggested after that lesson, and you can summon it anyway.
+
+The class's instructions are added to Claude Code's own (`--append-system-prompt-file`), and `--permission-mode`, `--allowedTools` and `--disallowedTools` set what it may do. Deny rules win over every allow rule in your settings, so no class may push, merge, release, use cloud command line tools, run `rm -rf` or read `.env` files and keys. Every class but the Builder runs in `dontAsk` mode: what its rules do not allow is refused, and it never stops to ask. The rules are a fence, not a sandbox: if your settings allow any shell command, the card warns you. The class's instructions are kept in `~/.widal/classes/run/` for you only, and deleted 7 days after the session ends.
+
+The board starts each class with its own session id and keeps a record of it (`ui-classes.json` in the tool's folder). So the room shows the class's look (its robe, hat, the item it holds, its banner and the prop on its desk), the details name the class, its round and its lesson, and Resume starts it again with the same rules. A session started elsewhere with a name such as `judge-shop-api-3f2a` or the first line `widal-class: judge` shows the look too, marked "Named as a Judge".
+
+A class is a JSON file. Your own files in `~/.widal/classes/` change a built-in class or add one: a file changes only the fields it sets, and its deny rules are added, never taken away. A team can commit classes to `.widal/classes/` in its repository; the board shows what they change and uses them only after you trust them, and asks again when a file changes. Classes start Claude Code for now, not Codex.
+
+Keys: `j` and `k` or the arrows move between sessions, `n` goes to the next one that needs you, `Enter` opens the details, `g` goes to the tab (or resumes an ended session), `m` writes a message, `o` reads in full what a session that needs you asks, `d` shows all decisions, `l` opens the Library, `s` summons an agent, `/` searches, `a` asks, `Esc` closes, `?` lists the keys.
 
 **How it finds a session and its tab.** Claude Code keeps a file for each running session, `<Claude folder>/sessions/<process id>.json`, with the session's id, folder, name and whether it is busy or idle. `ps` gives the terminal the process runs in, and AppleScript finds the Terminal or iTerm2 tab that owns that terminal. A tab is never found by its title. What a session did comes from the newest 3 MB of its log, read again as it grows. Codex sessions are found from the running `codex` programs and their logs.
 
@@ -1173,7 +1194,7 @@ Claude Code's settings are in `~/.claude/settings.json`. The tool changes that f
 
 Not tested:
 
-- **The sessions board (`widal ui`) was tested on one Mac on 1 Dec 2026,** with five Claude Code sessions in Terminal: each found its tab, Go to tab brought a test session's tab to the front, a message typed through the board reached a test session, which answered, and Resume started an ended test session again in a new tab. The summaries and the CI lane were tried on the same Mac the same day: six sessions got summaries for $0.006 in all, and the lane read two repositories with their environments, runs and pull request checks. Requests, Split off and `widal start` were tried on 2 Dec 2026 on the same Mac: the summaries grouped the requests of six sessions into threads, `widal start --model haiku --effort low` opened a new Terminal tab whose session ran on Claude Haiku with the task as its first prompt, and Split off moved one thread of that test session into a new Haiku session, which got the handoff prompt and said what it would do. Not tried yet: Codex and Antigravity CLI sessions on the board, iTerm2, and Linux.
+- **The sessions board (`widal ui`) was tested on one Mac on 1 Dec 2026,** with five Claude Code sessions in Terminal: each found its tab, Go to tab brought a test session's tab to the front, a message typed through the board reached a test session, which answered, and Resume started an ended test session again in a new tab. The summaries and the CI lane were tried on the same Mac the same day: six sessions got summaries for $0.006 in all, and the lane read two repositories with their environments, runs and pull request checks. Requests, Split off and `widal start` were tried on 2 Dec 2026 on the same Mac: the summaries grouped the requests of six sessions into threads, `widal start --model haiku --effort low` opened a new Terminal tab whose session ran on Claude Haiku with the task as its first prompt, and Split off moved one thread of that test session into a new Haiku session, which got the handoff prompt and said what it would do. Summon was checked on 3 Dec 2026 with made-up sessions and without opening a tab: the command line of each class, the record, the class looks in the tower and the refusals. Not tried yet: a real class session started by Summon, Codex and Antigravity CLI sessions on the board, iTerm2, and Linux.
 - **The tool has run on one machine only,** a Mac. One machine is not evidence.
 - **The limit was tested live on 2026-11-12,** in small sessions without a person (print mode), next to another hook that approves every tool call, and in the mode that skips permission prompts:
   - `warn`: Claude Code showed the notice, and the tool call ran.
@@ -1288,6 +1309,7 @@ Not built:
 | `src/hud.mjs` | The status line in lines: the bars, the four lines, the tasks and agents from the end of a log, and `widal hud` |
 | `src/top.mjs` | `widal top`: every agent session on this computer |
 | `src/ui.mjs`, `src/ui/`, `src/library/curriculum.json` | The sessions board (`widal ui`): its server, its page with the tower, and the lessons of its Library |
+| `src/classes.mjs`, `src/classes/` | The classes the board summons: the seven built-in class files, and how they are merged, trusted, checked and turned into a command line |
 | `src/refresh-today.mjs` | Works out today's numbers in the background for the status line and `widal top` |
 | `src/today-file.mjs` | The file of today's numbers, `~/.widal/today.json` |
 | `src/ticket.mjs` | The ticket of a git branch name, and the branch of a folder |

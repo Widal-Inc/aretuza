@@ -1,0 +1,66 @@
+/* Summon: the door at the foot of the tower, and the dialog that starts a class (a session with a fixed role)
+   in a new terminal tab. The cards are parchment, as the rest of the tower's labels. */
+.ground { height: auto; min-height: 22px; display: flex; justify-content: center; align-items: flex-end; padding-top: 6px;
+  background: linear-gradient(transparent 0 calc(100% - 22px), #2f5a3a calc(100% - 22px) calc(100% - 16px), #24452d calc(100% - 16px)); }
+.summon-door { position: relative; display: inline-flex; align-items: flex-end; gap: 10px; margin: 0 0 14px; padding: 0; border: 0; background: none; cursor: pointer; color: inherit; }
+.summon-door .door-art { display: block; width: calc(44px * var(--s, 2)); height: calc(36px * var(--s, 2)); image-rendering: pixelated; }
+.summon-door .door-sign { margin: 0 0 18px; }
+.summon-door:hover .door-sign, .summon-door:focus-visible .door-sign { background: #8a4f12; }
+.summon-door:focus-visible { outline: 3px solid var(--focus, #ffcf6b); outline-offset: 4px; }
+
+.summon-sheet { --parchment: #f3e6c4; --ink-dark: #2b2118; --ink-soft: #6b5a44; width: min(920px, calc(100vw - 32px)); }
+/* Parchment is light in dark mode too, so what is on it is drawn dark, with light fields. */
+.sum-card, .sum-hero, .sum-rules section, .sum-error, .sum-warn, .sum-team { color: var(--ink-dark); color-scheme: light; }
+.sum-classes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.sum-card { display: flex; flex-direction: column; background: var(--parchment); box-shadow: 0 0 0 2px #2b2118, 3px 3px 0 2px rgba(0, 0, 0, 0.25); }
+.sum-pick { display: flex; gap: 10px; align-items: flex-start; text-align: left; width: 100%; padding: 10px; border: 0; border-radius: 0; background: none; color: var(--ink-dark); cursor: pointer; font: inherit; }
+.sum-pick:hover { background: #fbf1d6; }
+.sum-pick:focus-visible { outline: 3px solid #b8741a; outline-offset: -3px; }
+.sum-pick canvas, .sum-hero canvas { flex: none; width: 80px; height: 92px; image-rendering: pixelated; box-shadow: 0 0 0 2px #2b2118; }
+.sum-text { display: grid; gap: 3px; min-width: 0; }
+.sum-name { font-size: 15px; }
+.sum-tag { display: inline-block; margin-left: 4px; padding: 0 5px; font-size: 11px; font-weight: 700; color: #3a2a00; background: #ffd98a; vertical-align: 1px; }
+.sum-purpose { font-size: 13px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.sum-model { font-size: 12px; color: var(--ink-soft); }
+.sum-card.is-later .sum-pick { opacity: 0.62; }
+.sum-card.is-later .sum-pick:hover, .sum-card.is-later .sum-pick:focus-visible { opacity: 1; }
+.sum-later { margin: 0; padding: 0 10px 8px 100px; font-size: 12px; color: var(--ink-soft); }
+.sum-later .link { color: #7a3d00; }
+.sum-hero { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 14px; padding: 10px; background: var(--parchment); box-shadow: 0 0 0 2px #2b2118; }
+.sum-hero p { margin: 0 0 4px; font-size: 13.5px; }
+.sum-hero ul { margin: 0 0 6px; padding-left: 18px; font-size: 13.5px; }
+.sum-form { display: grid; gap: 12px; }
+.sum-field { display: grid; gap: 4px; }
+.sum-field[hidden] { display: none; }
+.sum-field label { font-weight: 700; font-size: 13.5px; }
+.sum-field .opt { font-weight: 400; }
+.sum-field input, .sum-field select, .sum-field textarea, .sum-first-text, .sum-facts select { font: 14px/1.4 var(--sans); padding: 6px 8px; border: 1px solid #8a6a3a; border-radius: 0; background: #fffaf0; color: var(--ink-dark); width: 100%; box-sizing: border-box; }
+.sum-facts select { width: auto; }
+.sum-field textarea, .sum-first-text { resize: vertical; }
+.sum-check label { display: flex; gap: 8px; align-items: center; font-weight: 400; }
+.sum-check input { width: auto; }
+.sum-acts { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.summon-sheet .hint { font-size: 12.5px; color: var(--muted); }
+.sum-card .hint, .sum-hero .hint { color: var(--ink-soft); }
+.sum-field .opt { color: var(--muted); }
+.sum-error { margin: 0 0 12px; padding: 8px 10px; background: #fde2dc; color: #7a1d10; box-shadow: 0 0 0 2px #7a1d10; }
+.sum-warn { margin: 0 0 10px; padding: 8px 10px; background: #fff1c9; box-shadow: 0 0 0 2px #8a5a12; }
+.sum-team { margin: 14px 0; padding: 10px 12px; background: #fff1c9; box-shadow: 0 0 0 2px #8a5a12; }
+.sum-team h3 { margin: 0 0 6px; font-size: 14px; }
+.sum-team ul { margin: 0 0 6px; padding-left: 18px; }
+.sum-facts { margin: 0 0 12px; }
+.sum-rules { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+.sum-rules section { padding: 8px 12px; background: var(--parchment); box-shadow: 0 0 0 2px #2b2118; }
+.sum-rules h3, .sum-team h3 { margin: 0 0 6px; font-size: 14px; color: var(--ink-dark); }
+.sum-rules ul { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.45; }
+.sum-first { display: block; margin: 0 0 6px; }
+.sum-first-text { font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.sum-more { margin-top: 10px; }
+.sum-more summary { cursor: pointer; font-weight: 700; font-size: 13.5px; }
+.sum-cmd { margin: 6px 0 0; padding: 8px 10px; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; background: #fffaf0; color: var(--ink-dark); box-shadow: inset 0 0 0 1px #c9b37e; }
+@media (max-width: 640px) {
+  .sum-rules { grid-template-columns: 1fr; }
+  .sum-hero { flex-direction: column; }
+  .sum-later { padding-left: 10px; }
+  .summon-door .door-sign { margin-bottom: 12px; }
+}

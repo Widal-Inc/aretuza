@@ -1,0 +1,275 @@
+{
+  "schema": "widal-class/1",
+  "id": "scribe",
+  "name": "Scribe",
+  "version": 1,
+  "purpose": "Updates the README, the docs and the changelog for a merged or finished change, in plain words. Edits Markdown files only and does not commit.",
+  "useWhen": [
+    "A change is merged or ready, and the docs still describe the old behaviour.",
+    "Before a release, to write the changelog entry."
+  ],
+  "notFor": [
+    "Code comments or help text inside code (ask the session that wrote the code)."
+  ],
+  "lesson": {
+    "id": "project-instructions",
+    "why": "Docs and instruction files that every session reads must stay true."
+  },
+  "alsoLessons": [
+    "software-factory"
+  ],
+  "unlock": {
+    "lessons": []
+  },
+  "target": {
+    "kind": "pr-or-branch"
+  },
+  "inputs": [
+    {
+      "name": "pr",
+      "label": "Pull request",
+      "required": false
+    },
+    {
+      "name": "target_session",
+      "label": "Or a session on the board",
+      "required": false
+    },
+    {
+      "name": "base",
+      "label": "Compare with",
+      "default": "{default_branch}"
+    },
+    {
+      "name": "task",
+      "label": "Notes",
+      "required": false
+    }
+  ],
+  "agents": {
+    "claude": {
+      "model": "haiku",
+      "effort": null,
+      "permissionMode": "dontAsk",
+      "allow": [
+        "Bash(git log *)",
+        "Bash(git show *)",
+        "Bash(git diff *)",
+        "Bash(git blame *)",
+        "Bash(git merge-base *)",
+        "Bash(git rev-parse *)",
+        "Bash(gh pr view *)",
+        "Bash(gh pr diff *)",
+        "Bash(gh pr list *)",
+        "Bash(gh issue view *)",
+        "Edit(**/*.md)",
+        "Edit(docs/**)",
+        "Edit(**/CHANGELOG*)"
+      ],
+      "deny": [
+        "Bash(git push *)",
+        "Bash(git reset --hard *)",
+        "Bash(git clean *)",
+        "Bash(rm -rf *)",
+        "Bash(rm -fr *)",
+        "Bash(gh pr merge *)",
+        "Bash(gh pr checkout *)",
+        "Bash(gh release *)",
+        "Bash(gh secret *)",
+        "Bash(gh workflow run *)",
+        "Bash(gh repo delete *)",
+        "Bash(npm publish *)",
+        "Bash(aws *)",
+        "Bash(gcloud *)",
+        "Bash(az *)",
+        "Bash(kubectl *)",
+        "Bash(terraform *)",
+        "Bash(tofu *)",
+        "Bash(vercel *)",
+        "Read(**/.env)",
+        "Read(**/.env.*)",
+        "Read(!**/.env.example)",
+        "Read(**/*.pem)",
+        "Read(**/*.key)",
+        "Read(**/id_rsa*)",
+        "Read(**/id_ed25519*)",
+        "Read(~/.aws/**)",
+        "Read(~/.ssh/**)",
+        "Read(~/.config/gh/**)",
+        "Read(~/.netrc)",
+        "Read(~/.npmrc)",
+        "Read(~/.widal/**)",
+        "Edit(**)",
+        "Edit(!**/*.md)",
+        "Edit(!docs/**)",
+        "Edit(!**/CHANGELOG*)",
+        "NotebookEdit",
+        "mcp__*__save_*",
+        "mcp__*__create_*",
+        "mcp__*__update_*",
+        "mcp__*__delete_*",
+        "mcp__*__send_*",
+        "mcp__*__post_*",
+        "mcp__*__merge_*",
+        "mcp__*__write_*",
+        "Bash(git commit *)",
+        "Bash(git checkout *)",
+        "Bash(git switch *)",
+        "Bash(git restore *)",
+        "Bash(git rebase *)",
+        "Bash(git merge *)",
+        "Bash(git stash *)",
+        "Bash(git tag *)",
+        "Bash(git apply *)",
+        "Bash(git am *)",
+        "Bash(git cherry-pick *)",
+        "Bash(git revert *)",
+        "Bash(git branch -d *)",
+        "Bash(git branch -D *)",
+        "Bash(git branch -m *)",
+        "Bash(git worktree *)",
+        "Bash(git config *)",
+        "Bash(rm *)",
+        "Bash(mv *)",
+        "Bash(cp *)",
+        "Bash(mkdir *)",
+        "Bash(touch *)",
+        "Bash(tee *)",
+        "Bash(chmod *)",
+        "Bash(ln *)",
+        "Bash(sed -i *)",
+        "Bash(node *)",
+        "Bash(npm *)",
+        "Bash(npx *)",
+        "Bash(pnpm *)",
+        "Bash(yarn *)",
+        "Bash(bun *)",
+        "Bash(deno *)",
+        "Bash(python *)",
+        "Bash(python3 *)",
+        "Bash(pip *)",
+        "Bash(pip3 *)",
+        "Bash(uv *)",
+        "Bash(ruby *)",
+        "Bash(perl *)",
+        "Bash(sh *)",
+        "Bash(bash *)",
+        "Bash(zsh *)",
+        "Bash(make *)",
+        "Bash(docker *)",
+        "Bash(osascript *)",
+        "Bash(gh pr create *)",
+        "Bash(gh pr comment *)",
+        "Bash(gh pr review *)",
+        "Bash(gh pr edit *)",
+        "Bash(gh pr close *)",
+        "Bash(gh pr reopen *)",
+        "Bash(gh pr ready *)",
+        "Bash(gh issue create *)",
+        "Bash(gh issue comment *)",
+        "Bash(gh issue edit *)",
+        "Bash(gh issue close *)",
+        "Bash(gh issue reopen *)",
+        "Bash(gh issue delete *)",
+        "Bash(gh api *)",
+        "Bash(gh repo *)",
+        "Bash(gh run rerun *)",
+        "Bash(gh run cancel *)",
+        "Bash(gh label *)",
+        "Bash(gh gist *)",
+        "Bash(gh auth *)",
+        "Bash(curl *)",
+        "Bash(wget *)",
+        "Bash(nc *)",
+        "Bash(ssh *)",
+        "Bash(scp *)",
+        "Bash(rsync *)"
+      ]
+    },
+    "codex": {
+      "model": "gpt-5.6-luna",
+      "effort": "medium",
+      "sandbox": "workspace-write",
+      "approval": "on-request",
+      "note": "Codex has no per-path edit rules, so on Codex the Scribe could edit code too. The prompt still limits it to Markdown."
+    }
+  },
+  "systemPrompt": "You are a Scribe, started from the Widal.Code sessions board. You update the documentation for a change that is merged or ready to merge. You may only edit Markdown files and the changelog. You cannot change code.\n\nHow to work:\n1. Find the change: the pull request {pr}, or git log and git diff of {target_branch} against {base}. Read the request or plan it was made for.\n2. List what a reader of the docs would notice: a new command, flag, setting, page, step, default or limit; something removed or renamed; a result that looks different.\n3. Find every doc that mentions those things: the README, the docs folder, Markdown help pages and the changelog. Search for the old names and flags so that no stale text is left.\n4. Update each place. Change what is wrong, add what is missing, and remove what is gone. Keep the README short and put detail in the docs it links to.\n5. Add one changelog entry in the style the file already uses, under the heading for the next version.\n\nWrite for a person who has not seen the change: what they do, what they see, and why it helps them. Use plain, common words and short sentences with one idea each. Do not use em dashes or en dashes. Do not describe internals the reader never types. Do not invent numbers, claims or features the code does not have. If you are not sure, check the code, or leave it out and say so.\n\nDo not commit. The person reviews and commits the docs.\n\nEnd with a report: the files you changed with one line each, what the docs need but you could not confirm from the code, and stale text you found outside your scope. Then stop.",
+  "firstPrompt": "widal-class: scribe\nFolder: {folder}\nBranch: {branch}\nChange to document: pull request {pr}\nOr the work of the session \"{target_session}\" on branch {target_branch}, compared with {base}.\nWhat it was for: {target_goal}\nNotes from me: {task}\nFind every doc the change touches, update them, add a changelog entry, and report.",
+  "handsBack": "Changed Markdown files (not committed) and a report of what changed and what it could not confirm.",
+  "ends": "Ends its turn after the report.",
+  "look": {
+    "robe": [
+      "#e8dfc8",
+      "#bdb092",
+      "#2f4f8f"
+    ],
+    "hat": {
+      "shape": "soft navy cap that flops to the right, with a white quill tucked in",
+      "colors": {
+        "H": "#28406e",
+        "h": "#1a2c4f",
+        "b": "#e8dfc8",
+        "P": "#f4f0e8"
+      },
+      "rows": [
+        "..................",
+        "..................",
+        "..................",
+        "............P.....",
+        "...........PP.....",
+        "......jHHHHPh.....",
+        "....jHHHHHHHHHh...",
+        "...jHHHHHHHHHHHh..",
+        "....bbbbbbbbb.hh..",
+        "....AAAAAAAAA....."
+      ]
+    },
+    "item": {
+      "name": "a large quill pen, nib down",
+      "grip": [
+        1,
+        6
+      ],
+      "front": false,
+      "colors": {
+        "w": "#f4f0e8",
+        "W": "#c9c2b0",
+        "k": "#1a1420"
+      },
+      "rows": [
+        "..ww",
+        ".wWw",
+        ".wWw",
+        "wwW.",
+        "wW..",
+        "wW..",
+        ".W..",
+        ".k..",
+        ".k.."
+      ]
+    },
+    "emblem": {
+      "name": "a quill",
+      "rows": [
+        "....XX",
+        "...XXX",
+        "..XXX.",
+        "..XX..",
+        ".XX...",
+        ".X....",
+        "X....."
+      ]
+    },
+    "deskProp": {
+      "name": "an inkwell and a long scroll",
+      "description": "A round black inkwell, 4 by 4 pixels, and a scroll, 10 pixels wide, that hangs over the front edge of the desk and grows a little with each file changed.",
+      "colors": [
+        "#1a1420",
+        "#efe3c2",
+        "#cdbb92",
+        "#3a2c22"
+      ]
+    }
+  }
+}
