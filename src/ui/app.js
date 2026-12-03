@@ -3,7 +3,7 @@
 import { paintBoardMark } from './logo.js'
 import { mountTower, paintDoor, paintSpire, setClassLooks } from './tower.js'
 import { ago, esc, keep, mdToHtml } from './dom.js'
-import { counts, decisionBoard, decisionLogSheet, decisionMessage, decisionsSheet, floorsOf, itemList, label, logButton, needsYou, onBoard, openItems, recentLog } from './decisions.js'
+import { counts, decisionBoard, decisionLogSheet, decisionMessage, decisionsSheet, floorsOf, itemList, label, lastSentences, logButton, needsYou, onBoard, openItems, questionsOf, recentLog } from './decisions.js'
 import { currentRank, initLibrary, libraryFloor, noteDecision, openLessonPage, openLibrary, paintLibraryRooms } from './library.js'
 import { initSummon, openSummon } from './summon.js'
 const $ = (s) => document.querySelector(s)
@@ -16,6 +16,9 @@ const ui = {
   ask: null, askDraft: '', log: null, logHtml: null, logFrom: null,
   // The sessions whose open items are on the decision board, with how many: their rooms show no bubble.
   pinned: new Map(),
+  // The whole last message of each session that waits with nothing on its list, by id: { at, text }.
+  // /api/board keeps only the start of a message, and a long one asks its question at the end.
+  full: new Map(),
 }
 function localGet(k) { try { return localStorage.getItem(k) } catch { return null } }
 function localSet(k, v) { try { localStorage.setItem(k, v) } catch {} }
@@ -25,17 +28,6 @@ try { localStorage.removeItem('view') } catch {}
 const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
 const money = (s) => (s.costToday == null ? '' : `$${s.costToday < 10 ? s.costToday.toFixed(2) : Math.round(s.costToday)}`)
 const unit = (s) => (s.billing === 'subscription' ? 'API value' : s.billing ? 'billed' : '')
-const plain = (t) => String(t || '').replace(/```[\s\S]*?```/g, ' ').replace(/`([^`]*)`/g, '$1').replace(/\*\*([^*]*)\*\*/g, '$1').replace(/^\s*([-*]|\d+\.)\s+/gm, '').replace(/^#+\s*/gm, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\|/g, ' ').replace(/\s+/g, ' ').trim()
-function lastWords(text, n = 240, asks = false) {
-  const t = plain(text)
-  if (!t) return ''
-  if (asks) {
-    const qs = t.match(/[^.!?]*\?/g) || []
-    const q = qs.slice(-2).join(' ').trim()
-    if (q) return q.length > n ? '…' + q.slice(-n) : q
-  }
-  return t.length > n ? t.slice(0, n).replace(/\s+\S*$/, '') + '…' : t
-}
 const shortPath = (f) => { const p = String(f || '').replace(/^\/Users\/[^/]+/, '~').split('/').filter((x) => !/^-Users-/.test(x)); return p.length > 2 ? { name: p.at(-1), dir: p.slice(-3, -1).join('/') } : { name: p.join('/'), dir: '' } }
 const cap = (t) => String(t).charAt(0).toUpperCase() + String(t).slice(1)
 const cleanTitle = (t) => String(t || '').replace(/^[^\p{L}\p{N}]+/u, '')
@@ -46,6 +38,30 @@ function cacheLeft(s) {
   return m > 0 ? `cache ${m} min left` : 'cache gone'
 }
 const KIND = { command: 'Running', edit: 'Editing', read: 'Reading', search: 'Searching', subagent: 'Subagent', web: 'Web', tool: 'Tool' }
+
+/**
+ * The whole last message of a session, as far as the page has it: from its own read of /api/session/<id>
+ * (for a session that waits with nothing on its list), the details of the selected session, else the
+ * start of the message that /api/board gives.
+ */
+function fullText(s) {
+  const f = ui.full.get(s.id)
+  if (f && f.at === s.lastTextAt && f.text) return f.text
+  if (ui.detail?.id === s.id && ui.detail.lastText) return ui.detail.lastText
+  return s.lastText || ''
+}
+/** Reads the whole last message of each session that waits for the person with nothing on its list, once per message. */
+function loadWhole(sessions) {
+  for (const s of sessions) {
+    if (s.hub || !s.lastTextAt || !needsYou(s) || openItems(s).length) continue
+    const have = ui.full.get(s.id)
+    if (have && (have.at === s.lastTextAt || have.loading === s.lastTextAt)) continue
+    ui.full.set(s.id, { ...have, loading: s.lastTextAt })
+    fetch(`/api/session/${encodeURIComponent(s.id)}`).then((r) => r.json())
+      .then((d) => { ui.full.set(s.id, { at: s.lastTextAt, text: d.lastText || '' }); draw() })
+      .catch(() => ui.full.delete(s.id))
+  }
+}
 
 function matches(s) {
   if (!ui.search) return true
@@ -138,7 +154,12 @@ function latestFailing(r) {
 }
 function summaryBlock(s, big = true) {
   const m = s.summary
-  if (!m) return s.lastText ? `<p class="said"><span class="who">${s.state === 'asks' ? 'asks' : 'said last'}</span>${esc(lastWords(s.lastText, 240, s.state === 'asks'))}</p>` : ''
+  if (!m) {
+    // No summary yet: the questions of its whole last message, else the end of it.
+    const t = fullText(s)
+    const said = (s.state === 'asks' && questionsOf(t, 2).join(' ')) || lastSentences(t, 240)
+    return said ? `<p class="said"><span class="who">${s.state === 'asks' ? 'asks' : 'said last'}</span>${esc(said)}</p>` : ''
+  }
   return `<dl class="sum ${big ? '' : 'small'}">
     <dt>Goal</dt><dd>${esc(m.goal)}</dd>
     <dt>Done</dt><dd>${esc(m.done)}</dd>
@@ -149,7 +170,8 @@ function summaryBlock(s, big = true) {
 const WAIT_WORD = { asks: 'asks you', yourturn: 'your turn', working: 'working', background: 'waits for its own work', parked: 'idle', ended: 'ended' }
 function cacheMinutes(s) { return s.cacheUntil ? Math.max(0, Math.round((s.cacheUntil - Date.now()) / 60e3)) : 0 }
 function roomWhat(s) {
-  if (needsYou(s)) return s.summary?.now || lastWords(s.lastText, 140, s.state === 'asks')
+  // Its bubble or its note holds its words; the plate says only what kind of wait it is.
+  if (needsYou(s)) return s.summary?.now || (s.state === 'asks' ? 'Asks you a question' : s.state === 'yourturn' ? 'Finished its turn' : 'Waits for you')
   if (s.state === 'background') return `Waits for: ${(s.background || []).join('; ') || 'its background work'}`
   if (s.state === 'working') {
     if (s.summary?.now) return s.summary.now
@@ -159,10 +181,13 @@ function roomWhat(s) {
   }
   return s.summary?.done || s.title || ''
 }
+// The bubble says what the session waits for: its first open item, else the questions of its whole last
+// message in full, else the end of that message, where a finished turn says what it did and what is next.
 function bubbleOf(s) {
   const open = openItems(s)
   if (open.length) return open[0].text + (open.length > 1 ? ` (and ${open.length - 1} more)` : '')
-  return lastWords(s.lastText, 90, true) || (s.state === 'asks' ? 'Asks you something' : 'Finished a turn')
+  const text = fullText(s)
+  return questionsOf(text, 2).join(' ') || lastSentences(text, 160) || (s.state === 'asks' ? 'Asks you something' : 'Finished a turn')
 }
 // A session idle for hours with things still open for you stands on the Needs you floor too: its mage
 // dozes, since its cache is cold. The decision board is the one place to answer: a room whose asks are
@@ -240,7 +265,7 @@ function towerView() {
     <div class="tower">
       ${searchNote(all.length, sessions.length)}
       <div class="parapet" aria-hidden="true"></div>
-      ${decisionBoard(all, { searching: !!ui.search, ask: askState() })}
+      ${decisionBoard(all, { searching: !!ui.search, ask: askState(), textOf: fullText })}
       ${floor('f-needs', 'Needs you', f.needs, ui.search ? 'No session that needs you matches the search.' : 'Nothing waits for you.')}
       ${floor('f-working', 'Working', f.working, ui.search ? '' : 'No session works right now.')}
       ${f.brewing.length || f.parked.length || f.ended.length ? `<section class="floor f-lower"><div class="wing">
@@ -393,17 +418,13 @@ const isOpenAsk = (d) => !!ui.ask && ui.ask.sid === d.sid && ui.ask.key === d.ke
 // or on Read it all on the decision board
 // opens everything the session needs from the person in one dialog that scrolls: all it asks, the plain
 // explanation, its whole last message, how long it has waited, and Go to tab, Write a message and Close.
-/** The questions in a message, each once; for a session that has no list of what it asks. */
-function questionsIn(text) {
-  return [...new Set((plain(text).match(/[^.!?]*\?/g) || []).map((q) => q.trim()).filter((q) => q.length > 3))]
-}
 function needsHtml(s) {
   const d = ui.detail?.id === s.id ? ui.detail : null
   const still = needsYou(s)
   const open = openItems(s), answered = (s.actions || []).filter((a) => a.done)
-  const full = d?.lastText || s.lastText || ''
+  const full = d?.lastText || fullText(s)
   const asked = d?.lastPrompt || s.lastPrompt || ''
-  const qs = open.length ? [] : questionsIn(full)
+  const qs = open.length ? [] : questionsOf(full, 6)
   const things = open.length === 1 ? 'one thing' : `${open.length} things`
   const kicker = s.state === 'asks' ? 'Asks you a question' : s.state === 'yourturn' ? 'Finished its turn and waits for you'
     : open.length ? `${s.state === 'parked' ? 'Idle for hours' : cap(WAIT_WORD[s.state] || s.state)}, with ${things} still open for you`
@@ -481,7 +502,7 @@ function renderDecisions() {
   // Never written over while the person types a message in it.
   const typed = typedForm()
   if (typed && dlg.contains(typed)) return
-  const html = decisionsSheet((ui.board?.sessions || []).filter(matches), { form: (s) => sentNote(s) + nudgeBox(s), ask: askState() })
+  const html = decisionsSheet((ui.board?.sessions || []).filter(matches), { form: (s) => sentNote(s) + nudgeBox(s), ask: askState(), textOf: fullText })
   if (html === ui.decisionsHtml) return
   ui.decisionsHtml = html
   const inner = $('#decisions-in')
@@ -601,12 +622,13 @@ async function refresh() {
         ui.arrived.add(s.id)
         setTimeout(() => ui.arrived.delete(s.id), 6000)
         if (ui.notify && 'Notification' in window && Notification.permission === 'granted') {
-          new Notification(`${label(s)} ${s.state === 'asks' ? 'asks you' : s.state === 'yourturn' ? 'finished a turn' : 'waits for you'}`, { body: lastWords(s.lastText, 140), tag: s.id })
+          new Notification(`${label(s)} ${s.state === 'asks' ? 'asks you' : s.state === 'yourturn' ? 'finished a turn' : 'waits for you'}`, { body: bubbleOf(s).slice(0, 180), tag: s.id })
         }
       }
       ui.prev.set(s.id, now)
     }
     ui.board = b
+    loadWhole(b.sessions)
     if (ui.selected) loadDetail()
     draw()
   } catch { /* the server restarts; try again on the next tick */ }

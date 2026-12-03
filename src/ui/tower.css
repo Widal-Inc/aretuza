@@ -268,3 +268,6 @@ body[data-motion="off"] .bubble { animation: none !important; }
   .board { padding: 16px 10px 10px; }
   .board-sheet { padding: 16px 12px 20px; }
 }
+
+/* A note for a question with no item to answer: the questions of its last message, without Decide. */
+.q-note .note-qs .ask-item { padding: 4px 0; border-top: 0; }

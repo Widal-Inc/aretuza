@@ -766,6 +766,34 @@ test('an ask pinned on the decision board is answered there: its room shows no b
   assert.ok(/<details class="sum-fold"/.test(between(app, 'function detailPanel()', '\nfunction typedForm()')), 'goal, done and needs fold under the plain explanation')
 })
 
+test('a long message that asks at its end shows its whole question, and a question with no item gets a note without Decide', async () => {
+  const { questionsOf, lastSentences, decisionBoard, decisionGroups, counts, onBoard } = await import('../src/ui/decisions.js')
+  const long = 'I looked at the report. It groups orders by UTC, at 16:00 vs. 24:00 Pacific. It moved 412 orders and about $38,000. Should I change it in place, or add a new report and keep the old one until the end of the quarter?'
+  assert.deepEqual(questionsOf(long), ['Should I change it in place, or add a new report and keep the old one until the end of the quarter?'], 'the question in full, not the background before it')
+  assert.deepEqual(questionsOf('Is it A? Is it B? Is it A?'), ['Is it A?', 'Is it B?'], 'each question once')
+  assert.equal(lastSentences('Fixed it. All 214 tests pass. Pull request 88 is open.', 50), 'All 214 tests pass. Pull request 88 is open.', 'a finished turn shows the end of its message')
+  const start = long.slice(0, 60) // /api/board keeps only the start of a message
+  const sessions = [
+    { id: 'r', name: 'reports', state: 'asks', since: mins(4), lastText: start, terminal: { app: 'Terminal' }, foreground: true, actions: [] },
+    { id: 'a', name: 'shop-api', state: 'yourturn', since: mins(9), actions: [item('Say whether to merge')] },
+    { id: 't', name: 'turn', state: 'yourturn', since: mins(2), lastText: 'Done. Shall I go on?', actions: [] },
+    { id: 'h', name: 'hub', hub: true, state: 'asks', since: mins(1), actions: [] },
+  ]
+  const textOf = (s) => (s.id === 'r' ? long : s.lastText)
+  assert.deepEqual(decisionGroups(sessions, { textOf }).map((g) => g.s.id), ['r', 'a'], 'a question with no item is on the board; a finished turn and a hub session are not')
+  const html = decisionBoard(sessions, { textOf })
+  assert.ok(html.includes('class="note st-asks q-note" data-id="r"') && html.includes('keep the old one until the end of the quarter?'))
+  const qnote = html.slice(html.indexOf('data-id="r"'), html.indexOf('</li>', html.indexOf('note-acts', html.indexOf('data-id="r"'))))
+  assert.ok(!qnote.includes('data-ask='), 'no Decide or Dismiss: the server has nothing to log for it')
+  assert.ok(/data-act="needs" data-id="r"/.test(qnote) && /data-act="reply" data-id="r"/.test(qnote), 'Read it all and a message instead')
+  assert.match(html, /Decisions <b>2<\/b>/)
+  assert.equal(counts(sessions).decisions, 2, 'the top bar counts it too')
+  assert.deepEqual([...onBoard(sessions)], [['r', 1], ['a', 1]], 'its room shows no bubble either')
+  const app = await readUi('app.js')
+  assert.ok(/fetch\(`\/api\/session\/\$\{encodeURIComponent\(s\.id\)\}`\)/.test(between(app, 'function loadWhole(', '\n}')), 'the page reads the whole message of a session that waits with nothing on its list')
+  assert.ok(/questionsOf\(text, 2\)/.test(between(app, 'function bubbleOf(', '\n}')) && app.includes('textOf: fullText'))
+})
+
 test('the board says the account on code.widal.com is not connected while this computer is not linked to it', async () => {
   const { account } = await import('../src/ui.mjs')
   assert.deepEqual(account(), { connected: false })

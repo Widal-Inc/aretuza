@@ -47,18 +47,59 @@ export function floorsOf(sessions) {
   }
 }
 
-/** Every session with open items, the most urgent first, each with its open items. */
-export function decisionGroups(sessions) {
-  return sessions.map((s) => ({ s, items: openItems(s) })).filter((g) => g.items.length)
+// ---- The whole question: a long message often gives its background first and asks at its end.
+/** A message as plain text: no code blocks, no markdown marks, one space between words. */
+export function plainText(t) {
+  return String(t || '').replace(/```[\s\S]*?```/g, ' ').replace(/`([^`]*)`/g, '$1').replace(/\*\*([^*]*)\*\*/g, '$1')
+    .replace(/^\s*([-*]|\d+[.)])\s+/gm, '').replace(/^#+\s*/gm, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\|/g, ' ').replace(/\s+/g, ' ').trim()
+}
+/** The sentences of a text. A full stop inside an address or a number does not end a sentence. */
+export function sentences(text) {
+  return plainText(text).split(/(?<=[.!?])\s+(?=[^a-z])/).map((x) => x.trim()).filter(Boolean)
+}
+/** The questions a message asks, each in full and once, in order: the last `max` of them. */
+export function questionsOf(text, max = 4) {
+  return [...new Set(sentences(text).filter((x) => /\?["')\]]*$/.test(x) && x.length > 3))].slice(-max)
+}
+/** The last sentences of a message, at most `n` characters: for a session that finished without a question. */
+export function lastSentences(text, n = 220) {
+  const all = sentences(text)
+  const out = []
+  for (let i = all.length - 1; i >= 0; i--) {
+    if (out.length && [all[i], ...out].join(' ').length > n) break
+    out.unshift(all[i])
+  }
+  const t = out.join(' ')
+  return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : t
+}
+/**
+ * A session that asks a question in its last message but has no item to answer (no summary named one yet).
+ * It gets a note on the decision board too, with its questions, and no Decide: the server has nothing to log.
+ */
+const asksWithoutItems = (s) => !s.hub && s.state === 'asks' && !openItems(s).length
+
+/**
+ * Every session with something to answer, the most urgent first: its open items, or, for a session that asks
+ * without items, the questions of its last message. `textOf(s)` gives the whole last message when the page
+ * has it, since /api/board keeps only its start.
+ */
+export function decisionGroups(sessions, { textOf = (s) => s.lastText } = {}) {
+  return sessions.map((s) => {
+    const items = openItems(s)
+    return asksWithoutItems(s) ? { s, items, questions: questionsOf(textOf(s) || '') } : { s, items }
+  }).filter((g) => g.items.length || g.questions)
     .sort((a, b) => urgency(a.s) - urgency(b.s) || longestWait(a.s, b.s))
 }
+/** How many things a group counts for: each open item, or one for a question with no items. */
+const sizeOf = (g) => g.items.length || (g.questions ? 1 : 0)
 
-/** The first `n` items of the groups, still grouped by session; `hidden` counts what a group leaves out. */
+/** The first `n` things of the groups, still grouped by session; `hidden` counts what a group leaves out. */
 export function firstItems(groups, n) {
   const out = []
   let left = n
   for (const g of groups) {
     if (left <= 0) break
+    if (!g.items.length) { out.push({ ...g, hidden: 0 }); left -= 1; continue }
     const items = g.items.slice(0, left)
     left -= items.length
     out.push({ ...g, items, hidden: g.items.length - items.length })
@@ -72,12 +113,15 @@ export function firstItems(groups, n) {
  * and its plate points to its note instead.
  */
 export function onBoard(sessions, limit = BOARD_SIZE) {
-  return new Map(firstItems(decisionGroups(sessions), limit).map((g) => [g.s.id, g.items.length + g.hidden]))
+  return new Map(firstItems(decisionGroups(sessions), limit).map((g) => [g.s.id, g.items.length + g.hidden || 1]))
 }
 
-/** The two numbers in the top bar: open decisions, and sessions that need you (the Needs you floor). */
+/**
+ * The two numbers in the top bar: the things to answer (open items, and a question with no items counts as
+ * one), and sessions that need you (the Needs you floor).
+ */
 export function counts(sessions) {
-  return { decisions: sessions.reduce((n, s) => n + openItems(s).length, 0), needYou: sessions.filter(needsYou).length }
+  return { decisions: sessions.reduce((n, s) => n + (openItems(s).length || (asksWithoutItems(s) ? 1 : 0)), 0), needYou: sessions.filter(needsYou).length }
 }
 
 const WHEN = { asks: 'asks you', yourturn: 'your turn', parked: 'idle', background: 'waits for its own work', ended: 'ended', working: 'working' }
@@ -168,9 +212,13 @@ function note(g, where, ask, form) {
   const second = s.state === 'ended'
     ? `<button type="button" data-act="resume" data-id="${id}" ${s.resumable ? '' : 'disabled title="The folder it ran in is not there any more"'}>Resume</button>`
     : `<button type="button" data-act="reply" data-id="${id}" ${s.terminal && s.foreground ? '' : `disabled title="${NO_TAB}"`}>Reply</button>`
-  return `<li class="note st-${esc(s.state)}" data-id="${id}">
+  // A question with no item to answer shows the questions of its last message in full, without Decide.
+  const qs = g.questions?.length ? g.questions : ['It asks a question at the end of its last message.']
+  const body = g.items.length ? itemList(s, g.items, where, ask, 'ask-list note-items')
+    : `<ul class="ask-list note-items note-qs">${qs.map((q) => `<li class="ask-item k-question"><span class="ask-text">${esc(q)}</span></li>`).join('')}</ul><p class="note-more">From its last message. Answer it in a message.</p>`
+  return `<li class="note st-${esc(s.state)}${g.items.length ? '' : ' q-note'}" data-id="${id}">
     <div class="note-head"><button type="button" class="note-name" data-act="open" data-id="${id}" title="${esc(cleanTitle(s.title) || label(s))}">${esc(label(s))}</button><span class="note-when">${esc(when(s))}</span></div>
-    ${itemList(s, g.items, where, ask, 'ask-list note-items')}
+    ${body}
     ${g.hidden ? `<p class="note-more">and ${g.hidden} more</p>` : ''}
     <div class="note-acts"><button type="button" data-act="needs" data-id="${id}">Read it all</button>${second}</div>
     ${form ? form(s) : ''}
@@ -181,9 +229,9 @@ function note(g, where, ask, form) {
 export const logButton = (cls = 'board-all') => `<button type="button" class="${cls}" data-decision-log>Decision log</button>`
 
 /** The decision board of the tower: the most urgent open items, grouped by session, "Show all N" and the decision log. */
-export function decisionBoard(sessions, { limit = BOARD_SIZE, searching = false, ask = {} } = {}) {
-  const groups = decisionGroups(sessions)
-  const total = groups.reduce((n, g) => n + g.items.length, 0)
+export function decisionBoard(sessions, { limit = BOARD_SIZE, searching = false, ask = {}, textOf } = {}) {
+  const groups = decisionGroups(sessions, { textOf })
+  const total = groups.reduce((n, g) => n + sizeOf(g), 0)
   const more = total > limit
   const body = total
     ? `<div class="board">
@@ -198,9 +246,9 @@ export function decisionBoard(sessions, { limit = BOARD_SIZE, searching = false,
 }
 
 /** All open items in a sheet that scrolls. `form(s)` gives the message form of a session, when it is open. */
-export function decisionsSheet(sessions, { form, ask = {} } = {}) {
-  const groups = decisionGroups(sessions)
-  const total = groups.reduce((n, g) => n + g.items.length, 0)
+export function decisionsSheet(sessions, { form, ask = {}, textOf } = {}) {
+  const groups = decisionGroups(sessions, { textOf })
+  const total = groups.reduce((n, g) => n + sizeOf(g), 0)
   return `<header class="sheet-head st-asks">
       <p class="sheet-kicker">What your sessions ask of you</p>
       <h2 id="decisions-title" tabindex="-1">Decisions <span class="n">${total}</span></h2>
