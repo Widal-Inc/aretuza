@@ -7,12 +7,15 @@
 // said last. When this computer is linked ("aretuza board login", to a team or to the person's free
 // account), the server also sends the list there (PUT /api/library/progress, with the computer's own
 // token, which never reaches the page) and reads it back (GET), so that a lesson learned on another
-// computer shows here too. What comes from the board only adds lessons: it never takes one away. The
-// board's contract is docs/free-accounts.md in its repository.
+// computer shows here too. What comes from the board only adds lessons: it never takes one away. A write
+// also carries each lesson's title and track ("titles"), so the person's account page on code.widal.com can
+// list the lessons by name. The titles are the lessons' own, from the curriculum that ships with the tool,
+// and each goes once: the file keeps which ones the board took. The board's contract is
+// docs/free-accounts.md in its repository.
 //
 // The board allows a computer 60 writes and 240 reads an hour. So the server writes only when the board
-// lacks a lesson or a finished track, waits two seconds to take several marks in one write, writes at most
-// once a minute, and reads at most once in 5 minutes. When the board answers 429 it waits as long as the
+// lacks a lesson, a finished track or a lesson's title, waits two seconds to take several marks in one
+// write, writes at most once a minute, and reads at most once in 5 minutes. When the board answers 429 it waits as long as the
 // board asks (Retry-After), and twice as long each time it asks again, up to an hour. The page never waits
 // for any of this: its answers come from the file at once, and the network runs after them.
 import { createHash } from 'node:crypto'
@@ -37,6 +40,8 @@ const REQUEST_MS = 15e3
 const LESSON_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const TRACKS = ['basics', 'practice', 'advanced']
 const MAX_PER_REQUEST = 200
+// The board's rule for a title: plain text of 1 to 200 characters, with no < or >.
+const MAX_TITLE = 200
 const PATH = '/api/library/progress'
 
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -54,6 +59,21 @@ let shipped = null
 /** The lessons that ship with the tool. */
 function shippedCurriculum() {
   return (shipped ??= JSON.parse(readFileSync(join(ROOT, 'src', 'library', 'curriculum.json'), 'utf8')))
+}
+
+/**
+ * The title and track of each lesson of the curriculum, by id, as the board takes them: plain text of at
+ * most 200 characters with no < or >. A title that breaks the rule is left out, never changed.
+ */
+export function titlesOf(curriculum) {
+  const out = new Map()
+  for (const t of curriculum?.tracks || []) {
+    for (const l of t.lessons || []) {
+      const title = typeof l.title === 'string' ? l.title.replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim() : ''
+      if (isId(l.id) && title && title.length <= MAX_TITLE && !/[<>]/.test(title)) out.set(l.id, { id: l.id, title, ...(TRACKS.includes(t.id) ? { track: t.id } : {}) })
+    }
+  }
+  return out
 }
 
 /** The tracks whose lessons are all in `learned`, from the curriculum: the board's "finished". */
@@ -78,13 +98,15 @@ export function readProgress() {
   if (isObject(f?.learned)) for (const [id, at] of Object.entries(f.learned)) if (isId(id)) learned[id] = Number.isFinite(at) ? at : 0
   const b = f?.board
   const board = isObject(b) && typeof b.link === 'string' && Array.isArray(b.learned)
-    ? { link: b.link, learned: b.learned.filter(isId), finished: Array.isArray(b.finished) ? b.finished.filter((t) => TRACKS.includes(t)) : [], rank: cleanRank(b.rank), user: typeof b.user === 'string' ? b.user.slice(0, 100) : null, at: Number.isFinite(b.at) ? b.at : 0 }
+    ? { link: b.link, learned: b.learned.filter(isId), finished: Array.isArray(b.finished) ? b.finished.filter((t) => TRACKS.includes(t)) : [], titled: Array.isArray(b.titled) ? b.titled.filter(isId) : [], rank: cleanRank(b.rank), user: typeof b.user === 'string' ? b.user.slice(0, 100) : null, at: Number.isFinite(b.at) ? b.at : 0 }
     : null
   const num = (v) => (Number.isFinite(v) ? v : undefined)
   return {
     learned, board,
     wroteAt: num(f?.wroteAt), readAt: num(f?.readAt), waitUntil: num(f?.waitUntil), wait: num(f?.wait),
     refused: isObject(f?.refused) && typeof f.refused.link === 'string' ? { link: f.refused.link, at: num(f.refused.at), status: num(f.refused.status) } : null,
+    // The link whose board refused the titles: its writes go without them.
+    noTitles: typeof f?.noTitles === 'string' ? f.noTitles : undefined,
     error: typeof f?.error === 'string' ? f.error.slice(0, 300) : null,
   }
 }
@@ -110,6 +132,7 @@ export class LibrarySync {
   constructor({ curriculum = shippedCurriculum(), now = () => Date.now(), writeEvery = WRITE_EVERY, readEvery = READ_EVERY, settle = SETTLE, auto = true } = {}) {
     Object.assign(this, { curriculum, now, writeEvery, readEvery, settle, auto })
     this.ids = new Set((curriculum?.tracks || []).flatMap((t) => (t.lessons || []).map((l) => l.id)))
+    this.titles = titlesOf(curriculum)
     this.running = null
     this.timer = null
     this.changedAt = 0
@@ -129,14 +152,19 @@ export class LibrarySync {
     return [...new Set([...Object.keys(p.learned), ...(known?.learned ?? [])])]
   }
 
-  /** What the board lacks: true when a lesson or a finished track here is not in its last answer for this link. */
+  /**
+   * What the board lacks: true when a lesson or a finished track here is not in its last answer for this
+   * link, or a learned lesson's title has not gone to it yet.
+   */
   behind(p, link) {
     const known = boardFor(p, link)
     const all = new Set([...Object.keys(p.learned), ...(known?.learned ?? [])])
     if (!known) return all.size > 0
     const have = new Set(known.learned)
     const done = new Set(known.finished)
-    return [...all].some((id) => !have.has(id)) || finishedTracks(all, this.curriculum).some((t) => !done.has(t))
+    const titled = new Set(known.titled)
+    const named = p.noTitles === link ? new Map() : this.titles
+    return [...all].some((id) => !have.has(id) || (named.has(id) && !titled.has(id))) || finishedTracks(all, this.curriculum).some((t) => !done.has(t))
   }
 
   /**
@@ -175,7 +203,8 @@ export class LibrarySync {
     const link = linkOf(board.token)
     const known = boardFor(p, link)
     const state = { board: boardHost(board.url), free: isFree(board), syncing: !!this.running, pending: this.behind(p, link) }
-    if (!known || !known.rank) return { connected: false, linked: true, refused: p.refused?.link === link || undefined, ...state }
+    // The name and the team are the link's own, from board.json: the page can say who is linked before the board answers.
+    if (!known || !known.rank) return { connected: false, linked: true, refused: p.refused?.link === link || undefined, name: board.user ?? null, team: board.team ?? null, ...state }
     return { connected: true, name: known.user ?? board.user ?? null, rank: known.rank, learned: known.learned, team: board.team ?? null, ...state }
   }
 
@@ -236,7 +265,10 @@ export class LibrarySync {
     const { what } = this.due(p, link, now)
     if (!what) return { did: 'none' }
     const all = this.all(p, board)
-    const body = what === 'write' ? { learned: all.slice(-MAX_PER_REQUEST), finished: finishedTracks(all, this.curriculum) } : undefined
+    const sent = all.slice(-MAX_PER_REQUEST)
+    // The titles of the lessons in this write, so the account page can name them.
+    const titles = p.noTitles === link ? [] : sent.filter((id) => this.titles.has(id)).map((id) => this.titles.get(id))
+    const body = what === 'write' ? { learned: sent, finished: finishedTracks(all, this.curriculum), ...(titles.length ? { titles } : {}) } : undefined
     // The time of the try counts for the board's limit, whatever the answer.
     writeProgress({ ...p, [what === 'write' ? 'wroteAt' : 'readAt']: now })
     let r
@@ -251,13 +283,23 @@ export class LibrarySync {
       const learned = r.json.learned.map((x) => x?.id).filter(isId)
       for (const id of learned) if (!(id in p.learned)) p.learned[id] = now
       const finished = (Array.isArray(r.json.finished) ? r.json.finished : []).map((x) => x?.track).filter((t) => TRACKS.includes(t))
+      // The lessons whose title the board has: the ones it names in its answer, the ones this computer sent
+      // before for this link, and the ones in this write, which the board took.
+      const before = boardFor(p, link)?.titled ?? []
+      const named = r.json.learned.filter((x) => isId(x?.id) && typeof x.title === 'string' && x.title).map((x) => x.id)
+      const titled = [...new Set([...before, ...named, ...(what === 'write' ? titles.map((t) => t.id) : [])])].filter((id) => learned.includes(id))
       // The answer to a write holds the whole list too, so it counts as a read.
-      writeProgress({ ...p, board: { link, learned, finished, rank: cleanRank(r.json.rank), user: board.user ?? null, at: now }, readAt: now, waitUntil: undefined, wait: undefined, refused: undefined, error: undefined })
+      writeProgress({ ...p, board: { link, learned, finished, titled, rank: cleanRank(r.json.rank), user: board.user ?? null, at: now }, readAt: now, waitUntil: undefined, wait: undefined, refused: undefined, error: undefined })
       return { did: what, learned: learned.length }
     }
     // Only 401 means the board no longer takes the token (docs/free-accounts.md); a 403 or anything else is a
     // passing refusal, tried again later, so a hiccup never ends the sync for good.
     if (r.status === 403) return this.failed(now, 'refused', 'The board refused the progress for now (403).')
+    // A board that refuses the titles still takes the lessons: the next write goes without them.
+    if (r.status === 400 && titles.length && /^titles/.test(String(r.json?.field ?? ''))) {
+      writeProgress({ ...p, noTitles: link })
+      return this.failed(now, 'refused', 'The board refused the lessons\' titles. The lessons go without them.')
+    }
     if (r.status === 401) {
       // The board no longer takes the token: the computer was removed there. Nothing more is sent for this link.
       writeProgress({ ...p, board: undefined, refused: { link, at: now, status: r.status }, error: 'The board no longer takes this computer\'s token. Link it again with aretuza board login.' })

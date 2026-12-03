@@ -16,6 +16,9 @@ process.env.CODEX_HOME = join(dir, 'codex')
 process.env.ARETUZA_UI_SUMMARIES_PER_HOUR = '0'
 // Nor is GitHub asked about CI.
 process.env.ARETUZA_UI_CI = '0'
+// Nor code.widal.com for the Library's courses or its Connect button: they would go to a closed port here.
+process.env.ARETUZA_UI_COURSES = '0'
+process.env.ARETUZA_BOARD_ADDRESS = 'http://127.0.0.1:9'
 
 const { stateOf, cleanMessage, freshState, eat, readLog, board, startUi, projectDir, SESSION_ID, YOUR_TURN_HOURS, summaryKey, summaryPrompt, SUMMARIES_PER_HOUR, repoOfRemote, checksOf, pendingBackground, asksFromText, noteRequest, requestsIn, carriedFlags, withPick, handoff, threadKey } = await import('../src/ui.mjs')
 
@@ -1008,9 +1011,10 @@ test('the ranks start at 0, 3, 7, 11, 16 and all 21 lessons learned, and say how
 })
 
 test('without the account a lesson of Practice or Advanced shows its title and a lock, never its text; Basics stay open', async () => {
-  const { lessonsOf, lessonCard, lessonPage, needsAccount } = await import('../src/ui/library.js')
+  const { lessonsOf, lessonCard, lessonPage, needsAccount, readingFor } = await import('../src/ui/library.js')
   const { readFileSync } = await import('node:fs')
   const all = lessonsOf(JSON.parse(readFileSync(new URL('../src/library/curriculum.json', import.meta.url), 'utf8')))
+  const reading = JSON.parse(readFileSync(new URL('../src/library/resources.json', import.meta.url), 'utf8')).resources
   const none = { connected: false }, on = { connected: true }
   const done = new Set()
   for (const l of all) {
@@ -1022,8 +1026,8 @@ test('without the account a lesson of Practice or Advanced shows its title and a
     assert.ok(page.includes(l.title.replace(/'/g, '&#39;')) && card.includes(l.title.replace(/'/g, '&#39;')), 'the title shows')
     if (locked) {
       assert.ok(card.includes('Free with an account on code.widal.com') && page.includes('Free with an account on code.widal.com'))
-      assert.ok(page.includes('href="https://code.widal.com"'), 'the lock links to code.widal.com')
-      const body = [l.summary, ...(l.steps || []), l.onTheBoard, ...(l.links || []).map((k) => k.url)].filter(Boolean)
+      assert.ok(page.includes('data-lib="connect"') && page.includes('aretuza board login https://code.widal.com'), 'the lock offers the Connect button and the command')
+      const body = [l.summary, ...(l.steps || []), l.onTheBoard, ...(l.links || []).map((k) => k.url), ...readingFor(l.id, reading).map((r) => r.url)].filter(Boolean)
       for (const text of body) assert.ok(!page.includes(text.replace(/&/g, '&amp;').replace(/'/g, '&#39;').replace(/"/g, '&quot;')), `${l.id}: no lesson text without the account`)
       assert.ok(!page.includes('data-lib="learn"'), 'no Mark as learned')
     } else {
@@ -1089,8 +1093,8 @@ test('the rewards strip shows only with the account, and the board counts answer
   const { readFileSync } = await import('node:fs')
   const lib = readFileSync(new URL('../src/ui/library.js', import.meta.url), 'utf8')
   const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8')
-  assert.ok(lib.includes("${connected() ? rewardsStrip(all, done) : ''}"), 'the strip needs the account')
-  assert.ok(lib.includes('Register free on code.widal.com to keep your progress on every computer and turn on rewards and streaks') && lib.includes("const SITE = 'https://code.widal.com'"))
+  assert.ok(lib.includes("${connected() ? rewardsStrip(all, done) + accountLine() : ''}"), 'the strip needs the account')
+  assert.ok(lib.includes('Connect a free account on code.widal.com to open every lesson, keep your progress on every computer, and turn on rewards and streaks') && lib.includes("const SITE = 'https://code.widal.com'"))
   assert.ok(/if \(needsYou\(s\)\) noteDecision\(\)/.test(app))
   // A decide, dismiss or done counts as a decision answered, as a tick did before.
   const answer = app.slice(app.indexOf('async function answer('), app.indexOf('\nfunction submitAsk('))
@@ -1412,7 +1416,7 @@ test('a practice card names the session, opens its lesson, and Done hides it for
   const lib = readFileSync(new URL('../src/ui/library.js', import.meta.url), 'utf8')
   const click = lib.slice(lib.indexOf('function practiceDoneClick('), lib.indexOf('\n}\n', lib.indexOf('function practiceDoneClick(')))
   assert.ok(click.includes("localSet('library-practice-done'") && click.includes('noteDecision()'), 'Done is kept in the browser and counts as a decision answered')
-  assert.ok(lib.includes("tab('shelf', 'Practice on your work'") && lib.includes('function readingPart()') && lib.includes('${tryNowLine(S.data?.practice)}'))
+  assert.ok(lib.includes("tab('shelf', 'Practice on your work'") && lib.includes("tab('reading', 'Courses and reading'") && lib.includes('function notesPart()') && lib.includes('${tryNowLine(S.data?.practice)}'))
   const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8')
   assert.ok(app.includes('focusTab: (id) => focusTab(id)') && app.includes('openLibrary(lib.dataset.libraryOpen || undefined)'))
 })
@@ -2335,4 +2339,131 @@ test('an allow rule that names a shell, a wrapper, or an interpreter followed by
   const { openRule } = await import('../src/classes.mjs')
   for (const r of ['Bash(bash *)', 'Bash(env *)', 'Bash(sudo *)', 'Bash(sh -c *)', 'Bash(xargs *)', 'Bash(/bin/bash *)', 'Bash(node *)', 'Bash(python3 *)', 'Bash(npx *)', 'Bash(node:*)']) assert.ok(openRule(r), r)
   for (const r of ['Bash(npm test)', 'Bash(node --test *)', 'Bash(python -m pytest *)', 'Bash(npx vitest *)', 'Bash(git:*)', 'Bash(./scripts/check.sh)']) assert.ok(!openRule(r), r)
+})
+
+// ---- The Library's courses and reading, and its Connect button (3 Dec 2026)
+test('the reading list and the course copy that ship: public https pages, no video, no dash, lessons that exist, and reading for every lesson', async () => {
+  const { readFileSync } = await import('node:fs')
+  const cur = JSON.parse(readFileSync(new URL('../src/library/curriculum.json', import.meta.url), 'utf8'))
+  const ids = new Set(cur.tracks.flatMap((t) => t.lessons.map((l) => l.id)))
+  for (const f of ['resources.json', 'courses.json']) {
+    const raw = readFileSync(new URL(`../src/library/${f}`, import.meta.url), 'utf8')
+    assert.ok(!/[\u2013\u2014]/.test(raw), `${f}: no en or em dash`)
+    // Nils, 3 Dec 2026: the Library never links a video, not even in its text.
+    assert.ok(!/youtube\.com|youtu\.be|vimeo\.com/i.test(raw), `${f}: no video site`)
+    for (const u of raw.match(/"url":\s*"[^"]*"/g)) assert.match(u, /"url":\s*"https:\/\/[^\s"<>]+"$/, `${f}: ${u}`)
+  }
+  const reading = JSON.parse(readFileSync(new URL('../src/library/resources.json', import.meta.url), 'utf8')).resources
+  assert.ok(reading.length >= 30, `${reading.length} pages`)
+  assert.equal(new Set(reading.map((r) => r.id)).size, reading.length, 'each id once')
+  assert.equal(new Set(reading.map((r) => r.url)).size, reading.length, 'each page once')
+  for (const r of reading) {
+    for (const k of ['id', 'title', 'by', 'kind', 'why', 'url']) assert.ok(typeof r[k] === 'string' && r[k], `${r.id}: ${k}`)
+    assert.ok(['basics', 'practice', 'advanced'].includes(r.level), `${r.id}: level`)
+    assert.ok(r.lessons.length && r.lessons.every((id) => ids.has(id)), `${r.id}: lessons that exist`)
+  }
+  for (const id of ids) assert.ok(reading.filter((r) => r.lessons.includes(id)).length >= 2, `${id}: at least two pages to read more`)
+  const copy = JSON.parse(readFileSync(new URL('../src/library/courses.json', import.meta.url), 'utf8'))
+  assert.ok(copy.courses.length >= 1 && copy.courses.every((c) => c.teacher === 'Mihail Eric' && c.url.startsWith('https://maven.com/')))
+})
+
+test('the Library serves the reading list, and a lesson lists the pages that fit it under Read more, each once; a locked lesson lists none', async () => {
+  const { server, url } = await startUi({ port: 0, open: false, log: false })
+  let lib
+  try {
+    lib = await (await fetch(url + 'api/library')).json()
+  } finally { server.close() }
+  assert.ok(lib.reading.resources.length >= 30)
+  assert.deepEqual([...new Set(lib.reading.resources.map((r) => r.level))].sort(), ['advanced', 'basics', 'practice'])
+  const { lessonsOf, lessonPage, readingFor, readingPart, readingItem } = await import('../src/ui/library.js')
+  const all = lessonsOf(lib.curriculum)
+  const first = all.find((l) => l.id === 'how-agents-work')
+  const more = readingFor(first.id, lib.reading.resources, first.links)
+  assert.ok(more.length >= 1)
+  assert.ok(!more.some((r) => first.links.some((k) => k.url.replace(/\/+$/, '') === r.url.replace(/\/+$/, ''))), 'a page the lesson links already is not listed twice')
+  const html = lessonPage(first, all, new Set(), { connected: false }, 'lessons', lib.reading.resources)
+  assert.ok(html.includes('<h4>Read more</h4>'))
+  for (const r of more) assert.equal(html.split(`href="${r.url}"`).length - 1, 1, `${r.url} once under Read more`)
+  for (const k of first.links) assert.equal(html.split(`href="${k.url}"`).length - 1, 1, `${k.url} once`)
+  const item = readingItem(more[0], all, { connected: false })
+  assert.ok(item.includes(`href="${more[0].url}"`) && item.includes('target="_blank"') && item.includes('data-lesson="how-agents-work"') && item.includes('data-from="reading"'))
+  const gated = all.find((l) => l.track.id === 'advanced')
+  assert.ok(readingItem({ ...more[0], lessons: [gated.id] }, all, { connected: false }).includes('<svg'), 'a lesson that needs the account shows its lock')
+  const page = lessonPage(gated, all, new Set(), { connected: false })
+  assert.ok(!page.includes('Read more'), 'a locked lesson has no links')
+  // Without the Library's data loaded the reading part waits; the levels come in order.
+  assert.match(readingPart([], all), /Reading the list|Reading <span>0/)
+})
+
+test('Courses and reading: Mihail Eric\'s courses with the next cohort, the price when known and a button to Maven, the credit to him, and a calm line under the lessons', async () => {
+  const { cohortText, priceText, courseCard, coursesPart, courseBand } = await import('../src/ui/library.js')
+  assert.equal(cohortText({ starts: '2027-01-11', ends: '2027-02-05' }), 'Jan 11 to Feb 5, 2027')
+  assert.equal(cohortText({ starts: '2026-12-28', ends: '2027-01-20' }), 'Dec 28, 2026 to Jan 20, 2027')
+  assert.equal(cohortText({ starts: '2027-01-11', ends: null }), 'Starts Jan 11, 2027')
+  assert.equal(cohortText(null), '')
+  assert.equal(priceText({ amount: 2100, currency: 'USD' }), '$2,100')
+  assert.equal(priceText({ amount: 99.5, currency: 'EUR' }), '€99.50')
+  assert.equal(priceText(null), '')
+  const { readFileSync } = await import('node:fs')
+  const copy = JSON.parse(readFileSync(new URL('../src/library/courses.json', import.meta.url), 'utf8'))
+  const [course, team] = copy.courses
+  const card = courseCard(course)
+  for (const want of ['4 week live course on Maven', 'AI Software Development: From First Prompt to Production Code', 'Next cohort</b> Jan 11 to Feb 5, 2027', 'Price</b> $2,100', `href="${course.url}"`, 'target="_blank" rel="noopener noreferrer"', 'See the course on Maven']) assert.ok(card.includes(want), want)
+  assert.ok(courseCard(team).includes('No date or price listed yet.'), 'a course with no public date or price says so')
+  assert.equal(courseCard({ ...course, url: 'javascript:alert(1)' }), '', 'only https links')
+  const part = coursesPart({ ...copy, from: 'shipped' })
+  assert.ok(part.includes('Courses by Mihail Eric') && part.includes('Mihail Eric teaches CS146S, The Modern Software Developer, at Stanford University'), 'the credit to him')
+  assert.ok(part.includes('Free from him') && part.includes('https://themodernsoftware.dev/'))
+  assert.ok(part.includes('the list that ships with Aretuza.Code'))
+  assert.ok(coursesPart({ ...copy, from: 'code.widal.com' }).includes('The list comes from code.widal.com'))
+  assert.match(coursesPart(null), /Reading the courses/)
+  const band = courseBand({ courses: [team, course] })
+  assert.ok(band.includes('Go further') && band.includes('AI Software Development') && band.includes('Next cohort Jan 11 to Feb 5, 2027') && band.includes('data-lib="courses"'), 'the band names the course with a next cohort first')
+  assert.equal(courseBand(null), '')
+  assert.ok(!/[\u2013\u2014]/.test(part + band + card))
+})
+
+test('the Connect box: the button and the command as the second way; the code while it waits; who is connected with Disconnect, which asks in place', async () => {
+  const { connectBox, accountLine, cleanConnect } = await import('../src/ui/library.js')
+  const idle = connectBox({ connected: false }, undefined, { state: 'idle', board: 'code.widal.com' })
+  assert.ok(idle.includes('data-lib="connect"') && idle.includes('Connect to code.widal.com') && idle.includes('aretuza board login https://code.widal.com') && idle.includes('data-lib="copy"'))
+  assert.ok(idle.includes('No account yet? The page that opens makes a free one with GitHub.'))
+  const waiting = connectBox({ connected: false }, undefined, cleanConnect({ state: 'waiting', board: 'code.widal.com', code: 'BCDF-GHJK', page: 'https://code.widal.com/device?code=BCDF-GHJK', token: 'kbm_secret', device_code: 'dc-1' }))
+  assert.ok(waiting.includes('<b class="lib-code" tabindex="-1">BCDF-GHJK</b>') && waiting.includes('href="https://code.widal.com/device?code=BCDF-GHJK"') && waiting.includes('data-lib="connect-cancel"'))
+  assert.ok(!waiting.includes('data-lib="connect"') && !waiting.includes('kbm_') && !waiting.includes('dc-1'), 'no second Connect, and nothing secret')
+  const odd = cleanConnect({ state: 'waiting', code: 'BCDF-GHJK', page: 'javascript:alert(1)' })
+  assert.deepEqual([odd.code, odd.page], ['BCDF-GHJK', null], 'a page that is not https is not linked; the code still shows')
+  assert.ok(!connectBox({ connected: false }, undefined, odd).includes('javascript'))
+  assert.equal(cleanConnect({ state: 'waiting', code: 'BCDF-GHJK', page: 'http://127.0.0.1:5153/device?code=BCDF-GHJK' }).page, 'http://127.0.0.1:5153/device?code=BCDF-GHJK', 'a test board on this computer may use http')
+  assert.equal(cleanConnect({ state: 'waiting', code: 'BCDF-GHJK', page: 'http://board.example/device' }).page, null)
+  assert.equal(cleanConnect({ state: 'nonsense' }).state, 'idle')
+  assert.match(connectBox({ connected: false }, undefined, { state: 'starting' }), /Asking code\.widal\.com for a code/)
+  assert.match(connectBox({ connected: false }, undefined, { state: 'denied', board: 'code.widal.com' }), /denied on code\.widal\.com\. Nothing was saved[\s\S]*Connect again/)
+  assert.match(connectBox({ connected: false }, undefined, { state: 'expired' }), /The code ended before it was approved[\s\S]*Connect again/)
+  assert.match(connectBox({ connected: false }, undefined, { state: 'failed', error: 'Could not reach the board.' }), /Could not connect: Could not reach the board\.[\s\S]*Connect again/)
+  assert.match(connectBox({ connected: false, linked: true, refused: true, board: 'code.widal.com' }, undefined, { state: 'idle' }), /no longer takes this computer&#39;s link[\s\S]*Connect again/)
+  const team = connectBox({ connected: false, linked: true, board: 'code.widal.com', name: 'octo', team: 'Acme' }, undefined, { state: 'idle' })
+  assert.ok(team.includes('Connected to code.widal.com as <b>octo</b>, team Acme') && team.includes('data-lib="disconnect"'))
+  // With the account: one line with who is connected and Disconnect; nothing without it.
+  const line = accountLine({ connected: true, board: 'code.widal.com', name: 'fiona', team: null })
+  assert.ok(line.includes('Connected to code.widal.com as <b>fiona</b>, Just me.') && line.includes('data-lib="disconnect"'))
+  assert.equal(accountLine({ connected: false }), '')
+  // Disconnect asks in the page, never with a browser window; the page only ever calls its own server.
+  const { readFileSync } = await import('node:fs')
+  const lib = readFileSync(new URL('../src/ui/library.js', import.meta.url), 'utf8')
+  assert.ok(lib.includes('data-lib="disconnect-yes"') && lib.includes('data-lib="disconnect-no"') && !/\b(confirm|alert|prompt)\(/.test(lib))
+  for (const path of ["'/api/connect'", "'/api/connect/cancel'", "'/api/disconnect'", "'/api/library/courses'"]) assert.ok(lib.includes(`fetch(${path}`), path)
+})
+
+test('the Library has four tabs, Lessons, Practice, Courses and reading, and Field notes; your private notes are under Courses and reading', async () => {
+  const { readFileSync } = await import('node:fs')
+  const lib = readFileSync(new URL('../src/ui/library.js', import.meta.url), 'utf8')
+  assert.ok(lib.includes("const VIEWS = ['lessons', 'shelf', 'reading', 'notes']"))
+  assert.ok(lib.includes('return `${coursesPart()}${readingPart()}${notesPart()}`'), 'courses, then reading, then your notes')
+  const practice = lib.slice(lib.indexOf('function practiceView('), lib.indexOf('\n}\n', lib.indexOf('function practiceView(')))
+  assert.ok(!/notesPart|readingPart|shelfGroup/.test(practice), 'Practice on your work holds the practice cards only')
+  assert.ok(lib.includes("if (S.view === 'reading') return S.shelf ? docView() : readingView()"))
+  const css = readFileSync(new URL('../src/ui/library.css', import.meta.url), 'utf8')
+  for (const c of ['.lib-course {', '.lib-read-item {', '.lib-band {', '.lib-code {', '.lib-account {', '.lib-unlink-ask {']) assert.ok(css.includes(c), c)
+  assert.ok(!/[\u2013\u2014]/.test(css + lib))
 })

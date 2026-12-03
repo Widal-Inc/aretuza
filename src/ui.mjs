@@ -2,9 +2,10 @@
 // this computer, sorted by what needs the person, and lets them bring a session's terminal tab to the
 // front or type a one-line message into it. The page listens on 127.0.0.1 only and sends nothing
 // anywhere, except the Ask bar, which runs the person's own `claude -p` with a small model, and the
-// Library's progress: on a computer linked to code.widal.com ("aretuza board login"), this server sends the
-// ids of the lessons learned there with the computer's token (src/library-sync.mjs). The page itself
-// never calls the network.
+// Library's parts that talk to code.widal.com, all from this server: on a computer linked there (with
+// "aretuza board login" or the Library's Connect button, src/board-connect.mjs), the ids and titles of the
+// lessons learned, with the computer's token (src/library-sync.mjs); and once a day the public list of
+// courses, with no token (src/library-courses.mjs). The page itself never calls the network.
 //
 // Sources, all read-only: Claude Code's record of each running session (<Claude folder>/sessions/<pid>.json:
 // session id, folder, name, busy or idle), the session logs in <Claude folder>/projects, the task lists in
@@ -21,6 +22,8 @@ import { ROOT } from './app.mjs'
 import { claudeDir, codexDir, envSetting, home, shortPath } from './paths.mjs'
 import { hubView } from './hub.mjs'
 import { LibrarySync } from './library-sync.mjs'
+import { LibraryCourses, readingList } from './library-courses.mjs'
+import { BoardConnect } from './board-connect.mjs'
 import { CLASS_ID, classArgs, classRecords, cleanRunFiles, effortFor, fillTemplate, isCheckRule, loadClasses, pickModel, plainRules, realDir, rulesOf, runFileOf, saveRecord, sessionName, shortMay, slugOf, trusted, trustTeam, writeRunFile } from './classes.mjs'
 import { keysIn } from './check-log.mjs'
 import { encodeIco, encodePng } from './png.mjs'
@@ -1729,9 +1732,9 @@ export function shelfView() {
 export const shelfItem = (id) => privateItem(shelfDir(), id)
 /** One talk of the shelf with its text, or null. */
 export const talkItem = (id) => privateItem(talksDir(), id)
-/** The Library as the page reads it. */
+/** The Library as the page reads it. The reading list ships with the tool (src/library/resources.json). */
 export async function library() {
-  return { curriculum: libraryCurriculum(), practice: await practiceNow(), fieldNotes: notesOf(summaryCache().items), shelf: shelfView() }
+  return { curriculum: libraryCurriculum(), practice: await practiceNow(), fieldNotes: notesOf(summaryCache().items), shelf: shelfView(), reading: readingList() }
 }
 
 // ---- the free account on code.widal.com
@@ -1754,6 +1757,22 @@ export function account() {
 /** The lessons the page holds, merged into the tool's folder, and sent to code.widal.com when linked. */
 export function learnedFromPage(b) {
   return librarySync().learned(b)
+}
+// The courses of the Library, read from code.widal.com at most once a day (src/library-courses.mjs).
+let courses = null
+const libraryCourses = () => (courses ??= new LibraryCourses())
+/** For a test: the courses that the server uses, or null for a new one at the next call. */
+export function useLibraryCourses(c) {
+  courses = c
+}
+// The Library's Connect button: links this computer to code.widal.com from this server (src/board-connect.mjs).
+// Once the link is saved, the Library's progress goes to the account at once.
+let connecting = null
+const connector = () => (connecting ??= new BoardConnect({ onLinked: () => librarySync().tick() }))
+/** For a test: the link that the Connect button runs, or null for a new one at the next call. */
+export function useBoardConnect(c) {
+  if (connecting !== c) connecting?.cancel()
+  connecting = c
 }
 
 // ---- HTTP
@@ -1798,6 +1817,11 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       // The practice items alone, which the page reads again every minute for the tower's Library floor.
       if (url.pathname === '/api/library/practice') return send(res, 200, { practice: await practiceNow() })
       if (url.pathname === '/api/account') return send(res, 200, account())
+      if (url.pathname === '/api/library/courses') return send(res, 200, libraryCourses().view())
+      if (req.method === 'POST' && url.pathname === '/api/connect') return send(res, 200, await connector().start())
+      if (req.method === 'POST' && url.pathname === '/api/connect/cancel') return send(res, 200, connector().cancel())
+      if (url.pathname === '/api/connect') return send(res, 200, connector().view())
+      if (req.method === 'POST' && url.pathname === '/api/disconnect') return send(res, 200, { ...(await connector().disconnect()), account: account() })
       if (req.method === 'POST' && url.pathname === '/api/library/learned') return send(res, 200, learnedFromPage(await body(req)))
       if (url.pathname === '/api/decisions') return send(res, 200, readDecisions())
       if (url.pathname === '/api/classes') return send(res, 200, await classesView(url.searchParams.get('dir')))
@@ -1840,8 +1864,8 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       send(res, 400, { error: e.message })
     }
   })
-  // When the board stops, its Library sync starts nothing more.
-  server.on('close', () => useLibrarySync(null))
+  // When the board stops, its Library sync starts nothing more, and a code that waits is no longer polled.
+  server.on('close', () => { useLibrarySync(null); useBoardConnect(null) })
   await new Promise((ok, bad) => { server.once('error', bad); server.listen(port, '127.0.0.1', ok) })
   const url = `http://127.0.0.1:${server.address().port}/`
   if (log) console.log(`The sessions board runs at ${url}\nIt shows the agent sessions on this computer and refreshes every 3 seconds. Ctrl-C stops it.`)

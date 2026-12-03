@@ -6,7 +6,7 @@
 // and every folder the tool reads or writes is a made-up one. Run: node --test
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -18,6 +18,9 @@ const dir = mkdtempSync(join(tmpdir(), 'aretuza-code-free-account-test-'))
 process.env.ARETUZA_NO_BROWSER = '1'
 process.env.ARETUZA_UI_SUMMARIES_PER_HOUR = '0'
 process.env.ARETUZA_UI_CI = '0'
+// The Connect button and the course list go to this address when a test names no stand-in: a closed port on
+// this computer, so nothing ever reaches the real code.widal.com.
+process.env.ARETUZA_BOARD_ADDRESS = 'http://127.0.0.1:9'
 
 let computers = 0
 /** A made-up computer: its own home folder, tool folder and Claude Code folder. This process uses it from now on. */
@@ -34,8 +37,10 @@ computer()
 assert.ok(process.env.ARETUZA_HOME && !process.env.ARETUZA_HOME.startsWith(join(homedir(), '.aretuza')), 'the tests run only with a made-up tool folder')
 
 const { login, readBoard, startBoardSync, status, sync, syncDue, freeText } = await import('../src/board.mjs')
-const { LibrarySync, finishedTracks, progressFile, readProgress, READ_EVERY, WRITE_EVERY, MAX_WAIT } = await import('../src/library-sync.mjs')
-const { startUi, useLibrarySync } = await import('../src/ui.mjs')
+const { LibrarySync, finishedTracks, linkOf, progressFile, readProgress, titlesOf, READ_EVERY, WRITE_EVERY, MAX_WAIT } = await import('../src/library-sync.mjs')
+const { startUi, useBoardConnect, useLibraryCourses, useLibrarySync } = await import('../src/ui.mjs')
+const { BoardConnect } = await import('../src/board-connect.mjs')
+const { COURSES_EVERY, COURSES_RETRY, LibraryCourses, coursesFile, joinFeeds, shippedCourses } = await import('../src/library-courses.mjs')
 const ui = await import('../src/ui/library.js')
 const { rankOf } = await import('../src/ui/rank.js')
 
@@ -43,6 +48,7 @@ const BIN = fileURLToPath(new URL('../cli/aretuza.mjs', import.meta.url))
 const CURRICULUM = JSON.parse(readFileSync(new URL('../src/library/curriculum.json', import.meta.url), 'utf8'))
 const BASICS = CURRICULUM.tracks.find((t) => t.id === 'basics').lessons.map((l) => l.id)
 const PRACTICE = CURRICULUM.tracks.find((t) => t.id === 'practice').lessons.map((l) => l.id)
+const TITLE = Object.fromEntries(CURRICULUM.tracks.flatMap((t) => t.lessons.map((l) => [l.id, l.title])))
 const TOKEN_A = 'kbm_FREEtokenA0123456789abcdefghijklmnopqrstuv'
 const TOKEN_B = 'kbm_FREEtokenB0123456789abcdefghijklmnopqrstuv'
 const TOKEN_TEAM = 'kbm_TEAMtoken0123456789abcdefghijklmnopqrstuvw'
@@ -59,11 +65,16 @@ function boardRank(lessons, tracks) {
 /**
  * A stand-in for code.widal.com. Each token belongs to a person; the progress belongs to the person, so two
  * computers of one person share it, and a write only adds. `free` lists the tokens linked with "Just me".
- * `progress(entry)` may answer a progress request first (a 429, a 401, a delay).
+ * `progress(entry)` may answer a progress request first (a 429, a 401, a delay). The titles a computer
+ * sends are kept per person, for learned lessons only, and come back in the answers, as the board's
+ * docs/free-accounts.md says. `courses(entry)` answers GET /api/library/courses (404 without it), and a
+ * token sent to POST /api/v1/logout stops working.
  */
-async function standIn({ people = { [TOKEN_A]: 'fiona', [TOKEN_B]: 'fiona', [TOKEN_TEAM]: 'octo' }, free = [TOKEN_A, TOKEN_B], poll = [], progress } = {}) {
+async function standIn({ people = { [TOKEN_A]: 'fiona', [TOKEN_B]: 'fiona', [TOKEN_TEAM]: 'octo' }, free = [TOKEN_A, TOKEN_B], poll = [], progress, courses, interval = 5, start } = {}) {
   const seen = []
   const store = new Map() // person -> Map(kind:id -> at)
+  const titles = new Map() // person -> Map(id -> { title, track })
+  const gone = new Set()
   let url
   const server = createServer(async (req, res) => {
     const parts = []
@@ -73,17 +84,20 @@ async function standIn({ people = { [TOKEN_A]: 'fiona', [TOKEN_B]: 'fiona', [TOK
     const entry = { method: req.method, path: req.url, headers: req.headers, body: text ? JSON.parse(text) : undefined }
     seen.push(entry)
     const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1]
-    const person = people[token]
+    const person = gone.has(token) ? undefined : people[token]
     let answer
     const answerOf = (p) => {
       const rows = [...(store.get(p) ?? new Map())].map(([key, at]) => ({ kind: key.split(':')[0], id: key.split(':')[1], at }))
-      const learned = rows.filter((r) => r.kind === 'lesson').map((r) => ({ id: r.id, at: r.at }))
+      const named = titles.get(p) ?? new Map()
+      const learned = rows.filter((r) => r.kind === 'lesson').map((r) => ({ id: r.id, at: r.at, ...(named.get(r.id) ?? {}) }))
       const finished = rows.filter((r) => r.kind === 'track').map((r) => ({ track: r.id, at: r.at }))
       return { learned, finished, rank: boardRank(learned.length, finished.length) }
     }
-    if (req.url === '/api/v1/device/start') answer = { status: 200, json: { device_code: 'dc-1', user_code: 'BCDF-GHJK', verification_uri: `${url}/device`, verification_uri_complete: `${url}/device?code=BCDF-GHJK`, expires_in: 900, interval: 5 } }
+    if (req.url === '/api/v1/device/start') answer = start?.(entry) ?? { status: 200, json: { device_code: 'dc-1', user_code: 'BCDF-GHJK', verification_uri: `${url}/device`, verification_uri_complete: `${url}/device?code=BCDF-GHJK`, expires_in: 900, interval } }
     else if (req.url === '/api/v1/device/poll') answer = poll.shift() ?? { status: 400, json: { error: 'expired_token' } }
+    else if (req.url === '/api/library/courses') answer = (await courses?.(entry)) ?? { status: 404, json: { error: 'not found' } }
     else if (!person) answer = { status: 401, json: { error: 'This machine token is not known to the board.' } }
+    else if (req.url === '/api/v1/logout') { gone.add(token); answer = { status: 200, json: { ok: true } } }
     else if (req.url === '/api/v1/ingest') answer = free.includes(token) ? { status: 403, json: { error: 'This computer is linked to your free account only, with no team.', reason: 'no_team' } } : { status: 200, json: { ok: true, stored: {} } }
     else if (req.url === '/api/v1/me') answer = { status: 200, json: { machine: { id: 12, name: 'fiona-mac', lastSeenAt: null }, team: free.includes(token) ? null : { login: 'Acme' }, user: { login: person }, board: url } }
     else if (req.url === '/api/library/progress') {
@@ -95,6 +109,9 @@ async function standIn({ people = { [TOKEN_A]: 'fiona', [TOKEN_B]: 'fiona', [TOK
         let added = 0
         for (const id of entry.body.learned ?? []) if (!have.has(`lesson:${id}`)) { have.set(`lesson:${id}`, Date.now()); added++ }
         for (const t of entry.body.finished ?? []) if (!have.has(`track:${t}`)) { have.set(`track:${t}`, Date.now()); added++ }
+        const named = titles.get(person) ?? new Map()
+        titles.set(person, named)
+        for (const t of entry.body.titles ?? []) if (have.has(`lesson:${t.id}`)) named.set(t.id, { title: t.title, ...(t.track ? { track: t.track } : {}) })
         answer = { status: 200, json: { ...answerOf(person), added } }
       }
     } else answer = { status: 404, json: { error: 'not found' } }
@@ -109,6 +126,7 @@ async function standIn({ people = { [TOKEN_A]: 'fiona', [TOKEN_B]: 'fiona', [TOK
     lessonsOf: (p) => [...(store.get(p) ?? new Map()).keys()].filter((k) => k.startsWith('lesson:')).map((k) => k.slice(7)).sort(),
     tracksOf: (p) => [...(store.get(p) ?? new Map()).keys()].filter((k) => k.startsWith('track:')).map((k) => k.slice(6)).sort(),
     progressCalls: () => seen.filter((e) => e.path === '/api/library/progress'),
+    titlesOf: (p) => Object.fromEntries(titles.get(p) ?? new Map()),
     close: () => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve) }),
   }
 }
@@ -164,7 +182,7 @@ test('board login with "team": null links the computer to the free account: no u
     // The Library progress went to the account with the computer's token, and the person saw it.
     const put = b.progressCalls().find((e) => e.method === 'PUT')
     assert.equal(put.headers.authorization, `Bearer ${TOKEN_A}`)
-    assert.deepEqual(put.body, { learned: BASICS.slice(0, 2), finished: [] })
+    assert.deepEqual(put.body, { learned: BASICS.slice(0, 2), finished: [], titles: BASICS.slice(0, 2).map((id) => ({ id, title: TITLE[id], track: 'basics' })) })
     assert.deepEqual(b.lessonsOf('fiona'), BASICS.slice(0, 2).sort())
     assert.ok(lines.some((l) => /Your Library progress is on your account: 2 lessons learned, rank Novice/.test(l)), lines.join('\n'))
   } finally {
@@ -295,16 +313,17 @@ test('the rank on the page: the one the board gives when it is higher, else the 
   assert.equal(ui.rankWith(account, 12).name, 'Journeyman', 'more lessons here than the board knows yet: the rank of this browser')
   assert.equal(ui.rankWith({ connected: false, rank: account.rank }, 3).name, 'Apprentice', 'without the account only this browser counts')
   assert.equal(ui.rankWith({ connected: true, rank: { level: 99, lessons: 3 } }, 0).name, rankOf(0).name, 'a rank the page does not know is not used')
-  // Without the account the page shows how to get it: register, then the command to link this computer.
-  const steps = ui.registerSteps({ connected: false })
-  assert.ok(steps.includes('href="https://code.widal.com"'))
+  // Without the account the page shows how to get it: the Connect button, and the command as the second way.
+  const steps = ui.connectBox({ connected: false })
+  assert.ok(steps.includes('data-lib="connect"') && steps.includes('Connect to code.widal.com'))
   assert.ok(steps.includes('aretuza board login https://code.widal.com'))
   const all = ui.lessonsOf(CURRICULUM)
   const gated = all.find((l) => l.track.id === 'practice')
+  assert.ok(ui.lessonPage(gated, all, new Set(), { connected: false }).includes('data-lib="connect"'))
   assert.ok(ui.lessonPage(gated, all, new Set(), { connected: false }).includes('aretuza board login https://code.widal.com'))
-  // A computer that is linked and waits for the board says so, with no button to register.
-  const waiting = ui.registerSteps({ connected: false, linked: true, board: 'code.widal.com' })
-  assert.ok(/linked to code\.widal\.com/.test(waiting) && !waiting.includes('Register free'))
+  // A computer that is linked and waits for the board says so, with no button to connect.
+  const waiting = ui.connectBox({ connected: false, linked: true, board: 'code.widal.com', name: 'fiona', team: null })
+  assert.ok(/Connected to code\.widal\.com as <b>fiona<\/b>, Just me/.test(waiting) && !waiting.includes('data-lib="connect"'), waiting)
   // A lesson the account keeps has no Mark as not learned; one only this browser has does.
   const open = all.find((l) => l.id === BASICS[0])
   const kept = { connected: true, learned: [BASICS[0]], rank: { level: 0, lessons: 1 } }
@@ -469,4 +488,295 @@ test('a removed computer (401) and a board with no Library yet (404) stop the sy
     server.close()
     await slow.close()
   }
+})
+
+// ---- Lesson titles, the Connect button and the courses (3 Dec 2026)
+
+test('a write carries the lessons\' titles once, so the account page can name them; a board that refuses them still gets the lessons', async () => {
+  // Every title of the curriculum follows the board's rule: plain text of 1 to 200 characters, no < or >.
+  const titles = titlesOf(CURRICULUM)
+  assert.equal(titles.size, 21)
+  for (const t of titles.values()) assert.ok(t.title.length >= 1 && t.title.length <= 200 && !/[<>\u0000-\u001f]/.test(t.title) && ['basics', 'practice', 'advanced'].includes(t.track), t.id)
+
+  computer()
+  const b = await standIn()
+  const now = clock()
+  try {
+    link(b.url)
+    const s = new LibrarySync({ now, auto: false })
+    s.learned({ learned: BASICS.slice(0, 2) })
+    now.add(2500)
+    assert.equal((await s.tick()).did, 'write')
+    const put = b.progressCalls().at(-1)
+    assert.deepEqual(put.body.titles, BASICS.slice(0, 2).map((id) => ({ id, title: TITLE[id], track: 'basics' })))
+    assert.deepEqual(b.titlesOf('fiona'), Object.fromEntries(BASICS.slice(0, 2).map((id) => [id, { title: TITLE[id], track: 'basics' }])))
+    // Taken: no write for them again, and the next lesson goes with its own title.
+    now.add(WRITE_EVERY)
+    assert.equal((await s.tick()).did, 'none')
+    s.learned({ learned: [BASICS[2]] })
+    now.add(WRITE_EVERY)
+    assert.equal((await s.tick()).did, 'write')
+    assert.deepEqual(b.progressCalls().at(-1).body.titles.map((t) => t.id), BASICS.slice(0, 3))
+    assert.equal(b.progressCalls().filter((e) => e.method === 'PUT').length, 2)
+  } finally {
+    await b.close()
+  }
+
+  // A link from before this version: the board has the lessons but no title. One write sends them, then nothing.
+  computer()
+  const old = await standIn()
+  try {
+    link(old.url, { token: TOKEN_TEAM, team: 'Acme', free: undefined, user: 'octo' })
+    const t0 = now()
+    old.store.set('octo', new Map([[`lesson:${BASICS[0]}`, t0]]))
+    mkdirSync(join(process.env.ARETUZA_HOME, 'library'), { recursive: true })
+    writeFileSync(progressFile(), JSON.stringify({ learned: { [BASICS[0]]: t0 }, board: { link: linkOf(TOKEN_TEAM), learned: [BASICS[0]], finished: [], rank: { level: 0, title: 'Novice', lessons: 1, tracks: 0, next: null }, at: t0 }, readAt: t0 }))
+    const s = new LibrarySync({ now, auto: false })
+    assert.equal((await s.tick()).did, 'write', 'the titles the board lacks')
+    assert.deepEqual(old.titlesOf('octo'), { [BASICS[0]]: { title: TITLE[BASICS[0]], track: 'basics' } })
+    now.add(WRITE_EVERY)
+    assert.equal((await s.tick()).did, 'none')
+  } finally {
+    await old.close()
+  }
+
+  // A board that refuses the titles: the next write goes without them, and the lessons get there.
+  computer()
+  const strict = await standIn({ progress: (e) => (e.method === 'PUT' && e.body.titles ? { status: 400, json: { error: 'A title is plain text.', field: 'titles[0].title' } } : undefined) })
+  try {
+    link(strict.url)
+    const s = new LibrarySync({ now, auto: false })
+    s.learned({ learned: [BASICS[0]] })
+    now.add(2500)
+    assert.equal((await s.tick()).did, 'refused')
+    assert.equal(readProgress().noTitles, linkOf(TOKEN_A))
+    now.add(WRITE_EVERY)
+    assert.equal((await s.tick()).did, 'write')
+    assert.equal(strict.progressCalls().at(-1).body.titles, undefined)
+    assert.deepEqual(strict.lessonsOf('fiona'), [BASICS[0]])
+    now.add(WRITE_EVERY)
+    assert.equal((await s.tick()).did, 'none', 'no write for titles the board refuses')
+  } finally {
+    await strict.close()
+  }
+})
+
+/** Asks the board's server until `check` holds, at most 5 seconds. */
+async function until(check, what) {
+  for (let i = 0; i < 250; i++) {
+    const v = await check()
+    if (v) return v
+    await new Promise((ok) => setTimeout(ok, 20))
+  }
+  throw new Error(`waited 5 seconds for ${what}`)
+}
+const post = (url, path, origin = url.slice(0, -1)) => fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: '{}' })
+
+test('Connect from the board: the server gets a code with "via": "board", the page sees the code and never the token, and the link is saved as the command saves it', async () => {
+  computer()
+  const approved = { status: 200, json: { token: TOKEN_A, machine: { id: 12, name: 'fiona-mac' }, team: null, user: { login: 'fiona' } } }
+  const b = await standIn({ interval: 1, poll: [approved] })
+  process.env.ARETUZA_BOARD_ADDRESS = b.url
+  // Two lessons learned on this computer before it connects.
+  new LibrarySync({ auto: false }).learned({ learned: BASICS.slice(0, 2) })
+  const { server, url } = await startUi({ port: 0, open: false, log: false })
+  try {
+    assert.deepEqual(await (await fetch(url + 'api/connect')).json(), { state: 'idle', board: new URL(b.url).host })
+    // Another site may not start a link.
+    assert.equal((await post(url, 'api/connect', 'https://evil.example')).status, 403)
+    assert.equal(b.seen.filter((e) => e.path === '/api/v1/device/start').length, 0)
+
+    const started = await (await post(url, 'api/connect')).json()
+    assert.equal(started.state, 'waiting')
+    assert.equal(started.code, 'BCDF-GHJK')
+    assert.equal(started.page, `${b.url}/device?code=BCDF-GHJK`)
+    const start = b.seen.find((e) => e.path === '/api/v1/device/start')
+    assert.equal(start.body.via, 'board')
+    assert.equal(start.body.os, process.platform)
+    assert.ok(!JSON.stringify(started).includes('dc-1'), 'the device code stays in the server')
+    // A second click while the code waits shows the same code, and asks the board for no other.
+    assert.equal((await (await post(url, 'api/connect')).json()).code, 'BCDF-GHJK')
+    assert.equal(b.seen.filter((e) => e.path === '/api/v1/device/start').length, 1)
+
+    const done = await until(async () => { const v = await (await fetch(url + 'api/connect')).json(); return v.state === 'connected' && v }, 'the link')
+    assert.deepEqual([done.name, done.team, done.free], ['fiona', null, true])
+    assert.equal(b.seen.filter((e) => e.path === '/api/v1/device/poll')[0].body.device_code, 'dc-1')
+    // Saved as "aretuza board login" saves it: board.json, mode 600.
+    const file = join(process.env.ARETUZA_HOME, 'board.json')
+    assert.equal(statSync(file).mode & 0o777, 0o600)
+    const saved = boardJson()
+    assert.deepEqual([saved.url, saved.token, saved.team, saved.free, saved.user, saved.machine.id], [b.url, TOKEN_A, null, true, 'fiona', 12])
+    // The Library's progress goes to the account at once, with the titles, and the page then reads it as connected.
+    const a = await until(async () => { const v = await (await fetch(url + 'api/account')).json(); return v.connected && v }, 'the account')
+    assert.deepEqual([a.name, a.team, a.free], ['fiona', null, true])
+    assert.deepEqual(b.lessonsOf('fiona'), BASICS.slice(0, 2).sort())
+    assert.equal(b.progressCalls()[0].body.titles.length, 2)
+    assert.ok(!JSON.stringify([started, done, a]).includes('kbm_'), 'the token never reaches the page')
+    assert.equal(b.seen.filter((e) => e.path === '/api/v1/ingest').length, 0, 'a "Just me" link sends no usage data')
+
+    // Disconnect: another site may not; the page can, and the board stops taking the token.
+    assert.equal((await post(url, 'api/disconnect', 'https://evil.example')).status, 403)
+    assert.ok(existsSync(file))
+    const off = await (await post(url, 'api/disconnect')).json()
+    assert.match(off.said, /removed this computer/)
+    assert.deepEqual([off.state, off.account.connected], ['idle', false])
+    assert.ok(!existsSync(file), 'board.json is deleted')
+    const logout = b.seen.find((e) => e.path === '/api/v1/logout')
+    assert.equal(logout.headers.authorization, `Bearer ${TOKEN_A}`)
+    assert.deepEqual(await (await fetch(url + 'api/account')).json(), { connected: false })
+  } finally {
+    server.close()
+    await b.close()
+    process.env.ARETUZA_BOARD_ADDRESS = 'http://127.0.0.1:9'
+  }
+})
+
+test('Connect from the board: a denied link, an expired code, Cancel and an unreachable board save nothing, and say so', async () => {
+  computer()
+  const quiet = { open: () => {}, name: 'fiona-mac' }
+  const boardFile = join(process.env.ARETUZA_HOME, 'board.json')
+  // Denied on the board.
+  const denied = await standIn({ poll: [{ status: 428, json: { error: 'authorization_pending' } }, { status: 400, json: { error: 'access_denied' } }] })
+  process.env.ARETUZA_BOARD_ADDRESS = denied.url
+  try {
+    const opened = []
+    const c = new BoardConnect({ ...quiet, open: (p) => opened.push(p), sleep: async () => {} })
+    assert.equal((await c.start()).state, 'waiting')
+    assert.deepEqual(opened, [`${denied.url}/device?code=BCDF-GHJK`], 'the approval page opens in the browser')
+    await c.loop
+    assert.equal(c.view().state, 'denied')
+    assert.equal(c.view().code, undefined, 'no code is shown once it is over')
+    assert.ok(!existsSync(boardFile))
+  } finally {
+    await denied.close()
+  }
+  // The code expired on the board, and the code that ran out of time here.
+  const expired = await standIn({ poll: [{ status: 400, json: { error: 'expired_token' } }] })
+  process.env.ARETUZA_BOARD_ADDRESS = expired.url
+  try {
+    const c = new BoardConnect({ ...quiet, sleep: async () => {} })
+    await c.start()
+    await c.loop
+    assert.equal(c.view().state, 'expired')
+    const now = clock(Date.now())
+    const late = new BoardConnect({ ...quiet, now, sleep: async () => { now.add(16 * 60e3) } })
+    await late.start()
+    await late.loop
+    assert.equal(late.view().state, 'expired')
+    assert.ok(!existsSync(boardFile))
+  } finally {
+    await expired.close()
+  }
+  // Cancel while the code waits: the poll that was due never goes.
+  const waiting = await standIn({ poll: [{ status: 428, json: { error: 'authorization_pending' } }] })
+  process.env.ARETUZA_BOARD_ADDRESS = waiting.url
+  try {
+    let wake
+    const c = new BoardConnect({ ...quiet, sleep: () => new Promise((ok) => { wake = ok }) })
+    await c.start()
+    assert.equal(c.cancel().state, 'idle')
+    wake()
+    await c.loop
+    assert.equal(waiting.seen.filter((e) => e.path === '/api/v1/device/poll').length, 0)
+    assert.equal(c.view().state, 'idle')
+  } finally {
+    await waiting.close()
+  }
+  // A board that does not answer.
+  process.env.ARETUZA_BOARD_ADDRESS = 'http://127.0.0.1:9'
+  const c = new BoardConnect({ ...quiet, sleep: async () => {} })
+  const v = await c.start()
+  assert.equal(v.state, 'failed')
+  assert.match(v.error, /Could not reach the board/)
+  assert.ok(!existsSync(boardFile))
+})
+
+test('the courses: read from code.widal.com with no token at most once a day, kept in the tool\'s folder, the copy that ships until then, and the last good list when a read fails', async () => {
+  computer()
+  const AI = 'https://maven.com/the-modern-software-developer/ai-course'
+  const feed = {
+    courses: [
+      { title: 'AI Software Development: From First Prompt to Production Code', summary: 'Ship production features 2x faster', teacher: 'Mihail Eric', where: 'Maven', url: AI, nextCohort: { starts: '2027-01-11', ends: '2027-02-05' }, price: { amount: 2100, currency: 'USD' } },
+      { title: 'A new course', summary: 'Found by the daily scan.', teacher: 'Mihail Eric', where: 'Maven', url: 'https://maven.com/the-modern-software-developer/a-new-course', nextCohort: null, price: null },
+      { title: 'A recording', url: 'https://www.youtube.com/watch?v=x' },
+      { title: 'Somewhere else', url: 'https://courses.example/course' },
+    ],
+    resources: [
+      { title: 'CS146S: The Modern Software Developer', summary: 'His Stanford course.', by: 'Mihail Eric, Stanford University', url: 'https://themodernsoftware.dev/' },
+      { title: 'A talk', url: 'https://youtu.be/x' },
+    ],
+  }
+  let failing = false
+  const b = await standIn({ courses: () => (failing ? { status: 500, json: { error: 'down' } } : { status: 200, json: feed }) })
+  // Linked: the list still goes without the token.
+  link(b.url)
+  const now = clock(Date.now())
+  const lc = new LibraryCourses({ now })
+  const calls = () => b.seen.filter((e) => e.path === '/api/library/courses')
+  try {
+    // Before the first read: the copy that ships, at once, and a read in the background.
+    const first = lc.view()
+    assert.equal(first.from, 'shipped')
+    assert.deepEqual(first, { ...shippedCourses(), from: 'shipped', checkedAt: null })
+    await lc.running
+    assert.equal(calls().length, 1)
+    assert.equal(calls()[0].headers.authorization, undefined, 'no token goes with the list')
+    const v = lc.view()
+    assert.equal(v.from, new URL(b.url).host)
+    assert.deepEqual(v.courses.map((c) => c.title), ['AI Software Development: From First Prompt to Production Code', 'A new course'], 'a video and a page off maven.com are dropped')
+    assert.equal(v.courses[0].format, '4 week live course', 'the copy\'s format joins the list read')
+    assert.deepEqual(v.courses[0].nextCohort, { starts: '2027-01-11', ends: '2027-02-05' })
+    assert.deepEqual(v.courses[0].price, { amount: 2100, currency: 'USD' })
+    assert.equal(v.courses[1].nextCohort, null)
+    assert.ok(!JSON.stringify(v).includes('youtu'), 'no video')
+    assert.deepEqual(v.resources.map((r) => r.url), ['https://themodernsoftware.dev/', 'https://github.com/mihail911/modern-software-dev-assignments', 'https://www.mihaileric.com/The-Emperor-Has-No-Clothes/'], 'the copy\'s free resources stay after the ones read')
+    assert.ok(coursesFile().startsWith(process.env.ARETUZA_HOME))
+    assert.equal(JSON.parse(readFileSync(coursesFile(), 'utf8')).feed.courses.length, 2)
+
+    // Within a day: from the file, no read.
+    now.add(COURSES_EVERY - 60e3)
+    lc.view()
+    assert.equal(lc.running, null)
+    assert.equal(calls().length, 1)
+    // A day old: a read. It fails, so the last good list stays, and the next try waits an hour.
+    now.add(2 * 60e3)
+    failing = true
+    lc.view()
+    assert.equal((await lc.running).did, 'failed')
+    assert.equal(calls().length, 2)
+    assert.equal(lc.view().courses.length, 2)
+    assert.equal(lc.view().from, new URL(b.url).host)
+    now.add(COURSES_RETRY - 60e3)
+    lc.view()
+    assert.equal(calls().length, 2, 'no try within the hour')
+    now.add(2 * 60e3)
+    failing = false
+    lc.view()
+    assert.equal((await lc.running).did, 'read')
+    assert.equal(calls().length, 3)
+
+    // The server answers GET /api/library/courses with it.
+    useLibraryCourses(lc)
+    const { server, url } = await startUi({ port: 0, open: false, log: false })
+    try {
+      const r = await (await fetch(url + 'api/library/courses')).json()
+      assert.deepEqual(r.courses.map((c) => c.url), [AI, 'https://maven.com/the-modern-software-developer/a-new-course'])
+    } finally {
+      server.close()
+      useLibraryCourses(null)
+    }
+
+    // ARETUZA_UI_COURSES=0: never a read, and the copy that ships when nothing is kept.
+    process.env.ARETUZA_UI_COURSES = '0'
+    rmSync(coursesFile())
+    now.add(COURSES_EVERY * 2)
+    assert.equal(lc.view().from, 'shipped')
+    assert.equal(lc.running, null)
+    assert.equal(calls().length, 3)
+  } finally {
+    delete process.env.ARETUZA_UI_COURSES
+    await b.close()
+  }
+  // The join keeps the copy when nothing was read.
+  assert.deepEqual(joinFeeds(null), shippedCourses())
 })
