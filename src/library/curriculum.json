@@ -225,11 +225,11 @@
           "id": "cache-and-cost",
           "title": "Cache and cost",
           "minutes": 10,
-          "summary": "Because the whole conversation is sent on every turn, the model provider keeps a short lived cache of it. While the cache is warm, the repeated part is billed at a much lower rate. The cache only helps while the start of the conversation stays the same, so switching the model or turning tools on and off in the middle of a session makes the next turn pay the full rate for everything. The cache also runs out five minutes or one hour after the last turn, depending on your plan and settings, and a longer break has the same effect. So pick the model and the tools at the start, answer a waiting session before its cache runs out, and close it when it is done.",
+          "summary": "Because the whole conversation is sent on every turn, the model provider keeps a short lived cache of it. While the cache is warm, the repeated part is billed at a much lower rate. The cache only helps while the start of the conversation stays the same, so switching the model in the middle of a session makes the next turn pay the full rate for everything. Adding or removing tools does the same when the tools load up front. In Claude Code, MCP tools load on demand by default (tool search), and then adding or removing an MCP server keeps the cache. The cache also runs out five minutes or one hour after the last turn, depending on your plan and settings, and a longer break has the same effect. So pick the model and the tools at the start, answer a waiting session before its cache runs out, and close it when it is done.",
           "keyPoints": [
             "The provider keeps a short lived cache of the conversation, and the cached part costs much less",
             "The cache only helps while the start of the conversation stays the same",
-            "Changing the model or the tools mid session, or a long break, makes the next turn pay full price",
+            "Switching the model mid session, changing tools that load up front, or a long break makes the next turn pay full price",
             "Pick the model and tools at the start, answer waiting sessions before the cache runs out, and close finished ones"
           ],
           "steps": [
@@ -252,7 +252,7 @@
               "id": "full-price",
               "ask": "Name two things that make the next turn pay the full price for everything.",
               "rubric": [
-                "Switching the model, or turning tools on or off, in the middle of a session",
+                "Switching the model in the middle of a session, or adding or removing tools when they load up front",
                 "Leaving the session waiting until the cache runs out, after about five minutes or one hour"
               ]
             },
