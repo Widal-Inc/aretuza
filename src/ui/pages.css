@@ -137,6 +137,7 @@
   .pr-failing { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .pr-failing svg.icon { color: var(--red); }
   .pr-title { font: var(--t-md)/1.4 var(--sans); font-weight: 500; }
+  .prs-status { color: var(--muted); }
 
   /* ---- The Library's page: the head on paper, tabs with a line under the chosen one, plates as plain cards */
   .lib-head { background: var(--paper); color: var(--ink); border-bottom: 1px solid var(--rule); }
@@ -153,6 +154,8 @@
   }
   .lib-nav [role="tab"]:hover { background: none; color: var(--ink); }
   .lib-nav [role="tab"][aria-selected="true"] { background: none; color: var(--ink); border-bottom-color: var(--link); }
+  /* Text that the base styles fade with opacity keeps full strength here, so it reads at 4.5:1 or more. */
+  .lib-nav [role="tab"] b, .lib-rank-next, .lib-streak span { opacity: 1; }
   .lib-private { background: var(--amber-bg); color: var(--amber); }
   .lib-num svg.icon, .lib-track-bar svg.icon { color: var(--muted); }
   .lib-track-bar.is-done svg.icon { color: var(--lib-good); }

@@ -1145,7 +1145,8 @@ document.addEventListener('keydown', (e) => {
   // A card is in the Tab order: Enter or Space on it opens its details, as a click does.
   const focused = e.target.closest?.('.room[data-id]')
   if (focused && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); select(focused.dataset.id, true, false); return }
-  const i = ui.order.indexOf(ui.selected)
+  // j and k go on from the card that has the focus, else from the chosen one.
+  const i = ui.order.indexOf(focused ? focused.dataset.id : ui.selected)
   if (e.key === 'j' || e.key === 'ArrowDown') { e.preventDefault(); select(ui.order[Math.min(ui.order.length - 1, i + 1)] ?? ui.order[0], !!ui.selected) }
   else if (e.key === 'k' || e.key === 'ArrowUp') { e.preventDefault(); select(ui.order[Math.max(0, i - 1)] ?? ui.order[0], !!ui.selected) }
   else if (e.key === 'n') {

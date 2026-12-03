@@ -147,11 +147,7 @@
     &:not([data-hidden]) body[data-motion="all"] .st-working .q-emblem::after { animation: drawn-life 2.4s ease-in-out infinite; }
   }
 
-  /* Needs you: the line about shared files stands under the floor's name, as plain words. */
-  .f-needs { display: flex; flex-direction: column; }
-  .f-needs > .sign { order: 0; }
-  .f-needs > .shared-line { order: 1; }
-  .f-needs > .rooms, .f-needs > .floor-empty { order: 2; }
+  /* Needs you: the line about shared files stands under the floor's name (quiet.css), as plain words. */
   .shared-line {
     margin: -4px 0 12px; padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none;
     color: var(--muted); font: 13px/1.45 var(--sans); color-scheme: light dark;

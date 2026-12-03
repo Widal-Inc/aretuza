@@ -116,7 +116,7 @@
 
   /* ---- The decision board: one plaque, a row per session and a row per thing it asks. */
   .board, .board-sheet.board { background: none; box-shadow: none; padding: 0; }
-  .f-decide .notes { display: block; background: var(--qa-plaque); border: var(--qa-px) solid var(--qa-edge); color-scheme: light dark; }
+  .f-decide .notes { display: block; background: var(--qa-plaque); border: var(--qa-px) solid var(--qa-edge); border-radius: 0; color-scheme: light dark; }
   .f-decide .note { background: none; box-shadow: none; color: var(--ink); font: 13px/1.45 var(--sans); color-scheme: light dark; }
   .f-decide .note + .note { border-top: var(--qa-px) solid var(--qa-stone); }
   .f-decide .note::before { display: none; }
@@ -161,7 +161,8 @@
   /* ---- The foot: the Library line, then the wall down to the ground with the door in it. */
   .tower .f-library { padding-bottom: 12px; border-bottom-width: 0; }
   .q-lib { color: var(--ink); }
-  .q-lib-line > span:not(.q-lib-next) { color: var(--muted); }
+  /* On the stone, the muted color is too faint: the line is in ink, its rank in bold. */
+  .q-lib-line > span:not(.q-lib-next) { color: var(--ink); }
   /* The Library's book is 12 pixels, drawn at 2 screen pixels each (library.js), like every drawing of the tower. */
   .q-lib-art svg { display: block; }
   .ground {

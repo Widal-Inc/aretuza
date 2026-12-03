@@ -36,6 +36,11 @@
   .q-when { grid-area: when; justify-self: end; white-space: nowrap; font: 12px/1.4 var(--sans); font-variant-numeric: tabular-nums; }
   .q-card.st-ended .q-name, .q-card.st-parked:not(.wants) .q-name { font-weight: 500; }
   .rooms, .f-needs .rooms { padding-top: 0; }
+  /* Needs you: the floor's name first, then the line about shared files, then the cards, in both looks. */
+  .f-needs { display: flex; flex-direction: column; }
+  .f-needs > .sign { order: 0; align-self: flex-start; }
+  .f-needs > .shared-line { order: 1; }
+  .f-needs > .rooms, .f-needs > .floor-empty { order: 2; }
 
   /* The decision board as a compact list: the session's name, when, its cache and its links on one row, then a row
      for each thing it asks with its answers. Read it all and Write a message are quiet links. */
