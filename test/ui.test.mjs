@@ -841,6 +841,24 @@ test('calm motion: only a room that just started to need you moves, for 10 secon
   assert.ok(!app.includes('Pause motion') && /<select id="motion">/.test(html), 'a motion choice instead of a button over the sky')
 })
 
+test('the details and the Needs you dialog put the ask first, keep rare actions in More, and the dialog steps through who needs you', async () => {
+  const app = await readUi('app.js'), html = await readUi('index.html')
+  const panel = between(app, 'function detailPanel()', '\nfunction typedForm()')
+  const at = (x) => panel.indexOf(x)
+  assert.ok(at('${askBlock(s)}') > 0 && at('${askBlock(s)}') < at('${explainBlock(s, needsYou(s))}') && at('${explainBlock(s, needsYou(s))}') < at('class="panel-last"') && at('class="panel-last"') < at('class="facts-fold"'), 'the ask, then the explanation, then the last message, then the rest folded')
+  const row = between(panel, '<div class="row-actions">', '</div>')
+  assert.ok(row.includes('Go to tab') && row.includes('Write a message') && row.includes("moreMenu(s, 'panel'") && !row.includes('Close session') && !row.includes('Copy resume'), 'two buttons and a More menu')
+  const more = between(app, 'function moreMenu(', '\n}')
+  for (const b of ['Close session', 'Copy resume', 'Summon for this session']) assert.ok(more.includes(b), b)
+  assert.ok(/if \(el\._sid !== s\.id\) \{ el\.scrollTop = 0/.test(panel), 'a new session starts at the top of the panel')
+  assert.ok(/<details class="explain-fold"/.test(app) && /-webkit-line-clamp: 3/.test(await readUi('tower.css')), 'the explanation folds to three lines under the ask')
+  const view = between(app, 'function needsHtml(', '\nfunction renderNeeds(')
+  assert.ok(view.includes('that need you') && view.includes('data-needs-step="-1"') && view.includes('data-needs-step="1"'), '"2 of 6 that need you" with Previous and Next')
+  assert.ok(/Next: \$\{esc\(label\(next\)\)\}/.test(view) && /ui\.needsAnswered\.has\(s\.id\) && !open\.length/.test(view), 'a Next button once its items are answered')
+  assert.ok(/logged\.get\(a\.key\)/.test(view) && view.includes('Answered already'), 'each answer from the decision log, not only the question')
+  assert.ok(/e\.key === 'ArrowRight' \|\| e\.key === 'ArrowLeft'\) \{ e\.preventDefault\(\); stepNeeds/.test(app) && /left \/ right/.test(html), 'the arrow keys step, and the keys list says so')
+})
+
 test('the board says the account on code.widal.com is not connected while this computer is not linked to it', async () => {
   const { account } = await import('../src/ui.mjs')
   assert.deepEqual(account(), { connected: false })

@@ -280,3 +280,50 @@ body[data-motion="off"] .bubble, body[data-motion="off"] .room.arrived { animati
 
 /* A note for a question with no item to answer: the questions of its last message, without Decide. */
 .q-note .note-qs .ask-item { padding: 4px 0; border-top: 0; }
+
+/* ---- The details panel and the Needs you dialog put the ask first (styles that belong with style.css and
+   sheet.css, kept here so the layout lanes stay apart). */
+.more { position: relative; display: inline-block; }
+.more > summary {
+  list-style: none; cursor: pointer; user-select: none;
+  border: 1px solid var(--rule); border-radius: 6px; padding: 5px 11px; background: transparent; color: var(--ink);
+}
+.more > summary::-webkit-details-marker { display: none; }
+.more > summary::after { content: " \25BE"; color: var(--muted); font-size: 11px; }
+.more > summary:hover, .more[open] > summary { border-color: var(--faint); }
+.more-menu {
+  position: absolute; z-index: 8; top: calc(100% + 4px); left: 0; min-width: 210px;
+  display: flex; flex-direction: column; padding: 4px;
+  background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; box-shadow: 0 8px 24px rgba(8, 10, 30, 0.18);
+}
+.sheet-foot .more-menu { top: auto; bottom: calc(100% + 4px); }
+.more-menu button { border: 0; border-radius: 5px; text-align: left; padding: 6px 10px; background: transparent; }
+.more-menu button:hover { background: var(--desk); }
+.panel-ask { margin: 0 0 6px; }
+.panel-ask .msg-label { margin: 0 0 2px; }
+.needs-qs.small { font-size: 15.5px; padding-left: 18px; margin: 2px 0 10px; }
+.panel-said { margin: 2px 0 10px; font: 15.5px/1.45 var(--serif); }
+.panel-last .msg-label { margin: 0; }
+.detail .panel-last .msg-box { max-height: 32vh; margin-top: 4px; }
+/* The plain explanation folds to three lines under an ask; a click opens it in full. */
+.explain-fold > summary { list-style: none; cursor: pointer; }
+.explain-fold > summary::-webkit-details-marker { display: none; }
+.explain-fold:not([open]) > summary p { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.explain-fold > summary::after { content: "Read more"; display: block; margin-top: 4px; font: 12px/1.3 var(--sans); color: var(--focus); }
+.explain-fold[open] > summary::after { content: "Show less"; }
+.facts-fold { margin: 0 0 14px; }
+.facts-fold > summary { cursor: pointer; width: max-content; color: var(--muted); font-size: 12.5px; margin-bottom: 6px; }
+.facts-fold > summary:hover { color: var(--ink); }
+/* The Needs you dialog as a queue: "2 of 6 that need you", with Previous and Next. */
+.sheet-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.needs-nav { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.needs-nav button { padding: 0 9px; font-size: 16px; line-height: 1.5; }
+.needs-nav button:disabled { opacity: 0.4; cursor: default; }
+.answered-head { margin-top: 14px !important; }
+.answered { list-style: none; margin: 0; padding: 0; }
+.answered li { display: grid; gap: 1px; padding: 6px 0; border-top: 1px solid var(--rule); }
+.answered li:first-child { border-top: 0; }
+.answered-ask { color: var(--muted); font-size: 13px; }
+.answered-what { font: 15px/1.4 var(--serif); }
+.answered-what b { margin-right: 6px; font: 650 12.5px/1.4 var(--sans); color: var(--amber); }
+.answered-sent { margin-left: 8px; font: 12px/1.4 var(--sans); color: var(--muted); }

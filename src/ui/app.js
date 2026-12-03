@@ -22,6 +22,9 @@ const ui = {
   // The whole last message of each session that waits with nothing on its list, by id: { at, text }.
   // /api/board keeps only the start of a message, and a long one asks its question at the end.
   full: new Map(),
+  // The Needs you dialog as a queue: the sessions that needed you when it opened (and any that started to
+  // since), in the one order, and the ones answered in it, which get a Next button.
+  needsList: [], needsAnswered: new Set(),
 }
 function localGet(k) { try { return localStorage.getItem(k) } catch { return null } }
 function localSet(k, v) { try { localStorage.setItem(k, v) } catch {} }
@@ -325,11 +328,33 @@ function plainStep(s) {
   const what = st.kind === 'edit' || st.kind === 'read' ? shortPath(st.what).name : st.kind === 'tool' ? toolName(st.what) : String(st.what || '').replace(/^\/Users\/[^/]+/, '~')
   return `${STEP_WORDS[st.kind] || 'working'}${what ? `: ${what.length > 90 ? what.slice(0, 90) + '…' : what}` : ''}${st.at ? ` (${since(st.at)})` : ''}`
 }
-function explainBlock(s) {
+// Under an ask, the plain explanation folds to three lines, so the ask and the last message stay in reach.
+function explainBlock(s, fold = false) {
   const text = s.summary?.explain
   const step = plainStep(s)
   if (!text && !step) return ''
-  return `<section class="explain"><h4>What is going on</h4>${text ? `<p>${esc(text)}</p>` : ''}${step ? `<p class="explain-now"><b>Right now</b> ${esc(step)}</p>` : ''}</section>`
+  const body = !text ? '' : fold ? `<details class="explain-fold" data-open-key="explain-${esc(s.id)}"><summary><p>${esc(text)}</p></summary></details>` : `<p>${esc(text)}</p>`
+  return `<section class="explain"><h4>What is going on</h4>${body}${step ? `<p class="explain-now"><b>Right now</b> ${esc(step)}</p>` : ''}</section>`
+}
+// The actions a person needs less often, in a More menu, away from Go to tab and Write a message.
+function moreMenu(s, where, { close = false } = {}) {
+  const items = [
+    close && `<button type="button" data-act="end" data-id="${esc(s.id)}" title="Ends this session in its tab; Resume starts it again">Close session</button>`,
+    !s.hub && `<button type="button" data-act="copy" data-id="${esc(s.id)}" title="${esc(s.resume || '')}">Copy resume</button>`,
+    !s.hub && s.cwd && `<button type="button" data-act="summon" data-id="${esc(s.id)}" title="Start a Judge, Tester or another class that works on this session's folder and branch">Summon for this session</button>`,
+  ].filter(Boolean)
+  return items.length ? `<details class="more" data-open-key="more-${where}"><summary>More</summary><div class="more-menu">${items.join('')}</div></details>` : ''
+}
+// What a session waits for, first in its details: its open items, else the questions of its whole last
+// message, else the end of that message.
+function askBlock(s) {
+  const open = openItems(s)
+  const link = ` <button class="ghost link" data-act="needs" data-id="${esc(s.id)}">Read it all</button>`
+  if (open.length) return `<section class="panel-ask"><p class="msg-label">Decisions for you${link}</p>${cardAsks(s)}</section>`
+  if (!needsYou(s)) return ''
+  const text = fullText(s)
+  const qs = questionsOf(text, 4)
+  return `<section class="panel-ask"><p class="msg-label">${qs.length ? 'It asks you' : 'Waits for you'}${link}</p>${qs.length ? `<ul class="needs-qs small">${qs.map((q) => `<li>${esc(q)}</li>`).join('')}</ul>` : `<p class="panel-said">${esc(lastSentences(text, 240) || 'It finished its turn.')}</p>`}</section>`
 }
 function detailPanel() {
   const s = (ui.board?.sessions || []).find((x) => x.id === ui.selected)
@@ -371,7 +396,6 @@ function detailPanel() {
     // A long message scrolls in its own box, so both stay in reach; the box keeps its place when the panel is read again.
     body = `<p class="msg-label">You asked last</p><div class="msg msg-box" data-scroll="asked-${esc(s.id)}" tabindex="0">${esc(d?.lastPrompt || s.lastPrompt || '')}</div><p class="msg-label">It said last</p><div class="msg msg-box" data-scroll="said-${esc(s.id)}" tabindex="0">${esc(d?.lastText || s.lastText || '')}</div>`
   }
-  const needLink = needsYou(s) || openItems(s).length ? ` <button class="ghost link" data-act="needs" data-id="${esc(s.id)}">Read it all</button>` : ''
   // A room of the tower has no place for the message form, so it is in this panel. The panel is written
   // again at every tab change, and a message that is being written keeps its text.
   const written = el.querySelector(`form[data-nudge="${CSS.escape(s.id)}"] input`)?.value || ''
@@ -382,18 +406,17 @@ function detailPanel() {
       ${s.hub ? `<a class="button-link" href="${esc(s.hubUrl)}" target="_blank" rel="noopener noreferrer">Open on the hub</a>` : s.state === 'ended'
         ? `<button data-act="resume" data-id="${esc(s.id)}" ${s.resumable ? '' : 'disabled'}>Resume in a new tab</button>`
         : `<button data-act="focus" data-id="${esc(s.id)}" ${s.terminal ? '' : 'disabled'}>Go to tab</button>
-      <button data-act="nudge" data-id="${esc(s.id)}" ${s.terminal && s.foreground ? '' : 'disabled'}>Write a message</button>
-      ${closable(s) ? `<button data-act="end" data-id="${esc(s.id)}" title="Ends this session in its tab; Resume starts it again">Close session</button>` : ''}`}
-      ${s.hub ? '' : `<button data-act="copy" data-id="${esc(s.id)}" class="ghost" title="${esc(s.resume || '')}">Copy resume</button>`}
-      ${s.hub || !s.cwd ? '' : `<button data-act="summon" data-id="${esc(s.id)}" class="ghost" title="Start a Judge, Tester or another class that works on this session's folder and branch">Summon for this session</button>`}
+      <button data-act="nudge" data-id="${esc(s.id)}" ${s.terminal && s.foreground ? '' : 'disabled'}>Write a message</button>`}
+      ${moreMenu(s, 'panel', { close: closable(s) })}
     </div>
     ${nudgeBox(s)}
     ${sentNote(s)}
-    ${explainBlock(s)}
+    ${askBlock(s)}
+    ${explainBlock(s, needsYou(s))}
+    ${needsYou(s) && fullText(s) ? `<section class="panel-last"><p class="msg-label">Its last message</p><div class="md msg-box" data-scroll="panel-last-${esc(s.id)}" tabindex="0" aria-label="Its last message">${mdToHtml(fullText(s))}</div></section>` : ''}
     ${s.summary ? `${s.summary.explain ? `<details class="sum-fold" data-open-key="sum-fold"><summary>Goal, done and ${needsYou(s) ? 'what it needs' : 'now'}</summary>${summaryBlock(s)}</details>` : summaryBlock(s)}<p class="sum-meta">Summary ${esc(ago(s.summary.at))} ago, $${(s.summary.cost || 0).toFixed(4)} <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it again</button></p>` : (s.agent === 'Claude Code' && ui.board?.summaries?.on ? `<p class="sum-meta">The summary comes within a minute. <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it now</button></p>` : '')}
-    ${openItems(s).length ? `<p class="msg-label">Decisions for you${needLink}</p>${cardAsks(s)}` : needLink ? `<p class="msg-label">Waits for you${needLink}</p>` : ''}
     ${d?.decisions?.length ? `<p class="msg-label">Logged for this session ${logButton('ghost link')}</p>${recentLog(d.decisions)}` : ''}
-    <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}${k === 'Class' && s.cls?.lesson ? ` <button class="ghost link" data-act="lesson" data-lesson-id="${esc(s.cls.lesson.id)}">Lesson: ${esc(s.cls.lesson.title || s.cls.lesson.id)}</button>` : ''}</dd>`).join('')}${(s.prs || []).length ? `<dt>Pull requests</dt><dd class="prs">${s.prs.map(prLink).join(' ')}</dd>` : ''}</dl>
+    <details class="facts-fold" data-open-key="facts"><summary>More about this session</summary><dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}${k === 'Class' && s.cls?.lesson ? ` <button class="ghost link" data-act="lesson" data-lesson-id="${esc(s.cls.lesson.id)}">Lesson: ${esc(s.cls.lesson.title || s.cls.lesson.id)}</button>` : ''}</dd>`).join('')}${(s.prs || []).length ? `<dt>Pull requests</dt><dd class="prs">${s.prs.map(prLink).join(' ')}</dd>` : ''}</dl></details>
     <div class="tabs" role="tablist">${[['requests', `Requests${openThreads ? ` <b title="not done yet">${openThreads}</b>` : ''}`], ['timeline', 'Steps'], ['files', 'Files'], ['messages', 'Messages']].map(([k, v]) => `<button role="tab" data-tab="${k}" aria-selected="${ui.tab === k}">${v}</button>`).join('')}</div>
     ${d?.partial || s.partial ? '<p class="partial">Long log: only its newest part is read, so older steps and files are not shown.</p>' : ''}
     ${body}`
@@ -404,6 +427,8 @@ function detailPanel() {
   keep(el, () => { el.innerHTML = html })
   const input = written && el.querySelector('form.nudge input')
   if (input) input.value = written
+  // Another session: the panel starts at its top, where the ask is. A redraw of the same one keeps its place.
+  if (el._sid !== s.id) { el.scrollTop = 0; el._sid = s.id }
 }
 
 /** The form the person types in. A form that was sent or closed is not typed in any more, even while it still has the focus. */
@@ -418,8 +443,31 @@ const isOpenAsk = (d) => !!ui.ask && ui.ask.sid === d.sid && ui.ask.key === d.ke
 // or on Read it all on the decision board
 // opens everything the session needs from the person in one dialog that scrolls: all it asks, the plain
 // explanation, its whole last message, how long it has waited, and Go to tab, Write a message and Close.
+// The Needs you dialog is also a queue: "2 of 6 that need you" with Previous and Next (and the left and right
+// arrow keys), in the one order of the board, and a Next button once the session's items are answered.
+const ANSWERED = { decide: 'Decided', dismiss: 'Dismissed', done: 'Done' }
+function needsQueue() { return floorsOf((ui.board?.sessions || []).filter(matches)).needs.map((s) => s.id) }
+function needsPlace() {
+  for (const id of needsQueue()) if (!ui.needsList.includes(id)) ui.needsList.push(id) // started to need you since
+  const live = ui.needsList.filter((id) => id === ui.needs || needsYou(byId(id)))
+  return { live, i: live.indexOf(ui.needs) }
+}
+function stepNeeds(by) {
+  const { live, i } = needsPlace()
+  const next = i < 0 ? null : live[i + by]
+  if (next) openNeeds(next)
+}
 function needsHtml(s) {
   const d = ui.detail?.id === s.id ? ui.detail : null
+  const { live, i } = needsPlace()
+  const next = i >= 0 ? byId(live[i + 1]) : null
+  const nav = i < 0 ? '' : `<nav class="needs-nav" aria-label="Sessions that need you">
+        <button type="button" class="ghost" data-needs-step="-1" ${i > 0 ? '' : 'disabled'} aria-label="Previous session that needs you" title="Previous (left arrow)">‹</button>
+        <span>${i + 1} of ${live.length} that need you</span>
+        <button type="button" class="ghost" data-needs-step="1" ${next ? '' : 'disabled'} aria-label="Next session that needs you" title="Next (right arrow)">›</button>
+      </nav>`
+  // Each answer from the decision log, for the items answered already (the server gives the last few).
+  const logged = new Map((d?.decisions || []).map((x) => [x.key, x]))
   const still = needsYou(s)
   const open = openItems(s), answered = (s.actions || []).filter((a) => a.done)
   const full = d?.lastText || fullText(s)
@@ -437,9 +485,11 @@ function needsHtml(s) {
     : s.state === 'ended' ? `<button data-act="resume" data-id="${esc(s.id)}" ${s.resumable ? '' : 'disabled'}>Resume in a new tab</button>`
     : `<button data-act="focus" data-id="${esc(s.id)}" ${s.terminal ? '' : 'disabled title="This session has no Terminal or iTerm2 tab"'}>Go to tab<span class="key">g</span></button>
       <button data-act="nudge" data-id="${esc(s.id)}" aria-expanded="${ui.nudgeOpen === s.id}" ${s.terminal && s.foreground ? '' : 'disabled title="The board types only into a tab where the agent is the program in front"'}>Write a message<span class="key">m</span></button>
-      ${closable(s) ? `<button data-act="end" data-id="${esc(s.id)}" class="ghost" title="Ends this session in its tab; Resume starts it again">Close session</button>` : ''}`
+      ${moreMenu(s, 'needs', { close: closable(s) })}`
+  // Once its items are answered here, the next session that needs you is one click away.
+  const nextButton = next && ui.needsAnswered.has(s.id) && !open.length ? `<button type="button" class="primary" data-needs-step="1">Next: ${esc(label(next))}</button>` : ''
   return `<header class="sheet-head st-${esc(s.state)}${still ? ' wants' : ''}">
-      <p class="sheet-kicker">${esc(kicker)}</p>
+      <div class="sheet-top"><p class="sheet-kicker">${esc(kicker)}</p>${nav}</div>
       <h2 id="needs-title" tabindex="-1">${esc(label(s))}</h2>
       <p class="sheet-sub">${esc([cleanTitle(s.title), s.project !== label(s) ? s.project : '', s.branch].filter(Boolean).join(' · '))}</p>
       <button type="button" class="ghost sheet-close" data-close="needs" aria-label="Close" title="Close (Esc)">×</button>
@@ -453,9 +503,9 @@ function needsHtml(s) {
           : qs.length ? `<ul class="needs-qs">${qs.map((q) => `<li>${esc(q)}</li>`).join('')}</ul><p class="sheet-note">The questions in its last message.</p>`
           : answered.length ? '<p class="sheet-note">You answered all it asked for. If it still waits, tell it so with Write a message.</p>'
           : `<p class="sheet-note">Nothing in particular: it finished its turn and waits for what you want next. Its last message is below.</p>`}
-        ${answered.length ? `<p class="sheet-note">Answered already: ${answered.map((a) => esc(a.text)).join('; ')}</p>` : ''}
+        ${answered.length ? `<h3 class="answered-head">Answered already</h3><ul class="answered">${answered.map((a) => { const x = logged.get(a.key); return `<li><span class="answered-ask">${esc(a.text)}</span><span class="answered-what">${x ? `<b>${esc(ANSWERED[x.action] || x.action)}</b>${x.text ? ` ${esc(x.text)}` : ''}${x.action === 'decide' ? `<span class="answered-sent">${x.sent ? 'sent to the session' : 'not sent'}</span>` : ''}` : '<b>Done</b>'}</span></li>` }).join('')}</ul>` : ''}
       </section>
-      ${s.summary?.explain ? `<section class="explain"><h4>What is going on</h4><p>${esc(s.summary.explain)}</p></section>` : ''}
+      ${s.summary?.explain ? `<section class="explain"><h4>What is going on</h4><details class="explain-fold" data-open-key="needs-explain"><summary><p>${esc(s.summary.explain)}</p></summary></details></section>` : ''}
       <section class="needs-last">
         <h3>Its last message${s.lastTextAt ? ` <span class="n">${esc(since(s.lastTextAt))}</span>` : ''}</h3>
         ${full ? `<div class="md msg-box" data-scroll="needs-last-${esc(s.id)}" tabindex="0" aria-label="Its last message">${mdToHtml(full)}</div>` : '<p class="sheet-note">No message in the part of its log read so far.</p>'}
@@ -466,7 +516,7 @@ function needsHtml(s) {
     <footer class="sheet-foot">
       ${sentNote(s)}
       ${nudgeBox(s)}
-      <div class="sheet-acts">${acts}</div>
+      <div class="sheet-acts">${nextButton}${acts}</div>
     </footer>`
 }
 function renderNeeds() {
@@ -487,9 +537,9 @@ function openNeeds(id) {
   const s = byId(id)
   if (!s) return
   const dlg = $('#needs')
-  if (!dlg.open) ui.needsFrom = document.activeElement
+  if (!dlg.open) { ui.needsFrom = document.activeElement; ui.needsList = needsQueue(); ui.needsAnswered = new Set() }
   // The details behind show the same session, and their read of its log brings its whole last message.
-  if (ui.selected !== id) select(id, true)
+  if (ui.selected !== id) select(id, true, false)
   else loadDetail()
   ui.needs = id
   ui.needsHtml = null
@@ -557,10 +607,11 @@ function toggleAsk(b) {
   draw()
   if (!same) focusAsk()
 }
-async function answer({ sid, key, action, text = '', send = false }) {
+async function answer({ sid, key, action, text = '', send = false, where = ui.ask?.where }) {
   const s = byId(sid)
   try {
     const r = await post('/api/decision', { id: sid, key, action, text, send })
+    if (where === 'needs') ui.needsAnswered.add(sid)
     ui.ask = null
     ui.askDraft = ''
     const item = (s?.actions || []).find((a) => a.key === key)
@@ -703,6 +754,10 @@ async function sendNudge(id, text) {
 }
 
 document.addEventListener('click', (e) => {
+  // An open More menu closes on any click outside it, and after a choice in it.
+  for (const m of document.querySelectorAll('details.more[open]')) if (!m.contains(e.target) || e.target.closest('.more-menu button')) m.open = false
+  const step = e.target.closest('[data-needs-step]')
+  if (step) { stepNeeds(Number(step.dataset.needsStep)); return }
   // The Library's room at the foot of the tower opens the Library where it was left.
   const lib = e.target.closest('[data-library-open]')
   if (lib) { openLibrary(lib.dataset.libraryOpen || undefined); markViews(); return }
@@ -711,7 +766,7 @@ document.addEventListener('click', (e) => {
   if (e.target.closest('[data-decision-log]')) { openLog(); return }
   // Decide, Dismiss and Done on a thing a session asks; a quick choice fills the box; Cancel closes the form.
   const ans = e.target.closest('button[data-ask]')
-  if (ans) { e.stopPropagation(); if (ans.dataset.ask === 'done') answer({ sid: ans.dataset.sid, key: ans.dataset.key, action: 'done' }); else toggleAsk(ans); return }
+  if (ans) { e.stopPropagation(); if (ans.dataset.ask === 'done') answer({ sid: ans.dataset.sid, key: ans.dataset.key, action: 'done', where: ans.dataset.where }); else toggleAsk(ans); return }
   const choice = e.target.closest('button[data-choice]')
   if (choice) { const input = choice.closest('form').elements.text; input.value = choice.dataset.choice; ui.askDraft = input.value; input.focus(); return }
   if (e.target.closest('[data-ask-cancel]')) { ui.ask = null; ui.askDraft = ''; draw(); return }
@@ -849,6 +904,7 @@ document.addEventListener('keydown', (e) => {
   if (needs && !e.target.closest('input, textarea') && !e.metaKey && !e.ctrlKey) {
     if (e.key === 'g') { e.preventDefault(); focusTab(needs.id); return }
     if (e.key === 'm' && needs.terminal && needs.foreground && !needs.hub) { e.preventDefault(); ui.nudgeOpen = needs.id; draw(); return }
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); stepNeeds(e.key === 'ArrowRight' ? 1 : -1); return }
   }
   if (inField) return
   const i = ui.order.indexOf(ui.selected)
