@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Aretuza.Code: shows what AI coding agents on this machine spend, what the money pays for, and
-// holds a limit. It reads the session logs of Claude Code, of Codex, and of Cowork sessions that
+// Aretuza.Code: shows the AI coding agents on this machine on one board (aretuza ui), what they spend,
+// what the money pays for, and holds a limit. It reads the session logs of Claude Code, of Codex, and of Cowork sessions that
 // ran on this computer, and what it records of Antigravity CLI sessions (src/antigravity.mjs). Nothing leaves the machine, unless the person links it to a team board
 // ("aretuza board login"): then it sends what it records to that board, never the text of a session.
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
@@ -37,7 +37,7 @@ import { settingsCommand } from '../src/settings.mjs'
 import { load, logFiles } from '../src/store.mjs'
 import { top } from '../src/top.mjs'
 
-const USAGE = `aretuza: what your AI coding agents spend, and what the money pays for.
+const USAGE = `aretuza: your AI coding agents on one board, what they spend, and what the money pays for.
 
   aretuza summary [--days 7]     spend by day, project and model, and what it paid for
   aretuza summary --json         today and the period as data, for the pane in Claude Code
@@ -50,9 +50,12 @@ const USAGE = `aretuza: what your AI coding agents spend, and what the money pay
   aretuza branch [name]          one branch (default: the one checked out here), with a line for the pull request
   aretuza tickets [--days 7]     spend per ticket, from the git branch that each call names
   aretuza top [--once]           every agent session on this computer now, drawn again every 2 seconds (q ends it)
-  aretuza ui [--no-open]         the sessions board in your browser: what waits for you, each session's tab (--port to change 4777)
+  aretuza ui [--no-open]         the sessions board in your browser: what waits for you, each session's tab (--port to change 4777);
+                                 its Settings page (/settings) connects the Team dashboard, a hub and Linear, and sets its notifications;
+                                 the Library at /library has lessons whose questions your own Claude Code grades
   aretuza start <task>           a new Claude Code session in a new terminal tab with your task (--model, --effort, --dir)
-  aretuza hub connect <address>  show your sessions on a Widal.Factory hub on the board (asks for the token from its Set up page)
+  aretuza hub connect <address>  show your sessions on a Widal.Factory hub on the board (asks for the token from its Set up page;
+                                 or paste the token on the board's Settings page)
   aretuza hub                    whether this computer is connected to a hub; aretuza hub disconnect forgets the token
   aretuza top --once --no-names  the same once, without the names of tasks
   aretuza top --once --json      the same once as data, for the pane in Claude Code (tasks only while names are on)
@@ -141,7 +144,9 @@ computer, and what Aretuza.Code records of Antigravity CLI sessions through agy'
 spend. On a subscription they are API value: what the same use would cost by the token, not what
 you pay. Everything stays on this machine, unless you link it
 to a team board with "aretuza board login": then Aretuza.Code sends what it records to that board.
-It never sends the text of prompts, answers, tool results or files.`
+It never sends the text of prompts, answers, tool results or files. The sessions board talks to a hub
+and to Linear only once you connect them on its Settings page, and its Library reads a public list of
+courses from code.widal.com once a day, with nothing about you.`
 
 const argv = process.argv.slice(2)
 const flag = (name, fallback) => {
@@ -1035,7 +1040,7 @@ async function hubCommand(args) {
   }
   if (sub && sub !== 'status') throw new Error('aretuza hub takes connect <address>, disconnect, or nothing.')
   const h = hub.readHub()
-  if (!h) return console.log('This computer is not connected to a Widal.Factory hub. Make a token on the hub\'s Set up page, then run aretuza hub connect <the hub\'s address>.')
+  if (!h) return console.log('This computer is not connected to a Widal.Factory hub. Make a token on the hub\'s Set up page, then run aretuza hub connect <the hub\'s address>, or paste it under Hub on the board\'s Settings page (aretuza ui, then Settings, All settings).')
   try {
     const list = await hub.fetchHubSessions(h)
     console.log(`Connected to ${h.url} since ${new Date(h.savedAt).toLocaleDateString()}: ${list.length} ${list.length === 1 ? 'session' : 'sessions'} of yours there now.`)

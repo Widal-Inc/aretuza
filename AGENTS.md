@@ -1,0 +1,75 @@
+# Working on Aretuza.Code
+
+Rules for anyone who changes this repo, people and coding agents alike.
+
+## The names
+
+- The project is **Aretuza.Code**. Its command is `aretuza`, its folder on a computer is `~/.aretuza`
+  (`ARETUZA_HOME` sets another one), and its repo is `Widal-Inc/aretuza` on GitHub. Settings from the
+  environment start with `ARETUZA_`.
+- The tool was called Widal.Code (command `widal`, folder `~/.widal`), and Kestrel before that. The old
+  command, folder and `WIDAL_` settings keep working for one release (`cli/widal.mjs`, `cli/kestrel.mjs`,
+  `src/migrate.mjs`). Add nothing new under an old name.
+- The team's web app at code.widal.com is called the Team dashboard on the board's pages. It and widal.com
+  keep their names.
+
+## Plain words
+
+- Write in plain, simple words everywhere: code comments, the board's pages, the help text, the docs and
+  commit messages. Short sentences, one idea each. Name a thing by what it is, and say what a technical term
+  means the first time.
+- No em dashes and no en dashes. Use commas, periods or parentheses. Some tests check for them.
+- The pictures are our own pixel art, drawn in code. No names, characters or art from games, books or films.
+- This repo is public. Nothing proprietary, no private notes, and no names or ids of clients. Do not name
+  other tools that measure or cut what agents cost, or other coding agents, except the agents the tool
+  supports: Claude Code, Codex, Cowork and Antigravity CLI.
+- The Library links articles, docs and course pages. It never links a video.
+
+## Keep the docs current, in the same pull request
+
+- Every change updates the README, the docs in `docs/` and the help text (`USAGE` in `cli/aretuza.mjs`) in
+  the same pull request. Add what is new, change what changed, and take out what is gone.
+- Read the top of the README again as a newcomer: the short tour and Install must still be true, with
+  commands that exist.
+- Say what is not tested, or not built yet, under "What is not tested or not built". Claim no more than is
+  built.
+- A change to a page of the sessions board makes its pictures in `docs/images/` again in the same pull
+  request. Pictures use made-up sessions only, never data from a real computer: no real names, folders,
+  repositories, tokens or text of a real session. Look at each picture before you commit it.
+- The logo files come from the drawing in `src/ui/logo.js`: `node scripts/logo-png.mjs --assets` writes them
+  again.
+
+## Safety rules of the sessions board
+
+- **No typing into a tab without a confirm.** The board types into a terminal tab only what the person wrote
+  and sent, or a text the board made (a decision, Tell it now) after the person confirmed it in the board's
+  own dialog, which shows the exact text. It types only into the tab of a session on the board, only while
+  the agent is the program in front in that tab, never into a shell, and one line of at most 2,000
+  characters.
+- **No windows of the browser.** No `alert`, `confirm` or `prompt`: every question before an action is the
+  board's own dialog (`src/ui/confirm.js`). A test fails when one is left in `src/ui`.
+- **Class sessions load no settings files.** Summon starts a class with `--setting-sources ""`, so neither
+  the person's settings, nor the project's, nor the local ones load in its session, and the class's own
+  rules are the only allow rules. A file can add deny rules and never take one away. A repository's own
+  class files are used only after the person trusts them, and the board asks again when a file changes.
+- The page answers only under 127.0.0.1 or localhost, and refuses calls from other web pages. What a session
+  wrote is shown as text, never run as part of the page.
+- A key or a token (the team board's, the hub's, the Linear key) is never shown again and never printed in
+  full, and goes only to the service it belongs to. On macOS the board keeps the hub's token and the Linear
+  key in the login keychain.
+- The tool keeps no text of prompts, answers, tool results or files. The board's model calls go through the
+  person's own `claude -p` with Claude Haiku and no tools, one at a time and with a limit per hour.
+
+## Tests
+
+- The tool has no dependencies: Node 22 or newer and its standard library.
+- `npm test` runs every test (`node --test`). Run it once, alone, before a pull request. While you work, run
+  the files you touched: `node --test --test-concurrency=2 test/<name>.test.mjs`.
+- Tests never touch a real install. They set `ARETUZA_HOME`, `HOME` and `CLAUDE_CONFIG_DIR` to temp folders,
+  and they call no real model, hub, Linear or code.widal.com: a stand-in takes its place (a small `claude`
+  program first on the PATH, or a small web server on this computer).
+- To look at the board, run it from your checkout on made-up sessions, never against the person's own
+  board, folders or terminal tabs: `node cli/aretuza.mjs ui --port <a free port> --no-open`, with
+  `ARETUZA_HOME`, `HOME` and `CLAUDE_CONFIG_DIR` in a temp folder, and `ARETUZA_UI_CI=0`,
+  `ARETUZA_UI_SUMMARIES_PER_HOUR=0`, `ARETUZA_UI_COURSES=0`, `ARETUZA_UI_NOTIFY=0` and
+  `ARETUZA_KEY_FILE_STORE=1`. Stop the board and every made-up process when you are done.

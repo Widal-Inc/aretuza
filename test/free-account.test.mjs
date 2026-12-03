@@ -18,6 +18,8 @@ const dir = mkdtempSync(join(tmpdir(), 'aretuza-code-free-account-test-'))
 process.env.ARETUZA_NO_BROWSER = '1'
 process.env.ARETUZA_UI_SUMMARIES_PER_HOUR = '0'
 process.env.ARETUZA_UI_CI = '0'
+// Nor does the board send its own notifications: no look for them runs, and no notice is shown.
+process.env.ARETUZA_UI_NOTIFY = '0'
 // The Connect button and the course list go to this address when a test names no stand-in: a closed port on
 // this computer, so nothing ever reaches the real code.widal.com.
 process.env.ARETUZA_BOARD_ADDRESS = 'http://127.0.0.1:9'

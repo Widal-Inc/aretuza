@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings · Aretuza.Code</title>
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/confirm.css">
+<link rel="stylesheet" href="/settings.css">
+</head>
+<body class="settings-page">
+<header class="set-bar">
+  <a class="brand" href="/" title="Back to the board"><canvas class="mark" width="32" height="32" aria-hidden="true"></canvas>Aretuza.Code <span class="brand-sub">settings</span></a>
+  <nav class="set-bar-links" aria-label="The board">
+    <a class="button-link" href="/">Tower</a>
+    <a class="button-link" href="/library">Library</a>
+    <a class="button-link" href="/#summon">Summon an agent</a>
+  </nav>
+</header>
+
+<main class="set-page" id="main">
+  <h1 id="settings-title" tabindex="-1">Settings</h1>
+  <p class="set-lead">Everything here is kept on this computer. Keys and tokens you paste go to the board running on this Mac only, and are never shown again.</p>
+  <nav class="set-toc" aria-label="Parts of the settings">
+    <a href="#team">Team dashboard</a><a href="#hub">Hub</a><a href="#linear">Linear</a><a href="#agents">Default agents</a><a href="#notifications">Notifications</a><a href="#board">The board</a><a href="#library">Library</a>
+  </nav>
+  <section class="set-card" id="team" aria-labelledby="team-title"><p class="set-wait">Reading…</p></section>
+  <section class="set-card" id="hub" aria-labelledby="hub-title"></section>
+  <section class="set-card" id="linear" aria-labelledby="linear-title"></section>
+  <section class="set-card" id="agents" aria-labelledby="agents-title"></section>
+  <section class="set-card" id="notifications" aria-labelledby="notifications-title"></section>
+  <section class="set-card" id="board" aria-labelledby="board-title"></section>
+  <section class="set-card" id="library" aria-labelledby="library-title"></section>
+</main>
+
+<div class="toast" id="toast" role="status" hidden></div>
+<script src="/settings.js" type="module"></script>
+</body>
+</html>
