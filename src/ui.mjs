@@ -37,6 +37,43 @@ const alive = (pid) => { try { process.kill(pid, 0); return true } catch { retur
 export const projectDir = (cwd) => join(claudeDir(), 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'))
 const short = (s, n) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s }
 
+// ---- a session's last message on /api/board. A long message usually ends with its question, so the board
+// keeps its start and its end, and the page loads the whole text from /api/session/<id> when it shows it.
+/** The longest last message that /api/board carries whole. */
+export const LAST_TEXT_MAX = 1200
+/** At most this many characters of the start of a longer message: its first whole sentences. */
+export const LAST_TEXT_HEAD = 300
+/** The mark between the start and the end of a message that was cut. */
+export const CUT_MARK = '…'
+/**
+ * A last message as the board carries it, on one line: whole when it has at most `max` characters, else its
+ * first whole sentences (at most LAST_TEXT_HEAD characters, none when the first sentence is longer), the mark
+ * " … ", and its end from the start of a sentence, so the result has at most `max` characters. A code block
+ * cut in two is closed and opened again, so a page that leaves out code blocks leaves out only code.
+ * Returns { text, cut }.
+ */
+export function keepEnds(text, max = LAST_TEXT_MAX) {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim()
+  if (t.length <= max) return { text: t, cut: false }
+  let headEnd = 0
+  for (const m of t.slice(0, LAST_TEXT_HEAD + 1).matchAll(/[.!?]["')\]]*(?= )/g)) headEnd = m.index + m[0].length
+  let head = t.slice(0, headEnd)
+  const room = max - head.length - CUT_MARK.length - 10
+  let from = t.length - room
+  // The end starts with a whole sentence when one starts in its first 300 characters, else with a whole word.
+  const next = t.slice(from, from + 300).match(/[.!?]["')\]]* (?=\S)/)
+  if (next) from += next.index + next[0].length
+  else { const sp = t.indexOf(' ', from); if (sp >= 0 && sp < from + 80) from = sp + 1 }
+  let tail = t.slice(from)
+  const fences = (x) => (x.match(/```/g) || []).length
+  if (fences(head) % 2) head += ' ```'
+  if (fences(t.slice(0, from)) % 2) tail = '``` ' + tail
+  return { text: head ? `${head} ${CUT_MARK} ${tail}` : `${CUT_MARK} ${tail}`, cut: true }
+}
+// The things each session's last message asks for on its "Waiting on you: ..." line, read from the whole
+// message: the line can be anywhere in it, and /api/board carries a long message cut and on one line.
+const askLines = new Map() // session id -> [text]
+
 // ---- reading a session log incrementally (they reach 100+ MB, so only the tail first, then new bytes)
 const logs = new Map() // file -> { offset, state }
 export function freshState() {
@@ -324,6 +361,8 @@ async function claudeSessions(procs, termMap) {
     const fg = proc && /\+/.test(proc.stat)
     const task = currentTask(cc.sessionId)
     const logFile = join(projectDir(cc.cwd), `${cc.sessionId}.jsonl`)
+    const said = keepEnds(log?.lastText)
+    askLines.set(cc.sessionId, asksFromText(log?.lastText))
     out.push({
       cls: classOf(cc.sessionId, { name: cc.name, nameSource: cc.nameSource, logFile }),
       id: cc.sessionId, agent: 'Claude Code', pid: Number(cc.pid), name: cc.name || null, cwd: cc.cwd,
@@ -332,7 +371,7 @@ async function claudeSessions(procs, termMap) {
       branch: w?.branch || log?.branch || null, ticket: w?.ticket || null,
       model: w?.model || log?.model || null, costToday: costToday(w), costTotal: w?.cost ?? null,
       billing: w?.billing || null, ctx: w?.ctx ?? null, cacheUntil: w?.cacheUntil ?? null,
-      lastPrompt: short(log?.lastPrompt, 300), lastText: short(log?.lastText, 600), lastTextAt: log?.lastTextAt || null,
+      lastPrompt: short(log?.lastPrompt, 300), lastText: said.text, lastTextCut: said.cut, lastTextAt: log?.lastTextAt || null,
       task: task?.doing || null, tasksDone: task?.done ?? null, tasksTotal: task?.total ?? null,
       files: [...(log?.files.values() || [])].sort((a, b) => b.last - a.last).slice(0, 40),
       filesCount: log?.files.size || 0, prs: [...(log?.prs.values() || [])].slice(-3), errors: log?.errors || 0,
@@ -412,7 +451,9 @@ function endedToday(liveIds) {
     const file = logOf(id)
     const log = file ? readLog(file) : null
     const cwd = cwdOf(file)
-    out.push({ cls: classOf(id, { logFile: file }), id, agent: 'Claude Code', state: 'ended', since: w.callAt || w.at, lastAt: w.callAt || w.at, cwd, project: cwd ? cwd.split('/').slice(-1)[0] : w.project?.split('/').slice(-1)[0], title: log?.title || null, branch: w.branch, ticket: w.ticket, model: w.model, costToday: costToday(w), billing: w.billing, lastPrompt: short(log?.lastPrompt, 300), lastText: short(log?.lastText, 600), files: [...(log?.files.values() || [])].sort((a, b) => b.last - a.last).slice(0, 40), filesCount: log?.files.size || 0, prs: [...(log?.prs.values() || [])].slice(-3), resume: `claude --resume ${id}`, resumable: process.platform === 'darwin' && !!cwd && existsSync(cwd) })
+    const said = keepEnds(log?.lastText)
+    askLines.set(id, asksFromText(log?.lastText))
+    out.push({ cls: classOf(id, { logFile: file }), id, agent: 'Claude Code', state: 'ended', since: w.callAt || w.at, lastAt: w.callAt || w.at, cwd, project: cwd ? cwd.split('/').slice(-1)[0] : w.project?.split('/').slice(-1)[0], title: log?.title || null, branch: w.branch, ticket: w.ticket, model: w.model, costToday: costToday(w), billing: w.billing, lastPrompt: short(log?.lastPrompt, 300), lastText: said.text, lastTextCut: said.cut, files: [...(log?.files.values() || [])].sort((a, b) => b.last - a.last).slice(0, 40), filesCount: log?.files.size || 0, prs: [...(log?.prs.values() || [])].slice(-3), resume: `claude --resume ${id}`, resumable: process.platform === 'darwin' && !!cwd && existsSync(cwd) })
   }
   return out
 }
@@ -845,7 +886,7 @@ function markAction(id, key, done) {
 /** The action items of one session: from its summary, or from its last message. */
 function actionsOf(s) {
   // A summary written before the action items has no list: the line of the message stands in until it is written again.
-  const texts = Array.isArray(s.asks) ? s.asks : s.summary?.asks?.length ? s.summary.asks : Array.isArray(s.summary?.asks) ? [] : asksFromText(s.lastText)
+  const texts = Array.isArray(s.asks) ? s.asks : s.summary?.asks?.length ? s.summary.asks : Array.isArray(s.summary?.asks) ? [] : askLines.get(s.id) ?? asksFromText(s.lastText)
   const m = actionMarks()[s.id] || {}
   return texts.map((text) => { const key = itemKey(text); return { key, text, done: !!m[key]?.done } })
 }

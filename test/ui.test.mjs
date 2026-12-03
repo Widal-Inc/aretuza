@@ -273,6 +273,61 @@ test('the things a message asks the person for are read from its "Waiting on you
   assert.deepEqual(asksFromText('All done, nothing left.'), [])
 })
 
+test('the board keeps the start and the end of a long last message, where its question is, and closes a cut code block', async () => {
+  const { keepEnds, LAST_TEXT_MAX, LAST_TEXT_HEAD } = await import('../src/ui.mjs')
+  const { questionsOf } = await import('../src/ui/v2/logic.js')
+  assert.deepEqual(keepEnds('  Fixed.\nShall I open a pull request? '), { text: 'Fixed. Shall I open a pull request?', cut: false })
+  assert.deepEqual(keepEnds(null), { text: '', cut: false })
+  const question = 'Should I change the report in place, or add a new report in Pacific time and keep the old one until the end of the quarter?'
+  const long = 'I looked at the monthly revenue report. It groups orders by the server time, which is UTC.\n\n' + 'Here is more background on the query and the job. '.repeat(60) + '\n\n' + question
+  const r = keepEnds(long)
+  assert.equal(r.cut, true)
+  assert.ok(r.text.length <= LAST_TEXT_MAX, `${r.text.length} characters`)
+  const [start, end] = r.text.split(' … ')
+  assert.ok(start.startsWith('I looked at the monthly revenue report. It groups orders by the server time, which is UTC.'), 'the start of the message')
+  assert.ok(start.length <= LAST_TEXT_HEAD && /\.$/.test(start), 'whole sentences, at most 300 characters')
+  assert.ok(r.text.endsWith(question), 'the question at the end is kept')
+  assert.deepEqual(questionsOf(r.text), [question], 'the page finds the question in what the board carries')
+  // The end starts with a whole sentence.
+  assert.match(end, /^Here is more background/)
+  // A first sentence longer than the start's room: no start, only the mark and the end.
+  const noStart = keepEnds('a'.repeat(LAST_TEXT_HEAD + 50) + ' and more. ' + 'Word after word. '.repeat(120) + 'Is this right?')
+  assert.match(noStart.text, /^… Word after word\./)
+  assert.match(noStart.text, /Is this right\?$/)
+  // A code block cut in two is opened again, so a page that drops code blocks drops only code, never the question.
+  const code = 'Here is the change.\n```js\n' + 'const a = 1 // a line of code\n'.repeat(80) + '```\nDid that help? Which file should I change next?'
+  const c = keepEnds(code)
+  assert.equal((c.text.match(/```/g) || []).length % 2, 0, 'the fences pair up')
+  assert.deepEqual(questionsOf(c.text).map((q) => q.replace(/^… /, '')), ['Did that help?', 'Which file should I change next?'])
+
+  // On the board: a session without a summary whose long message has its question at the end and a "Waiting on
+  // you" line in the middle. The page gets the start and the end, the items from that line, and the whole text
+  // from /api/session/<id>.
+  const { spawn } = await import('node:child_process')
+  const id = '66666666-2222-4333-8444-555555555555'
+  const cwd = join(dir, 'long-message-project')
+  mkdirSync(projectDir(cwd), { recursive: true })
+  mkdirSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions'), { recursive: true })
+  const child = spawn('sleep', ['120'], { detached: true, stdio: 'ignore' })
+  const text = 'The report groups orders by UTC.\n\n' + 'More background on the job. '.repeat(30) + '\n\nWaiting on you: the finance contact, and the old report file.\n\n' + 'Even more background on the dashboard. '.repeat(30) + '\n\n' + question
+  writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions', `${child.pid}.json`), JSON.stringify({ pid: child.pid, sessionId: id, cwd, name: 'long-message', status: 'idle', statusUpdatedAt: Date.now() - 60e3, kind: 'interactive' }))
+  writeFileSync(join(projectDir(cwd), `${id}.jsonl`), line({ type: 'assistant', timestamp: new Date().toISOString(), message: { content: [{ type: 'text', text }] } }))
+  const { server, url } = await startUi({ port: 0, open: false, log: false })
+  try {
+    const s = (await (await fetch(url + 'api/board')).json()).sessions.find((x) => x.id === id)
+    assert.equal(s.state, 'asks')
+    assert.equal(s.lastTextCut, true)
+    assert.ok(s.lastText.length <= LAST_TEXT_MAX)
+    assert.match(s.lastText, /^The report groups orders by UTC\. More background on the job\.[^…]* … /)
+    assert.ok(s.lastText.endsWith(question))
+    assert.deepEqual(s.actions.map((a) => a.text), ['the finance contact', 'the old report file'], 'the "Waiting on you" line is read from the whole message')
+    assert.equal((await (await fetch(url + `api/session/${id}`)).json()).lastText, text, 'the whole message, as written')
+  } finally {
+    server.close()
+    child.kill()
+  }
+})
+
 test('the prompt of a summary asks for the things the person must do, and never an invented one', () => {
   const p = summaryPrompt({ title: 'x', state: 'yourturn', prs: [] }, freshState(), 'goal')
   assert.ok(p.includes('"asks"'))
