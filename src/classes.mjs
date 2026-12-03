@@ -64,8 +64,22 @@ export function openRule(rule) {
   const [, tool, pattern] = m
   if (tool.includes('*') && !tool.startsWith('mcp__')) return true
   if (!/^bash$/i.test(tool)) return false
-  return pattern == null || !COMMAND_WORD.test(pattern.split(' ')[0])
+  // No pattern, or one that starts with a space (Bash( foo)), names no program.
+  if (pattern == null || /^\s/.test(pattern)) return true
+  const words = pattern.trim().split(/\s+/)
+  if (!COMMAND_WORD.test(words[0])) return true
+  const program = words[0].replace(/:\*$/, '').split('/').pop().toLowerCase()
+  // A shell or a wrapper runs whatever comes after it, so it never goes in an allow rule, with any words.
+  if (WRAPPERS.has(program)) return true
+  // An interpreter followed straight by "*" runs any code (python -c, node -e); one with a fixed first word,
+  // such as node --test * or python -m pytest *, stays allowed.
+  if (INTERPRETERS.has(program.replace(/[\d.]+$/, '')) && (words.length === 1 ? /:\*$/.test(words[0]) : words[1] === '*')) return true
+  return false
 }
+// Programs that run another command given to them, so an allow rule naming one allows any command.
+const WRAPPERS = new Set(['bash', 'sh', 'zsh', 'fish', 'dash', 'ksh', 'csh', 'tcsh', 'env', 'sudo', 'su', 'doas', 'xargs', 'eval', 'exec', 'command', 'builtin', 'nohup', 'nice', 'timeout', 'time', 'watch', 'script', 'osascript', 'open', 'find', 'parallel', 'ssh'])
+// Programs that run code given as an argument (python -c, node -e, perl -e, ruby -e).
+const INTERPRETERS = new Set(['python', 'node', 'ruby', 'perl', 'php', 'deno', 'bun', 'lua', 'tclsh', 'npx', 'pnpx', 'bunx', 'uvx'])
 /** A command the person or a team lets a class run without asking, such as Bash(npm run check *). */
 export const isCheckRule = (r) => typeof r === 'string' && /^Bash\([^()\n\r\u0000]{1,200}\)$/.test(r) && !openRule(r)
 // A rule whose pattern starts with "!": Claude Code does not read it as an exception (see the top of the file).

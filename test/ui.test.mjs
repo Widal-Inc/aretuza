@@ -1871,3 +1871,9 @@ test('the board serves its tab icon from the logo, links it from both pages, and
   assert.deepEqual(docs.data, markPixels(256, { palette: 'board', tone: 'light' }).data, 'write docs/images/logo-pixel.png again with scripts/logo-png.mjs')
   for (const f of ['src/ui/logo.js', 'src/png.mjs', 'scripts/logo-png.mjs', 'src/ui/index.html', 'src/ui/style.css']) assert.ok(!/[\u2013\u2014]/.test(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')), `no en or em dash in ${f}`)
 })
+
+test('an allow rule that names a shell, a wrapper, or an interpreter followed by any words is refused', async () => {
+  const { openRule } = await import('../src/classes.mjs')
+  for (const r of ['Bash(bash *)', 'Bash(env *)', 'Bash(sudo *)', 'Bash(sh -c *)', 'Bash(xargs *)', 'Bash(/bin/bash *)', 'Bash(node *)', 'Bash(python3 *)', 'Bash(npx *)', 'Bash(node:*)']) assert.ok(openRule(r), r)
+  for (const r of ['Bash(npm test)', 'Bash(node --test *)', 'Bash(python -m pytest *)', 'Bash(npx vitest *)', 'Bash(git:*)', 'Bash(./scripts/check.sh)']) assert.ok(!openRule(r), r)
+})
