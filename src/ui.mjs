@@ -899,6 +899,16 @@ export function library() {
   return { curriculum: libraryCurriculum(), fieldNotes: notesOf(summaryCache().items), shelf: shelfView() }
 }
 
+// ---- the free account on code.widal.com
+/**
+ * The person's free account on code.widal.com, as the page reads it. Not built yet: a later step connects
+ * the board to that account and then returns { connected: true, name, rank, learned }. Until then the board
+ * is never connected, so the Library keeps rewards and streaks off and opens only the Basics track.
+ */
+export function account() {
+  return { connected: false }
+}
+
 // ---- HTTP
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' }
 const send = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) }
@@ -921,6 +931,7 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       if (url.pathname === '/api/board') return send(res, 200, await board())
       if (url.pathname.startsWith('/api/session/')) return send(res, 200, detail(decodeURIComponent(url.pathname.slice(13))))
       if (url.pathname === '/api/library') return send(res, 200, library())
+      if (url.pathname === '/api/account') return send(res, 200, account())
       if (url.pathname.startsWith('/api/library/shelf/')) {
         const item = shelfItem(decodeURIComponent(url.pathname.slice(19)))
         return item ? send(res, 200, item) : send(res, 404, { error: 'That is not an item on your shelf.' })

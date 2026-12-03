@@ -6,12 +6,21 @@
 //   - Your shelf: the person's own notes in the tool's folder, and their notes on talks under a Talks
 //     heading, private to this Mac. The page only shows them.
 // A room at the top of the tower opens it, and so do the Library button and the key l.
+//
+// The Basics track is open to everyone. Practice and Advanced need a free account on code.widal.com: without
+// one their lessons show only the title and a lock. With the account (GET /api/account says connected) the
+// Library also shows the person's rank, a streak of days and badges, in one strip at the top of the lessons.
 import { esc, keep, mdToHtml } from './dom.js'
+import { rankOf, TOP_LEVEL } from './rank.js'
+import { badgesOf, dayKey, pixelIcon, streakOf } from './rewards.js'
 
 const COURSE = { course: 'CS146S: The Modern Software Developer', school: 'Stanford University', instructor: 'Mihail Eric', edition: 'Fall 2026', url: 'https://themodernsoftware.dev' }
 const KINDS = { workshop: 'Workshops', resource: 'Resources', newsletter: 'Newsletters', method: 'Methods', prompt: 'Prompts', lesson: 'Lessons', talk: 'Talks' }
 // shelf: the id of the item that is open; from: 'shelf' for a note, 'talks' for a talk.
-const S = { data: null, failed: null, view: 'lessons', lesson: null, shelf: null, from: 'shelf', doc: null, html: null, listScroll: 0, painter: null, hooks: {}, opener: null }
+const S = { data: null, failed: null, view: 'lessons', lesson: null, shelf: null, from: 'shelf', doc: null, html: null, listScroll: 0, painter: null, portrait: null, hooks: {}, opener: null, account: { connected: false }, badge: null }
+const SITE = 'https://code.widal.com'
+// The tracks anyone can read without an account.
+const FREE_TRACKS = new Set(['basics'])
 
 function localGet(k) { try { return localStorage.getItem(k) } catch { return null } }
 function localSet(k, v) { try { localStorage.setItem(k, v) } catch {} }
@@ -46,7 +55,31 @@ function setLearned(id, on) {
   if (on) done.add(id)
   else done.delete(id)
   localSet('library-learned', JSON.stringify([...done]))
+  if (on) noteActiveDay()
 }
+// The days with a lesson learned or a decision answered, for the streak; the number of decisions answered;
+// and whether a field note was read. All kept in this browser, and shown once the account is connected.
+function activeDays() {
+  try { const a = JSON.parse(localGet('library-days') || '[]'); return Array.isArray(a) ? a.filter((d) => typeof d === 'string') : [] } catch { return [] }
+}
+function noteActiveDay() {
+  const days = activeDays(), today = dayKey()
+  if (!days.includes(today)) localSet('library-days', JSON.stringify([...days, today].slice(-400)))
+}
+function decisions() { const n = Math.floor(Number(localGet('library-decisions'))); return n > 0 ? n : 0 }
+/** Counts a decision the person answered on the board, for the streak and the decisions badge. */
+export function noteDecision() {
+  localSet('library-decisions', String(decisions() + 1))
+  noteActiveDay()
+  render()
+}
+/** True when a lesson needs the free account and `account` is not connected: then only its title shows. */
+export function needsAccount(lesson, account) {
+  return account?.connected !== true && !FREE_TRACKS.has(lesson?.track?.id)
+}
+const connected = () => S.account?.connected === true
+// The lessons the person can open now: all of them with the account, else the free tracks.
+const openLessons = (all) => all.filter((l) => !needsAccount(l, S.account))
 /** Every lesson in order, with its track and its place in the track. */
 export function lessonsOf(curriculum) {
   return (curriculum?.tracks || []).flatMap((t) => (t.lessons || []).map((l, i) => ({ ...l, track: t, n: i + 1, of: t.lessons.length })))
@@ -61,7 +94,24 @@ export function nextLesson(all, done) {
 }
 const words = (list) => list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`
 
+/** The person's rank from the lessons learned in this browser. The tower draws its mages by its level. */
+export function currentRank() {
+  const all = lessonsOf(S.data?.curriculum)
+  const done = learned()
+  return rankOf(all.length ? all.filter((l) => done.has(l.id)).length : done.size)
+}
+
 // ---- data
+/** Reads whether the free account on code.widal.com is connected; until a later step builds that, it is not. */
+export async function loadAccount() {
+  try {
+    const r = await fetch('/api/account')
+    const j = r.ok ? await r.json() : null
+    S.account = j?.connected === true ? j : { connected: false }
+  } catch { S.account = { connected: false } }
+  S.hooks.changed?.()
+  render()
+}
 /** Reads the Library from the board's server; the tower's room shows its numbers once it is there. */
 export async function loadLibrary() {
   try {
@@ -80,11 +130,11 @@ export function libraryFloor() {
   const all = lessonsOf(S.data?.curriculum)
   const done = learned()
   const n = all.filter((l) => done.has(l.id)).length
-  const next = nextLesson(all, done)
+  const next = nextLesson(openLessons(all), done)
   const notes = S.data?.fieldNotes?.length || 0
   const shelf = shelfCount()
   const pct = all.length ? Math.round((n / all.length) * 100) : 0
-  const meta = all.length ? [`${n} of ${all.length} learned`, `${notes} field ${notes === 1 ? 'note' : 'notes'}`, shelf ? `${shelf} on your shelf` : ''].filter(Boolean).join(' · ') : 'Lessons, field notes and your shelf'
+  const meta = all.length ? [connected() ? rankOf(n).name : '', `${n} of ${all.length} learned`, `${notes} field ${notes === 1 ? 'note' : 'notes'}`, shelf ? `${shelf} on your shelf` : ''].filter(Boolean).join(' · ') : 'Lessons, field notes and your shelf'
   const art = S.painter ? '<canvas class="lib-art" data-library width="96" height="36" aria-hidden="true"></canvas>' : '<span class="lib-shelves" aria-hidden="true"><i></i><i></i><i></i></span>'
   return `<section class="floor f-library">
     <h2 class="sign">Library${all.length ? ` <b>${n} of ${all.length}</b>` : ''}</h2>
@@ -92,7 +142,7 @@ export function libraryFloor() {
       ${art}
       <span class="lib-plate">
         <b class="lib-plate-title">Learn to work with coding agents</b>
-        <span class="lib-plate-what">${next ? `Next: ${esc(next.title)}` : all.length ? 'Every lesson learned' : 'From the basics to many agents at once'}</span>
+        <span class="lib-plate-what">${next ? `Next: ${esc(next.title)}` : all.length ? (n === all.length ? 'Every lesson learned' : 'Basics learned. More lessons with a free account') : 'From the basics to many agents at once'}</span>
         ${all.length ? `<span class="lib-bar" aria-hidden="true"><i style="width:${pct}%"></i></span>` : ''}
         <span class="lib-plate-meta">${esc(meta)}</span>
       </span>
@@ -138,7 +188,16 @@ function head() {
   </header>`
 }
 
-function lessonCard(l, all, done, next) {
+const FREE_NOTE = 'Free with an account on code.widal.com'
+/** One lesson's card in the list. A lesson that needs the account shows its title and a lock line only. */
+export function lessonCard(l, all, done, next, account = S.account) {
+  if (needsAccount(l, account)) {
+    return `<li><button type="button" class="lib-card is-gated" data-lesson="${esc(l.id)}">
+    <span class="lib-num" aria-hidden="true">${pixelIcon('lock')}</span>
+    <span class="lib-card-title">${esc(l.title)}</span>
+    <span class="lib-card-meta">${FREE_NOTE}</span>
+  </button></li>`
+  }
   const lock = lockedBy(l, done, all)
   const state = done.has(l.id) ? 'learned' : lock.length ? 'locked' : 'open'
   const note = state === 'learned' ? 'Learned' : state === 'locked' ? `Locked until you learn ${words(lock)}` : next?.id === l.id ? 'Take this one next' : 'Open'
@@ -148,16 +207,48 @@ function lessonCard(l, all, done, next) {
     <span class="lib-card-meta">${esc(`${l.minutes ? `${l.minutes} min · ` : ''}${note}`)}</span>
   </button></li>`
 }
+const registerLink = (text = 'Register free') => `<a class="button-link lib-register-go" href="${SITE}" target="_blank" rel="noopener noreferrer">${text}</a>`
+
+// The rewards strip at the top of the lessons, for a person with the account: the rank and how far to the
+// next one, the streak, and the badges. A click on a badge says how it is earned, in the line below them.
+function rewardsStrip(all, done) {
+  const n = all.filter((l) => done.has(l.id)).length
+  const rank = rankOf(n)
+  const days = activeDays()
+  const streak = streakOf(days)
+  const badges = badgesOf({ curriculum: S.data?.curriculum, learned: done, days, decisions: decisions(), notesRead: localGet('library-notes-read') === '1' })
+  const got = badges.filter((b) => b.earned).length
+  const shown = badges.find((b) => b.id === S.badge)
+  const goal = badges.find((b) => !b.earned)
+  const say = shown ? `<b>${esc(shown.title)}.</b> ${shown.earned ? 'Earned.' : esc(shown.how)}` : goal ? `${got} of ${badges.length} badges. Next: <b>${esc(goal.title)}.</b> ${esc(goal.how)}` : `All ${badges.length} badges earned.`
+  const pct = Math.round(rank.part * 100)
+  const streakSay = streak.days ? `${streak.days === 1 ? 'day' : 'days'} in a row${streak.today ? '' : '. Learn a lesson or answer a decision today to keep it'}` : 'days in a row. Learn a lesson or answer a decision to start one'
+  return `<section class="lib-rewards" aria-label="Your rank, streak and badges">
+    ${S.portrait ? `<canvas class="lib-mage" data-mage width="38" height="42" aria-hidden="true"></canvas>` : `<span class="lib-mage">${pixelIcon('hat', 4)}</span>`}
+    <div class="lib-rank">
+      <p class="lib-rank-name"><b>${esc(rank.name)}</b> <span>rank ${rank.level} of ${TOP_LEVEL}</span></p>
+      <span class="lib-bar" role="progressbar" aria-label="${esc(rank.next ? `Lessons to ${rank.next.name}` : 'Top rank')}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></span>
+      <p class="lib-rank-next">${rank.next ? `${rank.toNext} more ${rank.toNext === 1 ? 'lesson' : 'lessons'} to ${esc(rank.next.name)}. Your mages in the tower grow with your rank.` : 'The top rank: every lesson learned.'}</p>
+    </div>
+    <p class="lib-streak${streak.days ? ' is-on' : ''}" title="${esc(`${streak.days} ${streakSay}`)}">${pixelIcon('flame')}<b>${streak.days}</b><span>${esc(streakSay)}</span></p>
+    <div class="lib-badges-box">
+      <ul class="lib-badges" aria-label="${esc(`Badges, ${got} of ${badges.length} earned`)}">${badges.map((b) => `<li><button type="button" id="lib-badge-${b.id}" class="lib-badge${b.earned ? ' is-earned' : ''}${S.badge === b.id ? ' is-shown' : ''}" data-lib="badge" data-badge="${b.id}" title="${esc(`${b.title}: ${b.earned ? 'earned' : b.how}`)}" aria-label="${esc(`${b.title}, ${b.earned ? 'earned' : `not earned yet. ${b.how}`}`)}">${pixelIcon(b.icon)}</button></li>`).join('')}</ul>
+      <p class="lib-badge-say" aria-live="polite">${say}</p>
+    </div>
+  </section>`
+}
 function lessonsList() {
   const all = lessonsOf(S.data?.curriculum)
   if (!all.length) return `<p class="lib-empty">${S.failed ? `The lessons could not be read: ${esc(S.failed)}` : 'Reading the lessons…'}</p>`
   const done = learned()
   const n = all.filter((l) => done.has(l.id)).length
-  const next = nextLesson(all, done)
-  return `<div class="lib-progress">
-      <span class="lib-bar big" aria-hidden="true"><i style="width:${Math.round((n / all.length) * 100)}%"></i></span>
-      <span>${n} of ${all.length} lessons learned. Your progress is kept in this browser only.</span>
+  const next = nextLesson(openLessons(all), done)
+  // With the account the rewards strip shows the rank's bar, so the line under it has no bar of its own.
+  return `${connected() ? rewardsStrip(all, done) : ''}<div class="lib-progress">
+      ${connected() ? '' : `<span class="lib-bar big" aria-hidden="true"><i style="width:${Math.round((n / all.length) * 100)}%"></i></span>`}
+      <span>${n} of ${all.length} lessons learned.${connected() ? '' : ' Your progress is kept in this browser only.'}</span>
       ${next ? `<button type="button" class="primary" data-lesson="${esc(next.id)}">${n ? 'Go on with' : 'Start with'}: ${esc(next.title)}</button>` : ''}
+      ${connected() ? '' : `<p class="lib-register">Register free on code.widal.com to keep your progress on every computer and turn on rewards and streaks. ${registerLink()}</p>`}
     </div>
     ${(S.data.curriculum.tracks || []).map((t) => `<section class="lib-track">
       <h3>${esc(t.title)} <span>${t.lessons.length} lessons, about ${t.lessons.reduce((a, l) => a + (l.minutes || 0), 0)} min</span></h3>
@@ -167,12 +258,38 @@ function lessonsList() {
 }
 function lessonView(id) {
   const all = lessonsOf(S.data?.curriculum)
-  const at = all.findIndex((l) => l.id === id)
-  const l = all[at]
+  const l = all.find((x) => x.id === id)
   if (!l) { S.lesson = null; return lessonsList() }
-  const done = learned()
-  const lock = lockedBy(l, done, all)
+  return lessonPage(l, all, learned(), S.account)
+}
+const lessonFoot = (prev, next) => `<nav class="lib-lesson-foot" aria-label="Other lessons">
+      ${prev ? `<button type="button" class="ghost" data-lesson="${esc(prev.id)}">Before: ${esc(prev.title)}</button>` : '<span></span>'}
+      ${next ? `<button type="button" class="ghost" data-lesson="${esc(next.id)}">Next: ${esc(next.title)}</button>` : ''}
+    </nav>`
+/**
+ * One lesson. A lesson that needs the account shows its title, what its track teaches and the lock, and
+ * none of its text: no summary, no steps, no links and no Mark as learned.
+ */
+export function lessonPage(l, all, done, account = S.account) {
+  const at = all.findIndex((x) => x.id === l.id)
   const prev = all[at - 1], next = all[at + 1]
+  if (needsAccount(l, account)) {
+    return `<article class="lib-lesson is-gated">
+    <div class="lib-main">
+      <button type="button" class="ghost lib-back" data-lib="back">Back to all lessons</button>
+      <p class="lib-crumb">${esc(l.track.title)} · lesson ${l.n} of ${l.of}${l.minutes ? ` · about ${l.minutes} min` : ''}</p>
+      <h3 class="lib-lesson-title" tabindex="-1">${esc(l.title)}</h3>
+      <div class="lib-gate">
+        <p>${pixelIcon('lock')} <b>${FREE_NOTE}.</b> Only the Basics track is open without an account. Registering is free and opens every lesson.</p>
+        ${registerLink()}
+      </div>
+      ${l.track.intro ? `<h4>What the ${esc(l.track.title)} track teaches</h4><p class="lib-intro">${esc(l.track.intro)}</p>` : ''}
+      ${l.courseTopic ? `<p class="lib-topic"><b>Course topic</b> ${esc(l.courseTopic)}</p>` : ''}
+    </div>
+    ${lessonFoot(prev, next)}
+  </article>`
+  }
+  const lock = lockedBy(l, done, all)
   const links = (l.links || []).filter((k) => safeUrl(k.url))
   // The reading on the left; on the right what goes with it: the mark, the board, the course topic and the links.
   return `<article class="lib-lesson">
@@ -190,10 +307,7 @@ function lessonView(id) {
       ${l.courseTopic ? `<p class="lib-topic"><b>Course topic</b> ${esc(l.courseTopic)}</p>` : ''}
       ${links.length ? `<h4>Read more</h4><ul class="lib-links">${links.map((k) => `<li><a href="${esc(k.url)}" target="_blank" rel="noopener noreferrer">${esc(k.title || k.url)}</a> <span>${esc(host(k.url))}</span></li>`).join('')}</ul>` : ''}
     </div>
-    <nav class="lib-lesson-foot" aria-label="Other lessons">
-      ${prev ? `<button type="button" class="ghost" data-lesson="${esc(prev.id)}">Before: ${esc(prev.title)}</button>` : '<span></span>'}
-      ${next ? `<button type="button" class="ghost" data-lesson="${esc(next.id)}">Next: ${esc(next.title)}</button>` : ''}
-    </nav>
+    ${lessonFoot(prev, next)}
   </article>`
 }
 function notesView() {
@@ -201,6 +315,7 @@ function notesView() {
   const on = S.hooks.summariesOn?.()
   const intro = `<p class="lib-lead">Lessons drawn from what your own sessions did. Claude Haiku writes one with a session's summary when its work so far teaches something you can reuse, such as a mistake to avoid or a step that saved time. The newest lesson of each session is kept, at most 50. They stay on this Mac.</p>`
   if (!S.data) return `${intro}<p class="lib-empty">Reading the field notes…</p>`
+  if (notes.length) localSet('library-notes-read', '1') // for the badge of the first field note read
   if (!notes.length) return `${intro}<p class="lib-empty">No field notes yet. ${on ? 'They come with the next summaries of your sessions.' : 'Summaries are off, so none are written: turn them on with the Summaries button in the top bar.'}</p>`
   return `${intro}<ul class="lib-notes">${notes.map((n) => `<li class="lib-note">
     <p class="lib-note-text">${esc(n.lesson)}</p>
@@ -260,6 +375,10 @@ function render() {
   // The dialog keeps its own children (a notice can show in it); only the part inside is written again.
   const inner = document.getElementById('library-in') || dlg
   keep(inner, () => { inner.innerHTML = html })
+  // The person's own mage in the rewards strip, drawn by the tower at their rank.
+  for (const c of inner.querySelectorAll('canvas[data-mage]')) {
+    try { S.portrait(c, { level: currentRank().level }) } catch { S.portrait = null }
+  }
 }
 // The part that scrolls: the body, or on a phone the whole dialog (library.css).
 function bodyEl() {
@@ -306,6 +425,7 @@ export function openLibrary(view) {
   render()
   dlg.querySelector('#library-title')?.focus({ preventScroll: true })
   loadLibrary()
+  loadAccount()
 }
 
 /** Wires the Library to the page. `hooks`: changed() redraws the tower, openSession(id), hasSession(id), summariesOn(). */
@@ -314,7 +434,8 @@ export function initLibrary(hooks = {}) {
   const v = localGet('library-view')
   if (['lessons', 'notes', 'shelf'].includes(v)) S.view = v
   // The tower's drawing of the Library, when tower.js has one: an optional export, so the page works without it.
-  import('./tower.js').then((m) => { if (typeof m.paintLibrary === 'function') { S.painter = m.paintLibrary; hooks.changed?.() } }).catch(() => {})
+  // The person's own mage in the rewards strip is drawn by tower.js too, when it has paintMage.
+  import('./tower.js').then((m) => { if (typeof m.paintMage === 'function') S.portrait = m.paintMage; if (typeof m.paintLibrary === 'function') { S.painter = m.paintLibrary; hooks.changed?.() } }).catch(() => {})
   const dlg = dialog()
   if (!dlg) return
   dlg.addEventListener('click', (e) => {
@@ -331,6 +452,7 @@ export function initLibrary(hooks = {}) {
     const act = t.closest('[data-lib]')?.dataset.lib
     if (act === 'close') dlg.close()
     else if (act === 'back') backToLessons()
+    else if (act === 'badge') { const id = t.closest('[data-lib]').dataset.badge; S.badge = S.badge === id ? null : id; render() }
     else if (act === 'back-shelf') { go({ shelf: null, doc: null }); const b = bodyEl(); if (b) b.scrollTop = S.listScroll }
     else if (act === 'learn') {
       const id = t.closest('[data-lib]').dataset.lessonId
@@ -357,4 +479,5 @@ export function initLibrary(hooks = {}) {
     hooks.changed?.()
   })
   loadLibrary()
+  loadAccount()
 }

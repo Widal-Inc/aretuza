@@ -3,13 +3,13 @@
 import { mountTower, paintSpire } from './tower.js'
 import { ago, esc, keep, mdToHtml } from './dom.js'
 import { counts, decisionBoard, decisionsSheet, floorsOf, label, needsYou, openItems } from './decisions.js'
-import { initLibrary, libraryFloor, openLibrary, paintLibraryRooms } from './library.js'
+import { currentRank, initLibrary, libraryFloor, noteDecision, openLibrary, paintLibraryRooms } from './library.js'
 const $ = (s) => document.querySelector(s)
 
 const ui = {
   board: null, selected: null, nudgeOpen: null, search: '', tab: 'requests', detail: null, towerHtml: null, motion: localGet('motion') !== 'off',
   notify: localGet('notify') === '1', prev: new Map(), arrived: new Set(), order: [], sent: new Map(),
-  needs: null, needsHtml: null, needsFrom: null, decisionsHtml: null, decisionsFrom: null,
+  needs: null, needsHtml: null, needsFrom: null, decisionsHtml: null, decisionsFrom: null, level: 0,
 }
 function localGet(k) { try { return localStorage.getItem(k) } catch { return null } }
 function localSet(k, v) { try { localStorage.setItem(k, v) } catch {} }
@@ -165,7 +165,7 @@ function room(s) {
   const meta = [`${WAIT_WORD[s.state] || s.state} ${ago(s.since || s.lastAt)}`, money(s) && `${money(s)} today`, s.state !== 'ended' && cacheLeft(s)].filter(Boolean).join(' · ')
   return `<article class="room st-${esc(s.state)}${need ? ' wants' : ''}${ui.selected === s.id ? ' sel' : ''}${ui.arrived.has(s.id) ? ' arrived' : ''}" data-id="${esc(s.id)}" data-agent="${esc(s.agent)}" tabindex="-1" aria-label="${esc(`${label(s)}: ${word}. ${roomWhat(s)}`)}">
     ${need ? `<p class="bubble"><span>${esc(bubbleOf(s))}</span><span class="bubble-more">Read it all</span></p>` : ''}
-    <canvas data-room data-state="${esc(s.state)}" data-agent="${esc(s.agent)}" data-seed="${esc(s.id)}" data-cache="${cacheMinutes(s)}" width="48" height="36" aria-hidden="true"></canvas>
+    <canvas data-room data-state="${esc(s.state)}" data-agent="${esc(s.agent)}" data-seed="${esc(s.id)}" data-cache="${cacheMinutes(s)}" data-level="${ui.level}" width="48" height="36" aria-hidden="true"></canvas>
     <div class="plate">
       <b class="plate-title">${esc(cleanTitle(s.title) || label(s))}</b>
       <span class="what">${esc(roomWhat(s))}</span>
@@ -207,6 +207,8 @@ function towerView() {
   const all = sessions.filter(matches)
   const f = floorsOf(all)
   ui.order = [...f.needs, ...f.working, ...f.brewing, ...f.parked, ...f.ended].map((s) => s.id)
+  // The mages look stronger with the person's rank in the Library.
+  ui.level = currentRank().level
   if (!sessions.length) return '<p class="lane-empty">No agent session runs on this Mac. Start Claude Code or Codex in a terminal and it appears here within a few seconds.</p>'
   return `<div class="scene">
     <button class="motion ghost" data-motion-toggle aria-pressed="${!ui.motion}">${ui.motion ? 'Pause motion' : 'Play motion'}</button>
@@ -549,7 +551,12 @@ function select(id, open = false) {
 }
 async function sendNudge(id, text) {
   const s = byId(id)
-  try { const r = await post('/api/nudge', { pid: s.pid, text }); ui.sent.set(id, { text: r.sent, at: Date.now() }); ui.nudgeOpen = null; toast(`Sent to ${label(s)} in ${r.app}`); draw() } catch (e) { toast(e.message, true) }
+  try {
+    const r = await post('/api/nudge', { pid: s.pid, text })
+    ui.sent.set(id, { text: r.sent, at: Date.now() }); ui.nudgeOpen = null
+    if (needsYou(s)) noteDecision() // an answer to a session that waited for the person
+    toast(`Sent to ${label(s)} in ${r.app}`); draw()
+  } catch (e) { toast(e.message, true) }
 }
 
 document.addEventListener('click', (e) => {
@@ -591,7 +598,11 @@ document.addEventListener('click', (e) => {
 document.addEventListener('change', async (e) => {
   const box = e.target.closest('[data-done]')
   if (!box) return
-  try { await post('/api/action', { id: box.dataset.sid, key: box.dataset.done, done: box.checked }); toast(box.checked ? 'Marked done' : 'Marked open again'); refresh() } catch (err) { toast(err.message, true); box.checked = !box.checked }
+  try {
+    await post('/api/action', { id: box.dataset.sid, key: box.dataset.done, done: box.checked })
+    if (box.checked) noteDecision() // a thing the session asked for, done: it counts for the streak
+    toast(box.checked ? 'Marked done' : 'Marked open again'); refresh()
+  } catch (err) { toast(err.message, true); box.checked = !box.checked }
 })
 document.addEventListener('submit', async (e) => {
   const f = e.target

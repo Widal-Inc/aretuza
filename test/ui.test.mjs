@@ -730,3 +730,114 @@ test('the decision board lists the open items by session, most urgent first, and
   // Nothing open: the board says so.
   assert.match(decisionBoard([{ id: 'x', state: 'parked', actions: [item('Done', true)] }]), /Nothing to decide/)
 })
+
+test('the board says the free account on code.widal.com is not connected, until a later step connects it', async () => {
+  const { account } = await import('../src/ui.mjs')
+  assert.deepEqual(account(), { connected: false })
+  const { server, url } = await startUi({ port: 0, open: false, log: false })
+  try {
+    const r = await fetch(url + 'api/account')
+    assert.equal(r.status, 200)
+    assert.deepEqual(await r.json(), { connected: false })
+  } finally { server.close() }
+})
+
+test('the ranks start at 0, 3, 7, 11, 16 and all 21 lessons learned, and say how far the next one is', async () => {
+  const { RANKS, TOP_LEVEL, rankOf } = await import('../src/ui/rank.js')
+  const { readFileSync } = await import('node:fs')
+  assert.deepEqual(RANKS.map((r) => [r.level, r.name, r.at]), [[0, 'Novice', 0], [1, 'Apprentice', 3], [2, 'Adept', 7], [3, 'Journeyman', 11], [4, 'Master', 16], [5, 'Archmage', 21]])
+  const lessons = JSON.parse(readFileSync(new URL('../src/library/curriculum.json', import.meta.url), 'utf8')).tracks.flatMap((t) => t.lessons)
+  assert.equal(RANKS.at(-1).at, lessons.length, 'the top rank is every lesson learned')
+  assert.equal(TOP_LEVEL, 5)
+  for (const [n, level] of [[0, 0], [2, 0], [3, 1], [6, 1], [7, 2], [10, 2], [11, 3], [15, 3], [16, 4], [20, 4], [21, 5], [99, 5], [-4, 0], ['x', 0]]) assert.equal(rankOf(n).level, level, `${n} lessons`)
+  assert.deepEqual([rankOf(12).next.name, rankOf(12).toNext, rankOf(12).part], ['Master', 4, 0.2])
+  assert.deepEqual([rankOf(21).next, rankOf(21).toNext, rankOf(21).part], [null, 0, 1])
+})
+
+test('without the account a lesson of Practice or Advanced shows its title and a lock, never its text; Basics stay open', async () => {
+  const { lessonsOf, lessonCard, lessonPage, needsAccount } = await import('../src/ui/library.js')
+  const { readFileSync } = await import('node:fs')
+  const all = lessonsOf(JSON.parse(readFileSync(new URL('../src/library/curriculum.json', import.meta.url), 'utf8')))
+  const none = { connected: false }, on = { connected: true }
+  const done = new Set()
+  for (const l of all) {
+    const locked = l.track.id !== 'basics'
+    assert.equal(needsAccount(l, none), locked, l.id)
+    assert.equal(needsAccount(l, on), false, l.id)
+    const page = lessonPage(l, all, done, none)
+    const card = lessonCard(l, all, done, null, none)
+    assert.ok(page.includes(l.title.replace(/'/g, '&#39;')) && card.includes(l.title.replace(/'/g, '&#39;')), 'the title shows')
+    if (locked) {
+      assert.ok(card.includes('Free with an account on code.widal.com') && page.includes('Free with an account on code.widal.com'))
+      assert.ok(page.includes('href="https://code.widal.com"'), 'the lock links to code.widal.com')
+      const body = [l.summary, ...(l.steps || []), l.onTheBoard, ...(l.links || []).map((k) => k.url)].filter(Boolean)
+      for (const text of body) assert.ok(!page.includes(text.replace(/&/g, '&amp;').replace(/'/g, '&#39;').replace(/"/g, '&quot;')), `${l.id}: no lesson text without the account`)
+      assert.ok(!page.includes('data-lib="learn"'), 'no Mark as learned')
+    } else {
+      assert.ok(page.includes('data-lib="learn"') && !card.includes('Free with an account'))
+    }
+    assert.ok(lessonPage(l, all, done, on).includes('data-lib="learn"'), 'with the account every lesson opens')
+  }
+})
+
+test('the mage is drawn at every rank level from 0 to 5, each level adding to the last, and inside its room', async () => {
+  const { paintRoom, paintMage, W, H, MAGE_W, MAGE_H } = await import('../src/ui/tower.js')
+  const recorder = (calls) => ({ fillStyle: '', clearRect() {}, fillRect(x, y, w, h) { calls.push([this.fillStyle, x, y, w, h]) } })
+  for (const state of ['working', 'background', 'asks', 'yourturn', 'parked', 'ended']) {
+    const drawn = []
+    for (const level of [0, 1, 2, 3, 4, 5, 9, -1, undefined, 'x']) {
+      const calls = []
+      assert.doesNotThrow(() => paintRoom(recorder(calls), { state, agent: 'Claude Code', seed: 'lv', cache: 30, step: 'edit', level }, 3))
+      assert.ok(calls.every(([, x, y, w, h]) => x >= 0 && y >= 0 && x + w <= W && y + h <= H), `${state} level ${level} stays in the room`)
+      drawn.push(JSON.stringify(calls))
+    }
+    if (state === 'ended') assert.equal(new Set(drawn).size, 1, 'an empty room has no mage to upgrade')
+    else {
+      assert.equal(new Set(drawn.slice(0, 6)).size, 6, `${state}: each level looks different`)
+      assert.equal(drawn[6], drawn[5], 'a level above 5 is drawn as 5')
+      assert.equal(drawn[7], drawn[0], 'a level below 0 is drawn as 0')
+      assert.equal(drawn[8], drawn[0], 'no level is level 0')
+    }
+  }
+  for (const level of [0, 1, 2, 3, 4, 5]) {
+    const calls = []
+    const canvas = { width: 0, height: 0, getContext: () => recorder(calls) }
+    paintMage(canvas, { level })
+    assert.deepEqual([canvas.width, canvas.height], [MAGE_W, MAGE_H])
+    assert.ok(calls.length > 100 && calls.every(([, x, y, w, h]) => x >= 0 && y >= 0 && x + w <= MAGE_W && y + h <= MAGE_H))
+  }
+  const { readFileSync } = await import('node:fs')
+  const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8')
+  assert.ok(/data-level="\$\{ui\.level\}"/.test(app) && app.includes('ui.level = currentRank().level'), 'each room gets the rank level from the Library')
+})
+
+test('a streak counts days in a row up to today or yesterday, and the badges come from clear milestones', async () => {
+  const { streakOf, longestStreak, badgesOf, BADGES, dayKey, pixelIcon } = await import('../src/ui/rewards.js')
+  const { readFileSync } = await import('node:fs')
+  assert.deepEqual(streakOf(['2026-12-01', '2026-12-02', '2026-12-03'], '2026-12-03'), { days: 3, today: true })
+  assert.deepEqual(streakOf(['2026-12-01', '2026-12-02'], '2026-12-03'), { days: 2, today: false }, 'a streak to yesterday still counts today')
+  assert.deepEqual(streakOf(['2026-12-01'], '2026-12-03'), { days: 0, today: false }, 'a day missed ends it')
+  assert.deepEqual(streakOf(['2026-02-28', '2026-03-01', 'junk', 7], '2026-03-01'), { days: 2, today: true }, 'across the end of a month')
+  assert.equal(longestStreak(['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-10']), 3)
+  assert.equal(dayKey(new Date(2026, 11, 3, 12).getTime()), '2026-12-03')
+  assert.ok(BADGES.length >= 6 && BADGES.length <= 8 && BADGES.every((b) => b.how && pixelIcon(b.icon).startsWith('<svg')))
+  const curriculum = JSON.parse(readFileSync(new URL('../src/library/curriculum.json', import.meta.url), 'utf8'))
+  const ids = (t) => curriculum.tracks.find((x) => x.id === t).lessons.map((l) => l.id)
+  const earned = (o) => badgesOf({ curriculum, ...o }).filter((b) => b.earned).map((b) => b.id)
+  assert.deepEqual(earned({}), [])
+  assert.deepEqual(earned({ learned: new Set(ids('basics')) }), ['first-lesson', 'basics'])
+  assert.deepEqual(earned({ learned: new Set(curriculum.tracks.flatMap((t) => t.lessons.map((l) => l.id))) }), ['first-lesson', 'basics', 'practice', 'advanced', 'all-lessons'])
+  const week = Array.from({ length: 7 }, (_, i) => `2026-11-${String(10 + i).padStart(2, '0')}`)
+  assert.deepEqual(earned({ days: week, decisions: 10, notesRead: true }), ['week', 'ten-decisions', 'first-note'])
+  assert.deepEqual(earned({ days: week.slice(1), decisions: 9 }), [])
+})
+
+test('the rewards strip shows only with the account, and the board counts answers to sessions that wait for the person', async () => {
+  const { readFileSync } = await import('node:fs')
+  const lib = readFileSync(new URL('../src/ui/library.js', import.meta.url), 'utf8')
+  const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8')
+  assert.ok(lib.includes("${connected() ? rewardsStrip(all, done) : ''}"), 'the strip needs the account')
+  assert.ok(lib.includes('Register free on code.widal.com to keep your progress on every computer and turn on rewards and streaks') && lib.includes("const SITE = 'https://code.widal.com'"))
+  assert.ok(/if \(needsYou\(s\)\) noteDecision\(\)/.test(app) && /if \(box\.checked\) noteDecision\(\)/.test(app))
+  for (const f of ['library.js', 'rank.js', 'rewards.js', 'tower.js', 'library.css']) assert.ok(!/[\u2013\u2014]/.test(readFileSync(new URL(`../src/ui/${f}`, import.meta.url), 'utf8')), `no en or em dash in ${f}`)
+})
