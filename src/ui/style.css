@@ -3,15 +3,17 @@
   --paper: #ffffff;
   --ink: #17202b;
   --muted: #5b6675;
-  --faint: #8a95a3;
+  /* Text colors are at least 4.5:1 on the paper: faint 5.0, amber 5.4 (4.9 on --amber-bg), green 5.5.
+     --amber is for text only; borders use the lighter --amber-edge. */
+  --faint: #66717e;
   --rule: #d3d9e0;
-  --amber: #c97a10;
+  --amber: #9c5a00;
   --amber-bg: #fff3dd;
   --amber-edge: #e9a23b;
   --red: #b83a26;
   --focus: #2f6fe4;
   --claude: #7357e8;
-  --codex: #0e8a6a;
+  --codex: #0b775b;
   --agy: #2f6fe4;
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   --serif: ui-serif, "New York", Georgia, serif;
@@ -23,13 +25,15 @@
     --paper: #1d232a;
     --ink: #e6eaef;
     --muted: #9ba6b3;
-    --faint: #6f7a87;
+    --faint: #838e9b;
     --rule: #2b333c;
     --amber: #f0a43a;
     --amber-bg: rgba(240, 164, 58, 0.12);
     --amber-edge: #f0a43a;
     --red: #ef7a62;
     --focus: #6d9cf2;
+    --claude: #9d8cf5;
+    --codex: #34b48c;
   }
 }
 
@@ -167,10 +171,6 @@ dialog dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; }
 dialog dt { color: var(--muted); }
 dialog dd { margin: 0; }
 
-@media (max-width: 1100px) {
-  .desk.with-detail { grid-template-columns: minmax(0, 1fr); }
-  .detail { position: fixed; right: 0; top: 57px; width: min(440px, 100vw); z-index: 7; box-shadow: -8px 0 24px rgba(0, 0, 0, 0.12); }
-}
 @media (max-width: 760px) {
   .bar { grid-template-columns: 1fr auto; }
   .counts { grid-column: 1 / -1; order: 3; }
@@ -182,7 +182,30 @@ dialog dd { margin: 0; }
 .step { grid-template-columns: 42px 74px minmax(0, 1fr); }
 .detail { padding-top: 14px; }
 .detail .close { position: absolute; right: 14px; top: 10px; border: 0; font-size: 20px; line-height: 1; padding: 4px 8px; color: var(--muted); }
-.detail { position: sticky; }
+/* Under 1100 pixels there is no room beside the tower, so the details are a sheet over the page: from the right
+   side, and on a phone from the bottom. The close button stays at the top while the sheet scrolls, and Esc
+   closes it. These rules come after every other rule for the panel, so none of those undoes them.
+   --bar-h, when the page sets it to the top bar's height, keeps the top bar above the side sheet. */
+@media (max-width: 1100px) {
+  .desk.with-detail { grid-template-columns: minmax(0, 1fr); }
+  .detail {
+    position: fixed; top: var(--bar-h, 0px); right: 0; bottom: 0; z-index: 8;
+    width: min(440px, 100vw); height: auto;
+    padding-bottom: 32px;
+    overscroll-behavior: contain;
+    box-shadow: -10px 0 32px rgba(8, 10, 30, 0.28);
+  }
+  .detail .close { position: sticky; top: 0; z-index: 1; float: right; margin: -6px -10px 0 8px; background: var(--paper); }
+}
+@media (max-width: 640px) {
+  .detail {
+    top: auto; left: 0; width: 100%;
+    height: min(86vh, 760px); height: min(86dvh, 760px);
+    padding: 16px 16px calc(24px + env(safe-area-inset-bottom, 0px));
+    border-left: 0; border-top: 1px solid var(--rule); border-radius: 14px 14px 0 0;
+    box-shadow: 0 -10px 32px rgba(8, 10, 30, 0.32);
+  }
+}
 .sent { color: var(--muted); font-size: 12.5px; margin: 8px 0 0; }
 .ask-cost { display: block; font-family: var(--sans); font-size: 12px; color: var(--faint); margin-top: 6px; }
 
