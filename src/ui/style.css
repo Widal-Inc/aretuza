@@ -3,15 +3,17 @@
   --paper: #ffffff;
   --ink: #17202b;
   --muted: #5b6675;
-  --faint: #8a95a3;
+  /* Text colors are at least 4.5:1 on the paper: faint 5.0, amber 5.4 (4.9 on --amber-bg), green 5.5.
+     --amber is for text only; borders use the lighter --amber-edge. */
+  --faint: #66717e;
   --rule: #d3d9e0;
-  --amber: #c97a10;
+  --amber: #9c5a00;
   --amber-bg: #fff3dd;
   --amber-edge: #e9a23b;
   --red: #b83a26;
   --focus: #2f6fe4;
   --claude: #7357e8;
-  --codex: #0e8a6a;
+  --codex: #0b775b;
   --agy: #2f6fe4;
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   --serif: ui-serif, "New York", Georgia, serif;
@@ -23,13 +25,15 @@
     --paper: #1d232a;
     --ink: #e6eaef;
     --muted: #9ba6b3;
-    --faint: #6f7a87;
+    --faint: #838e9b;
     --rule: #2b333c;
     --amber: #f0a43a;
     --amber-bg: rgba(240, 164, 58, 0.12);
     --amber-edge: #f0a43a;
     --red: #ef7a62;
     --focus: #6d9cf2;
+    --claude: #9d8cf5;
+    --codex: #34b48c;
   }
 }
 
