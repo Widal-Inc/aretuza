@@ -35,3 +35,8 @@ test('different things stay apart', () => {
   ]
   assert.deepEqual(cleanAsks(asks), asks)
 })
+
+test('a real question that starts with say or answer stays', () => {
+  const asks = ['say whether to open the pull request or wait', 'give the signing key', 'Tell the session which version to keep.']
+  assert.deepEqual(cleanAsks(asks), asks)
+})

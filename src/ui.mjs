@@ -1149,7 +1149,7 @@ function markAction(id, key, done) {
 }
 // An item that only asks the person to report back to the session ("Reply done when...", "Tell the session to
 // go on"): answering any item on the board already tells the session, so it is a copy of the item before it.
-const FOLLOW_UP = /^(?:then\s+)?(?:reply|answer|respond|report back|come back|say|write back|let (?:the|this|it) session know|tell (?:the|this) session|tell it|confirm (?:to|with) (?:the|this) session|confirm when)\b/i
+const FOLLOW_UP = /^(?:then\s+)?(?:(?:reply|respond|answer|write back|say)\s+(?:["'“]?\s*(?:done|yes|ok|okay|go|continue)\b|when\b|once\b|after\b)|report back|come back|let (?:the|this|it) session know|tell (?:the|this) session (?:to|when|that|it)\b|tell it to\b|confirm (?:to|with) (?:the|this) session|confirm when\b)/i
 const WORDS = (t) => new Set(String(t).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w.length > 3))
 /** How alike two items are by their longer words, from 0 to 1. */
 function alike(a, b) {
