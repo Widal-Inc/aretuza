@@ -128,7 +128,7 @@ def load_setup(setups: str | Path, setup: str, efforts: set[str] = EFFORTS) -> d
 
 
 # The sizes that Widal.Code takes for its caps in the Antigravity CLI (`widal output-cap on --chars` and
-# `widal read-cap on --lines`, in cli/widal.mjs and src/antigravity.mjs).
+# `widal read-cap on --lines`, in cli/aretuza.mjs and src/antigravity.mjs).
 OUTPUT_CAP_CHARS = (4000, 128000)
 READ_CAP_LINES = (100, 2000)
 

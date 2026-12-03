@@ -4,7 +4,7 @@
 // The page in the browser keeps the lessons learned in its own storage. It sends their ids to the board's
 // server (POST /api/library/learned) when they change and when it loads, and it never talks to the network
 // itself. The server keeps them in <tool folder>/library/progress.json, joined with what code.widal.com
-// said last. When this computer is linked ("widal board login", to a team or to the person's free
+// said last. When this computer is linked ("aretuza board login", to a team or to the person's free
 // account), the server also sends the list there (PUT /api/library/progress, with the computer's own
 // token, which never reaches the page) and reads it back (GET), so that a lesson learned on another
 // computer shows here too. What comes from the board only adds lessons: it never takes one away. The
@@ -104,7 +104,7 @@ const boardFor = (p, link) => (p.board?.link === link && p.refused?.link !== lin
 /**
  * The progress of this computer and its sync with code.widal.com. The board's server makes one. `now`,
  * `writeEvery`, `readEvery` and `settle` stand in for the clock and the waits in a test, and `auto: false`
- * starts no step on its own: the test (or "widal board login") calls tick() itself.
+ * starts no step on its own: the test (or "aretuza board login") calls tick() itself.
  */
 export class LibrarySync {
   constructor({ curriculum = shippedCurriculum(), now = () => Date.now(), writeEvery = WRITE_EVERY, readEvery = READ_EVERY, settle = SETTLE, auto = true } = {}) {
@@ -260,7 +260,7 @@ export class LibrarySync {
     if (r.status === 403) return this.failed(now, 'refused', 'The board refused the progress for now (403).')
     if (r.status === 401) {
       // The board no longer takes the token: the computer was removed there. Nothing more is sent for this link.
-      writeProgress({ ...p, board: undefined, refused: { link, at: now, status: r.status }, error: 'The board no longer takes this computer\'s token. Link it again with widal board login.' })
+      writeProgress({ ...p, board: undefined, refused: { link, at: now, status: r.status }, error: 'The board no longer takes this computer\'s token. Link it again with aretuza board login.' })
       return { did: 'refused', status: r.status }
     }
     if (r.status === 429) return this.failed(now, 'busy', 'The board asked to wait: too many requests.', r.retryAfter)
@@ -279,7 +279,7 @@ export class LibrarySync {
   }
 }
 
-/** The row about the Library in "widal board status": the lessons learned and the rank, as the board said last. */
+/** The row about the Library in "aretuza board status": the lessons learned and the rank, as the board said last. */
 export function progressRow() {
   const board = readBoard()
   if (!board) return undefined
@@ -289,13 +289,13 @@ export function progressRow() {
   if (p.refused?.link === link) return 'the board no longer takes this computer\'s token'
   const known = boardFor(p, link)
   if (!known && !here) return `no lessons learned yet${p.error ? ` (last try: ${p.error})` : ''}`
-  if (!known) return `${here} ${here === 1 ? 'lesson' : 'lessons'} learned on this computer, not on the board yet: the sessions board (widal ui) sends them${p.error ? ` (last try: ${p.error})` : ''}`
+  if (!known) return `${here} ${here === 1 ? 'lesson' : 'lessons'} learned on this computer, not on the board yet: the sessions board (aretuza ui) sends them${p.error ? ` (last try: ${p.error})` : ''}`
   const rank = known.rank?.name ? `, rank ${known.rank.name}` : ''
   return `${known.learned.length} ${known.learned.length === 1 ? 'lesson' : 'lessons'} learned on your account${rank}`
 }
 
 /**
- * Right after "widal board login": one write or read with the board, so the person sees their progress on
+ * Right after "aretuza board login": one write or read with the board, so the person sees their progress on
  * the account at once. One line to print, or undefined when the board did not answer.
  */
 export async function afterLink() {

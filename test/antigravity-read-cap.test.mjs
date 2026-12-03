@@ -15,19 +15,19 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-const dir = realpathSync(mkdtempSync(join(tmpdir(), 'widal-code-agy-read-test-')))
+const dir = realpathSync(mkdtempSync(join(tmpdir(), 'aretuza-code-agy-read-test-')))
 process.env.HOME = join(dir, 'person')
-process.env.WIDAL_HOME = join(dir, 'widal')
+process.env.ARETUZA_HOME = join(dir, 'aretuza')
 process.env.CLAUDE_CONFIG_DIR = join(dir, 'claude')
 process.env.CODEX_HOME = join(dir, 'codex')
-process.env.WIDAL_COWORK_DIR = join(dir, 'cowork')
-process.env.WIDAL_AGY_DIR = join(dir, 'gemini', 'antigravity-cli')
-process.env.WIDAL_AGY_CONFIG_DIR = join(dir, 'gemini', 'config')
+process.env.ARETUZA_COWORK_DIR = join(dir, 'cowork')
+process.env.ARETUZA_AGY_DIR = join(dir, 'gemini', 'antigravity-cli')
+process.env.ARETUZA_AGY_CONFIG_DIR = join(dir, 'gemini', 'config')
 mkdirSync(process.env.HOME, { recursive: true })
-mkdirSync(process.env.WIDAL_AGY_DIR, { recursive: true })
+mkdirSync(process.env.ARETUZA_AGY_DIR, { recursive: true })
 
 const agy = await import('../src/antigravity.mjs')
-const BIN = fileURLToPath(new URL('../cli/widal.mjs', import.meta.url))
+const BIN = fileURLToPath(new URL('../cli/aretuza.mjs', import.meta.url))
 
 const work = join(dir, 'work')
 mkdirSync(work, { recursive: true })
@@ -125,28 +125,28 @@ test('bad input gets a plain allow: another tool, no Path, line numbers that are
   assert.doesNotMatch(readFileSync(fileURLToPath(new URL('../src/antigravity.mjs', import.meta.url)), 'utf8'), /decision: 'deny'|auto_approve/)
 })
 
-test('the setting: off, another number of lines from 100 to 2,000, through "widal read-cap" and "widal settings", and the hook follows at once', () => {
+test('the setting: off, another number of lines from 100 to 2,000, through "aretuza read-cap" and "aretuza settings", and the hook follows at once', () => {
   assert.equal(hook({ Path: big }, { agyReadCap: { on: false } }), undefined)
   assert.deepEqual(hook({ Path: big }, { agyReadCap: { lines: 500 } }), cut(1, 500))
   assert.equal(hook({ Path: big, StartLine: 1, EndLine: 450 }, { agyReadCap: { lines: 500 } }), undefined)
   for (const lines of [99, 2001, '300', 1.5]) assert.deepEqual(hook({ Path: big }, { agyReadCap: { lines } }), cut(1, 200), String(lines))
-  const widal = (...args) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env: process.env })
-  const config = () => JSON.parse(readFileSync(join(process.env.WIDAL_HOME, 'config.json'), 'utf8'))
-  assert.match(widal('read-cap').stdout, /^The cap on file reads in Antigravity CLI: on, at 200 lines per read\./)
-  assert.equal(widal('read-cap', 'off').status, 0)
+  const aretuza = (...args) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env: process.env })
+  const config = () => JSON.parse(readFileSync(join(process.env.ARETUZA_HOME, 'config.json'), 'utf8'))
+  assert.match(aretuza('read-cap').stdout, /^The cap on file reads in Antigravity CLI: on, at 200 lines per read\./)
+  assert.equal(aretuza('read-cap', 'off').status, 0)
   assert.deepEqual(config().agyReadCap, { on: false, lines: 200 })
   assert.deepEqual(runHook(JSON.stringify(call({ Path: big }))), { decision: 'allow' })
-  assert.match(widal('read-cap', 'on', '--lines', '300').stdout, /on, at 300 lines per read/)
+  assert.match(aretuza('read-cap', 'on', '--lines', '300').stdout, /on, at 300 lines per read/)
   assert.deepEqual(runHook(JSON.stringify(call({ Path: big }))), cut(1, 300))
   for (const args of [['on', '--lines', '99'], ['on', '--lines', '2001'], ['on', '--lines', 'many'], ['on', '--lines'], ['--lines', '300'], ['maybe']]) {
-    const r = widal('read-cap', ...args)
+    const r = aretuza('read-cap', ...args)
     assert.equal(r.status, 1, args.join(' '))
-    assert.match(r.stderr, /^widal: /)
+    assert.match(r.stderr, /^aretuza: /)
   }
   assert.deepEqual(config().agyReadCap, { on: true, lines: 300 })
-  assert.equal(widal('settings', 'set', 'antigravity.read-cap', 'off').status, 0)
+  assert.equal(aretuza('settings', 'set', 'antigravity.read-cap', 'off').status, 0)
   assert.deepEqual(config().agyReadCap, { on: false, lines: 300 })
-  widal('settings', 'undo')
+  aretuza('settings', 'undo')
   assert.deepEqual(config().agyReadCap, { on: true, lines: 300 })
 })
 
@@ -166,7 +166,7 @@ test('a read is capped by either name (read_file, as the model calls it, and vie
 })
 
 test('each read that the hook shortens is noted in caps.log with its conversation, and a read left alone is not', () => {
-  const log = join(process.env.WIDAL_HOME, 'antigravity', 'caps.log')
+  const log = join(process.env.ARETUZA_HOME, 'antigravity', 'caps.log')
   const before = () => (spawnSync('sh', ['-c', `cat '${log}' 2>/dev/null`], { encoding: 'utf8' }).stdout.trim().split('\n').filter(Boolean))
   const was = before().length
   // The test before left the cap at 300 lines.

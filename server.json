@@ -1,10 +1,10 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.Widal-Inc/widal-code",
-  "title": "Widal.Code",
+  "name": "io.github.Widal-Inc/aretuza",
+  "title": "Aretuza.Code",
   "description": "Shows what your AI coding agents spend, and helps to spend less.",
   "repository": {
-    "url": "https://github.com/Widal-Inc/widal-code",
+    "url": "https://github.com/Widal-Inc/aretuza",
     "source": "github"
   },
   "websiteUrl": "https://code.widal.com",
@@ -12,7 +12,7 @@
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/Widal-Inc/widal-code/releases/download/v0.6.7/widal-code.mcpb",
+      "identifier": "https://github.com/Widal-Inc/aretuza/releases/download/v0.6.7/aretuza-code.mcpb",
       "fileSha256": "d0ce5cc486c72c1e42c0543b94b4b2717d5100a05e8c812c09576a221fb617a8",
       "transport": {
         "type": "stdio"

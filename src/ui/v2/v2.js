@@ -452,7 +452,7 @@ function header() {
   const todo = ss.reduce((a, s) => a + openItems(s).length, 0)
   $('#counts').innerHTML = `<span class="needs"><b>${needs}</b> ${needs === 1 ? 'needs' : 'need'} you</span>${todo ? `<span class="needs"><b>${todo}</b> ${todo === 1 ? 'thing' : 'things'} for you</span>` : ''}<span><b>${n((s) => s.state === 'working')}</b> working</span>${n((s) => s.state === 'background') ? `<span><b>${n((s) => s.state === 'background')}</b> waiting on own work</span>` : ''}<span><b>${n((s) => s.state === 'parked' && !needsYou(s))}</b> idle</span>${n((s) => s.state === 'ended') ? `<span><b>${n((s) => s.state === 'ended')}</b> ended</span>` : ''}`
   const lim = Object.values(ui.board?.limits || {}).filter((l) => l?.five).sort((a, b) => (b.five.at || 0) - (a.five.at || 0))[0]
-  document.title = needs ? `(${needs}) Sessions v2 · Widal.Code` : 'Sessions v2 · Widal.Code'
+  document.title = needs ? `(${needs}) Sessions v2 · Aretuza.Code` : 'Sessions v2 · Aretuza.Code'
   const el = $('#limit')
   if (!lim) { el.textContent = ''; return }
   const r = ui.readings

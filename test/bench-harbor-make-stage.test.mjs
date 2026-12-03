@@ -828,7 +828,7 @@ test('the steps of the Widal.Code setup before a Codex session: the check fails 
   const after = step(steps[1])
   assert.equal(after.status, 0, after.stderr)
   assert.equal(after.stdout, `tool_output_token_limit: ${CODEX_CAP_TOKENS}\n`, 'the check looks for the cap that widal connect sets')
-  assert.match(readFileSync(join(codexHome, 'config.toml'), 'utf8'), /^web_search = "disabled"\ntool_output_token_limit = 1000 {2}# Set by Widal\.Code/)
+  assert.match(readFileSync(join(codexHome, 'config.toml'), 'utf8'), /^web_search = "disabled"\ntool_output_token_limit = 1000 {2}# Set by Aretuza\.Code/)
   // Another value fails the check, the old cap of 2500 too.
   for (const other of ['2500', '1001']) {
     writeFileSync(join(codexHome, 'config.toml'), `web_search = "disabled"\ntool_output_token_limit = ${other}\n`)

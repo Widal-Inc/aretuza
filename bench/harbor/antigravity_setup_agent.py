@@ -139,7 +139,7 @@ connect`, and the agent does the same in the container:
    Widal.Code reads them, and fails the same way when one is not as the setup says.
 6. Harbor writes the CLI's settings file again just before the session, so the agent adds the status line
    that `widal connect` wrote to those settings. After the session it copies what Widal.Code recorded of
-   the session (~/.widal/antigravity, with caps.log, the notes of what each cap did) to
+   the session (~/.aretuza/antigravity, or ~/.widal/antigravity before the change of name, with caps.log, the notes of what each cap did) to
    /logs/agent/widal-records/.
 """
 
@@ -300,7 +300,8 @@ WIDAL_SETUP_NOTE = "/logs/agent/widal-setup.txt"
 WIDAL_APP_FILES = ("cli", "src", "package.json", "assets")
 # What Widal.Code recorded of the session, copied next to the session's output.
 WIDAL_RECORDS = "widal-records"
-COPY_WIDAL_RECORDS = f"if [ -d ~/.widal/antigravity ]; then mkdir -p /logs/agent/{WIDAL_RECORDS} && cp -R ~/.widal/antigravity/. /logs/agent/{WIDAL_RECORDS}/; fi; true"
+# The tool's folder is ~/.aretuza since the change of name of 3 Dec 2026, and ~/.widal before it.
+COPY_WIDAL_RECORDS = f"for d in ~/.aretuza/antigravity ~/.widal/antigravity; do if [ -d $d ]; then mkdir -p /logs/agent/{WIDAL_RECORDS} && cp -R $d/. /logs/agent/{WIDAL_RECORDS}/; break; fi; done; true"
 
 # The command, as root, that names the build of Node for the container (x64 or arm64) on its last line, or
 # fails when the container cannot run it.
@@ -363,6 +364,12 @@ def cached_node(arch: str) -> Path:
     raise RuntimeError(f"Widal.Code's Node could not be downloaded from {url} with the checksum {want}: {why}.")
 
 
+def tool_script(folder: str) -> str:
+    """The tool's command file in the folder, quoted for the shell: cli/aretuza.mjs since the change of name of
+    3 Dec 2026. cli/widal.mjs is a small file that runs it under the old name, and prints a note when it does."""
+    return shlex.quote(f"{folder}/cli/aretuza.mjs")
+
+
 def install_node(folder: str) -> str:
     """The command, as root, that unpacks the pinned Node uploaded to WIDAL_NODE_UPLOAD and notes it.
 
@@ -370,7 +377,7 @@ def install_node(folder: str) -> str:
     of Widal.Code (its status line, its hooks, and the commands its cap rewrites) runs on it while the PATH
     stays as the image has it.
     """
-    script = shlex.quote(f"{folder}/cli/widal.mjs")
+    script = tool_script(folder)
     return (
         "set -eu; "
         # The user of the session adds what `widal connect` printed to the same note.
@@ -392,7 +399,7 @@ def set_caps(folder: str, widal: dict[str, Any]) -> str | None:
     It runs `widal output-cap` and `widal read-cap` with the pinned Node, as a person turns them on or off,
     and adds what they printed to the note of the setup.
     """
-    script = shlex.quote(f"{folder}/cli/widal.mjs")
+    script = tool_script(folder)
     steps = []
     if "outputCap" in widal:
         steps.append("output-cap off" if widal["outputCap"] is False else f"output-cap on --chars {int(widal['outputCap'])}")
@@ -426,7 +433,7 @@ def check_caps(text: str, widal: dict[str, Any]) -> str:
 
 def connect_widal(folder: str) -> str:
     """The command, as the user of the session, that runs `widal connect` with the pinned Node."""
-    script = shlex.quote(f"{folder}/cli/widal.mjs")
+    script = tool_script(folder)
     return (
         "set -eu; "
         "mkdir -p ~/.gemini/antigravity-cli; "

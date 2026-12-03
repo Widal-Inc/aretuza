@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Builds the two files for the Claude desktop app, in dist/, or in the folder given as the first
 // argument:
-//   - widal-code.mcpb, the desktop extension: a zip with manifest.json, icon.png, package.json, cli/
+//   - aretuza-code.mcpb, the desktop extension: a zip with manifest.json, icon.png, package.json, cli/
 //     and src/ at its top, as the extension format asks. A person drags it onto Settings,
 //     Extensions in the app.
-//   - widal-code-skill.zip, the skill: a zip with the folder widal-code/ at its top and SKILL.md in it,
+//   - aretuza-code-skill.zip, the skill: a zip with the folder aretuza-code/ at its top and SKILL.md in it,
 //     for an upload under Customize, Skills.
 // It uses the system's zip command. Nothing else goes in: no tests, no research files, no .git.
 import { spawnSync } from 'node:child_process'
@@ -43,20 +43,20 @@ mkdirSync(out, { recursive: true })
 // The files are put together in a new temp folder first, for two reasons: the icon has another
 // name in the extension, and zip adds to an archive that is already there instead of making a
 // new one. The temp folder is left in the system's temp folder.
-const stage = mkdtempSync(join(tmpdir(), 'widal-code-desktop-'))
-const bundle = join(stage, 'widal-code')
+const stage = mkdtempSync(join(tmpdir(), 'aretuza-code-desktop-'))
+const bundle = join(stage, 'aretuza-code')
 mkdirSync(bundle)
 copyFileSync(join(ROOT, 'desktop', 'manifest.json'), join(bundle, 'manifest.json'))
-copyFileSync(join(ROOT, 'assets', 'widal-code-512.png'), join(bundle, 'icon.png'))
+copyFileSync(join(ROOT, 'assets', 'aretuza-code-512.png'), join(bundle, 'icon.png'))
 copyFileSync(join(ROOT, 'package.json'), join(bundle, 'package.json'))
 // Hidden files, such as .DS_Store on a Mac, stay out.
 // The page of the sessions board (src/ui/), its Library (src/library/) and its classes (src/classes/) are not part
-// of the extension: only `widal ui` serves them.
+// of the extension: only `aretuza ui` serves them.
 const boardOnly = new Set([join(ROOT, 'src', 'ui'), join(ROOT, 'src', 'library'), join(ROOT, 'src', 'classes')])
 for (const dir of ['cli', 'src']) cpSync(join(ROOT, dir), join(bundle, dir), { recursive: true, filter: (path) => !basename(path).startsWith('.') && !boardOnly.has(path) })
-zip(join(stage, 'widal-code.mcpb'), bundle, ['.'])
-zip(join(stage, 'widal-code-skill.zip'), join(ROOT, 'desktop', 'skill'), ['widal-code'])
-for (const name of ['widal-code.mcpb', 'widal-code-skill.zip']) {
+zip(join(stage, 'aretuza-code.mcpb'), bundle, ['.'])
+zip(join(stage, 'aretuza-code-skill.zip'), join(ROOT, 'desktop', 'skill'), ['aretuza-code'])
+for (const name of ['aretuza-code.mcpb', 'aretuza-code-skill.zip']) {
   copyFileSync(join(stage, name), join(out, name))
   console.log(`${join(out, name)}  ${statSync(join(out, name)).size} bytes`)
 }

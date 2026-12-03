@@ -15,30 +15,30 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-const dir = realpathSync(mkdtempSync(join(tmpdir(), 'widal-code-agy-cap-test-')))
+const dir = realpathSync(mkdtempSync(join(tmpdir(), 'aretuza-code-agy-cap-test-')))
 process.env.HOME = join(dir, 'person')
-process.env.WIDAL_HOME = join(dir, 'widal')
+process.env.ARETUZA_HOME = join(dir, 'aretuza')
 process.env.CLAUDE_CONFIG_DIR = join(dir, 'claude')
 process.env.CODEX_HOME = join(dir, 'codex')
-process.env.WIDAL_COWORK_DIR = join(dir, 'cowork')
-process.env.WIDAL_AGY_DIR = join(dir, 'gemini', 'antigravity-cli')
-process.env.WIDAL_AGY_CONFIG_DIR = join(dir, 'gemini', 'config')
+process.env.ARETUZA_COWORK_DIR = join(dir, 'cowork')
+process.env.ARETUZA_AGY_DIR = join(dir, 'gemini', 'antigravity-cli')
+process.env.ARETUZA_AGY_CONFIG_DIR = join(dir, 'gemini', 'config')
 mkdirSync(process.env.HOME, { recursive: true })
-mkdirSync(process.env.WIDAL_AGY_DIR, { recursive: true })
+mkdirSync(process.env.ARETUZA_AGY_DIR, { recursive: true })
 
 const agy = await import('../src/antigravity.mjs')
 const { decodeCommand, encodeCommand, noteCap, parseRunArgs, shellFor } = await import('../src/run-capped.mjs')
 
-const BIN = fileURLToPath(new URL('../cli/widal.mjs', import.meta.url))
+const BIN = fileURLToPath(new URL('../cli/aretuza.mjs', import.meta.url))
 const work = join(dir, 'work folder')
 mkdirSync(work, { recursive: true })
-const outputDir = join(process.env.WIDAL_HOME, 'antigravity', 'output')
+const outputDir = join(process.env.ARETUZA_HOME, 'antigravity', 'output')
 
 /** A run_command call as agy hands it to a PreToolUse hook. */
 const call = (args, name = 'run_command') => ({ hookEventName: 'PreToolUse', conversationId: 'conv-1', stepIdx: 4, modelName: 'gemini-4-neon-medium', cwd: work, workspacePaths: [work], toolCall: { id: 'call-1', name, args } })
 /** The hook's answer, with this checkout's command as the program. */
 const hook = (args, opts = {}) => agy.agyOutputCapHook(call(args), { bin: BIN, cfg: {}, ...opts })
-/** Runs widal as agy runs a hook, with `input` on stdin. */
+/** Runs aretuza as agy runs a hook, with `input` on stdin. */
 const runHook = (input) => JSON.parse(spawnSync(process.execPath, [BIN, 'hook', 'antigravity-output-cap'], { input, encoding: 'utf8', env: process.env }).stdout)
 /** Runs a command the way the cap makes agy run it: rewritten by the hook, then given to sh. */
 function capped(command, { chars, input, env = {}, cwd = work } = {}) {
@@ -51,7 +51,7 @@ function capped(command, { chars, input, env = {}, cwd = work } = {}) {
 const plain = (command, { input, cwd = work } = {}) => spawnSync('/bin/sh', ['-c', command], { cwd, input, encoding: 'utf8', env: { ...process.env, SHELL: '/bin/sh' } })
 const files = () => (existsSync(outputDir) ? readdirSync(outputDir).filter((f) => f.endsWith('.log')).sort() : [])
 
-test('the hook rewrites a plain run_command into Widal.Code\'s runner, with the command as base64url and the size of the cap', () => {
+test('the hook rewrites a plain run_command into Aretuza.Code\'s runner, with the command as base64url and the size of the cap', () => {
   const command = 'npm test 2>&1 | tail -n 50'
   const answer = hook({ CommandLine: command, Cwd: work, WaitMsBeforeAsync: 500 })
   assert.deepEqual(Object.keys(answer), ['decision', 'overwrite'])
@@ -63,17 +63,17 @@ test('the hook rewrites a plain run_command into Widal.Code\'s runner, with the 
   assert.deepEqual([m[1], m[2]], [process.execPath, BIN])
   assert.equal(decodeCommand(m[3]), command)
   assert.equal(agy.unwrapCommand(answer.overwrite.CommandLine), command)
-  // The size from Widal.Code's settings, and the default for a size it may not have.
+  // The size from Aretuza.Code's settings, and the default for a size it may not have.
   assert.match(hook({ CommandLine: 'ls' }, { cfg: { agyOutputCap: { chars: 20000 } } }).overwrite.CommandLine, / run-capped --chars 20000 -- /)
   for (const chars of [3999, 128001, '20000', 1.5]) assert.match(hook({ CommandLine: 'ls' }, { cfg: { agyOutputCap: { chars } } }).overwrite.CommandLine, / run-capped --chars 10000 -- /, String(chars))
   // A path with a space is put in single quotes. One with a quote or a backslash is not rewritten at all.
-  const spaced = join(dir, 'my tools', 'widal')
+  const spaced = join(dir, 'my tools', 'aretuza')
   mkdirSync(join(dir, 'my tools'), { recursive: true })
   writeFileSync(spaced, '')
   assert.match(hook({ CommandLine: 'ls' }, { bin: spaced }).overwrite.CommandLine, new RegExp(` '${spaced}' run-capped `))
   assert.equal(hook({ CommandLine: 'ls' }, { bin: "/opt/it's/widal" }), undefined)
   // A program that is not there: the call stays as it is, so a command never breaks on a missing runner.
-  assert.equal(hook({ CommandLine: 'ls' }, { bin: join(dir, 'gone', 'widal') }), undefined)
+  assert.equal(hook({ CommandLine: 'ls' }, { bin: join(dir, 'gone', 'aretuza') }), undefined)
 })
 
 test('the hook leaves a call alone: persistent, sent to a terminal, empty, wrapped already, another tool, turned off, Windows, too long, or input it cannot read', () => {
@@ -138,7 +138,7 @@ test('awkward commands come through the rewritten command as they were written: 
   assert.equal(decodeCommand(encodeCommand('ls -la')), 'ls -la')
   const r = spawnSync(process.execPath, [BIN, 'run-capped', '--chars', '10000', '--', 'not!base64'], { encoding: 'utf8' })
   assert.equal(r.status, 2)
-  assert.match(r.stderr, /^widal run-capped: use /)
+  assert.match(r.stderr, /^aretuza run-capped: use /)
 })
 
 test('the runner keeps the folder, the input, the exit code and the person\'s shell', () => {
@@ -188,7 +188,7 @@ test('an output over the limit: the first characters as they come, one line with
   assert.equal(a.stderr, '')
   assert.equal(a.stdout.slice(0, 4000), full.slice(0, 4000))
   const rest = a.stdout.slice(4000)
-  const m = /^(\n?)Widal\.Code cut this output at 4,000 of 23,893 characters\. The whole output is in (\S+\.log) \(read parts of it with grep, head or tail\)\. The last 2,000 characters follow\.\n/.exec(rest)
+  const m = /^(\n?)Aretuza\.Code cut this output at 4,000 of 23,893 characters\. The whole output is in (\S+\.log) \(read parts of it with grep, head or tail\)\. The last 2,000 characters follow\.\n/.exec(rest)
   assert.ok(m, rest.slice(0, 300))
   // The line starts on a line of its own: the first 4,000 characters end in the middle of a number.
   assert.equal(m[1], full[3999] === '\n' ? '' : '\n')
@@ -215,7 +215,7 @@ test('stdout and stderr count together; the file holds both in the order they ca
   assert.equal(readFileSync(file, 'utf8'), `${'o'.repeat(3000)}${'e'.repeat(3000)}\nend\n`)
   // Ten characters over: only those ten follow the line, nothing twice.
   const b = capped("printf 'y%.0s' $(seq 1 4010)", { chars: 4000 })
-  assert.equal(b.stdout, `${'y'.repeat(4000)}\nWidal.Code cut this output at 4,000 of 4,010 characters. The whole output is in ${/The whole output is in (\S+\.log)/.exec(b.stdout)[1]} (read parts of it with grep, head or tail). The last 10 characters follow.\n${'y'.repeat(10)}`)
+  assert.equal(b.stdout, `${'y'.repeat(4000)}\nAretuza.Code cut this output at 4,000 of 4,010 characters. The whole output is in ${/The whole output is in (\S+\.log)/.exec(b.stdout)[1]} (read parts of it with grep, head or tail). The last 10 characters follow.\n${'y'.repeat(10)}`)
   // A character made of two halves is never split at the limit.
   const c = capped(`printf 'x%.0s' $(seq 1 3999); printf '😀😀'`, { chars: 4000 })
   assert.equal(c.stdout.slice(0, 3999), 'x'.repeat(3999))
@@ -277,39 +277,39 @@ test('a program that the command leaves running cannot hold the runner', () => {
   assert.ok(Date.now() - start < 3500, `took ${Date.now() - start} ms`)
 })
 
-test('"widal output-cap" and "widal settings" turn the cap off and on and set its size in Widal.Code\'s settings, and the hook follows at once', () => {
-  const widal = (...args) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env: process.env })
-  const config = () => JSON.parse(readFileSync(join(process.env.WIDAL_HOME, 'config.json'), 'utf8'))
-  assert.match(widal('output-cap').stdout, /^The cap on shell output in Antigravity CLI: on, at 10,000 characters\./)
-  let r = widal('output-cap', 'off')
+test('"aretuza output-cap" and "aretuza settings" turn the cap off and on and set its size in Aretuza.Code\'s settings, and the hook follows at once', () => {
+  const aretuza = (...args) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env: process.env })
+  const config = () => JSON.parse(readFileSync(join(process.env.ARETUZA_HOME, 'config.json'), 'utf8'))
+  assert.match(aretuza('output-cap').stdout, /^The cap on shell output in Antigravity CLI: on, at 10,000 characters\./)
+  let r = aretuza('output-cap', 'off')
   assert.equal(r.status, 0)
   assert.deepEqual(config().agyOutputCap, { on: false, chars: 10000 })
   assert.deepEqual(runHook(JSON.stringify(call({ CommandLine: 'ls' }))), { decision: 'allow' })
-  r = widal('output-cap', 'on', '--chars', '20000')
+  r = aretuza('output-cap', 'on', '--chars', '20000')
   assert.match(r.stdout, /on, at 20,000 characters/)
   assert.deepEqual(config().agyOutputCap, { on: true, chars: 20000 })
   assert.match(runHook(JSON.stringify(call({ CommandLine: 'ls' }))).overwrite.CommandLine, / run-capped --chars 20000 -- /)
   // A size out of range, or no on or off, changes nothing.
   for (const args of [['on', '--chars', '3000'], ['on', '--chars', '200000'], ['on', '--chars', 'ten'], ['on', '--chars'], ['--chars', '5000'], ['maybe']]) {
-    r = widal('output-cap', ...args)
+    r = aretuza('output-cap', ...args)
     assert.equal(r.status, 1, args.join(' '))
-    assert.match(r.stderr, /^widal: /)
+    assert.match(r.stderr, /^aretuza: /)
   }
   assert.deepEqual(config().agyOutputCap, { on: true, chars: 20000 })
-  // "widal settings" turns it off and on, keeps the size, and undo puts it back.
-  r = widal('settings', 'set', 'antigravity.output-cap', 'off')
+  // "aretuza settings" turns it off and on, keeps the size, and undo puts it back.
+  r = aretuza('settings', 'set', 'antigravity.output-cap', 'off')
   assert.equal(r.status, 0, r.stderr)
   assert.deepEqual(config().agyOutputCap, { on: false, chars: 20000 })
-  const listed = JSON.parse(widal('settings', '--json').stdout).settings.find((s) => s.key === 'antigravity.output-cap')
+  const listed = JSON.parse(aretuza('settings', '--json').stdout).settings.find((s) => s.key === 'antigravity.output-cap')
   assert.deepEqual([listed.group, listed.value, listed.default], ['Antigravity CLI', 'off', 'on'])
-  widal('settings', 'undo')
+  aretuza('settings', 'undo')
   assert.deepEqual(config().agyOutputCap, { on: true, chars: 20000 })
-  widal('output-cap', 'on', '--chars', '10000')
+  aretuza('output-cap', 'on', '--chars', '10000')
 })
 
-test('connect adds the cap as its own entry next to the gate and the person\'s hooks, a second connect changes nothing, and disconnect takes out only Widal.Code\'s entries', () => {
-  const hooks = join(process.env.WIDAL_AGY_CONFIG_DIR, 'hooks.json')
-  mkdirSync(process.env.WIDAL_AGY_CONFIG_DIR, { recursive: true })
+test('connect adds the cap as its own entry next to the gate and the person\'s hooks, a second connect changes nothing, and disconnect takes out only Aretuza.Code\'s entries', () => {
+  const hooks = join(process.env.ARETUZA_AGY_CONFIG_DIR, 'hooks.json')
+  mkdirSync(process.env.ARETUZA_AGY_CONFIG_DIR, { recursive: true })
   const theirs = {
     'my-linter': { PostToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: './lint.sh' }] }] },
     'my-guard': { PreToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: './guard.sh', timeout: 10 }] }] },
@@ -342,7 +342,7 @@ test('connect adds the cap as its own entry next to the gate and the person\'s h
 })
 
 test('caps.log notes each command the hook rewrote, each command the runner ran and each output it cut, and nothing of the command', () => {
-  const log = join(process.env.WIDAL_HOME, 'antigravity', 'caps.log')
+  const log = join(process.env.ARETUZA_HOME, 'antigravity', 'caps.log')
   const events = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) : [])
   const was = events().length
   // Through the hook, as agy runs it: a rewritten command is noted with its conversation, one left alone is not.

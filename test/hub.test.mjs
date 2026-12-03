@@ -1,4 +1,4 @@
-// Tests for the board's link to a Widal.Factory hub (src/hub.mjs and `widal hub`): the address check, how
+// Tests for the board's link to a Widal.Factory hub (src/hub.mjs and `aretuza hub`): the address check, how
 // the hub's sessions become board sessions, the token kept for the person only and never printed, and the
 // board reading a fake hub on this computer. Run: node --test
 import assert from 'node:assert/strict'
@@ -11,9 +11,9 @@ import { promisify } from 'node:util'
 import { test } from 'node:test'
 
 const dir = mkdtempSync(join(tmpdir(), 'widal-code-hub-test-'))
-process.env.WIDAL_HOME = join(dir, 'home')
+process.env.ARETUZA_HOME = join(dir, 'home')
 // The tests keep the token in the file, never in the person's keychain.
-process.env.WIDAL_HUB_FILE_STORE = '1'
+process.env.ARETUZA_HUB_FILE_STORE = '1'
 const hub = await import('../src/hub.mjs')
 const run = promisify(execFile)
 const TOKEN = 'whub_' + 'a'.repeat(43)
@@ -56,8 +56,8 @@ test('the hub\'s sessions become board sessions with their state, task and a lin
 test('the token is checked, kept readable by the person only, never printed, and forgotten on disconnect', async () => {
   const { server, seen, url } = await fakeHub([{ id: 'hq-1', role: 'coder', agent: 'alex_coder', state: 'running' }])
   try {
-    const env = { ...process.env, WIDAL_HOME: join(dir, 'cli-home'), WIDAL_HUB_TOKEN: TOKEN }
-    const out = await run(process.execPath, ['cli/widal.mjs', 'hub', 'connect', url], { env })
+    const env = { ...process.env, ARETUZA_HOME: join(dir, 'cli-home'), ARETUZA_HUB_TOKEN: TOKEN }
+    const out = await run(process.execPath, ['cli/aretuza.mjs', 'hub', 'connect', url], { env })
     assert.match(out.stdout, /Connected to http:\/\/127\.0\.0\.1:\d+: 1 session/)
     assert.ok(!out.stdout.includes(TOKEN) && !out.stderr.includes(TOKEN), 'the token is never printed')
     const file = join(dir, 'cli-home', 'hub.json')
@@ -65,10 +65,10 @@ test('the token is checked, kept readable by the person only, never printed, and
     assert.equal(JSON.parse(readFileSync(file, 'utf8')).token, TOKEN)
     assert.ok(seen.every((r) => r.auth === `Bearer ${TOKEN}`))
     // A wrong token is refused with a sentence the person can act on, and nothing is saved.
-    const bad = await run(process.execPath, ['cli/widal.mjs', 'hub', 'connect', url], { env: { ...env, WIDAL_HOME: join(dir, 'cli-bad'), WIDAL_HUB_TOKEN: 'whub_' + 'b'.repeat(43) } }).catch((e) => e)
+    const bad = await run(process.execPath, ['cli/aretuza.mjs', 'hub', 'connect', url], { env: { ...env, ARETUZA_HOME: join(dir, 'cli-bad'), ARETUZA_HUB_TOKEN: 'whub_' + 'b'.repeat(43) } }).catch((e) => e)
     assert.match(bad.stderr, /refused the token/)
     assert.ok(!existsSync(join(dir, 'cli-bad', 'hub.json')))
-    const gone = await run(process.execPath, ['cli/widal.mjs', 'hub', 'disconnect'], { env })
+    const gone = await run(process.execPath, ['cli/aretuza.mjs', 'hub', 'disconnect'], { env })
     assert.match(gone.stdout, /Forgot the token/)
     assert.ok(!existsSync(file))
   } finally { server.close() }

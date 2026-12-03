@@ -14,24 +14,24 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { gunzipSync } from 'node:zlib'
 
-const dir = mkdtempSync(join(tmpdir(), 'widal-code-free-account-test-'))
-process.env.WIDAL_NO_BROWSER = '1'
-process.env.WIDAL_UI_SUMMARIES_PER_HOUR = '0'
-process.env.WIDAL_UI_CI = '0'
+const dir = mkdtempSync(join(tmpdir(), 'aretuza-code-free-account-test-'))
+process.env.ARETUZA_NO_BROWSER = '1'
+process.env.ARETUZA_UI_SUMMARIES_PER_HOUR = '0'
+process.env.ARETUZA_UI_CI = '0'
 
 let computers = 0
 /** A made-up computer: its own home folder, tool folder and Claude Code folder. This process uses it from now on. */
 function computer() {
   const root = join(dir, `computer-${++computers}`)
-  const c = { root, home: join(root, 'person'), widal: join(root, 'widal') }
+  const c = { root, home: join(root, 'person'), aretuza: join(root, 'aretuza') }
   mkdirSync(join(c.home, '.claude'), { recursive: true })
-  mkdirSync(c.widal, { recursive: true })
-  Object.assign(process.env, { HOME: c.home, USERPROFILE: c.home, WIDAL_HOME: c.widal, CLAUDE_CONFIG_DIR: join(c.home, '.claude'), CODEX_HOME: join(root, 'codex'), WIDAL_COWORK_DIR: join(root, 'cowork') })
+  mkdirSync(c.aretuza, { recursive: true })
+  Object.assign(process.env, { HOME: c.home, USERPROFILE: c.home, ARETUZA_HOME: c.aretuza, CLAUDE_CONFIG_DIR: join(c.home, '.claude'), CODEX_HOME: join(root, 'codex'), ARETUZA_COWORK_DIR: join(root, 'cowork') })
   return c
 }
 computer()
 // Never the person's real tool folder.
-assert.ok(process.env.WIDAL_HOME && !process.env.WIDAL_HOME.startsWith(join(homedir(), '.widal')), 'the tests run only with a made-up tool folder')
+assert.ok(process.env.ARETUZA_HOME && !process.env.ARETUZA_HOME.startsWith(join(homedir(), '.aretuza')), 'the tests run only with a made-up tool folder')
 
 const { login, readBoard, startBoardSync, status, sync, syncDue, freeText } = await import('../src/board.mjs')
 const { LibrarySync, finishedTracks, progressFile, readProgress, READ_EVERY, WRITE_EVERY, MAX_WAIT } = await import('../src/library-sync.mjs')
@@ -39,7 +39,7 @@ const { startUi, useLibrarySync } = await import('../src/ui.mjs')
 const ui = await import('../src/ui/library.js')
 const { rankOf } = await import('../src/ui/rank.js')
 
-const BIN = fileURLToPath(new URL('../cli/widal.mjs', import.meta.url))
+const BIN = fileURLToPath(new URL('../cli/aretuza.mjs', import.meta.url))
 const CURRICULUM = JSON.parse(readFileSync(new URL('../src/library/curriculum.json', import.meta.url), 'utf8'))
 const BASICS = CURRICULUM.tracks.find((t) => t.id === 'basics').lessons.map((l) => l.id)
 const PRACTICE = CURRICULUM.tracks.find((t) => t.id === 'practice').lessons.map((l) => l.id)
@@ -115,9 +115,9 @@ async function standIn({ people = { [TOKEN_A]: 'fiona', [TOKEN_B]: 'fiona', [TOK
 
 /** Links the made-up computer as a login writes board.json. */
 function link(url, fields = {}) {
-  writeFileSync(join(process.env.WIDAL_HOME, 'board.json'), JSON.stringify({ url, token: TOKEN_A, machine: { id: 12, name: 'fiona-mac' }, team: null, free: true, user: 'fiona', linkedAt: Date.now() - 86400e3, ...fields }))
+  writeFileSync(join(process.env.ARETUZA_HOME, 'board.json'), JSON.stringify({ url, token: TOKEN_A, machine: { id: 12, name: 'fiona-mac' }, team: null, free: true, user: 'fiona', linkedAt: Date.now() - 86400e3, ...fields }))
 }
-const boardJson = () => JSON.parse(readFileSync(join(process.env.WIDAL_HOME, 'board.json'), 'utf8'))
+const boardJson = () => JSON.parse(readFileSync(join(process.env.ARETUZA_HOME, 'board.json'), 'utf8'))
 /** A clock that the test moves. */
 function clock(start = Date.parse('2026-12-03T18:00:00Z')) {
   let t = start
@@ -184,7 +184,7 @@ test('an ingest refused with the reason "no_team" means a free account, not a re
     assert.equal(saved.free, true)
     assert.equal(saved.team, null)
     assert.equal(saved.stopped, undefined, 'background sync is not marked as refused')
-    assert.ok(existsSync(join(process.env.WIDAL_HOME, 'board.json')), 'the link stays')
+    assert.ok(existsSync(join(process.env.ARETUZA_HOME, 'board.json')), 'the link stays')
     assert.equal(syncDue(Date.now(), readBoard()), false, 'and no sync runs again')
 
     const host = new URL(b.url).host
@@ -197,7 +197,7 @@ test('an ingest refused with the reason "no_team" means a free account, not a re
     assert.match(doctor.stdout, new RegExp(`Linked to your free account on ${host.replace(/\./g, '\\.')} \\(no team board\\)`))
     const cmd = await run(['board', 'sync'])
     assert.equal(cmd.code, 0)
-    assert.match(cmd.stdout, /no team board\), so Widal\.Code sends no usage data/)
+    assert.match(cmd.stdout, /no team board\), so Aretuza\.Code sends no usage data/)
   } finally {
     await b.close()
   }
@@ -254,7 +254,7 @@ test('progress on two computers of one person: pushed, merged both ways, finishe
     assert.deepEqual(b.lessonsOf('fiona'), [BASICS[0], BASICS[1], BASICS[2]].sort())
 
     // Back on A: a read, once 5 minutes have passed, brings B's lesson. The page gets it with its next call.
-    process.env.WIDAL_HOME = a.widal
+    process.env.ARETUZA_HOME = a.aretuza
     process.env.HOME = a.home
     assert.equal((await syncA.tick()).did, 'none', 'no read within 5 minutes of the last answer')
     now.add(READ_EVERY)
@@ -298,10 +298,10 @@ test('the rank on the page: the one the board gives when it is higher, else the 
   // Without the account the page shows how to get it: register, then the command to link this computer.
   const steps = ui.registerSteps({ connected: false })
   assert.ok(steps.includes('href="https://code.widal.com"'))
-  assert.ok(steps.includes('widal board login https://code.widal.com'))
+  assert.ok(steps.includes('aretuza board login https://code.widal.com'))
   const all = ui.lessonsOf(CURRICULUM)
   const gated = all.find((l) => l.track.id === 'practice')
-  assert.ok(ui.lessonPage(gated, all, new Set(), { connected: false }).includes('widal board login https://code.widal.com'))
+  assert.ok(ui.lessonPage(gated, all, new Set(), { connected: false }).includes('aretuza board login https://code.widal.com'))
   // A computer that is linked and waits for the board says so, with no button to register.
   const waiting = ui.registerSteps({ connected: false, linked: true, board: 'code.widal.com' })
   assert.ok(/linked to code\.widal\.com/.test(waiting) && !waiting.includes('Register free'))
@@ -330,7 +330,7 @@ test('GET /api/account: not connected without a link; connected with the name, t
     assert.deepEqual(j.learned.sort(), BASICS.slice(0, 3).sort())
     assert.deepEqual(j.account, { connected: false })
     assert.deepEqual(Object.keys(readProgress().learned).sort(), BASICS.slice(0, 3).sort())
-    assert.ok(progressFile().startsWith(process.env.WIDAL_HOME))
+    assert.ok(progressFile().startsWith(process.env.ARETUZA_HOME))
     // Linked, before the board answered: not connected, and the page knows the link waits.
     link(b.url)
     const waiting = await (await fetch(url + 'api/account')).json()

@@ -1,7 +1,7 @@
-// "widal connect" on a computer that has the Antigravity CLI and where Claude Code has never run: no
+// "aretuza connect" on a computer that has the Antigravity CLI and where Claude Code has never run: no
 // folder ~/.claude. The command makes the folder for Claude Code's settings, and sets up the CLI: its
 // status line, and its hooks next to the entries that the hooks file held before. The benchmark's
-// Gemini stages run Widal.Code this way in a container (bench/harbor/antigravity_setup_agent.py).
+// Gemini stages run Aretuza.Code this way in a container (bench/harbor/antigravity_setup_agent.py).
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
@@ -10,10 +10,10 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-const WIDAL = fileURLToPath(new URL('../cli/widal.mjs', import.meta.url))
+const WIDAL = fileURLToPath(new URL('../cli/aretuza.mjs', import.meta.url))
 
-test('widal connect sets up the Antigravity CLI where Claude Code has never run, and keeps the entries of its hooks file', () => {
-  const home = mkdtempSync(join(tmpdir(), 'widal-connect-agy-only-'))
+test('aretuza connect sets up the Antigravity CLI where Claude Code has never run, and keeps the entries of its hooks file', () => {
+  const home = mkdtempSync(join(tmpdir(), 'aretuza-connect-agy-only-'))
   mkdirSync(join(home, '.gemini', 'antigravity-cli'), { recursive: true })
   mkdirSync(join(home, '.gemini', 'config'), { recursive: true })
   const before = { 'web-off': { SessionStart: [{ type: 'command', command: 'echo HOOKS_LOADED', timeout: 10 }] } }
@@ -26,7 +26,7 @@ test('widal connect sets up the Antigravity CLI where Claude Code has never run,
   assert.match(r.stdout, /Antigravity CLI: set its status line command/)
   assert.match(r.stdout, /Antigravity CLI: added the gate before a push, the cap on shell output and the cap on file reads to its hooks\./)
 
-  const own = join(home, '.widal', 'bin', 'widal')
+  const own = join(home, '.aretuza', 'bin', 'aretuza')
   const hooks = JSON.parse(readFileSync(join(home, '.gemini', 'config', 'hooks.json'), 'utf8'))
   assert.deepEqual(hooks['web-off'], before['web-off'], 'the entry that was there stays as it was')
   assert.equal(hooks['widal-push-gate'].PreToolUse[0].hooks[0].command, `${own} hook antigravity-push-gate`)

@@ -9,7 +9,7 @@
   --lib-plate-edge: #e3cf9a;
   --lib-good: #0b775b; /* 4.9:1 on --lib-good-bg */
   --lib-good-bg: #e3f5ee;
-  --lib-link: #2a64d2; /* 5.0:1 on the plates */
+  --lib-link: #8a2c44; /* 7.6:1 on the plates */
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -18,7 +18,7 @@
     --lib-plate-edge: #4d4128;
     --lib-good: #3fc49b;
     --lib-good-bg: rgba(63, 196, 155, 0.14);
-    --lib-link: #6d9cf2;
+    --lib-link: #e6aebc;
   }
 }
 
@@ -36,7 +36,7 @@
   cursor: pointer;
 }
 .lib-room:hover { border-color: #3a3546; }
-.lib-room:focus-visible { border-color: var(--focus); outline: none; }
+.lib-room:focus-visible { border-color: var(--focus-night); outline: none; }
 .lib-art { display: block; flex: none; height: 104px; width: calc(104px * var(--w, 96) / var(--h, 36)); image-rendering: pixelated; }
 /* Without the tower's drawing of the Library: a plain shelf of books, drawn with gradients. */
 .lib-shelves {
@@ -83,7 +83,7 @@
   cursor: pointer;
 }
 .lib-try-now:hover { border-color: #3a3546; }
-.lib-try-now:focus-visible { border-color: var(--focus); outline: none; }
+.lib-try-now:focus-visible { border-color: var(--focus-night); outline: none; }
 .lib-try-now b { flex: none; color: #ffd98a; font-weight: 700; }
 .lib-try-now span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -180,7 +180,7 @@
 .lib-register-cmd { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; vertical-align: middle; }
 .lib-cmd { display: inline-block; max-width: 100%; padding: 3px 8px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); color: var(--ink); font: 500 12.5px/1.4 ui-monospace, "SF Mono", Menlo, monospace; user-select: all; overflow-wrap: anywhere; }
 .lib-copy { padding: 3px 10px; border: 1px solid var(--rule); font-size: 12.5px; }
-.lib-register-go, .lib-gate .lib-register-go { padding: 5px 12px; border-color: var(--ink); background: var(--ink); color: var(--paper); font-weight: 600; white-space: nowrap; }
+.lib-register-go, .lib-gate .lib-register-go { padding: 5px 12px; border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 600; white-space: nowrap; }
 .lib-register-go:hover { opacity: 0.9; }
 .px-icon { display: inline-block; flex: none; vertical-align: -2px; }
 
@@ -283,7 +283,7 @@
 .lib-links { list-style: none; margin: 0; padding: 0; }
 .lib-links li { padding: 7px 0; border-top: 1px solid var(--rule); }
 .lib-links li:first-child { border-top: 0; }
-.lib-links a { color: var(--focus); font-weight: 550; text-decoration: none; }
+.lib-links a { color: var(--link); font-weight: 550; text-decoration: none; }
 .lib-links a:hover { text-decoration: underline; }
 .lib-links span { margin-left: 6px; color: var(--faint); font-size: 12.5px; }
 .lib-lesson-foot { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; margin: 28px 0 0; padding-top: 16px; border-top: 1px solid var(--rule); }

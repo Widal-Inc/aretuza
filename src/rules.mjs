@@ -1,9 +1,9 @@
-// The rules of Widal.Code's own security checks: what each one looks for, how severe it is, which
-// controls it touches in each framework, and the fix when Widal.Code has one.
+// The rules of Aretuza.Code's own security checks: what each one looks for, how severe it is, which
+// controls it touches in each framework, and the fix when Aretuza.Code has one.
 //
 // A rule is { id, kind, severity, title, controls, fix, only, raise }:
 //   - `controls` maps a framework id to control ids of the catalog in controls.mjs;
-//   - `fix` names an action of actions.mjs, applied with "widal apply <fix>";
+//   - `fix` names an action of actions.mjs, applied with "aretuza apply <fix>";
 //   - `only` lists frameworks of which one has to be on for the rule to run at all;
 //   - `raise` makes the rule more severe while one of its frameworks is on.
 //
@@ -149,7 +149,7 @@ export function makeFinding(ruleId, { key, scope, where = {}, detail, frameworks
     where,
     scope,
     controls: controlsFor(r.controls, frameworks),
-    fix: action ? { action, words: `widal apply ${action}` } : null,
+    fix: action ? { action, words: `aretuza apply ${action}` } : null,
     source,
   }
   if (detail) finding.detail = detail

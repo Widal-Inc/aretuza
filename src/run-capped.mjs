@@ -1,7 +1,7 @@
 // The runner behind the cap on shell output in Antigravity CLI (agy). The hook
 // "antigravity-output-cap" (src/antigravity.mjs) rewrites a shell command of agy into
 //
-//   <node> <widal> run-capped --chars 10000 -- <the command in base64url>
+//   <node> <aretuza> run-capped --chars 10000 -- <the command in base64url>
 //
 // and this file runs that command as it was written. The command travels as base64url (letters,
 // digits, "-" and "_" only), so no quote, "$", newline or other sign of it can be read twice by a
@@ -15,13 +15,13 @@
 //     Docker sets no $SHELL) agy told its model "Shell: bash", and its record of each command named the
 //     shell "bash". So a command that uses what only bash has (source, [[ ]], {1..3}, set -o pipefail,
 //     echo -e) works with the cap as it works without it.
-//   - It notes in ~/.widal/antigravity/caps.log that it ran a command, and that it cut an output
+//   - It notes in ~/.aretuza/antigravity/caps.log that it ran a command, and that it cut an output
 //     (noteCap): the time and the event, nothing of the command. So a person, and the benchmark, can
 //     see that agy ran the rewritten command.
 //   - It passes its output through as it comes, stdout to stdout and stderr to stderr, until the
 //     two together reach the limit (10,000 characters unless the hook names another number).
 //   - After the limit it shows nothing more while the command runs. It writes the whole output, from
-//     the first character, to a file in ~/.widal/antigravity/output/ (mode 600), and keeps the last
+//     the first character, to a file in ~/.aretuza/antigravity/output/ (mode 600), and keeps the last
 //     2,000 characters. When the command ends it prints one line that says where the output was cut
 //     and where the file is, and then those last characters: the end of a test or a build holds its
 //     errors. Files older than 7 days are deleted when a new one is written.
@@ -53,7 +53,7 @@ const GRACE = 1000
 
 /**
  * The folder of the files that hold whole outputs. Their names end in .log: the reader of what
- * Widal.Code records of agy (store.mjs) takes only the .jsonl files below ~/.widal/antigravity.
+ * Aretuza.Code records of agy (store.mjs) takes only the .jsonl files below ~/.aretuza/antigravity.
  */
 export const outputDir = () => join(home(), 'antigravity', 'output')
 
@@ -113,7 +113,7 @@ export const CAP_EVENTS = ['output-cap', 'run', 'cut', 'read-cap']
 const CAPS_LOG_MAX = 1024 * 1024
 
 /**
- * Notes one act of a cap in ~/.widal/antigravity/caps.log: one line with the time, the conversation id
+ * Notes one act of a cap in ~/.aretuza/antigravity/caps.log: one line with the time, the conversation id
  * (or "-") and the event (CAP_EVENTS). Nothing of the command or the file is written. At 1 MB the file
  * becomes caps.log.1 and a new one starts. It never fails: a note it cannot write is left out.
  */
@@ -252,7 +252,7 @@ export function runCapped({ command, chars = DEFAULT_CHARS, env = process.env, d
     try {
       child = spawn(shellFor(env), ['-c', command], { env, stdio: ['inherit', 'pipe', 'pipe'] })
     } catch (e) {
-      writeAll(err, `widal run-capped: the shell did not start (${e.code ?? e.message}).\n`)
+      writeAll(err, `aretuza run-capped: the shell did not start (${e.code ?? e.message}).\n`)
       return resolve({ code: 127, signal: null, shown: 0, total: 0 })
     }
     const decoders = new Map([[out, new StringDecoder('utf8')], [err, new StringDecoder('utf8')]])
@@ -282,7 +282,7 @@ export function runCapped({ command, chars = DEFAULT_CHARS, env = process.env, d
         if (end && isLow(end.charCodeAt(0))) end = end.slice(1)
         file = save?.file
         const where = file && !saveError ? `The whole output is in ${file} (read parts of it with grep, head or tail).` : `The whole output could not be saved (${saveError ?? 'unknown'}).`
-        const line = `${last === '\n' ? '' : '\n'}Widal.Code cut this output at ${count(shown)} of ${count(total)} characters. ${where} The last ${count(end.length)} characters follow.\n`
+        const line = `${last === '\n' ? '' : '\n'}Aretuza.Code cut this output at ${count(shown)} of ${count(total)} characters. ${where} The last ${count(end.length)} characters follow.\n`
         if (open[out]) writeAll(out, line + end)
         if (save) {
           try {
@@ -298,7 +298,7 @@ export function runCapped({ command, chars = DEFAULT_CHARS, env = process.env, d
     // and only a shell that never started ends the runner here.
     child.on('error', (e) => {
       if (child.pid !== undefined) return
-      writeAll(err, `widal run-capped: the shell did not start (${e.code ?? e.message}).\n`)
+      writeAll(err, `aretuza run-capped: the shell did not start (${e.code ?? e.message}).\n`)
       finish(127, null)
     })
     child.on('close', (code, signal) => finish(code, signal))
@@ -309,13 +309,13 @@ export function runCapped({ command, chars = DEFAULT_CHARS, env = process.env, d
 }
 
 /**
- * "widal run-capped --chars <n> -- <word>": runs the command and ends as it ended, with its exit
+ * "aretuza run-capped --chars <n> -- <word>": runs the command and ends as it ended, with its exit
  * code or by its signal. Words that are not that shape end with exit code 2 and one sentence.
  */
 export async function runCappedCommand(args) {
   const parsed = parseRunArgs(args)
   if (!parsed) {
-    writeAll(2, 'widal run-capped: use "widal run-capped --chars <n> -- <the command in base64url>". Widal.Code\'s hook for Antigravity CLI writes this for you.\n')
+    writeAll(2, 'aretuza run-capped: use "aretuza run-capped --chars <n> -- <the command in base64url>". Aretuza.Code\'s hook for Antigravity CLI writes this for you.\n')
     process.exit(2)
   }
   noteCap('run')

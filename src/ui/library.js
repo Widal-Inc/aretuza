@@ -16,7 +16,7 @@
 // The Basics track is open to everyone. Practice and Advanced need a free account on code.widal.com: without
 // one their lessons show only the title and a lock. With the account (GET /api/account says connected) the
 // Library also shows the person's rank, a streak of days and badges, in one strip at the top of the lessons.
-// The account is connected when this computer is linked with "widal board login" and code.widal.com answered.
+// The account is connected when this computer is linked with "aretuza board login" and code.widal.com answered.
 import { esc, keep, mdToHtml } from './dom.js'
 import { rankOf, TOP_LEVEL } from './rank.js'
 import { badgesOf, dayKey, pixelIcon, streakOf } from './rewards.js'
@@ -28,7 +28,7 @@ const KINDS = { workshop: 'Workshops', resource: 'Resources', newsletter: 'Newsl
 const S = { data: null, failed: null, view: 'lessons', lesson: null, lessonBack: null, shelf: null, from: 'shelf', doc: null, html: null, listScroll: 0, practiceScroll: 0, painter: null, portrait: null, hooks: {}, opener: null, account: { connected: false }, badge: null }
 const SITE = 'https://code.widal.com'
 /** The command that links this computer to the account, after registering. */
-export const LINK_COMMAND = `widal board login ${SITE}`
+export const LINK_COMMAND = `aretuza board login ${SITE}`
 // The tracks anyone can read without an account.
 const FREE_TRACKS = new Set(['basics'])
 
@@ -522,8 +522,8 @@ function practiceView() {
 function readingPart() {
   const shelf = S.data?.shelf
   const { notes, talks } = shelfParts(shelf)
-  const where = [shelf?.dir || '~/.widal/library/shelf', shelf?.talks?.dir || '~/.widal/library/talks']
-  const banner = `<p class="lib-private-box"><b>Private to this Mac.</b> Your own notes, in ${esc(where[0])}, and your notes on talks, in ${esc(where[1])}. The board reads them only to show them here, and never sends them anywhere: not to a model, not to the Ask bar, not to a Widal.Code board.</p>`
+  const where = [shelf?.dir || '~/.aretuza/library/shelf', shelf?.talks?.dir || '~/.aretuza/library/talks']
+  const banner = `<p class="lib-private-box"><b>Private to this Mac.</b> Your own notes, in ${esc(where[0])}, and your notes on talks, in ${esc(where[1])}. The board reads them only to show them here, and never sends them anywhere: not to a model, not to the Ask bar, not to a team board.</p>`
   const head = `<h3 class="lib-part-title">Reading <span>${notes.length + talks.length}</span></h3>`
   if (!notes.length && !talks.length) return `<section class="lib-reading">${head}${banner}<p class="lib-empty">No reading yet. Put your own notes in that folder as markdown files, with an index.json that lists them, and they show here. Notes on talks go in the talks folder the same way.</p></section>`
   const kinds = [...new Set(notes.map((i) => i.kind || 'other'))].sort((a, b) => (Object.keys(KINDS).indexOf(a) + 99) % 99 - (Object.keys(KINDS).indexOf(b) + 99) % 99)

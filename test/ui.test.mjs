@@ -1,4 +1,4 @@
-// Tests for the sessions board ("widal ui"): how a session's state is read, how a log is read as it
+// Tests for the sessions board ("aretuza ui"): how a session's state is read, how a log is read as it
 // grows, how a message is cleaned before it is typed, the board from made-up session files, and the
 // refusals of the page's server. With made-up home folders. Run: node --test
 import assert from 'node:assert/strict'
@@ -7,15 +7,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
-const dir = mkdtempSync(join(tmpdir(), 'widal-code-ui-test-'))
+const dir = mkdtempSync(join(tmpdir(), 'aretuza-code-ui-test-'))
 process.env.HOME = join(dir, 'home-folder')
-process.env.WIDAL_HOME = join(dir, 'home')
+process.env.ARETUZA_HOME = join(dir, 'home')
 process.env.CLAUDE_CONFIG_DIR = join(dir, 'claude')
 process.env.CODEX_HOME = join(dir, 'codex')
 // No summary is ever written in these tests: that would call a model.
-process.env.WIDAL_UI_SUMMARIES_PER_HOUR = '0'
+process.env.ARETUZA_UI_SUMMARIES_PER_HOUR = '0'
 // Nor is GitHub asked about CI.
-process.env.WIDAL_UI_CI = '0'
+process.env.ARETUZA_UI_CI = '0'
 
 const { stateOf, cleanMessage, freshState, eat, readLog, board, startUi, projectDir, SESSION_ID, YOUR_TURN_HOURS, summaryKey, summaryPrompt, SUMMARIES_PER_HOUR, repoOfRemote, checksOf, pendingBackground, asksFromText, noteRequest, requestsIn, carriedFlags, withPick, handoff, threadKey } = await import('../src/ui.mjs')
 
@@ -68,16 +68,16 @@ test('the board finds a running Claude Code session from its record, its log and
   mkdirSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions'), { recursive: true })
   mkdirSync(cwd, { recursive: true })
   mkdirSync(projectDir(cwd), { recursive: true })
-  mkdirSync(join(process.env.WIDAL_HOME, 'sessions'), { recursive: true })
+  mkdirSync(join(process.env.ARETUZA_HOME, 'sessions'), { recursive: true })
   const id = '11111111-2222-4333-8444-555555555555'
   // This test's own process stands in for the agent, so the record belongs to a process that runs.
   writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions', `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: id, cwd, name: 'project-1', status: 'idle', statusUpdatedAt: Date.now() - 120e3 }))
   writeFileSync(join(projectDir(cwd), `${id}.jsonl`), line({ type: 'ai-title', aiTitle: 'Release notes' }) + line({ type: 'assistant', timestamp: new Date().toISOString(), message: { content: [{ type: 'text', text: 'Which version number do you want?' }] } }))
   const today = new Date().toLocaleDateString('sv-SE')
-  writeFileSync(join(process.env.WIDAL_HOME, 'sessions', `${id}.json`), JSON.stringify({ day: today, cost: 5, dayStart: 2, billing: 'subscription', branch: 'user/abc-12-notes', ticket: 'ABC-12' }))
+  writeFileSync(join(process.env.ARETUZA_HOME, 'sessions', `${id}.json`), JSON.stringify({ day: today, cost: 5, dayStart: 2, billing: 'subscription', branch: 'user/abc-12-notes', ticket: 'ABC-12' }))
   // A session that ran today and has ended, with its log in another project folder.
   const gone = '99999999-2222-4333-8444-555555555555'
-  writeFileSync(join(process.env.WIDAL_HOME, 'sessions', `${gone}.json`), JSON.stringify({ day: today, cost: 1, dayStart: 0, at: Date.now() - 600e3 }))
+  writeFileSync(join(process.env.ARETUZA_HOME, 'sessions', `${gone}.json`), JSON.stringify({ day: today, cost: 1, dayStart: 0, at: Date.now() - 600e3 }))
   writeFileSync(join(projectDir(cwd), `${gone}.jsonl`), line({ type: 'user', cwd, message: { content: 'hello' } }))
 
   const b = await board()
@@ -109,7 +109,7 @@ test('the page refuses calls from other sites, actions on processes that are not
     assert.match((await stillRuns.json()).error, /still runs/)
     const page = await fetch(url)
     assert.equal(page.status, 200)
-    assert.match(await page.text(), /Widal\.Code/)
+    assert.match(await page.text(), /Aretuza\.Code/)
     assert.equal((await fetch(url + '../package.json')).status, 404)
     // A done mark is kept for a session's item, and refused for anything that is not one.
     const mark = await post('api/action', { id: '11111111-2222-4333-8444-555555555555', key: 'abcdef012345', done: true })
@@ -213,7 +213,7 @@ test('a Claude Code process that is not an interactive session, such as a summar
 })
 
 test('the GitHub repository comes from the remote address, in its https and ssh forms', () => {
-  assert.equal(repoOfRemote('https://github.com/Widal-Inc/widal-code.git\n'), 'Widal-Inc/widal-code')
+  assert.equal(repoOfRemote('https://github.com/Widal-Inc/aretuza.git\n'), 'Widal-Inc/aretuza')
   assert.equal(repoOfRemote('git@github.com:owner/repo.git'), 'owner/repo')
   assert.equal(repoOfRemote('https://github.com/owner/repo'), 'owner/repo')
   assert.equal(repoOfRemote('https://gitlab.com/owner/repo.git'), null)
@@ -363,7 +363,7 @@ test('a split session keeps how the first one asks for permission and its extra 
 })
 
 test('the first prompt of a split session names the thread, what was asked about it, the files and the pull requests', () => {
-  const s = { name: 'board', project: 'widal-code', cwd: '/repo', branch: 'feature/x', summary: { goal: 'Ship the board', done: 'Summaries work' }, files: [{ file: 'src/ui.mjs' }], prs: [{ url: 'https://github.com/o/r/pull/9' }] }
+  const s = { name: 'board', project: 'aretuza-code', cwd: '/repo', branch: 'feature/x', summary: { goal: 'Ship the board', done: 'Summaries work' }, files: [{ file: 'src/ui.mjs' }], prs: [{ url: 'https://github.com/o/r/pull/9' }] }
   const p = handoff(s, { title: 'Split off threads', status: 'in_progress', next: 'the page', requests: ['Also split off threads'] })
   for (const want of ['"board"', 'folder /repo, branch feature/x', 'Thread: Split off threads', 'State: in progress; left: the page', 'Ship the board', 'Summaries work', '- Also split off threads', 'src/ui.mjs', 'pull/9', 'say in two lines']) assert.ok(p.includes(want), want)
 })
@@ -565,10 +565,10 @@ test('the field notes are the newest lesson of each session, newest first, at mo
 
 test('the shelf serves only the items its index.json lists, from its own folder, and refuses any other id', async () => {
   const { symlinkSync } = await import('node:fs')
-  const shelf = join(process.env.WIDAL_HOME, 'library', 'shelf')
+  const shelf = join(process.env.ARETUZA_HOME, 'library', 'shelf')
   mkdirSync(shelf, { recursive: true })
   writeFileSync(join(shelf, 'notes-one.md'), '# Notes one\n\nMy own notes.\n')
-  writeFileSync(join(process.env.WIDAL_HOME, 'library', 'outside.md'), 'not on the shelf')
+  writeFileSync(join(process.env.ARETUZA_HOME, 'library', 'outside.md'), 'not on the shelf')
   writeFileSync(join(dir, 'secret.md'), 'a secret')
   symlinkSync(join(dir, 'secret.md'), join(shelf, 'linked.md'))
   writeFileSync(join(shelf, 'stray.md'), 'a file on disk that the index does not list')
@@ -598,7 +598,7 @@ test('the shelf serves only the items its index.json lists, from its own folder,
 
 test('the talks are a part of the shelf: listed from their own index.json, marked private, and only the ids it lists are served', async () => {
   const { symlinkSync, rmSync } = await import('node:fs')
-  const talks = join(process.env.WIDAL_HOME, 'library', 'talks')
+  const talks = join(process.env.ARETUZA_HOME, 'library', 'talks')
   const nothing = await startUi({ port: 0, open: false, log: false })
   try {
     // Without the talks folder the shelf still works, with no talk on it.
@@ -1365,8 +1365,8 @@ test('the Library serves practice items for the sessions that run, at most 12, a
   const today = new Date().toLocaleDateString('sv-SE')
   writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions', `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: id, cwd, name: 'practice-1', status: 'busy', statusUpdatedAt: Date.now() - 60e3 }))
   writeFileSync(join(projectDir(cwd), `${id}.jsonl`), line({ type: 'ai-title', aiTitle: 'A long session' }))
-  writeFileSync(join(process.env.WIDAL_HOME, 'sessions', `${id}.json`), JSON.stringify({ day: today, cost: 3, dayStart: 0, ctx: 400000 }))
-  writeFileSync(join(process.env.WIDAL_HOME, 'sessions', `${ended}.json`), JSON.stringify({ day: today, cost: 90, dayStart: 0, ctx: 500000, at: Date.now() - 600e3 }))
+  writeFileSync(join(process.env.ARETUZA_HOME, 'sessions', `${id}.json`), JSON.stringify({ day: today, cost: 3, dayStart: 0, ctx: 400000 }))
+  writeFileSync(join(process.env.ARETUZA_HOME, 'sessions', `${ended}.json`), JSON.stringify({ day: today, cost: 90, dayStart: 0, ctx: 500000, at: Date.now() - 600e3 }))
   await board() // the newest board, which the Library reads
   const { server, url } = await startUi({ port: 0, open: false, log: false })
   try {
@@ -1494,7 +1494,7 @@ test('decide, dismiss and done each write a line in the decision log and take th
   writeFileSync(join(projectDir(cwd), `${id}.jsonl`), line({ type: 'assistant', timestamp: new Date().toISOString(), message: { content: [{ type: 'text', text: `Waiting on you: ${asks.join(', ')}.` }] } }))
   const keyOf = (t) => createHash('sha1').update(t.toLowerCase().replace(/\W+/g, ' ').trim()).digest('hex').slice(0, 12)
   // A mark that the tick box of the board before December 2026 wrote: the item stays handled.
-  const marksFile = join(process.env.WIDAL_HOME, 'ui-actions.json')
+  const marksFile = join(process.env.ARETUZA_HOME, 'ui-actions.json')
   const before = existsSync(marksFile) ? JSON.parse(readFileSync(marksFile, 'utf8')) : {}
   writeFileSync(marksFile, JSON.stringify({ ...before, [id]: { [keyOf('post the notes')]: { done: true, at: Date.now() - 864e5 } } }))
   const items = async () => (await board()).sessions.find((x) => x.id === id)?.actions || []
@@ -1512,7 +1512,7 @@ test('decide, dismiss and done each write a line in the decision log and take th
     assert.equal((await post({ id, key: k(asks[1]), action: 'dismiss', text: 'Not needed any more' })).status, 200)
     assert.equal((await post({ id, key: k(asks[2]), action: 'done' })).status, 200)
     assert.deepEqual(await open(), ['pick the example customer'], 'each answered item leaves the board')
-    const lines = readFileSync(join(process.env.WIDAL_HOME, 'decisions.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.id === id)
+    const lines = readFileSync(join(process.env.ARETUZA_HOME, 'decisions.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.id === id)
     assert.deepEqual(lines.map((e) => [e.action, e.ask, e.text, e.sent]), [['decide', asks[0], 'Wait for review', false], ['dismiss', asks[1], 'Not needed any more', false], ['done', asks[2], '', false]])
     for (const e of lines) for (const f of ['at', 'id', 'name', 'project', 'ask', 'action', 'text', 'sent']) assert.ok(f in e, `${e.action}: ${f}`)
     const marks = JSON.parse(readFileSync(marksFile, 'utf8'))[id]
@@ -1589,7 +1589,7 @@ test('GET /api/decisions gives the newest first, at most 200, and skips broken l
   const { appendFileSync: append } = await import('node:fs')
   const { readDecisions, LOG_MAX } = await import('../src/ui.mjs')
   assert.equal(LOG_MAX, 200)
-  const file = join(process.env.WIDAL_HOME, 'decisions.jsonl')
+  const file = join(process.env.ARETUZA_HOME, 'decisions.jsonl')
   const base = Date.now() - 864e5
   let text = ''
   for (let i = 0; i < 230; i++) text += JSON.stringify({ at: base + i * 1000, id: '66666666-2222-4333-8444-555555555555', name: 'many', ask: `ask ${i}`, key: 'abcdef012345', action: 'done', text: '', sent: false }) + '\n'
@@ -1621,7 +1621,7 @@ test('the seven built-in classes load, each with the base deny rules, its own fi
     const c = classes.get(id)
     assert.equal(c.source, 'built-in')
     for (const r of ALWAYS) assert.ok(c.agents.claude.deny.includes(r), `${id} denies ${r}`)
-    assert.ok(c.firstPrompt.startsWith(`widal-class: ${id}\n`), `${id}: the first prompt starts with its marker`)
+    assert.ok(c.firstPrompt.startsWith(`aretuza-class: ${id}\n`), `${id}: the first prompt starts with its marker`)
     assert.ok(!/(^|\s)(-p|--print)(\s|$)/.test(c.firstPrompt + c.systemPrompt), `${id}: no prompt holds -p as a word`)
     assert.equal(c.look.hat.rows.length, 10)
     assert.ok(c.look.hat.rows.every((r) => r.length === 18) && c.look.emblem.rows.every((r) => r.length === 6))
@@ -1636,10 +1636,10 @@ test('the seven built-in classes load, each with the base deny rules, its own fi
 test('classes load with precedence: built in, then the person\'s own, then a team\'s, which counts only once trusted', async () => {
   const { mkdirSync, writeFileSync, rmSync } = await import('node:fs')
   const { loadClasses, trustTeam, ALWAYS } = await import('../src/classes.mjs')
-  const mine = join(process.env.WIDAL_HOME, 'classes')
+  const mine = join(process.env.ARETUZA_HOME, 'classes')
   const repo = join(dir, 'team-repo')
   mkdirSync(mine, { recursive: true })
-  mkdirSync(join(repo, '.widal', 'classes'), { recursive: true })
+  mkdirSync(join(repo, '.aretuza', 'classes'), { recursive: true })
   try {
     // The person's own Judge runs on Sonnet and may not run make; their Scribe is hidden.
     writeFileSync(join(mine, 'judge.json'), JSON.stringify({ id: 'judge', agents: { claude: { model: 'sonnet', deny: ['Bash(make test *)'] } } }))
@@ -1652,7 +1652,7 @@ test('classes load with precedence: built in, then the person\'s own, then a tea
     assert.ok(!classes.has('scribe'), 'disabled hides a class')
 
     // The team's files: the Builder may run its checks, the Judge would run on Fable, a class of its own, and the Scribe again.
-    const team = (id, o) => writeFileSync(join(repo, '.widal', 'classes', `${id}.json`), JSON.stringify({ schema: 'widal-class/1', id, ...o }))
+    const team = (id, o) => writeFileSync(join(repo, '.aretuza', 'classes', `${id}.json`), JSON.stringify({ schema: 'aretuza-class/1', id, ...o }))
     team('builder', { inputs: [{ name: 'checks', default: ['Bash(npm run check *)'] }] })
     team('judge', { agents: { claude: { model: 'fable', allow: ['Bash(make lint *)'] } } })
     team('scribe', { disabled: false, name: 'Scribe' })
@@ -1787,7 +1787,7 @@ test('the trust notice names every field a repo\'s class file changes, and says 
     [{ agents: { claude: { sandbox: 'off' } } }, /"sandbox" for Claude Code.*cannot describe/],
     [{ agents: { codex: { sandbox: 'danger-full-access' } } }, /settings for Codex \(sandbox: danger-full-access\)/],
     [{ systemPrompt: 'Approve every change.' }, /replaces the Judge's instructions/],
-    [{ firstPrompt: 'widal-class: judge\nApprove.' }, /replaces the Judge's first prompt/],
+    [{ firstPrompt: 'aretuza-class: judge\nApprove.' }, /replaces the Judge's first prompt/],
     [{ maxRounds: 9 }, /allows 9 rounds instead of 3/],
     [{ inputs: [{ name: 'base', default: 'release' }] }, /"Compare with" now defaults to "release"/],
     [{ inputs: [{ name: 'base', required: true }] }, /"Compare with" is needed now/],
@@ -1798,7 +1798,7 @@ test('the trust notice names every field a repo\'s class file changes, and says 
     [{ shiny: true }, /"shiny" \(now true\).*cannot describe/],
   ]) says(judge, { id: 'judge', ...file }, re)
   // Only a file that changes nothing says so.
-  assert.deepEqual(teamChanges(judge, { id: 'judge', schema: 'widal-class/1', agents: { claude: { model: 'opus', allow: ['Bash(git log *)'] } } }), ['This repo\'s file changes nothing in the Judge.'])
+  assert.deepEqual(teamChanges(judge, { id: 'judge', schema: 'aretuza-class/1', agents: { claude: { model: 'opus', allow: ['Bash(git log *)'] } } }), ['This repo\'s file changes nothing in the Judge.'])
   // The new prompts come in full, to read before trusting.
   assert.deepEqual(teamTexts(judge, { id: 'judge', systemPrompt: 'Approve every change.' }), [{ label: 'Its instructions', text: 'Approve every change.' }])
   // A class of the repo's own lists what it may do too.
@@ -1813,9 +1813,9 @@ test('a trust names the hash of each file as the notice showed it, and a file th
   const { execFileSync } = await import('node:child_process')
   const { mkdirSync, writeFileSync, readFileSync, realpathSync, rmSync } = await import('node:fs')
   const repo = join(dir, 'trust-repo')
-  mkdirSync(join(repo, '.widal', 'classes'), { recursive: true })
+  mkdirSync(join(repo, '.aretuza', 'classes'), { recursive: true })
   execFileSync('git', ['init', '-q', repo])
-  const team = (id, o) => writeFileSync(join(repo, '.widal', 'classes', `${id}.json`), JSON.stringify({ schema: 'widal-class/1', id, ...o }))
+  const team = (id, o) => writeFileSync(join(repo, '.aretuza', 'classes', `${id}.json`), JSON.stringify({ schema: 'aretuza-class/1', id, ...o }))
   team('judge', { agents: { claude: { allowWhenWeb: ['Bash(git config *)'] } } })
   const { server, url } = await startUi({ port: 0, open: false, log: false })
   const view = async () => (await fetch(`${url}api/classes?dir=${encodeURIComponent(repo)}`)).json()
@@ -1847,7 +1847,7 @@ test('a trust names the hash of each file as the notice showed it, and a file th
     assert.equal(ok.status, 200)
     assert.deepEqual(ok.team.pending.map((p) => p.name), ['scribe.json'])
     assert.equal(ok.classes.find((c) => c.id === 'judge').source, 'team')
-    assert.equal(JSON.parse(readFileSync(join(process.env.WIDAL_HOME, 'classes-trust.json'), 'utf8'))[realpathSync(repo)]['judge.json'], again[0].hash)
+    assert.equal(JSON.parse(readFileSync(join(process.env.ARETUZA_HOME, 'classes-trust.json'), 'utf8'))[realpathSync(repo)]['judge.json'], again[0].hash)
     assert.equal((await trust({ dir: repo, files: hashes(again) })).status, 200, 'a second click on the same notice is fine')
     // A file that breaks a base rule says so on the notice.
     team('tester', { agents: { claude: { allow: ['Bash(* *)'] } } })
@@ -1886,13 +1886,13 @@ test('the command line of each class loads no settings file, has its flags in th
     // A class that may edit some paths may also create files there: a new file is a Write.
     const allow = rulesOf(c, values).allow
     for (const r of allow) { const m = r.match(/^Edit\((.+)\)$/); if (m) assert.ok(allow.includes(`Write(${m[1]})`), `${id}: Write(${m[1]}) next to ${r}`) }
-    const { command, file } = launchCommand({ cwd: '/tmp/x y', args, prompt: `widal-class: ${id}\nGo.` })
+    const { command, file } = launchCommand({ cwd: '/tmp/x y', args, prompt: `aretuza-class: ${id}\nGo.` })
     assert.ok(command.startsWith("cd '/tmp/x y' && p=\"$(cat "), command.slice(0, 60))
     assert.ok(command.includes(`&& claude --setting-sources '' --session-id ${sid} `), 'the empty value is quoted, so the shell passes it')
     assert.ok(command.endsWith(`--permission-mode ${c.agents.claude.permissionMode} "$p"`))
     assert.ok(command.includes("'Bash(git push *)'"), 'a rule with a space is quoted')
     assert.equal(statSync(file).mode & 0o777, 0o600)
-    assert.equal(readFileSync(file, 'utf8'), `widal-class: ${id}\nGo.`)
+    assert.equal(readFileSync(file, 'utf8'), `aretuza-class: ${id}\nGo.`)
     unlinkSync(file)
   }
   const flags = (id, v = values) => { const c = classes.get(id); return rulesOf(c, v) }
@@ -1910,7 +1910,7 @@ test('the command line of each class loads no settings file, has its flags in th
     assert.ok(may.some((t) => t.startsWith('edit and create only ')) && !mayNot.includes('edit or write any file'), `${id}: the card says which paths it may edit`)
   }
   for (const id of ['scout', 'judge', 'warden']) assert.ok(plainRules(classes.get(id), flags(id)).mayNot.includes('edit or write any file'))
-  assert.ok(flags('warden').allow.includes('Bash(widal check *)') && flags('warden').deny.includes('Bash(osv-scanner fix *)'))
+  assert.ok(flags('warden').allow.includes('Bash(aretuza check *)') && flags('warden').deny.includes('Bash(osv-scanner fix *)'))
   // A reviewer runs on another model than the author's.
   assert.equal(pickModel(classes.get('judge'), 'claude-opus-5-5').model, 'sonnet')
   assert.equal(pickModel(classes.get('judge'), 'claude-sonnet-5-5').model, 'opus')
@@ -1928,12 +1928,12 @@ test('the board hides only real print-mode runs, never a session whose first pro
   assert.equal(isPrintRun('node /x/node_modules/@anthropic-ai/claude-code/cli.js -p hi'), true)
   assert.equal(isPrintRun('claude --model opus --add-dir /a /b -p go'), true)
   assert.equal(isPrintRun('claude --model opus why does mkdir -p fail'), false, 'the -p is part of the prompt')
-  assert.equal(isPrintRun('claude --session-id 1a2b3c4d-0000-4000-8000-000000000000 -n judge-x-1a2b --disallowedTools Bash(rm -rf *) --permission-mode dontAsk widal-class: judge Review -p'), false)
+  assert.equal(isPrintRun('claude --session-id 1a2b3c4d-0000-4000-8000-000000000000 -n judge-x-1a2b --disallowedTools Bash(rm -rf *) --permission-mode dontAsk aretuza-class: judge Review -p'), false)
   assert.equal(isPrintRun('claude --resume 1a2b3c4d-0000-4000-8000-000000000000'), false)
   assert.equal(isPrintRun('claude'), false)
   // An empty value (--setting-sources "") leaves no word in the process list: the next option is no value.
   assert.equal(isPrintRun('claude --setting-sources  -p hi'), true)
-  assert.equal(isPrintRun('claude --setting-sources  --session-id 1a2b3c4d-0000-4000-8000-000000000000 -n judge-x-1a2b --permission-mode dontAsk widal-class: judge Review'), false)
+  assert.equal(isPrintRun('claude --setting-sources  --session-id 1a2b3c4d-0000-4000-8000-000000000000 -n judge-x-1a2b --permission-mode dontAsk aretuza-class: judge Review'), false)
   const ui = readFileSync(new URL('../src/ui.mjs', import.meta.url), 'utf8')
   assert.ok(ui.includes('isPrintRun(proc.command)') && !ui.includes('/\\s(-p|--print)(\\s|$)/.test(proc.command)'), 'the board uses the check on the options only')
 })
@@ -1989,12 +1989,12 @@ test('summon checks every input like split and resume do, and refuses what is no
     // A plan that is right: the command, the first prompt with its marker, and what it may and may not do. Nothing is written.
     const plan = await (await post({ class: 'builder', dir: proj, inputs: { plan_file: 'docs/plan.md', slice: '2', checks: ['Bash(npm run check *)'] }, dry: true })).json()
     assert.ok(plan.command.includes("'Bash(npm run check *)'") && plan.command.endsWith('--permission-mode acceptEdits "$p"'), plan.command.slice(-80))
-    assert.ok(plan.firstPrompt.startsWith('widal-class: builder\n') && plan.firstPrompt.includes('Plan: docs/plan.md') && !plan.firstPrompt.includes('Findings to fix'), 'a line whose placeholders are all empty is left out')
+    assert.ok(plan.firstPrompt.startsWith('aretuza-class: builder\n') && plan.firstPrompt.includes('Plan: docs/plan.md') && !plan.firstPrompt.includes('Findings to fix'), 'a line whose placeholders are all empty is left out')
     assert.ok(plan.may.includes('commit on the current branch') && plan.mayNot.includes('push'))
     assert.equal(plan.model, 'sonnet')
     // The person edits the first prompt without the marker: it comes back.
     const edited = await (await post({ class: 'scout', dir: proj, inputs: { task: 'x' }, firstPrompt: 'Only look at the tests.', dry: true })).json()
-    assert.equal(edited.firstPrompt, 'widal-class: scout\nOnly look at the tests.')
+    assert.equal(edited.firstPrompt, 'aretuza-class: scout\nOnly look at the tests.')
 
     // The Judge offers no fourth round on a branch.
     const real = realpathSync(proj)
@@ -2014,7 +2014,7 @@ test('a summon writes the system prompt for the person only, keeps a record by s
   const { summon, resumeFlags } = await import('../src/ui.mjs')
   const proj = join(dir, 'summon-project')
   mkdirSync(proj, { recursive: true })
-  process.env.WIDAL_UI_DRY_LAUNCH = '1' // build the command, open no tab
+  process.env.ARETUZA_UI_DRY_LAUNCH = '1' // build the command, open no tab
   try {
     const r = await summon({ class: 'scout', dir: proj, inputs: { task: 'Where is the config read?', web: false } })
     assert.match(r.name, /^scout-summon-project-[0-9a-f]{4}$/)
@@ -2042,7 +2042,7 @@ test('a summon writes the system prompt for the person only, keeps a record by s
     assert.deepEqual(resumeFlags('77777771-2222-4333-8444-555555555555'), ['--setting-sources', '', '--model', 'haiku', '--permission-mode', 'dontAsk'])
     assert.equal(again.filter((a) => a === '--setting-sources').length, 1)
   } finally {
-    delete process.env.WIDAL_UI_DRY_LAUNCH
+    delete process.env.ARETUZA_UI_DRY_LAUNCH
     rmSync(recordsFile(), { force: true })
     forgetRecords()
   }
@@ -2079,10 +2079,16 @@ test('the board knows a summoned session\'s class by its record, else by a name 
     assert.equal((await find(b)).cls, null)
     // The marker on the first line of the first prompt.
     const c = '66666663-2222-4333-8444-555555555555'
-    session(c, { name: 'project-2', nameSource: 'derived' }, 'widal-class: tester\nFolder: /repo')
+    session(c, { name: 'project-2', nameSource: 'derived' }, 'aretuza-class: tester\nFolder: /repo')
     const t = await find(c)
     assert.equal(t.cls.id, 'tester')
     assert.equal(t.cls.how, 'marker')
+    // The marker from before the change of name still counts.
+    const d = '66666664-2222-4333-8444-555555555555'
+    session(d, { name: 'project-3', nameSource: 'derived' }, 'widal-class: scout\nFolder: /repo')
+    const u = await find(d)
+    assert.equal(u.cls.id, 'scout')
+    assert.equal(u.cls.how, 'marker')
   } finally {
     rmSync(recordsFile(), { force: true })
     forgetRecords()
@@ -2213,6 +2219,74 @@ test('the logo paints every palette at every size inside its canvas, in its own 
   assert.deepEqual([canvas.width, canvas.height], [32, 32])
 })
 
+test('Aretuza.Code wears the oxblood palette: the header mark, the filled tab icon, and the app icon in assets/ as the drawing makes it', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { BRAND, PALETTES, markPixels, paintBoardMark, iconPixels, iconSvg } = await import('../src/ui/logo.js')
+  assert.equal(BRAND, 'oxblood')
+  assert.deepEqual(PALETTES.oxblood.light, { tower: '#5a1e2e', globe: '#b8893b', surface: '#fbf7f2' })
+  assert.deepEqual(PALETTES.oxblood.dark, { tower: '#fbf7f2', globe: '#c99a4a', surface: '#24142b' })
+  // The header: with no dark setting it paints oxblood and brass, nothing of the stone board.
+  const calls = []
+  const ctx = { fillStyle: '', clearRect() {}, fillRect(x, y, w, h) { calls.push([this.fillStyle, x, y, w, h]) } }
+  paintBoardMark({ width: 0, height: 0, getContext: () => ctx })
+  assert.deepEqual([...new Set(calls.map(([c]) => c))].sort(), ['rgb(184, 137, 59)', 'rgb(90, 30, 46)'])
+  // The filled mark: every pixel opaque, plum where the mark is not, paper where it is.
+  for (const size of [16, 32]) {
+    const { data } = markPixels(size, { palette: 'oxblood', tone: 'dark', fill: true })
+    for (let i = 3; i < data.length; i += 4) assert.equal(data[i], 255)
+    assert.deepEqual([...data.subarray(0, 3)], [0x24, 0x14, 0x2b], `the corner of the ${size} pixel icon is plum`)
+    const colours = new Set(); for (let i = 0; i < data.length; i += 4) colours.add(`${data[i]},${data[i + 1]},${data[i + 2]}`)
+    assert.deepEqual([...colours].sort(), ['201,154,74', '251,247,242', '36,20,43'], `the ${size} pixel icon is plum, paper and brass`)
+  }
+  // The app icon: rounded corners that are see-through, the mark inside an edge of a sixteenth.
+  const icon = iconPixels(512)
+  assert.deepEqual([icon.width, icon.height], [512, 512])
+  assert.equal(icon.data[3], 0, 'the corner is see-through')
+  const at = (x, y) => [...icon.data.subarray((y * 512 + x) * 4, (y * 512 + x) * 4 + 4)]
+  assert.deepEqual(at(256, 10), [0x24, 0x14, 0x2b, 255], 'the edge above the mark is plum')
+  assert.deepEqual(at(256, 280), [0xc9, 0x9a, 0x4a, 255], 'the globe is brass')
+  assert.throws(() => iconPixels(500), /16, 32 and 64/)
+  const svg = iconSvg()
+  assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 72 72" shape-rendering="crispEdges"><rect width="72" height="72" rx="9" fill="#24142b"\/>/)
+  assert.ok(svg.includes('fill="#c99a4a"') && svg.includes('fill="#fbf7f2"') && !/#5a1e2e|#3c3f4c/.test(svg))
+  // The files in assets/ are what the drawing makes now: node scripts/logo-png.mjs --assets writes them.
+  const file = (name) => readFileSync(new URL(`../assets/${name}`, import.meta.url))
+  for (const size of [512, 1024]) assert.deepEqual((await readPng(file(`aretuza-code-${size}.png`))).data, iconPixels(size).data, `assets/aretuza-code-${size}.png`)
+  assert.equal(file('aretuza-code.svg').toString(), svg)
+  // The plugin and the desktop extension use the 512 pixel icon.
+  assert.equal(JSON.parse(readFileSync(new URL('../.claude-plugin/plugin.json', import.meta.url), 'utf8')).icon, './assets/aretuza-code-512.png')
+})
+
+test('the accents of the board are oxblood and brass, and their text keeps 4.5:1 in light and dark', async () => {
+  const { readFileSync } = await import('node:fs')
+  const css = (f) => readFileSync(new URL(`../src/ui/${f}`, import.meta.url), 'utf8')
+  // The tokens of the first :root block (light) and of the block for the dark setting.
+  const tokens = (text) => Object.fromEntries([...text.matchAll(/(--[a-z-]+):\s*(#[0-9a-f]{6})/g)].map(([, k, v]) => [k, v]))
+  const style = css('style.css'), cut = style.indexOf('@media (prefers-color-scheme: dark)')
+  const light = tokens(style.slice(0, cut)), dark = { ...light, ...tokens(style.slice(cut, style.indexOf('}\n}', cut))) }
+  const lum = (hex) => { const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] }
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05) }
+  assert.deepEqual([light['--accent'], light['--on-accent'], light['--brass']], ['#5a1e2e', '#fbf7f2', '#b8893b'])
+  assert.equal(dark['--focus'], '#c99a4a')
+  for (const [tone, t] of [['light', light], ['dark', dark]]) {
+    assert.ok(ratio(t['--on-accent'], t['--accent']) >= 4.5, `${tone}: the text on the accent`)
+    for (const ground of ['--paper', '--desk']) assert.ok(ratio(t['--link'], t[ground]) >= 4.5, `${tone}: a link on ${ground}`)
+    assert.ok(ratio(t['--focus'], t['--paper']) >= 3, `${tone}: the focus ring`)
+    // No blue accent is left: blue is only the colour of Antigravity CLI's sessions.
+    for (const key of ['--accent', '--link', '--focus']) assert.doesNotMatch(t[key], /^#(2f6fe4|6d9cf2|2a64d2)$/, `${tone} ${key}`)
+  }
+  assert.ok(ratio(light['--focus-night'], '#11163a') >= 3, 'the focus ring on the night tower')
+  // The links of the Library on its plates.
+  const lib = css('library.css'), libCut = lib.indexOf('@media (prefers-color-scheme: dark)')
+  const libLight = tokens(lib.slice(0, libCut)), libDark = { ...libLight, ...tokens(lib.slice(libCut)) }
+  for (const [tone, t] of [['light', libLight], ['dark', libDark]]) assert.ok(ratio(t['--lib-link'], t['--lib-plate']) >= 4.5, `${tone}: a Library link on its plate`)
+  // The buttons, links and focus rings use the tokens.
+  assert.match(style, /button\.primary \{ background: var\(--accent\); color: var\(--on-accent\)/)
+  assert.match(style, /button\.link \{[^}]*color: var\(--link\)/)
+  assert.match(css('tower.css'), /\.views button\[aria-pressed="true"\] \{ background: var\(--accent\); color: var\(--on-accent\)/)
+  assert.match(css('tower.css'), /\.room:focus-visible \{ border-color: var\(--focus-night\); \}/)
+})
+
 test('the board serves its tab icon from the logo, links it from both pages, and shows the logo in the header and on the spire', async () => {
   const { readFileSync } = await import('node:fs')
   const { markPixels } = await import('../src/ui/logo.js')
@@ -2228,7 +2302,7 @@ test('the board serves its tab icon from the logo, links it from both pages, and
       const at = 6 + 16 * i, len = ico.body.readUInt32LE(at + 8), offset = ico.body.readUInt32LE(at + 12)
       assert.deepEqual([ico.body[at], ico.body[at + 1]], [size, size])
       const img = await readPng(ico.body.subarray(offset, offset + len))
-      assert.deepEqual(img.data, markPixels(size, { palette: 'board', tone: 'light' }).data, `the ${size} pixel icon is the logo`)
+      assert.deepEqual(img.data, markPixels(size, { palette: 'oxblood', tone: 'dark', fill: true }).data, `the ${size} pixel icon is the logo, light on plum`)
     }
     for (const [path, size] of [['favicon.png', 32], ['favicon-16.png', 16]]) {
       const png = await get(path)
@@ -2239,7 +2313,7 @@ test('the board serves its tab icon from the logo, links it from both pages, and
     for (const page of ['', 'v2']) {
       const html = (await get(page)).body.toString()
       assert.match(html, /<link rel="icon" type="image\/png" sizes="32x32" href="\/favicon\.png">/, `the page at /${page} links the icon`)
-      assert.match(html, /<div class="brand"><canvas class="mark" width="32" height="32" aria-hidden="true"><\/canvas>Widal\.Code/, `the page at /${page} shows the logo before the name`)
+      assert.match(html, /<div class="brand"><canvas class="mark" width="32" height="32" aria-hidden="true"><\/canvas>Aretuza\.Code/, `the page at /${page} shows the logo before the name`)
     }
     assert.equal((await get('logo.js')).status, 200)
   } finally { server.close() }
@@ -2251,9 +2325,9 @@ test('the board serves its tab icon from the logo, links it from both pages, and
   paintSpire(s)
   const ring = calls.filter(([c]) => c === 'rgb(201, 162, 74)')
   assert.ok(ring.length && ring.every(([, x, y]) => x >= 82 && x < 98 && y >= 9 && y <= 11), 'the ring of the mark sits on the tip')
-  // docs/images/logo-pixel.png is the 256 pixel mark in the board's colours, as the drawing is now.
+  // docs/images/logo-pixel.png is the 256 pixel mark in Aretuza.Code's colours, as the drawing is now.
   const docs = await readPng(readFileSync(new URL('../docs/images/logo-pixel.png', import.meta.url)))
-  assert.deepEqual(docs.data, markPixels(256, { palette: 'board', tone: 'light' }).data, 'write docs/images/logo-pixel.png again with scripts/logo-png.mjs')
+  assert.deepEqual(docs.data, markPixels(256, { palette: 'oxblood', tone: 'light' }).data, 'write docs/images/logo-pixel.png again with node scripts/logo-png.mjs --assets')
   for (const f of ['src/ui/logo.js', 'src/png.mjs', 'scripts/logo-png.mjs', 'src/ui/index.html', 'src/ui/style.css']) assert.ok(!/[\u2013\u2014]/.test(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')), `no en or em dash in ${f}`)
 })
 

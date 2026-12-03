@@ -1,8 +1,8 @@
-// The sessions board: `widal ui` opens a page in the browser that shows every coding agent session on
+// The sessions board: `aretuza ui` opens a page in the browser that shows every coding agent session on
 // this computer, sorted by what needs the person, and lets them bring a session's terminal tab to the
 // front or type a one-line message into it. The page listens on 127.0.0.1 only and sends nothing
 // anywhere, except the Ask bar, which runs the person's own `claude -p` with a small model, and the
-// Library's progress: on a computer linked to code.widal.com ("widal board login"), this server sends the
+// Library's progress: on a computer linked to code.widal.com ("aretuza board login"), this server sends the
 // ids of the lessons learned there with the computer's token (src/library-sync.mjs). The page itself
 // never calls the network.
 //
@@ -18,7 +18,7 @@ import { homedir, tmpdir } from 'node:os'
 import { basename, extname, join, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { ROOT } from './app.mjs'
-import { claudeDir, codexDir, home, shortPath } from './paths.mjs'
+import { claudeDir, codexDir, envSetting, home, shortPath } from './paths.mjs'
 import { hubView } from './hub.mjs'
 import { LibrarySync } from './library-sync.mjs'
 import { CLASS_ID, classArgs, classRecords, cleanRunFiles, effortFor, fillTemplate, isCheckRule, loadClasses, pickModel, plainRules, realDir, rulesOf, runFileOf, saveRecord, sessionName, shortMay, slugOf, trusted, trustTeam, writeRunFile } from './classes.mjs'
@@ -325,7 +325,7 @@ async function processes() {
 }
 
 // ---- the sessions
-function widalRecord(id) { return readJson(join(home(), 'sessions', `${id}.json`)) }
+function ownRecord(id) { return readJson(join(home(), 'sessions', `${id}.json`)) }
 function currentTask(id) {
   const dir = join(claudeDir(), 'tasks', id)
   if (!existsSync(dir)) return null
@@ -355,7 +355,7 @@ export function stateOf(cc, log, now) {
 // ---- classes: which sessions the board started as a class (see classes.mjs). Three signals, trusted in this
 // order: the board's own record, kept by the session id it chose with --session-id; the session's name, when
 // the person gave it (nameSource "user") and it starts with a known class id and a hyphen, so a project
-// folder called "builder" is not taken for a Builder; and the marker "widal-class: <id>" on the first line of
+// folder called "builder" is not taken for a Builder; and the marker "aretuza-class: <id>" (or "widal-class: <id>", from before the change of name) on the first line of
 // the first prompt. Only a session found by its record claims the class's rules: the board started it.
 let known = { at: 0, classes: new Map() }
 function knownClasses() {
@@ -367,7 +367,7 @@ function markerOf(id, logFile) {
   if (markers.has(id)) return markers.get(id)
   if (!logFile || !existsSync(logFile)) return null
   const first = firstPrompt(logFile)
-  const m = String(first || '').match(/^widal-class: ([a-z][a-z0-9-]{0,30})\s*(\n|$)/)
+  const m = String(first || '').match(/^(?:aretuza|widal)-class: ([a-z][a-z0-9-]{0,30})\s*(\n|$)/)
   // A log without a first prompt yet is read again on a later call.
   if (first != null) markers.set(id, m ? m[1] : null)
   return m ? m[1] : null
@@ -442,7 +442,7 @@ async function claudeSessions(procs, termMap) {
     // A run of `claude -p` (a summary or an Ask answer being written, or a script) is no session to show.
     if (proc && isPrintRun(proc.command)) continue
     const log = readLog(join(projectDir(cc.cwd), `${cc.sessionId}.jsonl`))
-    const w = widalRecord(cc.sessionId)
+    const w = ownRecord(cc.sessionId)
     const st = stateOf(cc, log, now)
     const term = proc && proc.tty !== '??' ? termMap.get(proc.tty) : null
     const fg = proc && /\+/.test(proc.stat)
@@ -495,7 +495,7 @@ async function codexSessions(procs, termMap) {
       title: null, state: mt && Date.now() - mt < 60e3 ? 'working' : 'yourturn', since: mt, lastAt: mt,
       branch: null, ticket: null, model: null, costToday: null, files: [], filesCount: 0, prs: [], steps: [],
       tty: p.tty !== '??' ? p.tty : null, terminal: term ? { app: term.app, title: term.title, tab: term.tab } : null, foreground: /\+/.test(p.stat),
-      resume: 'codex resume', cls: classOf(`codex-${p.pid}`, { marker: (p.command.match(/widal-class: ([a-z][a-z0-9-]{0,30})/) || [])[1] }),
+      resume: 'codex resume', cls: classOf(`codex-${p.pid}`, { marker: (p.command.match(/(?:aretuza|widal)-class: ([a-z][a-z0-9-]{0,30})/) || [])[1] }),
     })
   }
   return out
@@ -556,7 +556,7 @@ export async function board() {
   const ended = endedToday(new Set(live.map((s) => s.id)))
   const limits = readJson(join(home(), 'limits.json'))
   // The person's sessions on a Widal.Factory hub, when this computer is connected to one (hub.mjs).
-  const hub = process.env.WIDAL_UI_HUB === '0' ? { connected: false, sessions: [] } : hubView()
+  const hub = envSetting('UI_HUB') === '0' ? { connected: false, sessions: [] } : hubView()
   const sessions = [...live, ...ended, ...hub.sessions]
   for (const s of sessions) {
     const c = summaryCache().items[s.id]
@@ -573,7 +573,7 @@ export async function board() {
     s.threads = (s.summary?.threads || []).map((t) => { const key = threadKey(t); return { ...t, key, split: splitMarks()[s.id]?.[key] || null } })
   }
   queueSummaries(sessions)
-  if (process.env.WIDAL_UI_CI !== '0') refreshCi(sessions)
+  if (envSetting('UI_CI') !== '0') refreshCi(sessions)
   lastBoard = { at: Date.now(), sessions, limits, summaries: summaryStatus(), ci: ciView(sessions), hub: { connected: hub.connected, url: hub.url || null, at: hub.at || null, error: hub.error || null } }
   return lastBoard
 }
@@ -799,7 +799,7 @@ function readRequests(file) {
 // written by the person's own `claude -p` with a small model from the session's log. One at a time,
 // at most SUMMARIES_PER_HOUR an hour, again only when the session has moved on. Kept in
 // <tool folder>/ui-summaries.json. Off with the switch on the page (<tool folder>/ui.json).
-export const SUMMARIES_PER_HOUR = Number(process.env.WIDAL_UI_SUMMARIES_PER_HOUR || 60)
+export const SUMMARIES_PER_HOUR = Number(envSetting('UI_SUMMARIES_PER_HOUR') || 60)
 const SUMMARY_MODEL = 'claude-haiku-5-5'
 let cache = null
 function summaryCache() {
@@ -1059,7 +1059,7 @@ export async function recordDecision(input, { tell = nudge } = {}) {
 }
 
 // ---- Starting a session: a new terminal tab in a folder runs Claude Code with the given flags and an
-// optional first prompt. Resume, Split off and `widal start` use it. The prompt goes through a file only
+// optional first prompt. Resume, Split off and `aretuza start` use it. The prompt goes through a file only
 // the person can read, which is deleted before Claude Code starts, so no quoting can break the command.
 export const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export const MODEL_NAME = /^(haiku|sonnet|opus|fable|claude-[a-z0-9][a-z0-9.-]{0,60})$/
@@ -1115,13 +1115,13 @@ export function endOptions(args) {
 export function launchCommand({ cwd, args = [], prompt = null }) {
   const flags = prompt ? endOptions(args) : args.map(String)
   if (!prompt) return { command: `cd ${sh(cwd)} && claude ${flags.map(word).join(' ')}`.trim(), file: null }
-  const file = join(tmpdir(), `widal-start-${randomBytes(8).toString('hex')}.txt`)
+  const file = join(tmpdir(), `aretuza-start-${randomBytes(8).toString('hex')}.txt`)
   writeFileSync(file, String(prompt), { mode: 0o600 })
   return { command: `cd ${sh(cwd)} && p="$(cat ${sh(file)})" && rm -f ${sh(file)} && claude ${flags.map(word).join(' ')} "$p"`, file }
 }
 export async function launch({ cwd, args = [], prompt = null, procs = null }) {
-  // WIDAL_UI_DRY_LAUNCH=1 (for tests) builds the command and opens no tab.
-  const dry = process.env.WIDAL_UI_DRY_LAUNCH === '1'
+  // ARETUZA_UI_DRY_LAUNCH=1 (for tests) builds the command and opens no tab.
+  const dry = envSetting('UI_DRY_LAUNCH') === '1'
   if (!dry && process.platform !== 'darwin') throw new Error('Starting a session in a new tab needs macOS for now.')
   if (!cwd || !existsSync(cwd)) throw new Error('That folder is not there.')
   if (dry) { const { command, file } = launchCommand({ cwd, args, prompt }); if (file) try { unlinkSync(file) } catch {} ; return { app: 'none (dry run)', command } }
@@ -1171,7 +1171,7 @@ const splitMarks = () => (splits ??= readJson(join(home(), 'ui-threads.json')) |
 /** The first prompt of a session that takes over one thread of another. */
 export function handoff(s, t) {
   const lines = [
-    `You take over one thread of the Claude Code session "${s.name || s.project}" (folder ${s.cwd}${s.branch ? `, branch ${s.branch}` : ''}). It was split off with Widal.Code's sessions board, so that each session keeps one job. Work only on this thread.`,
+    `You take over one thread of the Claude Code session "${s.name || s.project}" (folder ${s.cwd}${s.branch ? `, branch ${s.branch}` : ''}). It was split off with Aretuza.Code's sessions board, so that each session keeps one job. Work only on this thread.`,
     '',
     `Thread: ${t.title}`,
     `State: ${t.status.replace(/_/g, ' ')}${t.next ? `; left: ${t.next}` : ''}`,
@@ -1371,7 +1371,7 @@ export async function summonPlan(body = {}, { sessions = null } = {}) {
 
   // The prompts, filled; the person may have edited the first one on the card.
   const systemPrompt = fillTemplate(c.systemPrompt, values)
-  const marker = `widal-class: ${id}`
+  const marker = `aretuza-class: ${id}`
   let first = fillTemplate(c.firstPrompt, values)
   if (filled(body.firstPrompt)) {
     first = cleanText(body.firstPrompt, 30000, 'The first prompt')
@@ -1442,7 +1442,7 @@ async function ask(question) {
 //   - The shelf is the person's own notes: markdown files in <tool folder>/library/shelf, listed in its
 //     index.json, and their notes on talks in <tool folder>/library/talks, listed the same way. They may
 //     hold private material, so the board reads them only to show them on this page. Nothing from the
-//     shelf or the talks goes to a model, to the Ask bar, to a Widal.Code board or anywhere else.
+//     shelf or the talks goes to a model, to the Ask bar, to a team board or anywhere else.
 let curriculum = null
 /** The lessons that ship with the tool, read once. */
 export function libraryCurriculum() {
@@ -1759,13 +1759,14 @@ export function learnedFromPage(b) {
 // ---- HTTP
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' }
 
-// The browser tab's icon: the logo in the board's colours, drawn by the page's own logo.js, at 16 and 32
-// pixels, as one ICO file and as two PNG files. Made at the first request and kept.
+// The browser tab's icon: the logo in Aretuza.Code's colours, a light mark on plum that reads on a light and
+// a dark tab, drawn by the page's own logo.js, at 16 and 32 pixels, as one ICO file and as two PNG files.
+// Made at the first request and kept.
 let icons = null
 async function iconFiles() {
   if (icons) return icons
-  const { markPixels } = await import('./ui/logo.js')
-  const png = (size) => encodePng(markPixels(size, { palette: 'board', tone: 'light' }))
+  const { BRAND, markPixels } = await import('./ui/logo.js')
+  const png = (size) => encodePng(markPixels(size, { palette: BRAND, tone: 'dark', fill: true }))
   const small = png(16), large = png(32)
   icons = {
     '/favicon.ico': { type: 'image/x-icon', body: encodeIco([{ size: 16, png: small }, { size: 32, png: large }]) },

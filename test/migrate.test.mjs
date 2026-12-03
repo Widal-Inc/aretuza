@@ -1,7 +1,8 @@
-// Tests for the changes of name, from agent-spend to Kestrel (13 Nov 2026) and from Kestrel to
-// Widal.Code (17 Nov 2026): the commands under their old names, the folders under their old names,
-// the move of an old install, and the entries of other programs named widal or kestrel, which
-// the tool never takes. With made-up home folders and settings. Run: node --test
+// Tests for the changes of name, from agent-spend to Kestrel (13 Nov 2026), from Kestrel to
+// Widal.Code (17 Nov 2026) and from Widal.Code to Aretuza.Code (3 Dec 2026): the commands under
+// their old names, the folders under their old names, the move of an old install, and the entries
+// of other programs named aretuza, widal or kestrel, which the tool never takes. With made-up home
+// folders and settings. Run: node --test
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
@@ -10,18 +11,19 @@ import { delimiter, dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-const dir = mkdtempSync(join(tmpdir(), 'widal-code-migrate-test-'))
-// Widal.Code also reads the config folders of Claude Code in the home folder, so the home folder is a
+const dir = mkdtempSync(join(tmpdir(), 'aretuza-code-migrate-test-'))
+// Aretuza.Code also reads the config folders of Claude Code in the home folder, so the home folder is a
 // made-up one too.
 process.env.HOME = join(dir, 'person')
-process.env.WIDAL_HOME = join(dir, 'home')
+process.env.ARETUZA_HOME = join(dir, 'home')
 process.env.CLAUDE_CONFIG_DIR = join(dir, 'claude')
 process.env.CODEX_HOME = join(dir, 'codex')
 // Cowork's folder too: without this a test would read the real Cowork logs of whoever runs it.
-process.env.WIDAL_COWORK_DIR = join(dir, 'cowork')
+process.env.ARETUZA_COWORK_DIR = join(dir, 'cowork')
 mkdirSync(process.env.CLAUDE_CONFIG_DIR, { recursive: true })
 
 const ROOT = realpathSync(fileURLToPath(new URL('..', import.meta.url)))
+const ARETUZA = join(ROOT, 'cli', 'aretuza.mjs')
 const WIDAL = join(ROOT, 'cli', 'widal.mjs')
 const KESTREL = join(ROOT, 'cli', 'kestrel.mjs')
 const AGENT_SPEND = join(ROOT, 'cli', 'agent-spend.mjs')
@@ -31,26 +33,26 @@ const VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).ver
  * A made-up machine: the empty home folder of a person, below `name`. Returns the folder and a
  * function that runs the command there. The command gets nothing of the real environment. Its
  * PATH is the made-up ~/.local/bin, the folder of node and the system's folders, so that no
- * program named widal of the real machine is found. WIDAL_HOME is not set, so that the command
+ * program named aretuza or widal of the real machine is found. ARETUZA_HOME is not set, so that the command
  * looks for its folder in the home folder, as it does on a real machine. `more` sets further
  * variables for every run.
  *
- * `run` takes the arguments of the command, and then `bin` (the file to run, the command widal
+ * `run` takes the arguments of the command, and then `bin` (the file to run, the command aretuza
  * unless another is given), `input` (what the command gets on stdin) and `env` (further variables
  * for this one run).
  */
 function machine(name, more = {}) {
   const home = join(dir, name)
   const path = [join(home, '.local', 'bin'), dirname(process.execPath), '/usr/bin', '/bin'].join(delimiter)
-  const env = { PATH: path, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: join(home, '.claude'), CODEX_HOME: join(home, '.codex'), WIDAL_COWORK_DIR: join(home, 'cowork'), NO_COLOR: '1', ...more }
+  const env = { PATH: path, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: join(home, '.claude'), CODEX_HOME: join(home, '.codex'), ARETUZA_COWORK_DIR: join(home, 'cowork'), NO_COLOR: '1', ...more }
   mkdirSync(env.CLAUDE_CONFIG_DIR, { recursive: true })
   // The command reaches into the home folder. A test must only ever reach the made-up one.
   assert.equal(spawnSync(process.execPath, ['-e', 'process.stdout.write(require("node:os").homedir())'], { encoding: 'utf8', env }).stdout, home)
-  const run = (args, { bin = WIDAL, input, env: forRun = {} } = {}) => spawnSync(process.execPath, [bin, ...args], { encoding: 'utf8', input, env: { ...env, ...forRun } })
+  const run = (args, { bin = ARETUZA, input, env: forRun = {} } = {}) => spawnSync(process.execPath, [bin, ...args], { encoding: 'utf8', input, env: { ...env, ...forRun } })
   // A link or a file that is run as a program, as Claude Code runs the status line.
   const exec = (program, args, input) => spawnSync(program, args, { encoding: 'utf8', input, env })
   const file = join(env.CLAUDE_CONFIG_DIR, 'settings.json')
-  const folders = { widal: join(home, '.widal'), kestrel: join(home, '.kestrel'), spend: join(home, '.agent-spend') }
+  const folders = { aretuza: join(home, '.aretuza'), widal: join(home, '.widal'), kestrel: join(home, '.kestrel'), spend: join(home, '.agent-spend') }
   return {
     home, env, run, exec, file, ...folders,
     text: () => readFileSync(file, 'utf8'),
@@ -72,25 +74,27 @@ const row = (r, name) => lines(r).find((line) => line.startsWith(name))?.slice(n
 const linkIn = (home, name) => join(home, '.local', 'bin', name)
 
 /** The link in a tool folder that Claude Code's settings call, under the new name or the name before. */
-const ownIn = (folder) => join(folder, 'bin', 'widal')
+const ownIn = (folder) => join(folder, 'bin', 'aretuza')
+const widalIn = (folder) => join(folder, 'bin', 'widal')
 const beforeIn = (folder) => join(folder, 'bin', 'kestrel')
 
 /** The command's file of a name in this repo. */
 const cli = (name) => join(ROOT, 'cli', `${name}.mjs`)
 
 /** The note on stderr for a command typed under an old name. */
-const note = (old, renamed = '') => `${old} is now called widal. Type widal in place of ${old}.${renamed} The name ${old} stops working with the next release.\n`
+const note = (old, renamed = '') => `${old} is now called aretuza: type aretuza instead.${renamed} ${old} stops working in the next release.\n`
 
 // The sentences of the move.
 const renamed = (from, to) => `Renamed this tool's folder from ${from} to ${to}, and left ${from} as a link to it so that open sessions keep working.`
-const made = (folder, file = cli('widal')) => `Made the link ${ownIn(folder)} to ${file}: Claude Code's settings call this tool through it.`
-const added = (home, ...olds) => `Added the command ${linkIn(home, 'widal')}, and left the old ${olds.length === 1 ? 'command' : 'commands'} ${olds.map((name) => linkIn(home, name)).join(' and ')} in place so that open sessions keep working.`
-const changed = (m, what) => `Changed ${what} in ${m.file} to call ${ownIn(m.widal)}, and saved a copy of the file as it was in ${join(m.widal, 'backup')} first.`
-const boardMoved = (m) => `Changed the board's address in ${join(m.widal, 'board.json')} from https://kestrel.widal.com to https://code.widal.com: it is the same board at its new address, and the link stays valid.`
+const made = (folder, file = cli('aretuza')) => `Made the link ${ownIn(folder)} to ${file}: Claude Code's settings call this tool through it.`
+const listed = (items) => (items.length < 3 ? items.join(' and ') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`)
+const added = (home, ...olds) => `Added the command ${linkIn(home, 'aretuza')}, and left the old ${olds.length === 1 ? 'command' : 'commands'} ${listed(olds.map((name) => linkIn(home, name)))} in place so that open sessions keep working.`
+const changed = (m, what) => `Changed ${what} in ${m.file} to call ${ownIn(m.aretuza)}, and saved a copy of the file as it was in ${join(m.aretuza, 'backup')} first.`
+const boardMoved = (m) => `Changed the board's address in ${join(m.aretuza, 'board.json')} from https://kestrel.widal.com to https://code.widal.com: it is the same board at its new address, and the link stays valid.`
 const leftAlone = (name, link, runAs) => `Another program named ${name} is at ${link}, so it was left as it is, and this tool can be run as ${runAs}.`
 const NOTHING_LEFT = 'Nothing was left to do.\n'
-/** What the move on its own prints on stderr: each sentence after "widal: ". */
-const onItsOwn = (...sentences) => sentences.map((s) => `widal: ${s}\n`).join('')
+/** What the move on its own prints on stderr: each sentence after "aretuza: ". */
+const onItsOwn = (...sentences) => sentences.map((s) => `aretuza: ${s}\n`).join('')
 
 /** Every file below a folder, as its path in the folder and its text. */
 const tree = (folder) => Object.fromEntries(
@@ -192,7 +196,7 @@ function folderWithText(folder, text) {
   writeFileSync(join(folder, 'config.json'), JSON.stringify({ compactKeep: { text } }))
 }
 
-// From here on: the move from Kestrel to Widal.Code.
+// From here on: the move of a Kestrel install, which goes straight to Aretuza.Code.
 
 test('the first command a person types moves a Kestrel install: the folder as a link, the links, the settings with a backup, and the board\'s address, and a second run changes nothing', () => {
   const m = kestrelInstall('kestrel-move')
@@ -201,48 +205,49 @@ test('the first command a person types moves a Kestrel install: the folder as a 
   assert.equal(r.status, 0)
   // What the move did is on stderr, each thing as it was done.
   assert.equal(r.stderr, onItsOwn(
-    renamed(m.kestrel, m.widal),
-    made(m.widal),
+    renamed(m.kestrel, m.aretuza),
+    made(m.aretuza),
     added(m.home, 'kestrel', 'agent-spend'),
     changed(m, 'the status line and 5 hooks'),
     boardMoved(m),
   ))
   // "doctor" shows what "kestrel status" showed, for the moved install.
-  assert.equal(row(r, 'Command on PATH'), linkIn(m.home, 'widal'))
-  assert.equal(row(r, 'Command for Claude Code'), ownIn(m.widal))
+  assert.equal(row(r, 'Command on PATH'), linkIn(m.home, 'aretuza'))
+  assert.equal(row(r, 'Command for Claude Code'), ownIn(m.aretuza))
   assert.equal(row(r, 'Claude Code status line'), 'set, with a refresh every 30 seconds')
-  assert.match(row(r, 'Widal.Code board'), /^linked to https:\/\/code\.widal\.com \(Acme\), last sync .+\. See: widal board status$/)
+  assert.match(row(r, 'Team board'), /^linked to https:\/\/code\.widal\.com \(Acme\), last sync .+\. See: aretuza board status$/)
 
-  // The folder is ~/.widal now, with everything in it, and ~/.kestrel is a link to it.
+  // The folder is ~/.aretuza now, with everything in it, and ~/.kestrel is a link to it. No ~/.widal was made.
   assert.equal(lstatSync(m.kestrel).isSymbolicLink(), true)
-  assert.equal(readlinkSync(m.kestrel), m.widal)
-  const files = tree(m.widal)
+  assert.equal(readlinkSync(m.kestrel), m.aretuza)
+  assert.equal(lstatSync(m.widal, { throwIfNoEntry: false }), undefined)
+  const files = tree(m.aretuza)
   for (const [name, text] of Object.entries(KEPT)) assert.equal(files[name], text, name)
-  // The settings call the link in ~/.widal. Only the text of the tool's own commands changed.
-  assert.equal(m.text(), `${JSON.stringify(settingsWith(ownIn(m.widal)), null, 2)}\n`)
+  // The settings call the link in ~/.aretuza. Only the text of the tool's own commands changed.
+  assert.equal(m.text(), `${JSON.stringify(settingsWith(ownIn(m.aretuza)), null, 2)}\n`)
   // A copy of the settings as they were is in the backup folder, next to the copies from before.
-  const copies = readdirSync(join(m.widal, 'backup')).filter((f) => f !== 'settings.2026-11-12T10-00-00-000Z.json')
+  const copies = readdirSync(join(m.aretuza, 'backup')).filter((f) => f !== 'settings.2026-11-12T10-00-00-000Z.json')
   assert.equal(copies.length, 1)
-  assert.equal(readFileSync(join(m.widal, 'backup', copies[0]), 'utf8'), was)
+  assert.equal(readFileSync(join(m.aretuza, 'backup', copies[0]), 'utf8'), was)
   // The board's address is the new one. The token and the rest stay, and only the person can read the file.
-  assert.deepEqual(JSON.parse(readFileSync(join(m.widal, 'board.json'), 'utf8')), { ...BOARD, url: 'https://code.widal.com' })
-  assert.equal(statSync(join(m.widal, 'board.json')).mode & 0o777, 0o600)
+  assert.deepEqual(JSON.parse(readFileSync(join(m.aretuza, 'board.json'), 'utf8')), { ...BOARD, url: 'https://code.widal.com' })
+  assert.equal(statSync(join(m.aretuza, 'board.json')).mode & 0o777, 0o600)
   // The links: the new ones next to the old ones, which stay for open sessions.
-  assert.equal(readlinkSync(ownIn(m.widal)), cli('widal'))
-  assert.equal(readlinkSync(beforeIn(m.widal)), cli('kestrel'))
-  for (const name of ['widal', 'kestrel', 'agent-spend']) assert.equal(readlinkSync(linkIn(m.home, name)), cli(name), name)
+  assert.equal(readlinkSync(ownIn(m.aretuza)), cli('aretuza'))
+  assert.equal(readlinkSync(beforeIn(m.aretuza)), cli('kestrel'))
+  for (const name of ['aretuza', 'kestrel', 'agent-spend']) assert.equal(readlinkSync(linkIn(m.home, name)), cli(name), name)
 
   // The status line runs from the old path, as open sessions call it, and from the new one, the same.
   const oldLine = m.exec(beforeIn(m.kestrel), ['statusline'], SESSION)
-  const newLine = m.exec(ownIn(m.widal), ['statusline'], SESSION)
+  const newLine = m.exec(ownIn(m.aretuza), ['statusline'], SESSION)
   assert.deepEqual(shown(oldLine), [0, LINES, ''])
   assert.deepEqual(shown(newLine), [0, LINES, ''])
   // And so do the hooks.
-  assert.deepEqual(result(m.exec(beforeIn(m.kestrel), ['hook', 'compact-keep'], '{}')), result(m.exec(ownIn(m.widal), ['hook', 'compact-keep'], '{}')))
+  assert.deepEqual(result(m.exec(beforeIn(m.kestrel), ['hook', 'compact-keep'], '{}')), result(m.exec(ownIn(m.aretuza), ['hook', 'compact-keep'], '{}')))
 
   // A second run changes nothing: not the settings, not the folder, not the links. It prints only what "doctor" prints.
-  const links = () => [ownIn(m.widal), beforeIn(m.widal), ...['widal', 'kestrel', 'agent-spend'].map((name) => linkIn(m.home, name))].map((l) => readlinkSync(l))
-  const state = () => [statSync(m.file).ino, m.text(), tree(m.widal), readlinkSync(m.kestrel), ...links()]
+  const links = () => [ownIn(m.aretuza), beforeIn(m.aretuza), ...['aretuza', 'kestrel', 'agent-spend'].map((name) => linkIn(m.home, name))].map((l) => readlinkSync(l))
+  const state = () => [statSync(m.file).ino, m.text(), tree(m.aretuza), readlinkSync(m.kestrel), ...links()]
   const after = state()
   const again = m.run(['doctor'])
   assert.deepEqual([again.status, again.stderr], [0, ''])
@@ -250,7 +255,7 @@ test('the first command a person types moves a Kestrel install: the folder as a 
   assert.deepEqual(result(m.run(['migrate'])), [0, NOTHING_LEFT, ''])
   assert.deepEqual(state(), after)
   // No sync with the board was started: the test sent nothing to the board's real address.
-  assert.equal(existsSync(join(m.widal, 'board.start')), false)
+  assert.equal(existsSync(join(m.aretuza, 'board.start')), false)
 })
 
 test('"kestrel" keeps working with every command for one release and prints the note once on stderr, and the status line and the hooks never print it', () => {
@@ -278,26 +283,168 @@ test('"kestrel" keeps working with every command for one release and prints the 
     }
   }
   // No sync with the board was started: the test sent nothing to the board's real address.
-  assert.equal(existsSync(join(m.widal, 'board.start')), false)
+  assert.equal(existsSync(join(m.aretuza, 'board.start')), false)
 })
 
-test('the four renamed commands: under the old name they still run, with a note that names the new command, and "widal" does not take the old names', () => {
+// From here on: the move of a Widal.Code install to Aretuza.Code, on 3 Dec 2026.
+
+/**
+ * A machine with an install as Widal.Code left it: the folder ~/.widal with `kept` and the link to
+ * the board at its address, the links ~/.widal/bin/widal (that Claude Code's settings call) and
+ * ~/.widal/bin/kestrel (from the move of 17 Nov 2026), ~/.kestrel as a link to ~/.widal, the links
+ * on the PATH of all three names, and the settings with the status line and the hooks calling
+ * ~/.widal/bin/widal.
+ */
+function widalInstall(name, kept = KEPT) {
+  const m = machine(name)
+  mkdirSync(m.widal, { recursive: true })
+  fill(m.widal, kept)
+  writeFileSync(join(m.widal, 'board.json'), `${JSON.stringify({ ...BOARD, url: 'https://code.widal.com' }, null, 2)}\n`, { mode: 0o600 })
+  link(WIDAL, widalIn(m.widal))
+  link(KESTREL, beforeIn(m.widal))
+  link(m.widal, m.kestrel)
+  link(WIDAL, linkIn(m.home, 'widal'))
+  link(KESTREL, linkIn(m.home, 'kestrel'))
+  link(AGENT_SPEND, linkIn(m.home, 'agent-spend'))
+  m.write(settingsWith(widalIn(m.widal)))
+  return m
+}
+
+test('the first "widal" command a person types moves a Widal.Code install to ~/.aretuza: ~/.widal and ~/.kestrel keep working as links, and a second run changes nothing', () => {
+  const m = widalInstall('widal-move')
+  const was = m.text()
+  const r = m.run(['doctor'], { bin: linkIn(m.home, 'widal') })
+  assert.equal(r.status, 0)
+  // The note to type aretuza, then what the move did, each thing as it was done.
+  assert.equal(r.stderr, note('widal') + onItsOwn(
+    renamed(m.widal, m.aretuza),
+    made(m.aretuza),
+    added(m.home, 'widal', 'kestrel', 'agent-spend'),
+    changed(m, 'the status line and 5 hooks'),
+  ))
+  assert.equal(row(r, 'Command on PATH'), linkIn(m.home, 'aretuza'))
+  assert.equal(row(r, 'Command for Claude Code'), ownIn(m.aretuza))
+  assert.match(row(r, 'Team board'), /^linked to https:\/\/code\.widal\.com \(Acme\), last sync .+\. See: aretuza board status$/)
+
+  // ~/.aretuza holds everything. ~/.widal is a link to it, and ~/.kestrel still links to ~/.widal, so it reaches it too.
+  assert.equal(readlinkSync(m.widal), m.aretuza)
+  assert.equal(readlinkSync(m.kestrel), m.widal)
+  assert.equal(realpathSync(m.kestrel), realpathSync(m.aretuza))
+  const files = tree(m.aretuza)
+  for (const [name, text] of Object.entries(KEPT)) assert.equal(files[name], text, name)
+  assert.deepEqual(JSON.parse(readFileSync(join(m.aretuza, 'board.json'), 'utf8')), { ...BOARD, url: 'https://code.widal.com' })
+  assert.equal(statSync(join(m.aretuza, 'board.json')).mode & 0o777, 0o600)
+  // The settings call ~/.aretuza/bin/aretuza now, with a copy of them as they were in the backup folder.
+  assert.equal(m.text(), `${JSON.stringify(settingsWith(ownIn(m.aretuza)), null, 2)}\n`)
+  const copies = readdirSync(join(m.aretuza, 'backup')).filter((f) => f !== 'settings.2026-11-12T10-00-00-000Z.json')
+  assert.deepEqual(copies.map((f) => readFileSync(join(m.aretuza, 'backup', f), 'utf8')), [was])
+  // The links: the new ones next to the old ones, which stay for open sessions.
+  assert.equal(readlinkSync(ownIn(m.aretuza)), cli('aretuza'))
+  assert.equal(readlinkSync(widalIn(m.aretuza)), cli('widal'))
+  assert.equal(readlinkSync(beforeIn(m.aretuza)), cli('kestrel'))
+  for (const name of ['aretuza', 'widal', 'kestrel', 'agent-spend']) assert.equal(readlinkSync(linkIn(m.home, name)), cli(name), name)
+
+  // Open sessions call ~/.widal/bin/widal or ~/.kestrel/bin/kestrel: the status line and the hooks print
+  // the same there as at the new path, and no note.
+  for (const program of [widalIn(m.widal), beforeIn(m.kestrel), linkIn(m.home, 'widal')]) {
+    assert.deepEqual(shown(m.exec(program, ['statusline'], SESSION)), [0, LINES, ''], program)
+    assert.deepEqual(result(m.exec(program, ['hook', 'compact-keep'], '{}')), result(m.exec(ownIn(m.aretuza), ['hook', 'compact-keep'], '{}')), program)
+  }
+  assert.deepEqual(shown(m.exec(ownIn(m.aretuza), ['statusline'], SESSION)), [0, LINES, ''])
+
+  // A second run changes nothing, under either name.
+  const links = () => [ownIn(m.aretuza), widalIn(m.aretuza), beforeIn(m.aretuza), ...['aretuza', 'widal', 'kestrel', 'agent-spend'].map((name) => linkIn(m.home, name))].map((l) => readlinkSync(l))
+  const state = () => [statSync(m.file).ino, m.text(), tree(m.aretuza), readlinkSync(m.widal), readlinkSync(m.kestrel), ...links()]
+  const after = state()
+  assert.deepEqual([m.run(['doctor']).stderr, m.run(['doctor'], { bin: WIDAL }).stderr], ['', note('widal')])
+  assert.deepEqual(state(), after)
+  assert.deepEqual(result(m.run(['migrate'])), [0, NOTHING_LEFT, ''])
+  assert.deepEqual(state(), after)
+  assert.equal(existsSync(join(m.aretuza, 'board.start')), false)
+})
+
+test('"widal" keeps working with every command for one release and prints one short note on stderr, and the status line and the hooks never print it', () => {
+  const m = widalInstall('widal-alias')
+  const first = m.run(['summary'], { bin: WIDAL })
+  assert.equal(first.status, 0)
+  assert.ok(first.stderr.startsWith(note('widal')), first.stderr)
+  assert.equal(first.stderr.split(note('widal')).length - 1, 1)
+  // The note is one line that names the new command.
+  assert.equal(note('widal'), 'widal is now called aretuza: type aretuza instead. widal stops working in the next release.\n')
+  // After the move: the note and nothing else, through the link and through the file of the old name.
+  for (const bin of [linkIn(m.home, 'widal'), WIDAL]) {
+    const r = m.run(['summary'], { bin })
+    assert.deepEqual([r.status, r.stderr], [0, note('widal')], bin)
+    assert.equal(r.stdout, m.run(['summary']).stdout, bin)
+  }
+  // "--quiet" leaves the note out.
+  assert.equal(m.run(['summary', '--quiet'], { bin: WIDAL }).stderr, '')
+  // The commands that Claude Code and the desktop app run print exactly what the new name prints, and no note.
+  for (const bin of [linkIn(m.home, 'widal'), WIDAL, widalIn(m.widal)]) {
+    for (const [args, input] of [[['statusline'], SESSION], [['hook', 'compact-keep'], '{}'], [['hook', 'cold-start'], '{}'], [['hook', 'compact-keep', '--plugin'], '{}'], [['refresh-today'], '']]) {
+      const r = m.run(args, { bin, input })
+      assert.deepEqual(shown(r), shown(m.run(args, { input })), `${bin} ${args.join(' ')}`)
+      assert.equal(r.stderr, '', `${bin} ${args.join(' ')}`)
+    }
+  }
+  const ping = `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' })}\n`
+  const server = m.run(['desktop-mcp'], { bin: WIDAL, input: ping })
+  assert.deepEqual([server.status, server.stderr], [0, ''])
+  // The new name prints no note.
+  assert.equal(m.run(['summary'], { bin: linkIn(m.home, 'aretuza') }).stderr, '')
+})
+
+test('the plugin\'s hook at the start of a session moves a Widal.Code install from the plugin: the folder, the copy at the new version, and the links into it', () => {
+  const m = machine('plugin-move-widal')
+  // The stable copy of the version before, in ~/.widal/app, as the plugin of Widal.Code 0.6.7 made it.
+  const oldApp = join(m.widal, 'app')
+  for (const name of ['cli', 'src', 'package.json', 'assets']) cpSync(join(ROOT, name), join(oldApp, name), { recursive: true })
+  writeFileSync(join(oldApp, 'package.json'), JSON.stringify({ name: '@widal/widal-code', version: '0.6.7', type: 'module' }))
+  link(join(oldApp, 'cli', 'widal.mjs'), widalIn(m.widal))
+  link(join(oldApp, 'cli', 'kestrel.mjs'), beforeIn(m.widal))
+  link(m.widal, m.kestrel)
+  link(join(oldApp, 'cli', 'widal.mjs'), linkIn(m.home, 'widal'))
+  m.write(settingsWith(widalIn(m.widal)))
+  // The plugin's folder of the new version, where Claude Code keeps it.
+  const plugin = join(m.env.CLAUDE_CONFIG_DIR, 'plugins', 'cache', 'aretuza', 'aretuza', `${VERSION}-next`)
+  for (const name of ['cli', 'src', 'package.json', 'assets', 'hooks', '.claude-plugin']) cpSync(join(ROOT, name), join(plugin, name), { recursive: true })
+  writeFileSync(join(plugin, 'package.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')), version: `${VERSION}-next` }))
+  const sessionStart = () => m.run(['hook', 'refresh-copy', '--plugin'], { bin: join(plugin, 'cli', 'aretuza.mjs'), input: '{}', env: { CLAUDE_PLUGIN_ROOT: plugin } })
+  assert.deepEqual(result(sessionStart()), [0, '', ''])
+  // The folder moved, the copy is of the new version, and the links point into the copy at its new place.
+  assert.equal(readlinkSync(m.widal), m.aretuza)
+  assert.equal(JSON.parse(readFileSync(join(m.aretuza, 'app', 'package.json'), 'utf8')).version, `${VERSION}-next`)
+  assert.equal(readlinkSync(ownIn(m.aretuza)), join(m.aretuza, 'app', 'cli', 'aretuza.mjs'))
+  assert.equal(readlinkSync(widalIn(m.aretuza)), join(m.aretuza, 'app', 'cli', 'widal.mjs'))
+  assert.equal(readlinkSync(beforeIn(m.aretuza)), join(m.aretuza, 'app', 'cli', 'kestrel.mjs'))
+  assert.equal(readlinkSync(linkIn(m.home, 'aretuza')), join(m.aretuza, 'app', 'cli', 'aretuza.mjs'))
+  assert.equal(m.text(), `${JSON.stringify(settingsWith(ownIn(m.aretuza)), null, 2)}\n`)
+  // Open sessions call the old paths, which run the new copy.
+  for (const program of [widalIn(m.widal), beforeIn(m.kestrel), ownIn(m.aretuza)]) assert.deepEqual(shown(m.exec(program, ['statusline'], SESSION)), [0, LINES, ''], program)
+  // The next start changes nothing.
+  const state = () => [m.text(), readlinkSync(ownIn(m.aretuza)), readlinkSync(widalIn(m.aretuza)), statSync(join(m.aretuza, 'app', 'package.json')).mtimeMs]
+  const after = state()
+  assert.deepEqual(result(sessionStart()), [0, '', ''])
+  assert.deepEqual(state(), after)
+})
+
+test('the four renamed commands: under the old name they still run, with a note that names the new command, and neither "aretuza" nor "widal" takes the old names', () => {
   const m = machine('renamed')
   for (const [old, now] of [['install', 'connect'], ['uninstall', 'disconnect'], ['status', 'doctor'], ['mcp', 'desktop-mcp']]) {
-    // Widal.Factory has a command named widal with commands of these names, so "widal" does not take them.
-    assert.deepEqual(result(m.run([old])), [2, '', `Unknown command "${old}". Widal.Code calls it "widal ${now}".\n`], old)
+    // Widal.Factory has a command named widal with commands of these names, so neither name takes them.
+    for (const bin of [ARETUZA, WIDAL]) assert.deepEqual(result(m.run([old], { bin })), [2, '', `Unknown command "${old}". Aretuza.Code calls it "aretuza ${now}".\n`], `${bin} ${old}`)
   }
   // Nothing was made by any of that.
   assert.deepEqual(readdirSync(m.home), ['.claude'])
-  const renamedNote = (old, now) => note('kestrel', ` "kestrel ${old}" is "widal ${now}" now.`)
-  // "kestrel status" shows the rows of "widal doctor".
+  const renamedNote = (old, now) => note('kestrel', ` "kestrel ${old}" is "aretuza ${now}" now.`)
+  // "kestrel status" shows the rows of "aretuza doctor".
   const status = m.run(['status'], { bin: KESTREL })
   assert.deepEqual([status.status, status.stderr], [0, renamedNote('status', 'doctor')])
-  assert.equal(row(status, 'Command for Claude Code'), 'not made yet (run: widal connect)')
+  assert.equal(row(status, 'Command for Claude Code'), 'not made yet (run: aretuza connect)')
   // "kestrel install" connects, and "kestrel uninstall" disconnects.
   const install = m.run(['install'], { bin: KESTREL })
   assert.deepEqual([install.status, install.stderr], [0, renamedNote('install', 'connect')])
-  assert.equal(m.settings().statusLine.command, `${ownIn(m.widal)} statusline`)
+  assert.equal(m.settings().statusLine.command, `${ownIn(m.aretuza)} statusline`)
   const uninstall = m.run(['uninstall'], { bin: KESTREL })
   assert.deepEqual([uninstall.status, uninstall.stderr], [0, renamedNote('uninstall', 'disconnect')])
   assert.equal(m.settings().statusLine, undefined)
@@ -317,7 +464,7 @@ test('the status line and the hooks never move an install: ~/.kestrel stays the 
     assert.deepEqual([r.status, r.stderr], [0, ''], args.join(' '))
   }
   assert.equal(lstatSync(m.kestrel).isDirectory(), true)
-  assert.equal(existsSync(m.widal), false)
+  assert.equal(existsSync(m.aretuza), false)
   assert.equal(m.text(), was)
   // The status line kept the file of the session in the old folder.
   assert.ok(readdirSync(join(m.kestrel, 'sessions')).includes('one.json'))
@@ -334,21 +481,21 @@ test('the plugin\'s hook at the start of a session moves a Kestrel install from 
   link(join(oldApp, 'cli', 'kestrel.mjs'), beforeIn(m.kestrel))
   m.write(settingsWith(beforeIn(m.kestrel)))
   // The plugin's folder of the new version, where Claude Code keeps it.
-  const plugin = join(m.env.CLAUDE_CONFIG_DIR, 'plugins', 'cache', 'widal', 'widal', VERSION)
+  const plugin = join(m.env.CLAUDE_CONFIG_DIR, 'plugins', 'cache', 'aretuza', 'aretuza', VERSION)
   for (const name of ['cli', 'src', 'package.json', 'assets', 'hooks', '.claude-plugin']) cpSync(join(ROOT, name), join(plugin, name), { recursive: true })
-  const sessionStart = () => m.run(['hook', 'refresh-copy', '--plugin'], { bin: join(plugin, 'cli', 'widal.mjs'), input: '{}', env: { CLAUDE_PLUGIN_ROOT: plugin } })
+  const sessionStart = () => m.run(['hook', 'refresh-copy', '--plugin'], { bin: join(plugin, 'cli', 'aretuza.mjs'), input: '{}', env: { CLAUDE_PLUGIN_ROOT: plugin } })
   assert.deepEqual(result(sessionStart()), [0, '', ''])
   // The folder moved, the copy is of the new version, and the links point into the copy at its new place.
-  assert.equal(readlinkSync(m.kestrel), m.widal)
-  assert.equal(JSON.parse(readFileSync(join(m.widal, 'app', 'package.json'), 'utf8')).version, VERSION)
-  assert.equal(readlinkSync(ownIn(m.widal)), join(m.widal, 'app', 'cli', 'widal.mjs'))
-  assert.equal(readlinkSync(beforeIn(m.widal)), join(m.widal, 'app', 'cli', 'kestrel.mjs'))
-  assert.equal(m.text(), `${JSON.stringify(settingsWith(ownIn(m.widal)), null, 2)}\n`)
+  assert.equal(readlinkSync(m.kestrel), m.aretuza)
+  assert.equal(JSON.parse(readFileSync(join(m.aretuza, 'app', 'package.json'), 'utf8')).version, VERSION)
+  assert.equal(readlinkSync(ownIn(m.aretuza)), join(m.aretuza, 'app', 'cli', 'aretuza.mjs'))
+  assert.equal(readlinkSync(beforeIn(m.aretuza)), join(m.aretuza, 'app', 'cli', 'kestrel.mjs'))
+  assert.equal(m.text(), `${JSON.stringify(settingsWith(ownIn(m.aretuza)), null, 2)}\n`)
   // Open sessions call the old path, which runs the new copy.
   assert.deepEqual(shown(m.exec(beforeIn(m.kestrel), ['statusline'], SESSION)), [0, LINES, ''])
-  assert.deepEqual(shown(m.exec(ownIn(m.widal), ['statusline'], SESSION)), [0, LINES, ''])
+  assert.deepEqual(shown(m.exec(ownIn(m.aretuza), ['statusline'], SESSION)), [0, LINES, ''])
   // The next start changes nothing.
-  const state = () => [m.text(), readlinkSync(ownIn(m.widal)), readlinkSync(beforeIn(m.widal)), statSync(join(m.widal, 'app', 'package.json')).mtimeMs]
+  const state = () => [m.text(), readlinkSync(ownIn(m.aretuza)), readlinkSync(beforeIn(m.aretuza)), statSync(join(m.aretuza, 'app', 'package.json')).mtimeMs]
   const after = state()
   assert.deepEqual(result(sessionStart()), [0, '', ''])
   assert.deepEqual(state(), after)
@@ -356,14 +503,14 @@ test('the plugin\'s hook at the start of a session moves a Kestrel install from 
   // A plugin that was never set up: the hook moves the folder with the findings in it, and makes no copy and no link.
   const bare = machine('plugin-bare')
   fill(bare.kestrel, { 'findings.json': '{"findings":[]}' })
-  const barePlugin = join(bare.env.CLAUDE_CONFIG_DIR, 'plugins', 'cache', 'widal', 'widal', VERSION)
+  const barePlugin = join(bare.env.CLAUDE_CONFIG_DIR, 'plugins', 'cache', 'aretuza', 'aretuza', VERSION)
   for (const name of ['cli', 'src', 'package.json', 'assets']) cpSync(join(ROOT, name), join(barePlugin, name), { recursive: true })
-  assert.deepEqual(result(bare.run(['hook', 'refresh-copy', '--plugin'], { bin: join(barePlugin, 'cli', 'widal.mjs'), input: '{}', env: { CLAUDE_PLUGIN_ROOT: barePlugin } })), [0, '', ''])
-  assert.deepEqual(readdirSync(bare.widal), ['findings.json'])
-  assert.equal(readlinkSync(bare.kestrel), bare.widal)
+  assert.deepEqual(result(bare.run(['hook', 'refresh-copy', '--plugin'], { bin: join(barePlugin, 'cli', 'aretuza.mjs'), input: '{}', env: { CLAUDE_PLUGIN_ROOT: barePlugin } })), [0, '', ''])
+  assert.deepEqual(readdirSync(bare.aretuza), ['findings.json'])
+  assert.equal(readlinkSync(bare.kestrel), bare.aretuza)
 })
 
-test('the move on its own is for the copy of the tool that the install runs: run from another copy it changes nothing, and "widal migrate" there moves the install to that copy', () => {
+test('the move on its own is for the copy of the tool that the install runs: run from another copy it changes nothing, and "aretuza migrate" there moves the install to that copy', () => {
   const m = machine('other-copy')
   // Another checkout of the tool, of the version before. The install runs it.
   const other = join(m.home, 'other-checkout')
@@ -376,20 +523,20 @@ test('the move on its own is for the copy of the tool that the install runs: run
   const r = m.run(['summary'])
   assert.deepEqual([r.status, r.stderr], [0, ''])
   assert.equal(lstatSync(m.kestrel).isDirectory(), true)
-  assert.equal(existsSync(m.widal), false)
+  assert.equal(existsSync(m.aretuza), false)
   assert.equal(m.text(), was)
   assert.equal(readlinkSync(beforeIn(m.kestrel)), join(other, 'cli', 'kestrel.mjs'))
-  // "widal migrate" is asked for: it moves the install, to this checkout.
+  // "aretuza migrate" is asked for: it moves the install, to this checkout.
   assert.deepEqual(result(m.run(['migrate'])), [0, [
-    renamed(m.kestrel, m.widal),
-    made(m.widal),
-    `Pointed the link ${beforeIn(m.widal)} at ${cli('kestrel')}, so that sessions from before the change of name keep working.`,
+    renamed(m.kestrel, m.aretuza),
+    made(m.aretuza),
+    `Pointed the link ${beforeIn(m.aretuza)} at ${cli('kestrel')}, so that sessions from before the change of name keep working.`,
     changed(m, 'the status line and 5 hooks'),
     '',
   ].join('\n'), ''])
 })
 
-test('an install from before 13 Nov 2026 moves along the chain: ~/.agent-spend becomes ~/.widal, and its old link stays', () => {
+test('an install from before 13 Nov 2026 moves along the chain: ~/.agent-spend becomes ~/.aretuza, and its old link stays', () => {
   const m = machine('agent-spend-move')
   fill(m.spend, KEPT)
   link(AGENT_SPEND, linkIn(m.home, 'agent-spend'))
@@ -397,39 +544,41 @@ test('an install from before 13 Nov 2026 moves along the chain: ~/.agent-spend b
   const r = m.run(['summary'])
   assert.equal(r.status, 0)
   assert.equal(r.stderr, onItsOwn(
-    renamed(m.spend, m.widal),
-    made(m.widal),
+    renamed(m.spend, m.aretuza),
+    made(m.aretuza),
     added(m.home, 'agent-spend'),
     changed(m, 'the status line and one hook'),
   ))
-  assert.equal(readlinkSync(m.spend), m.widal)
+  assert.equal(readlinkSync(m.spend), m.aretuza)
   assert.equal(existsSync(m.kestrel), false)
-  for (const [name, text] of Object.entries(KEPT)) assert.equal(tree(m.widal)[name], text, name)
-  assert.deepEqual(m.settings(), { statusLine: { type: 'command', command: `${ownIn(m.widal)} statusline` }, hooks: { PreCompact: [{ hooks: [{ type: 'command', command: `${ownIn(m.widal)} hook compact-keep` }] }] } })
+  for (const [name, text] of Object.entries(KEPT)) assert.equal(tree(m.aretuza)[name], text, name)
+  assert.deepEqual(m.settings(), { statusLine: { type: 'command', command: `${ownIn(m.aretuza)} statusline` }, hooks: { PreCompact: [{ hooks: [{ type: 'command', command: `${ownIn(m.aretuza)} hook compact-keep` }] }] } })
   assert.equal(readlinkSync(linkIn(m.home, 'agent-spend')), AGENT_SPEND)
   assert.deepEqual(result(m.run(['migrate'])), [0, NOTHING_LEFT, ''])
 })
 
-test('the move leaves the folders alone when the new one is there too, when WIDAL_HOME or KESTREL_HOME is set, and when there is none', () => {
-  // Both: neither is changed, and "migrate" says so, and which folder the tool uses.
-  const both = machine('move-both')
+test('the move leaves the folders alone when the new one is there too, when ARETUZA_HOME, WIDAL_HOME or KESTREL_HOME is set, and when there is none', () => {
+  // Both: neither is changed, and "migrate" says so, and which folder the tool uses. ~/.widal comes before ~/.kestrel.
   const NEWER = { 'config.json': JSON.stringify({ nudge: { on: false } }), 'sessions/two.json': '{}' }
-  fill(both.kestrel, KEPT)
-  fill(both.widal, NEWER)
-  assert.deepEqual(result(both.run(['migrate'])), [0, `Both ${both.kestrel} and ${both.widal} exist, so neither was changed. The tool uses ${both.widal} from now on, and does not read the records in ${both.kestrel}.\n${NOTHING_LEFT}`, ''])
-  assert.deepEqual(tree(both.kestrel), KEPT)
-  assert.deepEqual(tree(both.widal), NEWER)
-  // The move on its own says nothing about it.
-  assert.equal(both.run(['summary']).stderr, '')
+  for (const old of ['widal', 'kestrel']) {
+    const both = machine(`move-both-${old}`)
+    fill(both[old], KEPT)
+    fill(both.aretuza, NEWER)
+    assert.deepEqual(result(both.run(['migrate'])), [0, `Both ${both[old]} and ${both.aretuza} exist, so neither was changed. The tool uses ${both.aretuza} from now on, and does not read the records in ${both[old]}.\n${NOTHING_LEFT}`, ''], old)
+    assert.deepEqual(tree(both[old]), KEPT)
+    assert.deepEqual(tree(both.aretuza), NEWER)
+    // The move on its own says nothing about it.
+    assert.equal(both.run(['summary']).stderr, '')
+  }
 
-  // With WIDAL_HOME, or KESTREL_HOME for one release, the person has named the tool's folder, so the old one stays where it is.
-  for (const name of ['WIDAL_HOME', 'KESTREL_HOME']) {
+  // With ARETUZA_HOME, or WIDAL_HOME or KESTREL_HOME for one release, the person has named the tool's folder, so the old one stays where it is.
+  for (const name of ['ARETUZA_HOME', 'WIDAL_HOME', 'KESTREL_HOME']) {
     const named = machine(`move-named-${name}`)
-    fill(named.kestrel, KEPT)
+    fill(named.widal, KEPT)
     const r = named.run(['migrate'], { env: { [name]: join(named.home, 'own') } })
-    assert.deepEqual(result(r), [0, `${name} is set, so the folder ${named.kestrel} was not moved.\n${NOTHING_LEFT}`, ''], name)
-    assert.deepEqual(tree(named.kestrel), KEPT)
-    assert.equal(existsSync(named.widal), false)
+    assert.deepEqual(result(r), [0, `${name} is set, so the folder ${named.widal} was not moved.\n${NOTHING_LEFT}`, ''], name)
+    assert.deepEqual(tree(named.widal), KEPT)
+    assert.equal(existsSync(named.aretuza), false)
   }
 
   // None: nothing is made.
@@ -442,7 +591,7 @@ test('the move leaves the folders alone when the new one is there too, when WIDA
 
 // From here on: the folder of the tool, and its settings in the environment.
 
-test('the old folders are used while the new one does not exist, ~/.kestrel before ~/.agent-spend, and the new one once it is there', () => {
+test('the old folders are used while the new one does not exist, ~/.widal before ~/.kestrel before ~/.agent-spend, and the new one once it is there', () => {
   const m = machine('folders')
   folderWithText(m.spend, 'from agent-spend')
   assert.deepEqual(result(m.run(['hook', 'compact-keep'])), [0, 'from agent-spend', ''])
@@ -451,45 +600,55 @@ test('the old folders are used while the new one does not exist, ~/.kestrel befo
   // The status line keeps the file of the session there, and makes no new folder.
   assert.equal(m.run(['statusline'], { input: SESSION }).status, 0)
   assert.deepEqual(readdirSync(join(m.kestrel, 'sessions')), ['one.json'])
-  assert.equal(existsSync(m.widal), false)
+  assert.equal(existsSync(m.aretuza), false)
   folderWithText(m.widal, 'from widal')
   assert.deepEqual(result(m.run(['hook', 'compact-keep'])), [0, 'from widal', ''])
-  assert.deepEqual(result(m.run(['hook', 'compact-keep'], { bin: KESTREL })), [0, 'from widal', ''])
+  assert.equal(existsSync(m.aretuza), false)
+  folderWithText(m.aretuza, 'from aretuza')
+  assert.deepEqual(result(m.run(['hook', 'compact-keep'])), [0, 'from aretuza', ''])
+  for (const bin of [WIDAL, KESTREL]) assert.deepEqual(result(m.run(['hook', 'compact-keep'], { bin })), [0, 'from aretuza', ''], bin)
 
   // With neither folder there, the tool makes the new one.
   const none = machine('folders-none')
   assert.deepEqual(result(none.run(['statusline'], { input: SESSION })), [0, LINES, ''])
-  assert.deepEqual(readdirSync(join(none.widal, 'sessions')), ['one.json'])
+  assert.deepEqual(readdirSync(join(none.aretuza, 'sessions')), ['one.json'])
   assert.equal(existsSync(none.kestrel), false)
 })
 
-test('WIDAL_HOME names the tool\'s folder, KESTREL_HOME is still read for one release, WIDAL_HOME wins over it, and AGENT_SPEND_HOME is not read', () => {
+test('ARETUZA_HOME names the tool\'s folder, WIDAL_HOME and KESTREL_HOME are still read for one release, the newer name wins, and AGENT_SPEND_HOME is not read', () => {
   const m = machine('folder-named')
-  folderWithText(m.widal, 'from the folder in the home folder')
-  for (const name of ['own', 'kestrel-own', 'spend-own']) folderWithText(join(m.home, name), `from ${name}`)
+  folderWithText(m.aretuza, 'from the folder in the home folder')
+  for (const name of ['own', 'widal-own', 'kestrel-own', 'spend-own']) folderWithText(join(m.home, name), `from ${name}`)
   const text = (env) => m.run(['hook', 'compact-keep'], { env }).stdout
-  assert.equal(text({ WIDAL_HOME: join(m.home, 'own') }), 'from own')
+  assert.equal(text({ ARETUZA_HOME: join(m.home, 'own') }), 'from own')
+  assert.equal(text({ WIDAL_HOME: join(m.home, 'widal-own') }), 'from widal-own')
   assert.equal(text({ KESTREL_HOME: join(m.home, 'kestrel-own') }), 'from kestrel-own')
-  assert.equal(text({ WIDAL_HOME: join(m.home, 'own'), KESTREL_HOME: join(m.home, 'kestrel-own') }), 'from own')
+  assert.equal(text({ ARETUZA_HOME: join(m.home, 'own'), WIDAL_HOME: join(m.home, 'widal-own'), KESTREL_HOME: join(m.home, 'kestrel-own') }), 'from own')
+  assert.equal(text({ WIDAL_HOME: join(m.home, 'widal-own'), KESTREL_HOME: join(m.home, 'kestrel-own') }), 'from widal-own')
   assert.equal(text({ AGENT_SPEND_HOME: join(m.home, 'spend-own') }), 'from the folder in the home folder')
   // An empty value counts as not set.
-  assert.equal(text({ WIDAL_HOME: '', KESTREL_HOME: join(m.home, 'kestrel-own') }), 'from kestrel-own')
+  assert.equal(text({ ARETUZA_HOME: '', WIDAL_HOME: join(m.home, 'widal-own') }), 'from widal-own')
 })
 
-test('each setting in the environment is read under its WIDAL_ name, and under its KESTREL_ name for one release', async () => {
-  const { envSetting, coworkDir } = await import('../src/paths.mjs')
+test('each setting in the environment is read under its ARETUZA_ name, and under its WIDAL_ and KESTREL_ names for one release', async () => {
+  const { envSetting, envSettingName, coworkDir } = await import('../src/paths.mjs')
   const { managedSettingsFile } = await import('../src/check-settings.mjs')
-  for (const name of ['HOME', 'COWORK_DIR', 'MANAGED_SETTINGS', 'MCP_WAIT_MS', 'NO_BROWSER']) {
-    assert.equal(envSetting(name, { [`WIDAL_${name}`]: 'new' }), 'new', name)
+  for (const name of ['HOME', 'COWORK_DIR', 'MANAGED_SETTINGS', 'MCP_WAIT_MS', 'NO_BROWSER', 'UI_DRY_LAUNCH', 'HUB_FILE_STORE']) {
+    assert.equal(envSetting(name, { [`ARETUZA_${name}`]: 'new' }), 'new', name)
+    assert.equal(envSetting(name, { [`WIDAL_${name}`]: 'before' }), 'before', name)
     assert.equal(envSetting(name, { [`KESTREL_${name}`]: 'old' }), 'old', name)
-    assert.equal(envSetting(name, { [`WIDAL_${name}`]: 'new', [`KESTREL_${name}`]: 'old' }), 'new', name)
-    assert.equal(envSetting(name, { [`WIDAL_${name}`]: '' }), undefined, name)
+    assert.equal(envSetting(name, { [`ARETUZA_${name}`]: 'new', [`WIDAL_${name}`]: 'before', [`KESTREL_${name}`]: 'old' }), 'new', name)
+    assert.equal(envSetting(name, { [`WIDAL_${name}`]: 'before', [`KESTREL_${name}`]: 'old' }), 'before', name)
+    assert.equal(envSetting(name, { [`ARETUZA_${name}`]: '' }), undefined, name)
     assert.equal(envSetting(name, {}), undefined, name)
+    assert.equal(envSettingName(name, { [`WIDAL_${name}`]: 'before', [`KESTREL_${name}`]: 'old' }), `WIDAL_${name}`, name)
   }
   assert.equal(coworkDir({ env: { KESTREL_COWORK_DIR: '/c/old' } }), '/c/old')
-  assert.equal(coworkDir({ env: { WIDAL_COWORK_DIR: '/c/new', KESTREL_COWORK_DIR: '/c/old' } }), '/c/new')
+  assert.equal(coworkDir({ env: { WIDAL_COWORK_DIR: '/c/before', KESTREL_COWORK_DIR: '/c/old' } }), '/c/before')
+  assert.equal(coworkDir({ env: { ARETUZA_COWORK_DIR: '/c/new', WIDAL_COWORK_DIR: '/c/before' } }), '/c/new')
   assert.equal(managedSettingsFile({ KESTREL_MANAGED_SETTINGS: '/m/old.json' }), '/m/old.json')
-  assert.equal(managedSettingsFile({ WIDAL_MANAGED_SETTINGS: '/m/new.json' }), '/m/new.json')
+  assert.equal(managedSettingsFile({ WIDAL_MANAGED_SETTINGS: '/m/before.json' }), '/m/before.json')
+  assert.equal(managedSettingsFile({ ARETUZA_MANAGED_SETTINGS: '/m/new.json' }), '/m/new.json')
 })
 
 // From here on: the entries in Claude Code's settings, and the programs of other tools.
@@ -498,23 +657,25 @@ test('every form an own entry ever had is changed by "migrate", and recognised b
   const m = kestrelInstall('every-form', {})
   const forms = [
     linkIn(m.home, 'agent-spend'), linkIn(m.home, 'kestrel'), // the links on the PATH of the old names
-    beforeIn(m.spend), beforeIn(m.kestrel), // the link in the tool's folder, under the folder's old names
+    beforeIn(m.spend), beforeIn(m.kestrel), beforeIn(m.widal), // the link in the tool's folder, under the folder's old names
+    widalIn(m.widal), // the link that Widal.Code's settings called
     'agent-spend', 'kestrel', // the bare old names
     ...['bin/agent-spend.mjs', 'bin/kestrel.mjs', 'cli/agent-spend.mjs', 'cli/kestrel.mjs'].map((file) => `node /some/checkout/${file}`), // "node" with the command's file
     'node cli/kestrel.mjs', // a path relative to the folder of the tool
-    `node ${WIDAL}`, // "node" with the command's file of this tool under the new name
+    `node ${WIDAL}`, // "node" with the command's file of this tool under the name before
+    `node ${ARETUZA}`, // "node" with the command's file of this tool under the new name
   ]
   const hooks = (programs) => ({ PreCompact: programs.map((program) => ({ hooks: [{ type: 'command', command: `${program} hook compact-keep`, timeout: 5 }] })) })
   m.write({ hooks: hooks(forms) })
   const r = m.run(['migrate'])
   assert.ok(lines(r).includes(changed(m, `${forms.length} hooks`)), r.stdout)
-  assert.deepEqual(m.settings(), { hooks: hooks(forms.map(() => ownIn(m.widal))) })
+  assert.deepEqual(m.settings(), { hooks: hooks(forms.map(() => ownIn(m.aretuza))) })
 
   // "undo" takes out an entry in each form, and "doctor" shows the change as applied until then.
   // The links of the new name count too: the link in the tool's folder, and the link on the PATH that is this tool's own.
-  for (const program of [...forms, ownIn(m.widal), beforeIn(m.widal), linkIn(m.home, 'widal')]) {
+  for (const program of [...forms, ownIn(m.aretuza), widalIn(m.aretuza), beforeIn(m.aretuza), linkIn(m.home, 'aretuza')]) {
     m.write({ theme: 'dark', hooks: { PreModelSwitch: [{ hooks: [{ type: 'command', command: `${program} hook model-switch`, timeout: 5 }] }] } })
-    writeFileSync(join(m.widal, 'actions.json'), JSON.stringify({ 'model-switch-cost': { at: 1762941600000, before: {} } }))
+    writeFileSync(join(m.aretuza, 'actions.json'), JSON.stringify({ 'model-switch-cost': { at: 1762941600000, before: {} } }))
     assert.match(row(m.run(['doctor']), 'Change: model-switch-cost'), /^applied on \d{4}-\d\d-\d\d$/, program)
     assert.match(m.run(['undo', 'model-switch-cost']).stdout, /^model-switch-cost is taken back\./, program)
     assert.deepEqual(m.settings(), { theme: 'dark', hooks: {} }, program)
@@ -544,13 +705,13 @@ test('after the move, undo takes back the changes that were applied under the ol
   const shown = (r) => ['subagent-cache-1h', 'model-switch-cost', 'compact-keep'].map((change) => row(r, `Change: ${change}`).replace(/\d{4}-\d\d-\d\d/, '<day>'))
   // "kestrel status" moves the install first, and then shows them.
   assert.deepEqual(shown(m.run(['status'], { bin: linkIn(m.home, 'kestrel') })), ['applied on <day>', 'applied on <day>', 'applied on <day>'])
-  assert.deepEqual(m.settings(), applied(ownIn(m.widal)))
+  assert.deepEqual(m.settings(), applied(ownIn(m.aretuza)))
   assert.match(m.run(['undo', 'model-switch-cost']).stdout, /^model-switch-cost is taken back\./)
   assert.match(m.run(['undo', 'subagent-cache-1h']).stdout, /^subagent-cache-1h is taken back\./)
   assert.match(m.run(['undo', 'compact-keep'], { bin: KESTREL }).stdout, /^compact-keep is taken back\./)
   // The settings are exactly as before the first change: the same text.
   assert.equal(m.text(), was)
-  assert.deepEqual(JSON.parse(readFileSync(join(m.widal, 'actions.json'), 'utf8')), {})
+  assert.deepEqual(JSON.parse(readFileSync(join(m.aretuza, 'actions.json'), 'utf8')), {})
 })
 
 test('"connect" on a Kestrel install ends with only new entries in the settings, and "disconnect" removes every link of the tool', () => {
@@ -559,23 +720,23 @@ test('"connect" on a Kestrel install ends with only new entries in the settings,
   const r = m.run(['connect'], { bin: linkIn(m.home, 'kestrel') })
   assert.deepEqual([r.status, r.stderr], [0, note('kestrel')])
   assert.deepEqual(lines(r).slice(0, 7), [
-    renamed(m.kestrel, m.widal),
-    made(m.widal),
+    renamed(m.kestrel, m.aretuza),
+    made(m.aretuza),
     added(m.home, 'kestrel', 'agent-spend'),
     changed(m, 'the status line and one hook'),
     boardMoved(m),
-    `The command is at ${linkIn(m.home, 'widal')}.`,
+    `The command is at ${linkIn(m.home, 'aretuza')}.`,
     'The status line was already set, with a refresh every 30 seconds.',
   ])
-  // Only new entries: every command of the tool in the settings calls the link in ~/.widal.
+  // Only new entries: every command of the tool in the settings calls the link in ~/.aretuza.
   assert.doesNotMatch(m.text(), /kestrel|agent-spend/)
-  assert.ok(lines(r).includes('Try: widal summary, widal session, widal findings, widal live'))
+  assert.ok(lines(r).includes('Try: aretuza summary, aretuza session, aretuza findings, aretuza live'))
   // "disconnect" takes out the tool's entries and all its links. The folder stays, and so does the link of its old name.
   assert.equal(m.run(['disconnect']).status, 0)
   assert.deepEqual(m.settings(), { theme: 'dark', hooks: { PreToolUse: [{ matcher: '', hooks: [AUTO_ALLOW] }] } })
-  for (const gone of [ownIn(m.widal), beforeIn(m.widal), ...['widal', 'kestrel', 'agent-spend'].map((name) => linkIn(m.home, name))]) assert.equal(lstatSync(gone, { throwIfNoEntry: false }), undefined, gone)
-  assert.equal(existsSync(join(m.widal, 'config.json')), true)
-  assert.equal(readlinkSync(m.kestrel), m.widal)
+  for (const gone of [ownIn(m.aretuza), beforeIn(m.aretuza), ...['aretuza', 'kestrel', 'agent-spend'].map((name) => linkIn(m.home, name))]) assert.equal(lstatSync(gone, { throwIfNoEntry: false }), undefined, gone)
+  assert.equal(existsSync(join(m.aretuza, 'config.json')), true)
+  assert.equal(readlinkSync(m.kestrel), m.aretuza)
 })
 
 /** Another program at a path: a file, or a link to another place. Returns what was there, to compare with later. */
@@ -589,19 +750,21 @@ function otherProgramAt(at, kind) {
 /** What is at a path: the target of a link, or the text and inode of a file. */
 const thing = (path) => (lstatSync(path).isSymbolicLink() ? ['link', readlinkSync(path)] : ['file', readFileSync(path, 'utf8'), statSync(path).ino])
 
+
 /**
- * Widal.Factory, the other program named widal: a checkout with its command bin/widal and a file
- * cli/widal.mjs, in a folder that does not hold this tool.
+ * Another program with a name of this tool: Widal.Factory's command widal by default, or another
+ * program named aretuza. A checkout with its command bin/<name> and a file cli/<name>.mjs, in a
+ * folder that does not hold this tool.
  */
-function factoryIn(home) {
-  const folder = join(home, 'factory')
-  fill(folder, { 'package.json': JSON.stringify({ name: 'widal-factory' }), 'cli/widal.mjs': 'console.log("factory")\n' })
+function factoryIn(home, name = 'widal') {
+  const folder = join(home, `factory-${name}`)
+  fill(folder, { 'package.json': JSON.stringify({ name: 'widal-factory' }), [`cli/${name}.mjs`]: 'console.log("factory")\n' })
   mkdirSync(join(folder, 'bin'), { recursive: true })
-  writeFileSync(join(folder, 'bin', 'widal'), '#!/bin/sh\necho factory\n', { mode: 0o755 })
+  writeFileSync(join(folder, 'bin', name), '#!/bin/sh\necho factory\n', { mode: 0o755 })
   return folder
 }
 
-test('the entries of another program named widal are never taken: not the bare word, not another folder, not a path where nothing is, not another program on the PATH', () => {
+test('the entries of another program named widal or aretuza are never taken: not the bare word, not another folder, not a path where nothing is, not another program on the PATH', () => {
   const m = machine('factory-entries')
   const factory = factoryIn(m.home)
   link(join(factory, 'bin', 'widal'), linkIn(m.home, 'widal'))
@@ -612,7 +775,13 @@ test('the entries of another program named widal are never taken: not the bare w
       Stop: [{ hooks: [{ type: 'command', command: 'widal hook check-turn' }, { type: 'command', command: `${join(factory, 'bin', 'widal')} hook stop` }] }],
       SessionStart: [{ hooks: [{ type: 'command', command: `${gone} hook check-settings` }, { type: 'command', command: `node ${join(factory, 'cli', 'widal.mjs')} hook check-settings` }] }],
       PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: `${linkIn(m.home, 'widal')} hook push-gate` }] }],
-      PreCompact: [{ hooks: [{ type: 'command', command: 'widal hook compact-keep' }, { type: 'command', command: `node ${join(m.home, 'gone', 'cli', 'widal.mjs')} hook compact-keep` }] }],
+      PreCompact: [{ hooks: [
+        { type: 'command', command: 'widal hook compact-keep' },
+        { type: 'command', command: 'aretuza hook compact-keep' },
+        { type: 'command', command: `${join(m.home, 'gone', 'bin', 'aretuza')} hook compact-keep` },
+        { type: 'command', command: `node ${join(m.home, 'gone', 'cli', 'widal.mjs')} hook compact-keep` },
+        { type: 'command', command: `node ${join(m.home, 'gone', 'cli', 'aretuza.mjs')} hook compact-keep` },
+      ] }],
     },
   }
   m.write(theirs)
@@ -621,20 +790,21 @@ test('the entries of another program named widal are never taken: not the bare w
   const summary = m.run(['summary'])
   assert.deepEqual([summary.status, summary.stderr], [0, ''])
   assert.equal(m.text(), was)
-  assert.deepEqual(result(m.run(['migrate'])), [0, `${leftAlone('widal', linkIn(m.home, 'widal'), WIDAL)}\n${NOTHING_LEFT}`, ''])
+  assert.deepEqual(result(m.run(['migrate'])), [0, `${leftAlone('widal', linkIn(m.home, 'widal'), ARETUZA)}\n${NOTHING_LEFT}`, ''])
   assert.equal(m.text(), was)
   // "doctor" counts none of them as this tool's.
   const doctor = m.run(['doctor'])
   assert.equal(row(doctor, 'Claude Code status line'), 'another tool\'s: widal statusline')
-  assert.equal(row(doctor, 'Command on PATH'), `no: another program named widal is at ${linkIn(m.home, 'widal')}`)
+  assert.equal(row(doctor, 'Command on PATH'), 'no (run: aretuza connect)')
   assert.match(row(doctor, 'Change: compact-keep'), /^not applied/)
-  // "connect" keeps their status line and their hooks, adds its own hooks, and names the link in its folder to type.
+  // "connect" keeps their status line and their hooks, adds its own hooks, and puts aretuza on the PATH next to their widal.
   const connect = m.run(['connect'])
   assert.deepEqual([connect.status, connect.stderr], [0, ''])
-  assert.ok(lines(connect).includes(leftAlone('widal', linkIn(m.home, 'widal'), ownIn(m.widal))), connect.stdout)
+  assert.ok(lines(connect).includes(leftAlone('widal', linkIn(m.home, 'widal'), ownIn(m.aretuza))), connect.stdout)
   assert.ok(lines(connect).includes('Claude Code already has a status line (widal statusline). It was kept. Use --force to replace it.'), connect.stdout)
-  assert.ok(lines(connect).includes(`Try: ${ownIn(m.widal)} summary, ${ownIn(m.widal)} session, ${ownIn(m.widal)} findings, ${ownIn(m.widal)} live`))
-  const own = (name) => ({ type: 'command', command: `${ownIn(m.widal)} hook ${name}`, timeout: 5 })
+  assert.ok(lines(connect).includes(`The command is at ${linkIn(m.home, 'aretuza')}.`), connect.stdout)
+  assert.ok(lines(connect).includes('Try: aretuza summary, aretuza session, aretuza findings, aretuza live'), connect.stdout)
+  const own = (name) => ({ type: 'command', command: `${ownIn(m.aretuza)} hook ${name}`, timeout: 5 })
   assert.deepEqual(m.settings(), {
     statusLine: theirs.statusLine,
     hooks: {
@@ -644,38 +814,42 @@ test('the entries of another program named widal are never taken: not the bare w
       PreCompact: theirs.hooks.PreCompact,
     },
   })
-  // "disconnect" takes out only its own hooks, and leaves the other program on the PATH.
+  // "disconnect" takes out only its own hooks and its own link, and leaves the other program on the PATH.
   const disconnect = m.run(['disconnect'])
-  assert.deepEqual(result(disconnect), [0, `${leftAlone('widal', linkIn(m.home, 'widal'), WIDAL)}\nRemoved the status line and the hook from Claude Code.\n`, ''])
+  assert.deepEqual(result(disconnect), [0, `${leftAlone('widal', linkIn(m.home, 'widal'), ARETUZA)}\nRemoved the status line and the hook from Claude Code, and the command from your PATH.\n`, ''])
   assert.equal(m.text(), was)
   assert.equal(readlinkSync(linkIn(m.home, 'widal')), join(factory, 'bin', 'widal'))
+  assert.equal(lstatSync(linkIn(m.home, 'aretuza'), { throwIfNoEntry: false }), undefined)
 })
 
-test('when another program named widal comes first on the PATH, "connect" and "doctor" say so and name the link to type', () => {
+test('when another program named aretuza comes first on the PATH, "connect" and "doctor" say so and name the link to type', () => {
   const m = machine('factory-first')
-  const factory = factoryIn(m.home)
-  const env = { PATH: [join(factory, 'bin'), m.env.PATH].join(delimiter) }
+  const other = factoryIn(m.home, 'aretuza')
+  const env = { PATH: [join(other, 'bin'), m.env.PATH].join(delimiter) }
   const connect = m.run(['connect'], { env })
   assert.equal(connect.status, 0)
-  assert.ok(lines(connect).includes(`The command is at ${linkIn(m.home, 'widal')}.`))
-  assert.ok(lines(connect).includes(`But another program named widal comes first on your PATH, at ${join(factory, 'bin', 'widal')}. Type ${ownIn(m.widal)} to run this tool, or put ${join(m.home, '.local', 'bin')} before ${join(factory, 'bin')} in your PATH.`), connect.stdout)
-  assert.ok(lines(connect).includes(`Try: ${ownIn(m.widal)} summary, ${ownIn(m.widal)} session, ${ownIn(m.widal)} findings, ${ownIn(m.widal)} live`))
-  assert.equal(row(m.run(['doctor'], { env }), 'Command on PATH'), `${linkIn(m.home, 'widal')}, but another program named widal comes first on your PATH, at ${join(factory, 'bin', 'widal')}. Type ${ownIn(m.widal)} instead`)
+  assert.ok(lines(connect).includes(`The command is at ${linkIn(m.home, 'aretuza')}.`))
+  assert.ok(lines(connect).includes(`But another program named aretuza comes first on your PATH, at ${join(other, 'bin', 'aretuza')}. Type ${ownIn(m.aretuza)} to run this tool, or put ${join(m.home, '.local', 'bin')} before ${join(other, 'bin')} in your PATH.`), connect.stdout)
+  assert.ok(lines(connect).includes(`Try: ${ownIn(m.aretuza)} summary, ${ownIn(m.aretuza)} session, ${ownIn(m.aretuza)} findings, ${ownIn(m.aretuza)} live`))
+  assert.equal(row(m.run(['doctor'], { env }), 'Command on PATH'), `${linkIn(m.home, 'aretuza')}, but another program named aretuza comes first on your PATH, at ${join(other, 'bin', 'aretuza')}. Type ${ownIn(m.aretuza)} instead`)
   // With this tool first, nothing is said.
-  assert.equal(row(m.run(['doctor']), 'Command on PATH'), linkIn(m.home, 'widal'))
+  assert.equal(row(m.run(['doctor']), 'Command on PATH'), linkIn(m.home, 'aretuza'))
+  // Widal.Factory's widal first on the PATH is no matter: the command is aretuza now.
+  const factory = factoryIn(m.home)
+  assert.equal(row(m.run(['doctor'], { env: { PATH: [join(factory, 'bin'), m.env.PATH].join(delimiter) } }), 'Command on PATH'), linkIn(m.home, 'aretuza'))
 })
 
 test('a file or a link of another program at the places on the PATH stays untouched by "connect", "migrate" and "disconnect", and the settings call the link in the tool\'s folder', () => {
   for (const [first, second] of [['file', 'link'], ['link', 'file']]) {
     const m = machine(`other-connect-${first}`)
-    const [now, old] = [linkIn(m.home, 'widal'), linkIn(m.home, 'kestrel')]
-    const own = ownIn(m.widal)
+    const [now, old] = [linkIn(m.home, 'aretuza'), linkIn(m.home, 'kestrel')]
+    const own = ownIn(m.aretuza)
     const before = [otherProgramAt(now, first), otherProgramAt(old, second)]
     const r = m.run(['connect'])
     assert.deepEqual([r.status, r.stderr], [0, ''], first)
     assert.deepEqual(lines(r).slice(0, 4), [
-      made(m.widal),
-      leftAlone('widal', now, own),
+      made(m.aretuza),
+      leftAlone('aretuza', now, own),
       leftAlone('kestrel', old, own),
       'The status line is set, with a refresh every 30 seconds. Open sessions show it after their next answer.',
     ], first)
@@ -686,7 +860,7 @@ test('a file or a link of another program at the places on the PATH stays untouc
     assert.equal(row(m.run(['doctor']), 'Command for Claude Code'), own)
 
     const gone = m.run(['disconnect'])
-    assert.deepEqual(result(gone), [0, [leftAlone('widal', now, WIDAL), leftAlone('kestrel', old, WIDAL), 'Removed the status line and the hook from Claude Code.', ''].join('\n'), ''], first)
+    assert.deepEqual(result(gone), [0, [leftAlone('aretuza', now, ARETUZA), leftAlone('kestrel', old, ARETUZA), 'Removed the status line and the hook from Claude Code.', ''].join('\n'), ''], first)
     assert.deepEqual([thing(now), thing(old)], before, first)
     assert.equal(lstatSync(own, { throwIfNoEntry: false }), undefined)
   }
@@ -701,7 +875,7 @@ test('a file or a link of another program at the places on the PATH stays untouc
     m.write(theirs)
     const r = m.run(['migrate'])
     assert.equal(r.status, 0)
-    assert.ok(lines(r).includes(leftAlone('kestrel', old, ownIn(m.widal))), r.stdout)
+    assert.ok(lines(r).includes(leftAlone('kestrel', old, ownIn(m.aretuza))), r.stdout)
     assert.deepEqual(thing(old), before, kind)
     assert.deepEqual(m.settings(), theirs)
   }
@@ -714,6 +888,10 @@ test('a command of another tool with the name only in a longer name or in an arg
     hooks: {
       PreToolUse: [{ matcher: '', hooks: [
         { type: 'command', command: 'widal-wrapper hook' },
+        { type: 'command', command: 'aretuza-wrapper hook' },
+        { type: 'command', command: '/usr/bin/other-aretuza statusline' },
+        { type: 'command', command: '/x/tool --for aretuza hook' },
+        { type: 'command', command: 'node /x/cli/aretuza.mjs.bak hook' },
         { type: 'command', command: 'kestrel-wrapper hook' },
         { type: 'command', command: 'agent-spend-helper hook compact-keep' },
         { type: 'command', command: '/x/tool --for widal hook' },
@@ -731,7 +909,7 @@ test('a command of another tool with the name only in a longer name or in an arg
   assert.equal(lines(r).some((line) => line.startsWith(`Changed the status line`) || / hooks? in /.test(line)), false)
   assert.equal(m.text(), text)
   const u = m.run(['disconnect'])
-  assert.deepEqual(result(u), [0, 'Nothing of Widal.Code was in Claude Code\'s settings. The command is removed from your PATH.\n', ''])
+  assert.deepEqual(result(u), [0, 'Nothing of Aretuza.Code was in Claude Code\'s settings. The command is removed from your PATH.\n', ''])
   assert.equal(m.text(), text)
   assert.equal(statSync(m.file).ino, ino)
 })
@@ -765,7 +943,7 @@ test('a program with an old name in another folder: really there it is another p
     const missing = join(older.home, 'opt', 'gone', name)
     older.write({ statusLine: { type: 'command', command: `${missing} statusline` }, hooks: { PreCompact: [{ hooks: [{ type: 'command', command: `${missing} hook compact-keep` }] }] } })
     assert.equal(older.run(['connect']).status, 0)
-    assert.equal(older.settings().statusLine.command, `${ownIn(older.widal)} statusline`)
+    assert.equal(older.settings().statusLine.command, `${ownIn(older.aretuza)} statusline`)
     assert.equal(older.run(['disconnect']).status, 0)
     assert.equal(older.settings().statusLine, undefined)
     assert.ok(!older.text().includes(missing))

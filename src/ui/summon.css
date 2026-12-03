@@ -6,7 +6,7 @@
 .summon-door .door-art { display: block; width: calc(44px * var(--s, 2)); height: calc(36px * var(--s, 2)); image-rendering: pixelated; }
 .summon-door .door-sign { margin: 0 0 18px; }
 .summon-door:hover .door-sign, .summon-door:focus-visible .door-sign { background: #8a4f12; }
-.summon-door:focus-visible { outline: 3px solid var(--focus, #ffcf6b); outline-offset: 4px; }
+.summon-door:focus-visible { outline: 3px solid var(--focus-night, #c99a4a); outline-offset: 4px; }
 
 .summon-sheet { --parchment: #f3e6c4; --ink-dark: #2b2118; --ink-soft: #6b5a44; width: min(920px, calc(100vw - 32px)); }
 /* Parchment is light in dark mode too, so what is on it is drawn dark, with light fields. */
