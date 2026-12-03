@@ -3,7 +3,7 @@
 import { paintBoardMark } from './logo.js'
 import { CALM_MS, MOTIONS, mountTower, paintDoor, paintSpire, setClassLooks } from './tower.js'
 import { ago, esc, keep, mdToHtml } from './dom.js'
-import { cacheEnds, cacheNote, CACHE_SOON, counts, decisionBoard, decisionLogSheet, limitLine, decisionMessage, decisionsSheet, floorsOf, itemList, label, lastSentences, logButton, needsYou, onBoard, openItems, questionsOf, recentLog } from './decisions.js'
+import { cacheEnds, cacheNote, CACHE_SOON, stillUnsent, unsentLine, counts, decisionBoard, decisionLogSheet, limitLine, decisionMessage, decisionsSheet, floorsOf, itemList, label, lastSentences, logButton, needsYou, onBoard, openItems, questionsOf, recentLog } from './decisions.js'
 import { currentRank, initLibrary, libraryFloor, noteDecision, openLessonPage, openLibrary, paintLibraryRooms } from './library.js'
 import { initSummon, openSummon } from './summon.js'
 import { ANSWERED, FLOOR, STATE, WRITE, forYou, headerCounts, lower, stateWord } from './words.js'
@@ -27,10 +27,14 @@ const ui = {
   // since), in the one order, and the ones answered in it, which get a Next button.
   needsList: [], needsAnswered: new Set(),
   // Readings of the 5-hour limit over the last 30 minutes, kept in this browser, for the forecast in the top bar.
+  // Decisions logged with Log it and not sent, by session: { ask, text, at, lastAt, state }. The session still
+  // waits for them, and its plate says so until it moves on. Kept in this browser, so a reload keeps them.
+  unsent: (() => { try { return new Map(JSON.parse(localGet('unsent') || '[]')) } catch { return new Map() } })(),
   readings: (() => { try { return JSON.parse(localGet('limit-readings') || '[]') } catch { return [] } })(),
 }
 function localGet(k) { try { return localStorage.getItem(k) } catch { return null } }
 function localSet(k, v) { try { localStorage.setItem(k, v) } catch {} }
+const saveUnsent = () => localSet('unsent', JSON.stringify([...ui.unsent]))
 // The board had a list view until December 2026. Its stored choice is dropped: the board always shows the tower.
 try { localStorage.removeItem('view') } catch {}
 
@@ -73,7 +77,14 @@ function matches(s) {
 }
 
 // ---- drawing
-const sentNote = (s) => ui.sent.get(s.id) ? `<p class="sent">Sent “${esc(ui.sent.get(s.id).text)}” ${esc(ago(ui.sent.get(s.id).at))} ago</p>` : ''
+// What was sent to a session from the board, or a decision that was logged but not sent yet, with Tell it now.
+function sentNote(s) {
+  const u = ui.unsent.get(s.id)
+  if (u) return `<p class="sent unsent-note">You decided “${esc(u.text)}”, logged ${esc(since(u.at))}. Not sent yet: ${esc(label(s))} still waits. ${canType(s) ? `<button type="button" class="ghost link" data-act="tell" data-id="${esc(s.id)}">Tell it now</button>` : ''}</p>`
+  return ui.sent.get(s.id) ? `<p class="sent">Sent “${esc(ui.sent.get(s.id).text)}” ${esc(ago(ui.sent.get(s.id).at))} ago</p>` : ''
+}
+/** The board can type into a session's tab: it runs here, in a tab, with the agent as the program in front. */
+const canType = (s) => !!s && !s.hub && s.state !== 'ended' && !!s.pid && !!(s.terminal && s.foreground)
 function nudgeBox(s) {
   if (ui.nudgeOpen !== s.id) return ''
   const working = s.state === 'working'
@@ -210,6 +221,7 @@ function room(s) {
       <b class="plate-title">${esc(cleanTitle(s.title) || label(s))}</b>
       ${pinned ? `<button type="button" class="board-link" data-act="board-jump" data-id="${esc(s.id)}" title="Answer on the decision board">${pinned} on the decision board</button>` : `<span class="what">${esc(roomWhat(s))}</span>`}
       ${cacheNote(s)}
+      ${unsentLine(ui.unsent.get(s.id))}
       <span class="meta">${open && !pinned ? `<button type="button" class="todo-chip" data-act="needs" data-id="${esc(s.id)}">${forYou(open)}</button> ` : ''}${esc([s.title ? label(s) : '', meta].filter(Boolean).join(' · '))}</span>
     </div>
   </article>`
@@ -626,11 +638,26 @@ async function answer({ sid, key, action, text = '', send = false, where = ui.as
     const item = (s?.actions || []).find((a) => a.key === key)
     if (item) item.done = true // it leaves the board now; the next read of the board agrees
     noteDecision() // a decision answered, dismissed or done: it counts for the streak
-    toast(action === 'dismiss' ? 'Dismissed, and written in the decision log' : action === 'done' ? 'Marked done, and written in the decision log' : r.sent ? `Logged, and sent to ${label(s || r)}` : 'Logged in the decision log')
+    if (action === 'decide' && !r.sent && s) {
+      // Logged only: the session still waits for this answer. Say so, and offer to send the same text now.
+      ui.unsent.set(sid, { key, ask: item?.text || r.ask || '', text, at: Date.now(), lastAt: s.lastAt || 0, state: s.state })
+      saveUnsent()
+      toast(`Logged. ${label(s)} still waits for an answer${canType(s) ? '' : ': the board cannot type into its tab'}.`, false, canType(s) ? { label: 'Tell it now', run: () => tellNow(sid) } : null)
+    } else toast(action === 'dismiss' ? 'Dismissed, and written in the decision log' : action === 'done' ? 'Marked done, and written in the decision log' : r.sent ? `Logged, and sent to ${label(s || r)}` : 'Logged in the decision log')
     if ($('#decision-log').open) loadLog()
     draw()
     refresh()
   } catch (err) { toast(err.message, true) }
+}
+// Tell it now: the decision that was logged but not sent is typed into the session's tab, after the same
+// confirm as Log and tell the session. The decision log keeps its line as it was written.
+async function tellNow(sid) {
+  const s = byId(sid), u = ui.unsent.get(sid)
+  if (!s || !u) return toast('That decision is not waiting to be sent any more.', true)
+  if (!canType(s)) return toast('The board types only into a tab where the agent is the program in front.', true)
+  const text = decisionMessage(u.ask, u.text)
+  if (!confirm(`Send this to ${label(s)} in its ${s.terminal?.app || 'terminal'} tab?\n\n${text}\n\nIt is typed into the tab and sent with Return. The decision log already has it, marked as not sent.`)) return
+  await sendNudge(sid, text)
 }
 function submitAsk(f, submitter) {
   const { sid, key, mode } = f.dataset
@@ -692,6 +719,7 @@ async function refresh() {
       ui.prev.set(s.id, now)
     }
     ui.board = b
+    for (const [id, u] of ui.unsent) if (!stillUnsent(u, b.sessions.find((x) => x.id === id))) { ui.unsent.delete(id); saveUnsent() }
     loadWhole(b.sessions)
     if (ui.selected) loadDetail()
     draw()
@@ -710,16 +738,25 @@ async function post(path, data) {
   if (!r.ok) throw new Error(j.error || 'failed')
   return j
 }
-function toast(text, bad = false) {
+/** A short notice at the foot of the page, or of the open dialog. `action` adds one button, { label, run }, and keeps the notice longer. */
+function toast(text, bad = false, action = null) {
   const t = $('#toast')
   // An open dialog covers the page, so the notice shows inside it.
   const host = document.querySelector('dialog[open]') || document.body
   if (t.parentElement !== host) host.append(t)
   t.textContent = text
-  t.className = `toast${bad ? ' bad' : ''}`
+  if (action) {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.className = 'toast-act'
+    b.textContent = action.label
+    b.addEventListener('click', () => { t.hidden = true; action.run() })
+    t.append(b)
+  }
+  t.className = `toast${bad ? ' bad' : ''}${action ? ' with-act' : ''}`
   t.hidden = false
   clearTimeout(toast.t)
-  toast.t = setTimeout(() => (t.hidden = true), 3200)
+  toast.t = setTimeout(() => (t.hidden = true), action ? 9000 : 3200)
 }
 
 // ---- actions
@@ -757,6 +794,7 @@ async function sendNudge(id, text) {
   try {
     const r = await post('/api/nudge', { pid: s.pid, text })
     ui.sent.set(id, { text: r.sent, at: Date.now() }); ui.nudgeOpen = null
+    if (ui.unsent.delete(id)) saveUnsent() // the person wrote to it: it does not wait for a decision that was not sent
     if (needsYou(s)) noteDecision() // an answer to a session that waited for the person
     toast(`Sent to ${label(s)} in ${r.app}`); draw()
   } catch (e) { toast(e.message, true) }
@@ -804,6 +842,7 @@ document.addEventListener('click', (e) => {
     if (a === 'open') select(id, true)
     if (a === 'needs') openNeeds(id)
     if (a === 'board-jump') jumpToNote(id)
+    if (a === 'tell') tellNow(id)
     if (a === 'close') { ui.selected = null; ui.nudgeOpen = null; draw() }
     if (a === 'copy') { navigator.clipboard?.writeText(byId(id)?.resume || ''); toast('Resume command copied') }
     if (a === 'summon') openSummon({ target: id })

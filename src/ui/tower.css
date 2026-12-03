@@ -90,6 +90,14 @@
 .note-cache { margin: 1px 0 0; }
 .sheet-cache { margin: -8px 0 16px; color: var(--muted); font-size: 13px; }
 .sheet-cache.soon { color: var(--red); font-weight: 600; }
+/* A decision that was logged but not sent: the session still waits for it, and its plate says so. */
+.plate .unsent { font-size: 12px; font-weight: 600; color: #6b3a00; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.unsent-note { color: var(--ink); }
+.toast.with-act { display: flex; align-items: center; gap: 12px; }
+.toast-act { flex: none; padding: 3px 10px; border: 1px solid currentColor; border-radius: 6px; background: transparent; color: inherit; font: 600 12.5px/1.3 var(--sans); }
+.toast-act:hover { background: rgba(127, 127, 127, 0.2); }
+/* In a dialog the notice stands at the top, so it never covers the dialog's own buttons. */
+dialog .toast { bottom: auto; top: 12px; }
 /* A room whose asks are pinned on the decision board says so on its plate; a click jumps to the note. */
 .board-link {
   justify-self: start; margin: 2px 0 1px; padding: 1px 7px;

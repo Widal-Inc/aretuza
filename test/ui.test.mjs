@@ -909,6 +909,26 @@ test('one word list: the header, floors, plates, notes, details and dialogs name
   assert.ok(!/\bReply\b/.test(between(html, '<dialog id="help">', '</dialog>')), 'the keys list uses the same words')
 })
 
+test('after Log it the board says the session still waits, offers Tell it now, and the plate says Not sent yet until it moves on', async () => {
+  const { stillUnsent, unsentLine } = await import('../src/ui/decisions.js')
+  const entry = { text: 'Yes <b>', at: 1000, lastAt: 500, state: 'asks' }
+  assert.equal(stillUnsent(entry, { state: 'asks', lastAt: 500 }), true, 'nothing new: it still waits for the answer')
+  assert.equal(stillUnsent(entry, { state: 'yourturn', lastAt: 900 }), false, 'it did something new: it moved on')
+  assert.equal(stillUnsent(entry, { state: 'working', lastAt: 500 }), false, 'it works again')
+  assert.equal(stillUnsent(entry, { state: 'ended', lastAt: 500 }), false)
+  assert.equal(stillUnsent(entry, undefined), false, 'it left the board')
+  assert.match(unsentLine(entry), /You decided: Yes &lt;b&gt;\. Not sent yet/)
+  assert.equal(unsentLine(null), '')
+  const app = await readUi('app.js')
+  const ans = between(app, 'async function answer(', '\n}')
+  assert.ok(/action === 'decide' && !r\.sent/.test(ans) && ans.includes('still waits for an answer') && ans.includes("label: 'Tell it now', run: () => tellNow(sid)"), 'Log it says the session still waits, with Tell it now')
+  const tell = between(app, 'async function tellNow(', '\n}')
+  assert.ok(tell.indexOf('confirm(') > 0 && tell.indexOf('confirm(') < tell.indexOf('sendNudge('), 'the same confirm before anything is typed')
+  assert.ok(tell.includes('decisionMessage(u.ask, u.text)'), 'the same text as Log and tell the session')
+  assert.ok(between(app, 'function room(s)', '\nfunction fitHints()').includes('unsentLine(ui.unsent.get(s.id))'), 'the plate says Not sent yet')
+  assert.ok(/stillUnsent\(u, b\.sessions/.test(app), 'until the session moves on')
+})
+
 test('the board says the account on code.widal.com is not connected while this computer is not linked to it', async () => {
   const { account } = await import('../src/ui.mjs')
   assert.deepEqual(account(), { connected: false })

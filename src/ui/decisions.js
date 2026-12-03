@@ -221,6 +221,20 @@ export function decisionMessage(ask, text) {
   return `Decision on "${oneLine(ask)}": ${oneLine(text)}`
 }
 
+/**
+ * A decision logged with Log it is not sent: the session still waits for it. The board says so until the
+ * session moves on: it does something new (its last activity is newer), starts to work, ends or leaves the board.
+ * `entry` is what the page kept when it logged: { at, lastAt, state }.
+ */
+export function stillUnsent(entry, s) {
+  if (!entry || !s || s.state === 'working' || s.state === 'ended') return false
+  return (s.lastAt || 0) <= (entry.lastAt || 0)
+}
+/** The line on a plate for a decision that was logged but not sent: "You decided: Yes. Not sent yet". */
+export function unsentLine(entry) {
+  return entry ? `<span class="unsent" title="Logged in the decision log, but not typed into the session: it still waits for an answer">You decided: ${esc(entry.text)}. Not sent yet</span>` : ''
+}
+
 // ---- One thing a session asks, with its answers
 const sameAsk = (open, s, a, where) => !!open && open.sid === s.id && open.key === a.key && open.where === where
 const NO_TAB = 'The board types only into a tab where the agent is the program in front'
