@@ -1,11 +1,13 @@
 /* The tower view: a night scene in pixel art. Labels stay in the page's normal font on parchment
    plates, so they read at a glance; only the drawings are pixel art. */
 .lanes { box-sizing: border-box; }
+/* The two views in the top bar, Tower and Library, are links to their pages; the one that shows is marked. */
 .views { display: inline-flex; gap: 0; }
-.views button { border-radius: 0; }
-.views button:first-child { border-radius: 6px 0 0 6px; }
-.views button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
-.views button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.views a { display: inline-block; padding: 5px 11px; border: 1px solid var(--rule); border-radius: 0; background: transparent; color: inherit; text-decoration: none; }
+.views a:hover { border-color: var(--faint); }
+.views a:first-child { border-radius: 6px 0 0 6px; }
+.views a:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+.views a[aria-current="page"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 
 .scene {
   position: relative;
@@ -189,6 +191,9 @@ dialog .toast { bottom: auto; top: 12px; }
 .set-row select { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: 3px 6px; }
 /* Summon an agent, beside the two views: an action, not a view, so it stands apart. Its short name on a narrow bar. */
 .summon-open { white-space: nowrap; }
+/* On the Library's page, Summon an agent is a link to the tower, drawn like the tower's button. */
+a.summon-open { display: inline-block; padding: 5px 11px; border: 1px solid var(--rule); border-radius: 6px; color: inherit; text-decoration: none; }
+a.summon-open:hover { border-color: var(--faint); }
 .summon-short { display: none; }
 @media (max-width: 1240px) { .summon-long { display: none; } .summon-short { display: inline; } }
 @media (prefers-color-scheme: dark) { .limit.warn { color: #f0a43a; } }

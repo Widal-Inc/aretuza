@@ -94,6 +94,10 @@ const ICONS = {
     pal: { o: '#2a2030', w: '#f4f4fa', f: '#b9b9d0', q: '#c9a24a', k: '#3a3a6a' },
     rows: ['.........ooo', '........owwo', '.......owwfo', '......owwfo.', '.....owwfo..', '....owwfo...', '...owwfo....', '...owfo.....', '..oqoo......', '.oqo........', 'oqo.........', 'kk..........'],
   },
+  star: {
+    pal: { o: '#7a4a10', y: '#ffc94a', w: '#fff3c0' },
+    rows: ['.....oo.....', '....oyyo....', '....oyyo....', 'ooooywwyoooo', 'oyyyywwyyyyo', '.oyyyyyyyyo.', '..oyyyyyyo..', '..oyyyyyyo..', '.oyyyooyyyo.', '.oyyo..oyyo.', 'oyoo....ooyo', 'oo........oo'],
+  },
   lock: {
     pal: { o: '#6b5a44', b: '#c9a24a', k: '#3a2c22' },
     rows: ['.oooo.', '.o..o.', '.o..o.', 'bbbbbb', 'bbkkbb', 'bbkkbb', 'bbbbbb'],

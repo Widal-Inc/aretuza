@@ -706,7 +706,7 @@ test('the page opens what a session needs in full from its bubble and its chip, 
   assert.ok(app.includes("if (a === 'needs') openNeeds(id)") && /class="todo-chip" data-act="needs"/.test(app), 'the "decisions" chip opens it too')
   const view = app.slice(app.indexOf('function needsHtml('), app.indexOf('\nfunction renderNeeds('))
   for (const want of ["itemList(s, open, 'needs'", 'summary?.explain', 'mdToHtml(full)', 'ago(s.since)', 'data-act="focus"', 'data-act="nudge"', 'closable(s)', 'nudgeBox(s)']) assert.ok(view.includes(want), want)
-  assert.ok(html.includes('<dialog id="needs"') && html.includes('<dialog id="library"') && html.includes('id="library-open"'))
+  assert.ok(html.includes('<dialog id="needs"') && html.includes('id="library-open" href="/library"'), 'the Library button links to the Library page')
   assert.ok(lib.includes("instructor: 'Mihail Eric'") && lib.includes('function credit()'), 'the Library credits the course')
   assert.ok(/import\('\.\/tower\.js'\)[^\n]*paintLibrary/.test(lib), 'the tower drawing of the Library is optional')
   assert.ok(lib.includes("localSet('library-learned'"), 'progress is kept in the browser')
@@ -1412,15 +1412,16 @@ test('a practice card names the session, opens its lesson, and Done hides it for
   assert.deepEqual(practiceDone(t, 'not json'), {})
   assert.deepEqual(visiblePractice([{ id: 'dddddddddddd' }, null], {}, t), [], 'an item without a session or a lesson is not shown')
   // The tower's one line: the first card that is not done, and nothing when all are done.
-  assert.match(tryNowLine(items, done, t), /data-library-open="shelf"[^>]*><b>Try now<\/b><span>s1: Try bbbbbbbbbbbb<\/span>/)
+  assert.match(tryNowLine(items, done, t), /<a class="lib-try-now" href="\/library\/practice"[^>]*><b>Try now<\/b><span>s1: Try bbbbbbbbbbbb<\/span><\/a>/)
   assert.equal(tryNowLine(items, { aaaaaaaaaaaa: t, bbbbbbbbbbbb: t, cccccccccccc: t }, t), '')
   assert.match(tryNowLine([{ ...items[0], try: 's1 waits for you and its cache ends in 4 min.' }], {}, t), /<span>s1 waits for you/, 'no name twice')
   const lib = readFileSync(new URL('../src/ui/library.js', import.meta.url), 'utf8')
   const click = lib.slice(lib.indexOf('function practiceDoneClick('), lib.indexOf('\n}\n', lib.indexOf('function practiceDoneClick(')))
   assert.ok(click.includes("localSet('library-practice-done'") && click.includes('noteDecision()'), 'Done is kept in the browser and counts as a decision answered')
   assert.ok(lib.includes("tab('shelf', 'Practice on your work'") && lib.includes("tab('reading', 'Courses and reading'") && lib.includes('function notesPart()') && lib.includes('${tryNowLine(S.data?.practice)}'))
-  const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8')
-  assert.ok(app.includes('focusTab: (id) => focusTab(id)') && app.includes('openLibrary(lib.dataset.libraryOpen || undefined)'))
+  // Go to tab on the Library's page brings the session's tab to the front from the board the page reads.
+  const page = readFileSync(new URL('../src/ui/library-page.js', import.meta.url), 'utf8')
+  assert.ok(page.includes("post('/api/focus', { pid: s.pid })") && page.includes('focusTab,'))
 })
 
 // ---- Decisions are answered, never ticked (Nils, 3 Dec 2026): Decide writes down what the person decided,
@@ -2289,7 +2290,7 @@ test('the accents of the board are midnight and lavender, and their text keeps 4
   // The buttons, links and focus rings use the tokens.
   assert.match(style, /button\.primary \{ background: var\(--accent\); color: var\(--on-accent\)/)
   assert.match(style, /button\.link \{[^}]*color: var\(--link\)/)
-  assert.match(css('tower.css'), /\.views button\[aria-pressed="true"\] \{ background: var\(--accent\); color: var\(--on-accent\)/)
+  assert.match(css('tower.css'), /\.views a\[aria-current="page"\] \{ background: var\(--accent\); color: var\(--on-accent\)/)
   assert.match(css('tower.css'), /\.room:focus-visible \{ border-color: var\(--focus-night\); \}/)
 })
 

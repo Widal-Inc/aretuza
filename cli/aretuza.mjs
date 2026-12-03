@@ -51,7 +51,8 @@ const USAGE = `aretuza: what your AI coding agents spend, and what the money pay
   aretuza tickets [--days 7]     spend per ticket, from the git branch that each call names
   aretuza top [--once]           every agent session on this computer now, drawn again every 2 seconds (q ends it)
   aretuza ui [--no-open]         the sessions board in your browser: what waits for you, each session's tab (--port to change 4777);
-                                 its Settings page (/settings) connects the Team dashboard, a hub and Linear, and sets its notifications
+                                 its Settings page (/settings) connects the Team dashboard, a hub and Linear, and sets its notifications;
+                                 the Library at /library has lessons whose questions your own Claude Code grades
   aretuza start <task>           a new Claude Code session in a new terminal tab with your task (--model, --effort, --dir)
   aretuza hub connect <address>  show your sessions on a Widal.Factory hub on the board (asks for the token from its Set up page;
                                  or paste the token on the board's Settings page)

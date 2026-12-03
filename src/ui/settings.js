@@ -199,7 +199,7 @@ function libraryCard() {
   const a = S.data?.team?.account || {}
   return `${head('library', 'Library', 'Learn to build software with coding agents')}
     <p class="set-text">${n ? `${n} ${n === 1 ? 'lesson' : 'lessons'} learned in this browser.` : 'No lesson learned in this browser yet.'} ${a.connected ? 'Your progress also goes to your account on the Team dashboard.' : 'The basics are open to everyone; practice and advanced lessons open with a free account (Team dashboard, above).'}</p>
-    <p class="set-acts"><a class="button-link" href="/#library">Open the Library</a></p>`
+    <p class="set-acts"><a class="button-link" href="/library">Open the Library</a></p>`
 }
 
 function render(parts = ['team', 'hub', 'linear', 'agents', 'notifications', 'board', 'library']) {
