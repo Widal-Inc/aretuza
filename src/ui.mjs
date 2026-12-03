@@ -832,8 +832,9 @@ async function ask(question) {
 //     Mihail Eric's Stanford course CS146S, The Modern Software Developer, and link to public pages only.
 //   - The field notes are the lessons that the summaries draw from what each session did (the field "lesson").
 //   - The shelf is the person's own notes: markdown files in <tool folder>/library/shelf, listed in its
-//     index.json. They may hold private material, so the board reads them only to show them on this page.
-//     Nothing from the shelf goes to a model, to the Ask bar, to a Widal.Code board or anywhere else.
+//     index.json, and their notes on talks in <tool folder>/library/talks, listed the same way. They may
+//     hold private material, so the board reads them only to show them on this page. Nothing from the
+//     shelf or the talks goes to a model, to the Ask bar, to a Widal.Code board or anywhere else.
 let curriculum = null
 /** The lessons that ship with the tool, read once. */
 export function libraryCurriculum() {
@@ -853,36 +854,46 @@ export function notesOf(items = {}) {
 }
 /** The folder of the person's private shelf. */
 export const shelfDir = () => join(home(), 'library', 'shelf')
-const SHELF_ID = /^[a-z0-9][a-z0-9-]{0,120}$/
+/** The folder of the person's private notes on talks, a second part of the shelf with the same rules. */
+export const talksDir = () => join(home(), 'library', 'talks')
+// An id has letters, digits, - and _ only (a talk's id keeps the case of its source), never a dot or a slash.
+const SHELF_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,120}$/
 const SHELF_FILE = /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*\.md$/
-/** The items that index.json lists with a plain id and a plain file name in the shelf's own folder; no other. */
+/** The items that index.json lists with a plain id and a plain file name in the folder itself; no other. */
 function shelfItems(index) {
   return (Array.isArray(index?.items) ? index.items : []).filter((i) => i && SHELF_ID.test(String(i.id)) && SHELF_FILE.test(String(i.file)) && String(i.file).length <= 160)
 }
 const shelfText = (v, n) => short(typeof v === 'string' ? v : '', n)
-/** What the page shows of the shelf: the list from index.json, always marked private. */
-export function shelfView() {
-  const dir = shelfDir()
+const shelfEntry = (i) => ({ id: i.id, title: shelfText(i.title, 200) || i.id, kind: shelfText(i.kind, 40), date: shelfText(i.date, 40), source: shelfText(i.source, 400), private: true })
+/** The list of one private folder from its index.json, always marked private. */
+function privateList(dir) {
   const index = readJson(join(dir, 'index.json'))
   if (!index) return { private: true, found: false, dir: shortPath(dir), items: [] }
   return {
     private: true, found: true, dir: shortPath(dir), updated: shelfText(index.updated, 40) || null,
-    items: shelfItems(index).map((i) => ({ id: i.id, title: shelfText(i.title, 200) || i.id, kind: shelfText(i.kind, 40), date: shelfText(i.date, 40), source: shelfText(i.source, 400), summary: shelfText(i.summary, 1500) })),
+    items: shelfItems(index).map((i) => ({ ...shelfEntry(i), summary: shelfText(i.summary, 1500) })),
   }
 }
-/** One item of the shelf with its text, or null for an id that index.json does not list or a file outside the shelf. */
-export function shelfItem(id) {
+/** One item of a private folder with its text, or null for an id that its index.json does not list or a file outside the folder. */
+function privateItem(dir, id) {
   id = String(id ?? '')
   if (!SHELF_ID.test(id)) return null
-  const dir = shelfDir()
   const item = shelfItems(readJson(join(dir, 'index.json'))).find((i) => i.id === id)
   if (!item) return null
   try {
     const file = realpathSync(join(dir, item.file))
     if (!file.startsWith(realpathSync(dir) + sep) || statSync(file).size > 2e6) return null
-    return { id, title: shelfText(item.title, 200) || id, kind: shelfText(item.kind, 40), date: shelfText(item.date, 40), source: shelfText(item.source, 400), private: true, text: readFileSync(file, 'utf8') }
+    return { ...shelfEntry(item), id, text: readFileSync(file, 'utf8') }
   } catch { return null }
 }
+/** What the page shows of the shelf: the notes, and the talks under their own heading. */
+export function shelfView() {
+  return { ...privateList(shelfDir()), talks: privateList(talksDir()) }
+}
+/** One note of the shelf with its text, or null. */
+export const shelfItem = (id) => privateItem(shelfDir(), id)
+/** One talk of the shelf with its text, or null. */
+export const talkItem = (id) => privateItem(talksDir(), id)
 /** The Library as the page reads it. */
 export function library() {
   return { curriculum: libraryCurriculum(), fieldNotes: notesOf(summaryCache().items), shelf: shelfView() }
@@ -913,6 +924,10 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       if (url.pathname.startsWith('/api/library/shelf/')) {
         const item = shelfItem(decodeURIComponent(url.pathname.slice(19)))
         return item ? send(res, 200, item) : send(res, 404, { error: 'That is not an item on your shelf.' })
+      }
+      if (url.pathname.startsWith('/api/library/talks/')) {
+        const item = talkItem(decodeURIComponent(url.pathname.slice(19)))
+        return item ? send(res, 200, item) : send(res, 404, { error: 'That is not a talk on your shelf.' })
       }
       if (req.method === 'POST' && url.pathname === '/api/focus') return send(res, 200, await focus((await body(req)).pid))
       if (req.method === 'POST' && url.pathname === '/api/nudge') { const b = await body(req); return send(res, 200, await nudge(b.pid, b.text)) }

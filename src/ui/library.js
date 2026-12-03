@@ -3,13 +3,15 @@
 //     three tracks. Our own short text on the topics and order of Mihail Eric's Stanford course CS146S, The
 //     Modern Software Developer (src/library/curriculum.json). "Mark as learned" is kept in this browser.
 //   - Field notes: the lessons that the summaries draw from what the sessions on this Mac did.
-//   - Your shelf: the person's own notes in the tool's folder, private to this Mac. The page only shows them.
+//   - Your shelf: the person's own notes in the tool's folder, and their notes on talks under a Talks
+//     heading, private to this Mac. The page only shows them.
 // A room at the top of the tower opens it, and so do the Library button and the key l.
 import { esc, keep, mdToHtml } from './dom.js'
 
 const COURSE = { course: 'CS146S: The Modern Software Developer', school: 'Stanford University', instructor: 'Mihail Eric', edition: 'Fall 2026', url: 'https://themodernsoftware.dev' }
-const KINDS = { workshop: 'Workshops', resource: 'Resources', newsletter: 'Newsletters', method: 'Methods', prompt: 'Prompts', lesson: 'Lessons' }
-const S = { data: null, failed: null, view: 'lessons', lesson: null, shelf: null, doc: null, html: null, listScroll: 0, painter: null, hooks: {}, opener: null }
+const KINDS = { workshop: 'Workshops', resource: 'Resources', newsletter: 'Newsletters', method: 'Methods', prompt: 'Prompts', lesson: 'Lessons', talk: 'Talks' }
+// shelf: the id of the item that is open; from: 'shelf' for a note, 'talks' for a talk.
+const S = { data: null, failed: null, view: 'lessons', lesson: null, shelf: null, from: 'shelf', doc: null, html: null, listScroll: 0, painter: null, hooks: {}, opener: null }
 
 function localGet(k) { try { return localStorage.getItem(k) } catch { return null } }
 function localSet(k, v) { try { localStorage.setItem(k, v) } catch {} }
@@ -24,6 +26,15 @@ function since(ms) {
 }
 const host = (url) => { try { return new URL(url).hostname.replace(/^www\./, '') } catch { return '' } }
 const safeUrl = (url) => (/^https:\/\//.test(String(url || '')) ? String(url) : null)
+/** The notes and the talks on the shelf, the two parts of "Your shelf". */
+export function shelfParts(shelf) {
+  return { notes: Array.isArray(shelf?.items) ? shelf.items : [], talks: Array.isArray(shelf?.talks?.items) ? shelf.talks.items : [] }
+}
+const shelfCount = () => { const p = shelfParts(S.data?.shelf); return p.notes.length + p.talks.length }
+// The Library never links a video (Nils, 3 Dec 2026): in a note or a talk, a link to a video site shows as its text.
+const VIDEO_LINK = /<a href="https?:\/\/(?:[\w-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtu\.be|vimeo\.com)[/"?#][^"]*"[^>]*>([\s\S]*?)<\/a>/gi
+/** HTML without any link to a video site; the text of such a link stays. */
+export function noVideoLinks(html) { return String(html ?? '').replace(VIDEO_LINK, '$1') }
 
 // ---- progress, kept in this browser only
 /** The ids of the lessons marked as learned in this browser. */
@@ -71,7 +82,7 @@ export function libraryFloor() {
   const n = all.filter((l) => done.has(l.id)).length
   const next = nextLesson(all, done)
   const notes = S.data?.fieldNotes?.length || 0
-  const shelf = S.data?.shelf?.items?.length || 0
+  const shelf = shelfCount()
   const pct = all.length ? Math.round((n / all.length) * 100) : 0
   const meta = all.length ? [`${n} of ${all.length} learned`, `${notes} field ${notes === 1 ? 'note' : 'notes'}`, shelf ? `${shelf} on your shelf` : ''].filter(Boolean).join(' · ') : 'Lessons, field notes and your shelf'
   const art = S.painter ? '<canvas class="lib-art" data-library width="96" height="36" aria-hidden="true"></canvas>' : '<span class="lib-shelves" aria-hidden="true"><i></i><i></i><i></i></span>'
@@ -122,7 +133,7 @@ function head() {
     </div>
     <p class="lib-credit">${credit()}</p>
     <div class="lib-nav" role="tablist" aria-label="Parts of the Library">
-      ${tab('lessons', 'Lessons', all.length ? `${n} of ${all.length}` : null)}${tab('notes', 'Field notes', S.data ? S.data.fieldNotes?.length || 0 : null)}${tab('shelf', 'Your shelf', S.data ? S.data.shelf?.items?.length || 0 : null, ' <span class="lib-private">private</span>')}
+      ${tab('lessons', 'Lessons', all.length ? `${n} of ${all.length}` : null)}${tab('notes', 'Field notes', S.data ? S.data.fieldNotes?.length || 0 : null)}${tab('shelf', 'Your shelf', S.data ? shelfCount() : null, ' <span class="lib-private">private</span>')}
     </div>
   </header>`
 }
@@ -197,32 +208,41 @@ function notesView() {
       ${S.hooks.hasSession?.(n.id) ? `<button type="button" class="ghost link" data-lib="session" data-sid="${esc(n.id)}">Open the session</button>` : ''}</p>
   </li>`).join('')}</ul>`
 }
-function shelfView() {
-  const shelf = S.data?.shelf
-  const banner = `<p class="lib-private-box"><b>Private to this Mac.</b> These are your own notes, in ${esc(shelf?.dir || '~/.widal/library/shelf')}. The board reads them only to show them here, and never sends them anywhere: not to a model, not to the Ask bar, not to a Widal.Code board.</p>`
-  if (!S.data) return `${banner}<p class="lib-empty">Reading your shelf…</p>`
-  if (!shelf?.found || !shelf.items.length) return `${banner}<p class="lib-empty">Your shelf is empty. Put your own notes there as markdown files, with an index.json that lists them, and they show here.</p>`
-  const kinds = [...new Set(shelf.items.map((i) => i.kind || 'other'))].sort((a, b) => (Object.keys(KINDS).indexOf(a) + 99) % 99 - (Object.keys(KINDS).indexOf(b) + 99) % 99)
-  return `${banner}${kinds.map((k) => {
-    const items = shelf.items.filter((i) => (i.kind || 'other') === k)
-    return `<section class="lib-shelf-group"><h3>${esc(KINDS[k] || (k === 'other' ? 'Other' : k[0].toUpperCase() + k.slice(1)))} <span>${items.length}</span></h3>
-      <ul class="lib-shelf">${items.map((i) => `<li><button type="button" class="lib-shelf-item" data-shelf="${esc(i.id)}">
+function shelfCard(i, attr) {
+  return `<li><button type="button" class="lib-shelf-item" ${attr}="${esc(i.id)}">
         <span class="lib-shelf-title">${esc(i.title)}</span>${i.date ? `<span class="lib-shelf-date">${esc(i.date)}</span>` : ''}
         ${i.summary ? `<span class="lib-shelf-sum">${esc(i.summary)}</span>` : ''}
-      </button></li>`).join('')}</ul></section>`
-  }).join('')}`
+      </button></li>`
+}
+const shelfGroup = (title, items, attr) => `<section class="lib-shelf-group"><h3>${esc(title)} <span>${items.length}</span></h3>
+      <ul class="lib-shelf">${items.map((i) => shelfCard(i, attr)).join('')}</ul></section>`
+function shelfView() {
+  const shelf = S.data?.shelf
+  const { notes, talks } = shelfParts(shelf)
+  const where = [shelf?.dir || '~/.widal/library/shelf', shelf?.talks?.dir || '~/.widal/library/talks']
+  const banner = `<p class="lib-private-box"><b>Private to this Mac.</b> These are your own notes, in ${esc(where[0])}, and your notes on talks, in ${esc(where[1])}. The board reads them only to show them here, and never sends them anywhere: not to a model, not to the Ask bar, not to a Widal.Code board.</p>`
+  if (!S.data) return `${banner}<p class="lib-empty">Reading your shelf…</p>`
+  if (!notes.length && !talks.length) return `${banner}<p class="lib-empty">Your shelf is empty. Put your own notes there as markdown files, with an index.json that lists them, and they show here. Notes on talks go in the talks folder the same way.</p>`
+  const kinds = [...new Set(notes.map((i) => i.kind || 'other'))].sort((a, b) => (Object.keys(KINDS).indexOf(a) + 99) % 99 - (Object.keys(KINDS).indexOf(b) + 99) % 99)
+  // The notes by kind, then the talks under their own heading.
+  return `${banner}${kinds.map((k) => shelfGroup(KINDS[k] || (k === 'other' ? 'Other' : k[0].toUpperCase() + k.slice(1)), notes.filter((i) => (i.kind || 'other') === k), 'data-shelf')).join('')}${talks.length ? shelfGroup('Talks', talks, 'data-talk') : ''}`
 }
 function docView() {
   const d = S.doc
-  const item = S.data?.shelf?.items?.find((i) => i.id === S.shelf) || {}
+  const talk = S.from === 'talks'
+  const { notes, talks } = shelfParts(S.data?.shelf)
+  const item = (talk ? talks : notes).find((i) => i.id === S.shelf) || {}
+  const kind = talk ? 'talk' : item.kind
   const title = d?.title || item.title || S.shelf
+  const source = d?.source || item.source
   // The file's own first heading is the title, which stands above it already.
   const text = d?.text ? d.text.replace(/^\s*#\s+[^\n]*\n/, '') : ''
   return `<article class="lib-doc">
     <button type="button" class="ghost lib-back" data-lib="back-shelf">Back to your shelf</button>
-    <p class="lib-crumb">${esc([KINDS[item.kind]?.replace(/s$/, '') || item.kind, item.date].filter(Boolean).join(' · '))}${item.kind || item.date ? ' · ' : ''}<b class="lib-private">private to this Mac</b></p>
+    <p class="lib-crumb">${esc([KINDS[kind]?.replace(/s$/, '') || kind, item.date].filter(Boolean).join(' · '))}${kind || item.date ? ' · ' : ''}<b class="lib-private">private to this Mac</b></p>
     <h3 class="lib-lesson-title" tabindex="-1">${esc(title)}</h3>
-    ${d?.error ? `<p class="lib-empty">${esc(d.error)}</p>` : d ? `<div class="md lib-md">${mdToHtml(text)}</div>` : '<p class="lib-empty">Reading…</p>'}
+    ${talk && source ? `<p class="lib-doc-source">${esc(source)}</p>` : ''}
+    ${d?.error ? `<p class="lib-empty">${esc(d.error)}</p>` : d ? `<div class="md lib-md">${noVideoLinks(mdToHtml(text))}</div>` : '<p class="lib-empty">Reading…</p>'}
   </article>`
 }
 function body() {
@@ -233,7 +253,7 @@ function body() {
 function render() {
   const dlg = dialog()
   if (!dlg?.open) return
-  const where = S.view === 'lessons' ? `lessons-${S.lesson || 'all'}` : S.view === 'shelf' ? `shelf-${S.shelf || 'all'}` : 'notes'
+  const where = S.view === 'lessons' ? `lessons-${S.lesson || 'all'}` : S.view === 'shelf' ? `shelf-${S.shelf ? `${S.from}-${S.shelf}` : 'all'}` : 'notes'
   const html = `${head()}<div class="lib-body" id="lib-body" role="tabpanel" aria-labelledby="lib-tab-${S.view}" data-scroll="lib-${esc(where)}" tabindex="-1">${body()}</div>`
   if (html === S.html) return
   S.html = html
@@ -265,13 +285,13 @@ function backToLessons() {
   if (b) b.scrollTop = S.listScroll
   dialog()?.querySelector(`.lib-card[data-lesson="${CSS.escape(was || '')}"]`)?.focus({ preventScroll: true })
 }
-async function openDoc(id) {
+async function openDoc(id, from = 'shelf') {
   S.listScroll = bodyEl()?.scrollTop || 0
-  go({ shelf: id, doc: null }, '.lib-lesson-title')
+  go({ shelf: id, from, doc: null }, '.lib-lesson-title')
   try {
-    const r = await fetch(`/api/library/shelf/${encodeURIComponent(id)}`)
+    const r = await fetch(`/api/library/${from === 'talks' ? 'talks' : 'shelf'}/${encodeURIComponent(id)}`)
     const j = await r.json()
-    if (S.shelf !== id) return
+    if (S.shelf !== id || S.from !== from) return
     S.doc = r.ok ? j : { error: j.error || 'This item could not be read.' }
   } catch { S.doc = { error: 'This item could not be read.' } }
   render()
@@ -305,7 +325,9 @@ export function initLibrary(hooks = {}) {
     const lesson = t.closest('[data-lesson]')
     if (lesson) { openLesson(lesson.dataset.lesson); return }
     const shelf = t.closest('[data-shelf]')
-    if (shelf) { openDoc(shelf.dataset.shelf); return }
+    if (shelf) { openDoc(shelf.dataset.shelf, 'shelf'); return }
+    const talk = t.closest('[data-talk]')
+    if (talk) { openDoc(talk.dataset.talk, 'talks'); return }
     const act = t.closest('[data-lib]')?.dataset.lib
     if (act === 'close') dlg.close()
     else if (act === 'back') backToLessons()
