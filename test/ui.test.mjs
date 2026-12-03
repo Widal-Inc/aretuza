@@ -472,12 +472,14 @@ test('the lessons have no em or en dash, only https links, and each waits only f
   const urls = [c.source.url, ...c.tracks.flatMap((t) => t.lessons.flatMap((l) => l.links.map((k) => k.url)))]
   assert.ok(urls.length > 21)
   for (const u of urls) assert.match(u, /^https:\/\/[^\s"<>]+$/, u)
-  // Nils, 3 Dec 2026: the Library takes what talks teach, and never links a video.
+  // Nils, 3 Dec 2026: the Library takes what talks teach, and never links a video, not even in its text.
   for (const u of urls) assert.ok(!/(^|\.|\/)(youtube\.com|youtu\.be|vimeo\.com)\//.test(u), `a video link: ${u}`)
+  assert.ok(!/youtube\.com|youtu\.be|vimeo\.com/i.test(raw), 'no video site anywhere in the lessons')
+  assert.equal(c.tracks.flatMap((t) => t.lessons).length, 21, '21 lessons')
   const seen = new Set()
   for (const l of c.tracks.flatMap((t) => t.lessons)) {
     for (const k of ['id', 'title', 'summary', 'onTheBoard', 'courseTopic']) assert.ok(typeof l[k] === 'string' && l[k], `${l.id}: ${k}`)
-    assert.ok(l.steps.length >= 3, `${l.id}: steps`)
+    assert.ok(l.steps.length >= 3 && l.steps.length <= 5, `${l.id}: 3 to 5 steps`)
     for (const before of l.unlockAfter) assert.ok(seen.has(before), `${l.id} waits for ${before}, which comes before it`)
     assert.ok(!seen.has(l.id), `${l.id} once`)
     seen.add(l.id)
@@ -539,11 +541,76 @@ test('the shelf serves only the items its index.json lists, from its own folder,
   } finally { server.close() }
 })
 
-test('the shelf is read only to show it: nothing in the Ask bar or a summary reads it', async () => {
+test('the talks are a part of the shelf: listed from their own index.json, marked private, and only the ids it lists are served', async () => {
+  const { symlinkSync, rmSync } = await import('node:fs')
+  const talks = join(process.env.WIDAL_HOME, 'library', 'talks')
+  const nothing = await startUi({ port: 0, open: false, log: false })
+  try {
+    // Without the talks folder the shelf still works, with no talk on it.
+    const view = (await (await fetch(nothing.url + 'api/library')).json()).shelf
+    assert.deepEqual(view.talks.items, [])
+    assert.equal(view.talks.found, false)
+    assert.equal(view.talks.private, true)
+    assert.equal((await fetch(nothing.url + 'api/library/talks/talk-Ab_1-x')).status, 404, 'no talk is served without the index')
+  } finally { nothing.server.close() }
+  mkdirSync(talks, { recursive: true })
+  writeFileSync(join(talks, 'Ab_1-x.md'), '# A talk\n\nWhat the talk teaches, in my own notes.\n')
+  writeFileSync(join(talks, 'unlisted.md'), 'a talk on disk that the index does not list')
+  writeFileSync(join(dir, 'talk-secret.md'), 'a secret')
+  symlinkSync(join(dir, 'talk-secret.md'), join(talks, 'linked.md'))
+  writeFileSync(join(talks, 'index.json'), JSON.stringify({ updated: '2026-12-03', items: [
+    { id: 'talk-Ab_1-x', title: 'A talk', kind: 'talk', date: '2026-11-13', source: 'A speaker', summary: 'What it teaches.', file: 'Ab_1-x.md', private: true },
+    { id: 'talk-up', title: 'Up a folder', kind: 'talk', file: '../shelf/notes-one.md' },
+    { id: 'talk-linked', title: 'A link out', kind: 'talk', file: 'linked.md' },
+    { id: 'talk.dot', title: 'Bad id', kind: 'talk', file: 'Ab_1-x.md' },
+  ] }))
+  const { server, url } = await startUi({ port: 0, open: false, log: false })
+  try {
+    const lib = await (await fetch(url + 'api/library')).json()
+    assert.equal(lib.shelf.talks.private, true)
+    assert.equal(lib.shelf.talks.found, true)
+    assert.deepEqual(lib.shelf.talks.items.map((i) => i.id), ['talk-Ab_1-x', 'talk-linked'], 'an item with a path in its file name or a bad id is not listed')
+    const first = lib.shelf.talks.items[0]
+    assert.deepEqual([first.title, first.kind, first.date, first.source, first.summary, first.private], ['A talk', 'talk', '2026-11-13', 'A speaker', 'What it teaches.', true])
+    assert.ok(!lib.shelf.items.some((i) => i.id.startsWith('talk-')), 'the talks are not mixed into the notes')
+    const ok = await fetch(url + 'api/library/talks/talk-Ab_1-x')
+    assert.equal(ok.status, 200)
+    const item = await ok.json()
+    assert.equal(item.private, true)
+    assert.match(item.text, /in my own notes/)
+    // Refused: ids the index does not list, a link out of the folder, a path, and a note of the shelf asked as a talk.
+    for (const id of ['unlisted', 'talk-unlisted', 'talk-up', 'talk-linked', 'talk.dot', '..%2Fshelf%2Fnotes-one', '%2E%2E%2Ftalk-secret.md', 'notes-one']) {
+      const r = await fetch(url + `api/library/talks/${id}`)
+      assert.equal(r.status, 404, id)
+      assert.match((await r.json()).error, /not a talk on your shelf/, id)
+    }
+    assert.equal((await fetch(url + 'api/library/shelf/talk-Ab_1-x')).status, 404, 'a talk is not served as a note')
+  } finally {
+    server.close()
+    rmSync(talks, { recursive: true, force: true })
+  }
+})
+
+test('the shelf is read only to show it: nothing in the Ask bar or a summary reads it, nor the talks', async () => {
   const { readFileSync } = await import('node:fs')
   const src = readFileSync(new URL('../src/ui.mjs', import.meta.url), 'utf8')
   const fn = (name) => src.slice(src.indexOf(`async function ${name}(`), src.indexOf('\n}\n', src.indexOf(`async function ${name}(`)))
-  for (const name of ['ask', 'summarize']) assert.ok(fn(name).length > 100 && !/shelf|library\(\)/i.test(fn(name)), `${name} does not read the shelf`)
+  for (const name of ['ask', 'summarize']) assert.ok(fn(name).length > 100 && !/shelf|talk|library\(\)/i.test(fn(name)), `${name} does not read the shelf`)
+})
+
+test('the Library shows the talks under their own heading, and never a link to a video', async () => {
+  const { shelfParts, noVideoLinks } = await import('../src/ui/library.js')
+  const { mdToHtml } = await import('../src/ui/dom.js')
+  assert.deepEqual(shelfParts({ items: [{ id: 'a' }], talks: { items: [{ id: 'b' }] } }), { notes: [{ id: 'a' }], talks: [{ id: 'b' }] })
+  assert.deepEqual(shelfParts(null), { notes: [], talks: [] })
+  const html = noVideoLinks(mdToHtml('[the talk](https://www.youtube.com/watch?v=x) and https://youtu.be/x and [a clip](https://vimeo.com/1) but [an article](https://example.com/a)'))
+  assert.ok(!/youtube\.com|youtu\.be|vimeo\.com/.test(html.match(/href="[^"]*"/g)?.join(' ') || ''), 'no link to a video site')
+  assert.ok(html.includes('the talk') && html.includes('a clip'), 'the text of a video link stays')
+  assert.ok(html.includes('<a href="https://example.com/a"'), 'other links stay')
+  const { readFileSync } = await import('node:fs')
+  const lib = readFileSync(new URL('../src/ui/library.js', import.meta.url), 'utf8')
+  assert.ok(lib.includes("shelfGroup('Talks', talks, 'data-talk')"), 'the talks have their own heading on the shelf')
+  assert.ok(lib.includes('/api/library/${from === \'talks\' ? \'talks\' : \'shelf\'}/'), 'a talk is read from its own route')
 })
 
 test('markdown of a message or a shelf item is shown as text: no tag of its own, and links only to http and https', async () => {
