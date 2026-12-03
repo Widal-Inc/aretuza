@@ -1,7 +1,7 @@
 // The board: polls /api/board every 3 seconds and draws the tower. Everything a session wrote is
 // treated as text, never as markup. The tower is this page; the Library has its own page at /library
-// (library.html) and the pull requests at /prs (prs.html). The top bar links all three, the tower's Library room
-// links the Library, and its Pull requests floor links /prs.
+// (library.html) and the pull requests at /prs (prs.html), never on the tower. The top bar links all three, and
+// the tower's Library room links the Library.
 import { paintBoardMark } from './logo.js'
 import { CALM_MS, MOTIONS, mountTower, paintDoor, paintPortraits, paintSpire, setClassLooks } from './tower.js'
 import { ago, esc, keep, markPrCount, mdToHtml } from './dom.js'
@@ -14,8 +14,7 @@ import { readHash } from './link.js'
 import { askToConfirm } from './confirm.js'
 import { browserNoticesOn, sessionNotice, setBrowserNotices } from './notices.js'
 import { ANSWERED, FLOOR, STATE, WRITE, forYou, headerCounts, lower, stateWord } from './words.js'
-import { prFloor } from './prs-view.js'
-import { notifyPrEvents, prAction } from './prs-actions.js'
+import { notifyPrEvents } from './prs-actions.js'
 import { cleanIcon, icon, sessionIcon } from './icons.js'
 import { SAVE_EVERY, awayLongEnough, sinceLine, sinceOf, snapshotOf } from './since.js'
 import { ANSWER_KEY_SET, answerKey, keysHelp, nextToAnswer } from './board-keys.js'
@@ -322,8 +321,9 @@ function searchNote(shown, total) {
   if (!ui.search) return ''
   return `<p class="search-note" role="status">Search “${esc(ui.search)}”: ${shown} of ${total} ${total === 1 ? 'session matches' : 'sessions match'}. <button type="button" class="ghost" data-search-clear>Clear the search</button></p>`
 }
-// From the top: the decision board, the pull requests that need you, the sessions that need you, the working
-// ones, the quieter ones side by side, CI and deploys, and at the foot the Library room above the Summon door.
+// From the top: the decision board, the sessions that need you, the working ones, the quieter ones side by side,
+// CI and deploys, and at the foot the Library room above the Summon door. The pull requests are not on the tower:
+// they have their own page, /prs, and the Pull requests link in the top bar counts the ones that need you.
 // The most urgent work has the top of the page; learning waits at the foot until the person goes there.
 function towerView() {
   const sessions = ui.board?.sessions || []
@@ -342,7 +342,6 @@ function towerView() {
       ${searchNote(all.length, sessions.length)}
       <div class="parapet" aria-hidden="true"></div>
       ${decisionBoard(all, { searching: !!ui.search, ask: askState(), textOf: fullText })}
-      ${prFloor(ui.board?.prs, { search: ui.search })}
       ${floor('f-needs', FLOOR.needs, f.needs, ui.search ? 'No session that needs you matches the search.' : 'Nothing waits for you.', sharedLine(all, { name: label }))}
       ${floor('f-working', FLOOR.working, f.working, ui.search ? '' : 'No session works right now.')}
       ${f.brewing.length || f.parked.length || f.ended.length ? `<section class="floor f-lower"><div class="wing">
@@ -954,9 +953,6 @@ document.addEventListener('click', (e) => {
   for (const m of document.querySelectorAll('details.more[open], details.settings[open]')) if (!m.contains(e.target) || e.target.closest('.more-menu button')) m.open = false
   const step = e.target.closest('[data-needs-step]')
   if (step) { stepNeeds(Number(step.dataset.needsStep)); return }
-  // A button of a pull request on its floor (prs-actions.js): its own confirm, then the server.
-  const pr = e.target.closest('[data-pr-act]')
-  if (pr) { e.stopPropagation(); prAction(pr, prContext); return }
   // The Library's room at the foot of the tower and its Try now line are links to the Library's page.
   if (e.target.closest('[data-summon]')) { openSummon(); return }
   if (e.target.closest('[data-decisions-all]')) { openDecisions(); return }
@@ -1070,14 +1066,6 @@ initLibrary({
 })
 
 initSummon({ sessions: () => ui.board?.sessions || [], toast, refresh: () => refresh() })
-// What the buttons of a pull request on the tower's floor need from the page.
-const prContext = {
-  find: (key) => (ui.board?.prs?.needs || []).find((p) => p.key === key),
-  sessions: () => ui.board?.sessions || [],
-  toast,
-  refresh: () => { refresh(); setTimeout(refresh, 4000) },
-  summon: (o) => openSummon(o),
-}
 
 $('#search').addEventListener('input', (e) => { ui.search = e.target.value; draw() })
 // The motion of the rooms: needs you only, all, or off. The page body carries data-motion for the styles,

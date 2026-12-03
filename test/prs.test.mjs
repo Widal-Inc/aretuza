@@ -481,22 +481,23 @@ test('the page groups by job in the board\'s order, filters by repository and by
   assert.deepEqual(view.reposOf(list), [{ repo: 'acme/shop', n: 2 }, { repo: 'acme/web', n: 1 }])
 })
 
-test('the tower\'s floor shows only what needs you, at most five, with a link to the page; nothing when pull requests are off', () => {
-  const needs = Array.from({ length: 7 }, (_, i) => ({ ...pr({ number: i + 1 }), job: { id: 'review', label: 'Review it', why: 'You are asked to review it.', needs: true }, owner: null }))
-  const html = view.prFloor({ state: 'ok', needs, counts: { open: 12, needs: 7 } })
-  assert.match(html, /<h2 class="sign" id="prs-sign">Pull requests <b>7<\/b><\/h2>/)
-  assert.equal((html.match(/class="note pr-note/g) || []).length, 5)
-  assert.match(html, /The 5 most urgent of 7\./)
-  assert.match(html, /<a class="board-all" href="\/prs">All pull requests \(12\)<\/a>/)
-  assert.match(html, /href="\/prs#pr-acme-shop-1">Open on the page<\/a>/)
-  assert.match(html, /<p class="pr-note-job">Review it<\/p>/)
-  assert.match(html, /<a class="button-link pr-go" href="https:\/\/github\.com\/acme\/shop\/pull\/1\/files"[^>]*>Review on GitHub<\/a>/)
-  const m = { ...pr({ review: 'APPROVED' }), job: { id: 'merge', label: 'Merge', why: 'w', needs: true }, mine: true, reviewers: [] }
-  assert.equal(view.floorAction(m), '<button type="button" data-pr-act="merge" data-pr="acme/shop#12">Merge</button>', 'Merge on the floor, with the confirm naming the method')
-  assert.match(view.prFloor({ state: 'ok', needs: [], counts: { open: 3, needs: 0 } }), /No pull request needs you\. 3 are open\./)
-  assert.equal(view.prFloor({ state: 'off' }), '')
-  assert.equal(view.prFloor({ state: 'reading', needs: [], counts: { open: 0 } }), '')
-  assert.match(view.prFloor({ state: 'ok', needs, counts: { open: 12, needs: 7 } }, { search: 'nothing' }), /No pull request that needs you matches the search\./)
+test('the pull requests are not on the tower in any look, only on /prs: the top bar link counts the ones that need you, p opens the page, and the notices stay', () => {
+  const ui = (f) => readFileSync(new URL(`../src/ui/${f}`, import.meta.url), 'utf8')
+  const app = ui('app.js')
+  const tower = app.slice(app.indexOf('function towerView()'), app.indexOf('\nfunction summonDoor()'))
+  assert.ok(tower.includes('decisionBoard(') && tower.includes("floor('f-needs'"), 'the tower still draws its floors')
+  assert.doesNotMatch(tower, /prFloor|f-prs|pull request/i, 'no Pull requests floor on the tower, in any look, since every look draws this markup')
+  assert.doesNotMatch(app, /prFloor|data-pr-act|prAction/, 'no pull request button on the tower')
+  assert.equal(view.prFloor, undefined)
+  assert.equal(view.floorAction, undefined)
+  for (const f of ['clean.css', 'quiet.css', 'prs.css', 'tower.css']) assert.doesNotMatch(ui(f), /\.f-prs|\.pr-note|\.pr-board/, `${f} has no styles for the floor`)
+  // What stays: the count on the Pull requests link, the p key, and the browser notices from the tower's page.
+  assert.match(app, /markPrCount\(ui\.board\?\.prs\?\.counts\?\.needs\)/)
+  assert.match(app, /e\.key === 'p'\) \{ e\.preventDefault\(\); location\.href = '\/prs' \}/)
+  assert.match(app, /notifyPrEvents\(b\.prs\?\.events, \{ enabled: browserNoticesOn\(\) \}\)/)
+  assert.match(ui('index.html'), /<a class="view-link" id="prs-open" href="\/prs"[^>]*>Pull requests <b hidden><\/b><\/a>/)
+  // The page keeps its actions: Tell the session, Summon, Merge and the others.
+  assert.match(ui('prs.js'), /prAction\(a, ctx\)/)
 })
 
 test('a merge, a close and a message ask first in the page\'s own dialog, which names the repository, the number, the method and the exact text', () => {

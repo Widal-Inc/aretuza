@@ -1,6 +1,6 @@
 // The /prs page: every pull request the board reads, grouped by your job, with a filter by repository and a search.
 // It reads /api/prs every 10 seconds; the board's server reads GitHub in the background, so the page never waits
-// for GitHub. The buttons are the same as on the tower's floor (prs-actions.js). The top bar is the same as on the
+// for GitHub. What the buttons do is in prs-actions.js. The top bar is the same as on the
 // other pages of the board, with Summon an agent opening the Summon dialog on this page. The settings of the
 // pull requests (the board's own tells, and Stale) are on the Settings page (/settings#prs).
 import { paintBoardMark } from './logo.js'

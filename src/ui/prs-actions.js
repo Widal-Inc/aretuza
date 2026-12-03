@@ -1,4 +1,4 @@
-// What the buttons of a pull request do, on the tower's floor and on the /prs page alike. Every change on GitHub
+// What the buttons of a pull request do on the /prs page. Every change on GitHub
 // goes through the board's server, which runs the person's own `gh`; a merge, a close and a message typed into a
 // session's tab first ask in the page's own dialog (confirm.js), never in a window of the browser. The dialog of a
 // message shows the exact text that is typed. Each action is written in the decision log by the server.

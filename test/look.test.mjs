@@ -183,12 +183,11 @@ test('no emoji in any page, script or style of the board, and no icon font or ic
 // ---- The pixel look stays as it was
 test('the pixel look draws what it drew before: no line icon, its own pictures, and the clean styles only under data-look="clean"', async () => {
   const { decisionBoard } = await import('../src/ui/decisions.js')
-  const { prFloor, prRow } = await import('../src/ui/prs-view.js')
+  const { prRow } = await import('../src/ui/prs-view.js')
   const { libraryFloor } = await import('../src/ui/library.js')
   const s = { id: 's1', name: 'shop-api', state: 'asks', since: Date.now() - 60e3, actions: [{ key: 'k1', text: 'Say whether to open the pull request', done: false }] }
   const pr = { key: 'acme/shop#12', repo: 'acme/shop', number: 12, title: 'Retries', url: 'https://github.com/acme/shop/pull/12', job: { id: 'fix', label: 'Fix the failing checks', why: 'A check fails.' }, checks: { total: 2, fail: 1, failing: [{ name: 'test' }] } }
-  const view = { state: 'ok', counts: { open: 1, needs: 1 }, needs: [pr] }
-  for (const [name, draw] of [['decision board', () => decisionBoard([s])], ['pull requests floor', () => prFloor(view)], ['pull request row', () => prRow(pr)], ['Library room', () => libraryFloor()]]) {
+  for (const [name, draw] of [['decision board', () => decisionBoard([s])], ['pull request row', () => prRow(pr)], ['Library room', () => libraryFloor()]]) {
     const plain = draw()
     assert.doesNotMatch(plain, /class="icon /, `${name}: no line icon outside a page`)
     assert.equal(onPage('pixel', draw), plain, `${name}: the pixel look draws the same as before`)

@@ -110,9 +110,9 @@
   }
   body[data-motion="off"] .room.arrived { animation: none; }
 
-  /* ---- The decision board and the Pull requests floor: one list, a row per session or pull request */
+  /* ---- The decision board: one list, a row per session */
   .board, .board-sheet { background: none; box-shadow: none; padding: 0; }
-  .notes, .board-sheet .notes, .pr-board .notes {
+  .notes, .board-sheet .notes {
     display: block; border: 1px solid var(--rule); border-radius: var(--card-r); background: var(--paper);
   }
   .note {
@@ -161,28 +161,10 @@
   .board-all.small { margin-left: 8px; }
   .decisions-sheet .board-sheet { padding: 16px 26px 22px; }
   .board-sheet .floor-empty { color: var(--muted); }
-  /* A pull request on the floor: its job with its icon in the job's color, then the title and why. */
-  .pr-note { cursor: default; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: baseline; }
-  .pr-note > * { grid-column: 1 / -1; }
-  .pr-note > .note-head { grid-column: 1; }
-  .pr-note > .pr-note-title { grid-column: 2; margin: 0; }
-  .pr-note-job {
-    display: flex; align-items: center; gap: 6px; margin: 0 0 2px;
-    color: var(--job, var(--muted)); font: 600 var(--t-xs)/1.4 var(--sans); letter-spacing: 0; text-transform: none;
-  }
-  .pr-note.j-review { --job: var(--job-review); } .pr-note.j-fix { --job: var(--job-fix); } .pr-note.j-answer { --job: var(--job-answer); }
-  .pr-note.j-rebase { --job: var(--job-rebase); } .pr-note.j-merge { --job: var(--job-merge); } .pr-note.j-ask-review { --job: var(--job-ask); }
-  .pr-note.j-stale { --job: var(--job-stale); }
-  .pr-note.j-fix .pr-note-job, .pr-note.j-merge .pr-note-job, .pr-note.j-review .pr-note-job, .pr-note.j-ask-review .pr-note-job { color: var(--job); }
-  .pr-note-title { font: var(--t-md)/1.4 var(--sans); }
-  .pr-note-why { color: var(--ink); font-size: var(--t-sm); }
-  .pr-note-owner { color: var(--muted); font-size: var(--t-xs); }
-  .pr-note-link { color: var(--link); font-size: var(--t-sm); }
-  .pr-note .pr-go, .pr-acts .pr-go {
+  .pr-acts .pr-go {
     padding: var(--small-btn); font-size: var(--t-sm); border: 1px solid var(--accent); border-radius: var(--btn-r);
     background: var(--accent); color: var(--on-accent); box-shadow: none;
   }
-  .f-prs .floor-empty a:not(.board-all) { color: var(--link); }
 
   /* ---- CI and deploys: a section that opens, with plain cards per repository */
   .ci-summary { gap: 6px 12px; }

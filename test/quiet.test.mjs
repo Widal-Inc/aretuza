@@ -185,7 +185,7 @@ test('a session on a quiet tower is a card of two lines: its task with one flag 
 test('the quiet towers keep every floor in the same order, with the Library as one line with the rank', async () => {
   const app = ui('app.js')
   const view = body(app, 'function towerView() {')
-  const order = ['decisionBoard(', 'prFloor(', 'FLOOR.needs', 'FLOOR.working', 'FLOOR.brewing', 'FLOOR.parked', 'FLOOR.ended', 'ciFloor()', 'libraryLine()', 'summonDoor()']
+  const order = ['decisionBoard(', 'FLOOR.needs', 'FLOOR.working', 'FLOOR.brewing', 'FLOOR.parked', 'FLOOR.ended', 'ciFloor()', 'libraryLine()', 'summonDoor()']
   const at = order.map((k) => view.indexOf(k))
   assert.ok(at.every((i) => i > 0), 'every floor is there')
   assert.deepEqual([...at].sort((x, y) => x - y), at, 'in the same order as in the other looks')

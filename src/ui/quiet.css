@@ -156,14 +156,14 @@
   .q-flag.f-shared { color: var(--muted); }
   .q-when { color: var(--muted); }
 
-  /* The decision board and the pull requests: a list on paper, in the tower's own border. */
+  /* The decision board: a list on paper, in the tower's own border. */
   .board, .board-sheet.board { background: none; box-shadow: none; padding: 0; }
-  .f-decide .notes, .f-prs .notes {
+  .f-decide .notes {
     display: block; background: var(--qa-card); border: 2px solid var(--qa-border); color-scheme: light dark;
   }
-  .f-decide .note, .f-prs .note { background: none; box-shadow: none; color: var(--ink); font: 13px/1.45 var(--sans); color-scheme: light dark; }
-  .f-decide .note + .note, .f-prs .note + .note { border-top: 1px solid var(--rule); }
-  .f-decide .note::before, .f-prs .note::before { display: none; }
+  .f-decide .note { background: none; box-shadow: none; color: var(--ink); font: 13px/1.45 var(--sans); color-scheme: light dark; }
+  .f-decide .note + .note { border-top: 1px solid var(--rule); }
+  .f-decide .note::before { display: none; }
   .note-name { color: var(--ink); font: 600 14px/1.35 var(--sans); }
   .note-when { color: var(--muted); font-size: 12px; }
   .note.st-asks .note-when { color: var(--amber); font-weight: 600; }
@@ -190,9 +190,6 @@
     background: var(--qa-card); color: var(--ink); border: 1px solid var(--qa-border); border-radius: 0; box-shadow: none; font-weight: 600;
   }
   .board-all:hover { background: var(--qa-card); border-color: var(--faint); }
-  .pr-note { cursor: default; }
-  .pr-note-title, .pr-note-why { color: var(--ink); }
-  .pr-note-owner { color: var(--muted); }
 
   /* The other plates of the tower on paper: the search note, the shared files line, CI and deploys. */
   .search-note, .shared-line, .f-ci .repo {
@@ -370,7 +367,7 @@
   .q-flag.f-shared { color: var(--muted); }
   .shared-line { display: block; box-shadow: none; border: 1px solid var(--rule); border-radius: 10px; background: var(--paper); color: var(--ink); font-weight: 400; color-scheme: light dark; }
   .shared-line button.link { color: var(--link); }
-  .f-decide .notes, .f-prs .notes { border-radius: 10px; }
+  .f-decide .notes { border-radius: 10px; }
   .tower > .f-library { margin-bottom: 18px; }
   .q-lib { padding: 0 2px; }
 

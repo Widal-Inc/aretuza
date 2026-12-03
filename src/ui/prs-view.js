@@ -1,6 +1,6 @@
-// The pull requests as the board shows them: the tower's Pull requests floor (only the ones that need you) and the
-// /prs page (all of them, grouped by your job). Plain functions and markup, so the tower, the page and the tests
-// use the same code. The server (src/prs.mjs) gives each pull request its job, the reason, and who owns it; this
+// The pull requests as the board shows them, on the /prs page: all of them, grouped by your job. They are not on the
+// tower; its top bar counts the ones that need you. Plain functions and markup, so the page and the tests use the
+// same code. The server (src/prs.mjs) gives each pull request its job, the reason, and who owns it; this
 // file only shows them. Everything GitHub or a session wrote is escaped, never shown as markup.
 import { ago, esc } from './dom.js'
 import { STATE, lower } from './words.js'
@@ -163,7 +163,7 @@ export function filterPrs(list, { repo = '', q = '' } = {}) {
 export function groupsOf(list) {
   return JOBS.map(([id, label]) => ({ id, label, items: (list || []).filter((p) => p.job?.id === id) })).filter((g) => g.items.length)
 }
-/** The status line of the page and the floor: who is signed in, when it was read, or what went wrong. */
+/** The status line of the page: who is signed in, when it was read, or what went wrong. */
 export function statusWords(v) {
   if (!v || v.state === 'off') return 'Pull requests are off on this board (ARETUZA_UI_PRS=0).'
   if (v.state === 'error') return v.error || 'GitHub could not be read.'
@@ -197,51 +197,6 @@ export function countsLine(view) {
   const c = view?.counts || {}
   if (!c.open) return ''
   return `${plural(c.open, 'open pull request')}, ${c.needs || 0} ${c.needs === 1 ? 'needs' : 'need'} you`
-}
-
-// ---- the tower's floor: only the pull requests that need you, compact like the decision board
-/** How many pull requests the floor shows; "All pull requests" opens the rest. */
-export const FLOOR_SIZE = 5
-/**
- * The one action of a note on the floor: Review on GitHub for a review asked of you, else the row's main action
- * (Merge with the repository's first method, which its confirm names), else none. Asking for a review needs a pick
- * of who, so that one is on the page.
- */
-export function floorAction(p) {
-  if (p.job?.id === 'review') return reviewLink(p)
-  const a = actionsOf(p).find((x) => x.primary && !x.more && x.act !== 'review')
-  if (a) return `<button type="button" data-pr-act="${esc(a.act)}" data-pr="${esc(p.key)}"${a.off ? ` disabled title="${esc(a.off)}"` : ''}>${esc(a.label)}</button>`
-  return ''
-}
-function floorNote(p) {
-  return `<li class="note pr-note j-${esc(p.job?.id)}" data-pr-row="${esc(p.key)}">
-    <p class="pr-note-job">${cleanIcon(JOB_ICON[p.job?.id] || 'pr', { hidden: true })}${esc(p.job?.label || '')}</p>
-    <div class="note-head"><a class="note-name" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" title="${esc(p.title)}">${esc(prName(p))}</a></div>
-    <p class="pr-note-title">${esc(p.title)}</p>
-    <p class="pr-note-why">${esc(p.job?.why || '')}</p>
-    ${p.owner ? `<p class="pr-note-owner">${esc(ownerWords(p.owner))}</p>` : ''}
-    <div class="note-acts">${floorAction(p)}<a class="pr-note-link" href="/prs#${esc(prAnchor(p))}">Open on the page</a></div>
-  </li>`
-}
-/**
- * The Pull requests floor of the tower: the ones that need you, the most urgent first, at most FLOOR_SIZE, with a
- * link to the /prs page. Nothing when pull requests are off or there is nothing to read; one line when none needs you.
- */
-export function prFloor(v, { search = '' } = {}) {
-  if (!v || v.state === 'off') return ''
-  const open = v.counts?.open || 0
-  if (v.state === 'error' && !open) return `<section class="floor f-prs"><h2 class="sign">${cleanIcon('pr', { hidden: true })}Pull requests</h2><p class="floor-empty">${esc(v.error || 'GitHub could not be read.')} <a class="pr-all-link" href="/prs">Pull requests</a></p></section>`
-  if (!open && v.state !== 'ok' && v.state !== 'partial') return ''
-  const needs = filterPrs(v.needs || [], { q: search })
-  const total = search ? needs.length : v.counts?.needs || 0
-  const body = needs.length
-    ? `<div class="board pr-board"><ol class="notes pr-notes">${needs.slice(0, FLOOR_SIZE).map(floorNote).join('')}</ol>
-        <div class="board-foot"><span>${total > FLOOR_SIZE ? `The ${FLOOR_SIZE} most urgent of ${total}. ` : ''}Your job for each, from GitHub.</span><span class="board-buttons"><a class="board-all" href="/prs">All pull requests (${open})</a></span></div></div>`
-    : `<p class="floor-empty">${search ? 'No pull request that needs you matches the search.' : `No pull request needs you.${open ? ` ${open} ${open === 1 ? 'is' : 'are'} open.` : ''}`} <a class="board-all small" href="/prs">All pull requests</a></p>`
-  return `<section class="floor f-prs" aria-labelledby="prs-sign">
-    <h2 class="sign" id="prs-sign">${cleanIcon('pr', { hidden: true })}Pull requests <b>${total}</b></h2>
-    ${body}
-  </section>`
 }
 
 /** The words of a decision log line about a pull request: what was done. */
