@@ -167,10 +167,6 @@ dialog dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; }
 dialog dt { color: var(--muted); }
 dialog dd { margin: 0; }
 
-@media (max-width: 1100px) {
-  .desk.with-detail { grid-template-columns: minmax(0, 1fr); }
-  .detail { position: fixed; right: 0; top: 57px; width: min(440px, 100vw); z-index: 7; box-shadow: -8px 0 24px rgba(0, 0, 0, 0.12); }
-}
 @media (max-width: 760px) {
   .bar { grid-template-columns: 1fr auto; }
   .counts { grid-column: 1 / -1; order: 3; }
@@ -182,7 +178,29 @@ dialog dd { margin: 0; }
 .step { grid-template-columns: 42px 74px minmax(0, 1fr); }
 .detail { padding-top: 14px; }
 .detail .close { position: absolute; right: 14px; top: 10px; border: 0; font-size: 20px; line-height: 1; padding: 4px 8px; color: var(--muted); }
-.detail { position: sticky; }
+/* Under 1100 pixels there is no room beside the tower, so the details are a sheet over the page: from the right
+   side, and on a phone from the bottom. The close button stays at the top while the sheet scrolls, and Esc
+   closes it. These rules come after every other rule for the panel, so none of those undoes them. */
+@media (max-width: 1100px) {
+  .desk.with-detail { grid-template-columns: minmax(0, 1fr); }
+  .detail {
+    position: fixed; top: 0; right: 0; bottom: 0; z-index: 8;
+    width: min(440px, 100vw); height: auto;
+    padding-bottom: 32px;
+    overscroll-behavior: contain;
+    box-shadow: -10px 0 32px rgba(8, 10, 30, 0.28);
+  }
+  .detail .close { position: sticky; top: 0; z-index: 1; float: right; margin: -6px -10px 0 8px; background: var(--paper); }
+}
+@media (max-width: 640px) {
+  .detail {
+    top: auto; left: 0; width: 100%;
+    height: min(86vh, 760px); height: min(86dvh, 760px);
+    padding: 16px 16px calc(24px + env(safe-area-inset-bottom, 0px));
+    border-left: 0; border-top: 1px solid var(--rule); border-radius: 14px 14px 0 0;
+    box-shadow: 0 -10px 32px rgba(8, 10, 30, 0.32);
+  }
+}
 .sent { color: var(--muted); font-size: 12.5px; margin: 8px 0 0; }
 .ask-cost { display: block; font-family: var(--sans); font-size: 12px; color: var(--faint); margin-top: 6px; }
 
