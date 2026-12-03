@@ -222,7 +222,7 @@ test('the pixel look draws what it drew before: no line icon, its own pictures, 
   // The clean styles come after the pixel look's own on every page, and the quiet towers' styles last on the tower's page.
   for (const f of Object.values(PAGES)) {
     const links = [...ui(f).matchAll(/<link rel="stylesheet" href="\/([\w.-]+)">/g)].map((m) => m[1])
-    assert.deepEqual(links.slice(-2), f === 'index.html' ? ['clean.css', 'quiet.css'] : [links.at(-2), 'clean.css'], `${f} loads clean.css after the pixel styles`)
+    assert.deepEqual(f === 'index.html' ? links.slice(-3) : links.slice(-2), f === 'index.html' ? ['clean.css', 'quiet.css', 'quiet-pixel.css'] : [links.at(-2), 'clean.css'], `${f} loads clean.css after the pixel styles`)
   }
   assert.match(css, /@media \(prefers-reduced-motion: no-preference\) \{\s*\.room\.arrived \{ animation: clean-arrive/, 'a card moves only when the system allows motion')
   assert.match(css, /body\[data-motion="off"\] \.room\.arrived \{ animation: none; \}/, 'and never with Motion off')

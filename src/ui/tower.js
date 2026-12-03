@@ -20,7 +20,7 @@
 // its agent's robe: the class's robe, hat and hair, the item it holds in place of the staff, the emblem on
 // its banner and the prop on its desk. The agent still shows as the color of the belt buckle. While such a
 // session works, the step's prop keeps the desk and the class's prop moves to the bookcase.
-import { paintMark } from './logo.js'
+import { BRAND, paintMark } from './logo.js'
 import { TOP_LEVEL } from './rank.js'
 
 export const W = 96, H = 72
@@ -1045,29 +1045,211 @@ export function paintMage(canvas, { level = 0, seed = 'library', agent = 'Claude
   mage(ctx, lookOf(seed, agent), STAND, 15, 6, gem, levelOf(level))
 }
 
-/** The size of a session's portrait in the quiet pixel tower, in pixels of the drawing. */
-export const PORTRAIT = 24
+// ---- The quiet pixel tower (the look quiet-a): each session is a window in the tower's wall, a small room seen
+// from outside with its mage behind the sill. A window is WIN_W by WIN_H pixels on a clear canvas, so the stone of
+// the wall shows around its arch; quiet-pixel.css shows each pixel as 2 by 2 screen pixels, as it does the spire and
+// the door. What the window shows says what the session does:
+//   working        the mage writes with a quill, and a small sign on the wall shows the kind of step: a command, an
+//                  edit, a read, a search, a helper, the web or a tool, lit softly in lavender
+//   background     the mage stands still, and the sign shows an hourglass: it waits on work it started itself
+//   asks, yourturn the mage holds up an amber lantern: amber is the one warm color, kept for what needs the person
+//   parked         the room is dim and the mage's eyes are shut
+//   ended          the room is dark and empty
+// Only working and background windows move, by a few pixels, QUIET_FPS frames a second, on one shared timer. The
+// timer runs only while at least one such window is on screen, the page is visible, the system allows motion and the
+// board's Motion setting is not Off; it stops as soon as one of those is not true, and the windows hold still.
+// Every other window is painted once.
+/** The size of a window in the quiet pixel tower, in pixels of the drawing. */
+export const WIN_W = 36, WIN_H = 28
+/** How many frames a second a working window moves. */
+export const QUIET_FPS = 3
+/** The states whose windows move a little. */
+export const LIVE = Object.freeze(['working', 'background'])
+const Q = {
+  frame: '#6a6484', sill: '#aaa4c0', sillMid: '#8a84a3', sillLo: '#625d7b',
+  wall: { lit: ['#231e38', '#2c2645'], dim: ['#1c1a2c', '#232035'], dark: ['#15141e', '#1b1a26'] },
+  plate: '#383050', plateEdge: '#5f5587', glyph: '#e6defc', sand: '#b4a6e0', light: '#b9a6ff',
+  lamp: '#f2b552', lampHi: '#fff1cc', lampLo: '#8a5a1f', iron: '#2a2433',
+  quill: '#f1edfa', quillLo: '#b9b1d3',
+}
+// The signs, 9 by 7: # is lit, c the cursor of a command (it blinks), s sand, g a grain of sand that falls.
+const SIGNS = {
+  command: ['.........', '.#.......', '..#......', '...#.....', '..#......', '.#..cccc.', '.........'],
+  edit: ['.......#.', '......###', '.....###.', '....###..', '...###...', '..##.....', '.#.......'],
+  read: ['##.....##', '#.##.##.#', '#...#...#', '#.##.##.#', '#...#...#', '.###.###.', '....#....'],
+  search: ['..###....', '.#...#...', '.#...#...', '.#...#...', '..####...', '.....##..', '......##.'],
+  subagent: ['.##...##.', '.##...##.', '.........', '####.####', '####.####', '####.####', '.........'],
+  web: ['..#####..', '.#..#..#.', '#...#...#', '#########', '#...#...#', '.#..#..#.', '..#####..'],
+  tool: ['...#.#...', '..#####..', '.##...##.', '..#...#..', '.##...##.', '..#####..', '...#.#...'],
+  none: ['.........', '.........', '.........', '.#..#..#.', '.........', '.........', '.........'],
+  wait: ['#########', '.#sssss#.', '..#sss#..', '...#g#...', '..#.g.#..', '.#.sss.#.', '#########'],
+}
+// The window's opening: a round top of radius 9 inside a one pixel frame. Its first and last pixel on each row.
+const OPEN = { x: 1, y: 1, w: WIN_W - 2, h: WIN_H - 4, r: 9 }
+function openRow(y) {
+  const dy = y - OPEN.y
+  if (dy < 0 || dy >= OPEN.h) return null
+  const k = dy < OPEN.r ? OPEN.r - Math.round(Math.sqrt(OPEN.r * OPEN.r - (OPEN.r - dy) * (OPEN.r - dy))) : 0
+  return [OPEN.x + k, OPEN.x + OPEN.w - k - 1]
+}
+// A soft round light that stays inside the opening: rings of see-through color, cut to each row of it.
+function lightIn(ctx, cx, cy, c, rings) {
+  for (const [r, a] of rings) {
+    for (let dy = -r; dy <= r; dy++) {
+      const row = openRow(cy + dy)
+      if (!row) continue
+      const w = Math.round(Math.sqrt(r * r - dy * dy))
+      const x0 = Math.max(cx - w, row[0]), x1 = Math.min(cx + w, row[1])
+      if (x1 >= x0) px(ctx, x0, cy + dy, rgba(c, a), x1 - x0 + 1, 1)
+    }
+  }
+}
+// The writing hand moves by these steps, one a frame: three short strokes, then a rest.
+const STROKES = [[0, 0], [1, 0], [0, 0], [1, 0], [1, -1], [0, 0], [0, 0], [0, 0]]
+// The light of the sign breathes in four steps.
+const BREATH = [0, 1, 2, 1]
 /**
- * Paints the still portraits under `root`: each canvas[data-portrait] shows its session's mage from the hat to the
- * belt, on a clear canvas of PORTRAIT by PORTRAIT pixels, so the page's own tile shows behind it. It names its
- * session as a room's canvas does (data-state, data-agent, data-seed, data-level, data-class). A session that asks
- * or finished its turn raises a hand; an idle or ended one has its eyes shut. No staff, prop or glow, and nothing
- * moves: each portrait is painted once.
+ * Paints one window at `frame`: frame 0 is the still picture, which every window shows when nothing may move.
+ * `w` is { state, step, look, level } as paintPortraits reads them from the canvas.
  */
-export function paintPortraits(root) {
+export function paintWindow(ctx, w, frame = 0) {
+  CW = WIN_W; CH = WIN_H
+  ctx.clearRect(0, 0, WIN_W, WIN_H)
+  const { state, look } = w
+  const working = state === 'working', waiting = state === 'background', needs = state === 'asks' || state === 'yourturn'
+  const room = state === 'ended' ? Q.wall.dark : state === 'parked' ? Q.wall.dim : Q.wall.lit
+  // The frame, the opening and two faint courses of stone on its back wall.
+  arch(ctx, 0, 0, WIN_W, WIN_H - 3, OPEN.r + 1, Q.frame)
+  arch(ctx, OPEN.x, OPEN.y, OPEN.w, OPEN.h, OPEN.r, room[0])
+  for (const y of [9, 17]) { const [a, b] = openRow(y); px(ctx, a, y, room[1], b - a + 1, 1) }
+  for (const [x, y] of [[8, 10], [21, 10], [14, 18], [28, 18]]) px(ctx, x, y, room[1], 1, 7)
+  // The sign on the wall, lit in lavender while the session works or waits on its own work.
+  if (working || waiting) {
+    const b = frame ? BREATH[frame % BREATH.length] : 1
+    lightIn(ctx, 28, 10, Q.light, [[10, 0.04 + 0.01 * b], [7, 0.06 + 0.015 * b], [5, 0.05]])
+    px(ctx, 25, 3, Q.iron, 1, 3); px(ctx, 31, 3, Q.iron, 1, 3)
+    px(ctx, 23, 6, Q.plateEdge, 11, 9); px(ctx, 24, 6, Q.plate, 9, 9); px(ctx, 23, 7, Q.plate, 11, 7)
+    const rows = SIGNS[waiting ? 'wait' : SIGNS[w.step] ? w.step : 'none']
+    const blink = frame % 6 < 3, fall = frame % 3
+    rows.forEach((r, y) => {
+      for (let x = 0; x < r.length; x++) {
+        const k = r[x]
+        if (k === '.') continue
+        if (k === 'c' && frame && !blink) continue
+        if (k === 'g' && (y === 3 ? fall === 2 : fall !== 1)) continue
+        px(ctx, 24 + x, 7 + y, k === 's' ? Q.sand : Q.glyph)
+      }
+    })
+  }
+  // The mage, from the hat to the belt. A session that works holds a quill and writes; one that needs the person
+  // raises an amber lantern; an idle one has its eyes shut; an ended room is empty.
+  if (state !== 'ended') {
+    const x0 = 2, y0 = 2
+    const pose = needs ? CAST : STAND
+    const g = ranked(styled(hatted(pose, look), look.style), w.level || 0, pose)
+    if (working) for (const y of [20, 21]) if (g[y][15] === 'M') g[y][15] = '.'
+    const pal = paletteOf(look)
+    sprite(ctx, g, x0, y0, pal, state === 'parked')
+    if (working) {
+      const [dx, dy] = frame ? STROKES[frame % STROKES.length] : [0, 0]
+      const hx = x0 + 15 + dx, hy = y0 + 20 + dy
+      // The quill rises up and to the right from the hand, its feather at the top.
+      px(ctx, hx + 1, hy - 1, Q.quillLo); px(ctx, hx + 1, hy - 2, Q.quill); px(ctx, hx + 2, hy - 3, Q.quill, 1, 2); px(ctx, hx + 3, hy - 5, Q.quill)
+      px(ctx, hx, hy - 1, C.line); px(ctx, hx + 1, hy, C.line, 1, 2); px(ctx, hx, hy + 2, C.line)
+      px(ctx, hx, hy, pal.M, 1, 2)
+    }
+    if (needs) {
+      // The lantern hangs from the raised hand (column 15, rows 9 and 10), in front of the arm.
+      const lx = x0 + 15, ly = y0 + 11
+      lightIn(ctx, lx, ly + 4, Q.lamp, [[9, 0.05], [6, 0.08], [3, 0.12]])
+      px(ctx, lx, ly, Q.iron)
+      px(ctx, lx - 1, ly + 1, Q.lampLo, 3, 1); px(ctx, lx - 2, ly + 2, Q.lampLo, 5, 4); px(ctx, lx - 1, ly + 2, Q.lamp, 3, 4)
+      px(ctx, lx, ly + 3, Q.lampHi, 1, 2); px(ctx, lx - 1, ly + 6, Q.lampLo, 3, 1)
+    }
+  }
+  // The sill, over the foot of the opening.
+  px(ctx, 0, WIN_H - 3, Q.sill, WIN_W, 1); px(ctx, 0, WIN_H - 2, Q.sillMid, WIN_W, 1); px(ctx, 0, WIN_H - 1, Q.sillLo, WIN_W, 1)
+}
+
+// The one timer of the quiet tower's windows, and what it may move.
+let live = []
+let quietTimer = null
+let quietFrame = 0
+let quietMode = 'needs'
+let onScreen = null // the windows in the viewport, while an IntersectionObserver tells; null: every window counts
+let seen = null
+let listenedOn = null
+const pageShown = () => typeof document !== 'undefined' && (document.visibilityState ? document.visibilityState === 'visible' : !document.hidden)
+/** Whether the quiet tower's windows may move now: the page shows, the system allows motion and Motion is not Off. */
+export function quietMayMove({ motion = quietMode, reduced = still(), visible = pageShown() } = {}) {
+  return visible && !reduced && motion !== 'off'
+}
+const shown = (w) => w.c.isConnected !== false && (!onScreen || onScreen.has(w.c))
+function quietTick() {
+  live = live.filter((w) => w.c.isConnected !== false)
+  if (!quietMayMove() || !live.some(shown)) return quietClock()
+  quietFrame++
+  // Each window is at its own point of its cycle, so the mages do not write in step.
+  for (const w of live) if (shown(w)) paintWindow(w.ctx, w, quietFrame + w.phase)
+}
+/** Starts the timer when a live window shows and motion is allowed; else stops it and every window holds still. */
+function quietClock() {
+  const go = quietMayMove() && live.some(shown)
+  if (go && !quietTimer) quietTimer = setInterval(quietTick, Math.round(1000 / QUIET_FPS))
+  else if (!go && quietTimer) {
+    clearInterval(quietTimer)
+    quietTimer = null
+    for (const w of live) paintWindow(w.ctx, w, 0)
+  }
+}
+/** Whether the quiet tower's timer runs now, and how many windows may move: for the tests and the screenshots. */
+export const quietClockState = () => ({ running: !!quietTimer, live: live.length })
+// The page tells the timer when it is hidden or shown again, and the system when it asks for less motion.
+function listen() {
+  if (typeof document === 'undefined' || listenedOn === document || typeof document.addEventListener !== 'function') return
+  listenedOn = document
+  document.addEventListener('visibilitychange', quietClock)
+  try { matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', quietClock) } catch {}
+}
+// Only the windows in the viewport move: the page tells which ones show as the person scrolls.
+function watchWindows(list) {
+  seen?.disconnect()
+  seen = null
+  onScreen = null
+  if (typeof IntersectionObserver !== 'function' || !list.length) return
+  onScreen = new Set()
+  seen = new IntersectionObserver((entries) => {
+    for (const e of entries) e.isIntersecting ? onScreen.add(e.target) : onScreen.delete(e.target)
+    quietClock()
+  })
+  for (const w of list) seen.observe(w.c)
+}
+/**
+ * Paints the windows under `root`: each canvas[data-portrait] names its session as a room's canvas does (data-state,
+ * data-agent, data-seed, data-level, data-class, and data-step for a working one). Each is painted once, still; then
+ * the windows of working and background sessions move a little, on the one timer (quietClock). `motion` is the
+ * board's Motion setting: 'needs' and 'all' let them move, 'off' keeps every window still.
+ */
+export function paintPortraits(root, { motion = 'needs' } = {}) {
+  quietMode = MOTIONS.includes(motion) ? motion : 'needs'
+  const list = []
   for (const c of root.querySelectorAll('canvas[data-portrait]')) {
-    if (c.width !== PORTRAIT) c.width = PORTRAIT
-    if (c.height !== PORTRAIT) c.height = PORTRAIT
+    if (c.width !== WIN_W) c.width = WIN_W
+    if (c.height !== WIN_H) c.height = WIN_H
     const ctx = c.getContext('2d')
     if (!ctx) continue
     const cls = c.dataset.class ? looks.get(c.dataset.class) : null
-    const look = lookOf(c.dataset.seed || 'portrait', c.dataset.agent, cls ? { ...cls, id: cls.id || c.dataset.class } : null)
-    const state = c.dataset.state
-    const pose = state === 'asks' || state === 'yourturn' ? CAST : STAND
-    CW = PORTRAIT; CH = PORTRAIT
-    ctx.clearRect(0, 0, PORTRAIT, PORTRAIT)
-    sprite(ctx, ranked(styled(hatted(pose, look), look.style), levelOf(c.dataset.level), pose), 3, 1, paletteOf(look), state === 'parked' || state === 'ended')
+    const w = {
+      c, ctx, state: c.dataset.state, step: c.dataset.step || 'none', level: levelOf(c.dataset.level), phase: hash(c.dataset.seed || '') % 24,
+      look: lookOf(c.dataset.seed || 'portrait', c.dataset.agent, cls ? { ...cls, id: cls.id || c.dataset.class } : null),
+    }
+    paintWindow(ctx, w, 0)
+    if (LIVE.includes(w.state)) list.push(w)
   }
+  live = list
+  listen()
+  watchWindows(list)
+  quietClock()
 }
 
 /** The size of a class's picture on its card in the Summon picker. */
@@ -1093,8 +1275,11 @@ export function paintClassCard(canvas, look, { agent = 'Claude Code', level = 0,
 /**
  * Paints the Summon door at the foot of the tower on a 44 by 36 canvas: a wooden door with iron bands in a
  * stone arch, a brass star on the keystone, a torch on each side and warm light under the door. Nothing moves.
+ * With `quiet`, the quiet pixel tower's door on a 32 by 36 canvas: the same door and arch in muted colors, with
+ * no torches, no star and no light under it, since warm light there is kept for what needs the person.
  */
-export function paintDoor(canvas) {
+export function paintDoor(canvas, { quiet = false } = {}) {
+  if (quiet) return paintQuietDoor(canvas)
   const DW = 44, DH = 36
   if (canvas.width !== DW) canvas.width = DW
   if (canvas.height !== DH) canvas.height = DH
@@ -1123,12 +1308,37 @@ export function paintDoor(canvas) {
   }
 }
 
+/** The quiet pixel tower's door: QUIET_DOOR_W by QUIET_DOOR_H pixels, shown 2 by 2 screen pixels each. */
+export const QUIET_DOOR_W = 32, QUIET_DOOR_H = 36
+function paintQuietDoor(canvas) {
+  const DW = QUIET_DOOR_W, DH = QUIET_DOOR_H
+  if (canvas.width !== DW) canvas.width = DW
+  if (canvas.height !== DH) canvas.height = DH
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+  CW = DW; CH = DH
+  ctx.clearRect(0, 0, DW, DH)
+  // The arch of dressed stone, with a joint every five rows on each side.
+  arch(ctx, 0, 0, DW, DH, 16, Q.frame)
+  arch(ctx, 1, 1, DW - 2, DH - 1, 15, Q.sillMid)
+  for (let y = 9; y < DH; y += 5) { px(ctx, 1, y, Q.frame, 4, 1); px(ctx, DW - 5, y, Q.frame, 4, 1) }
+  px(ctx, 14, 1, Q.sill, 4, 4); px(ctx, 14, 5, Q.frame, 4, 1)
+  // The door: planks, two iron bands with studs, and a ring.
+  arch(ctx, 5, 6, 22, DH - 6, 11, '#2e2232')
+  arch(ctx, 6, 7, 20, DH - 7, 10, '#5a4336')
+  for (let x = 10; x < 26; x += 4) px(ctx, x, 8, '#47342b', 1, DH - 8)
+  px(ctx, 7, 9, '#6a5042', 1, DH - 9)
+  for (const y of [15, 28]) { px(ctx, 6, y, Q.iron, 20, 2); for (let x = 8; x < 26; x += 4) px(ctx, x, y, '#8a86a0') }
+  disc(ctx, 21, 22, 2, '#7a7494'); px(ctx, 21, 22, '#5a4336'); px(ctx, 20, 20, '#b4aecb')
+}
+
 /**
  * Paints the spire on top of the tower: slate tiles, a lit window, the moon and stars, on a 180 by 66 canvas.
  * The logo crowns it: the 16 pixel mark, whose ring rests on the spire's tip and whose globe glows. With
- * `sky: false` it paints only the spire, the logo and a dim window: no moon and no stars.
+ * `sky: false` it paints the quiet pixel tower's spire instead (paintQuietSpire): no moon and no stars.
  */
 export function paintSpire(canvas, { sky = true } = {}) {
+  if (!sky) return paintQuietSpire(canvas)
   const SW = 180, SH = 66
   if (canvas.width !== SW) canvas.width = SW
   if (canvas.height !== SH) canvas.height = SH
@@ -1170,4 +1380,43 @@ export function paintSpire(canvas, { sky = true } = {}) {
   px(ctx, wx + 1, wy + 2, sky ? '#ffe9a8' : '#9a8a68', 4, 5)
   px(ctx, wx + 5, wy + 2, '#1d1715', 2, 12); px(ctx, wx + 1, wy + 7, '#1d1715', 10, 1)
   px(ctx, wx - 1, wy + 15, '#5a6a94', 14, 1)
+}
+
+/** The quiet pixel tower's spire: QUIET_SPIRE_W by QUIET_SPIRE_H pixels, shown 2 by 2 screen pixels each. */
+export const QUIET_SPIRE_W = 60, QUIET_SPIRE_H = 44
+let spireOf = null
+const darkScheme = () => typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches
+/**
+ * Paints the quiet pixel tower's spire: a small cone of slate in the tower's violet, lit from the right, with one dark
+ * window, and the logo's 16 pixel mark on its tip, in Aretuza.Code's colors for the page's light or dark sky (it
+ * paints again when that setting changes). Nothing moves and nothing glows.
+ */
+function paintQuietSpire(canvas) {
+  const SW = QUIET_SPIRE_W, SH = QUIET_SPIRE_H, cx = SW / 2
+  if (canvas.width !== SW) canvas.width = SW
+  if (canvas.height !== SH) canvas.height = SH
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+  if (!spireOf && typeof matchMedia === 'function') {
+    try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (spireOf?.isConnected) paintQuietSpire(spireOf) }) } catch {}
+  }
+  spireOf = canvas
+  CW = SW; CH = SH
+  ctx.clearRect(0, 0, SW, SH)
+  for (let y = 12; y < SH; y++) {
+    const half = Math.round((y - 12) * 0.62) + 1
+    const row = Math.floor((y - 12) / 3)
+    px(ctx, cx - half, y, '#443f66', half * 2, 1)
+    px(ctx, cx, y, '#524c79', half, 1)
+    if ((y - 12) % 3 === 0) px(ctx, cx - half, y, '#353152', half * 2, 1)
+    else for (let x = cx - half + (row % 2 ? 2 : 5); x < cx + half - 1; x += 6) px(ctx, x, y, '#3a3659')
+    px(ctx, cx - half, y, '#2c2946', 1, 1); px(ctx, cx + half - 1, y, '#6c6596', 1, 1)
+  }
+  paintMark(ctx, { size: 16, palette: BRAND, tone: darkScheme() ? 'dark' : 'light', glow: false, x: cx - 8, y: 0 })
+  // One small window with a round top, dark, under a little roof of its own.
+  const wx = cx - 3, wy = 30
+  for (let i = 0; i < 4; i++) px(ctx, wx + 3 - i - 1, wy - 4 + i, '#353152', 2 + i * 2, 1)
+  arch(ctx, wx - 1, wy, 8, 10, 4, Q.frame)
+  arch(ctx, wx, wy + 1, 6, 9, 3, Q.wall.lit[0])
+  px(ctx, wx - 1, wy + 10, Q.sill, 8, 1)
 }
