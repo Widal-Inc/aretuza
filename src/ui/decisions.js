@@ -7,6 +7,7 @@
 import { ago, esc } from './dom.js'
 import { ANSWERED, FLOOR, KIND, WRITE, stateWord } from './words.js'
 import { PR_DONE } from './prs-view.js'
+import { canType, whyNoTyping } from './reply.js'
 
 /** The states in which a session waits for its person: it asks a question, or it finished its turn. */
 export const NEEDS = new Set(['asks', 'yourturn'])
@@ -253,15 +254,20 @@ export function unsentLine(entry) {
 
 // ---- One thing a session asks, with its answers
 const sameAsk = (open, s, a, where) => !!open && open.sid === s.id && open.key === a.key && open.where === where
-const NO_TAB = 'The board types only into a tab where the agent is the program in front'
+/** The answer Let it choose logs and, after the confirm, tells the session. */
+export const LET_IT_CHOOSE = 'Left to you: go on with your best choice and write down what you chose.'
+// Log it always works. Log and tell the session and Let it choose type into the session's tab, so they show only
+// where the board can type there, and each asks first with the exact text. Elsewhere one line says why.
 function decideForm(s, a, where, draft) {
-  const canSend = !s.hub && s.state !== 'ended' && !!(s.terminal && s.foreground)
   const choices = choicesOf(a.text)
+  const why = canType(s) ? '' : s.state === 'ended' ? 'The session has ended: Log it writes your answer down, and Resume starts the session again.' : whyNoTyping(s)
+  const tell = canType(s) ? '<button type="submit" value="send">Log and tell the session</button><button type="submit" class="ghost" value="choose" formnovalidate title="Logs that you left it to the session, and tells it to go on with its best choice and write down what it chose, after you confirm">Let it choose</button>' : ''
   return `<form class="ask-form decide" data-sid="${esc(s.id)}" data-key="${esc(a.key)}" data-where="${esc(where)}" data-mode="decide">
       <label class="ask-label" for="ask-form-text">What did you decide?</label>
       <input id="ask-form-text" name="text" value="${esc(draft)}" maxlength="${DECISION_MAX}" placeholder="What you decided" autocomplete="off" required>
       ${choices.length ? `<span class="ask-choices">${choices.map((c) => `<button type="button" class="chip" data-choice="${esc(c)}">${esc(c)}</button>`).join('')}</span>` : ''}
-      <span class="ask-buttons"><button type="submit" class="primary" value="log">Log it</button><button type="submit" value="send"${canSend ? '' : ` disabled title="${s.state === 'ended' ? 'The session has ended: Resume it first' : NO_TAB}"`}>Log and tell the session</button><button type="button" class="ghost" data-ask-cancel>Cancel</button></span>
+      <span class="ask-buttons"><button type="submit" class="primary" value="log">Log it</button>${tell}<button type="button" class="ghost" data-ask-cancel>Cancel</button></span>
+      ${why ? `<p class="no-type">${esc(why)}</p>` : ''}
     </form>`
 }
 function dismissForm(s, a, where, draft) {
@@ -293,9 +299,11 @@ export function itemList(s, items, where, ask = {}, cls = 'ask-list') {
 function note(g, where, ask, form) {
   const s = g.s
   const id = esc(s.id)
+  // Write a message where the board can type into its tab; else one line under the buttons says why.
   const second = s.state === 'ended'
     ? `<button type="button" data-act="resume" data-id="${id}" ${s.resumable ? '' : 'disabled title="The folder it ran in is not there any more"'}>Resume</button>`
-    : `<button type="button" data-act="reply" data-id="${id}" ${s.terminal && s.foreground ? '' : `disabled title="${NO_TAB}"`}>${WRITE}</button>`
+    : canType(s) ? `<button type="button" data-act="reply" data-id="${id}">${WRITE}</button>` : ''
+  const why = whyNoTyping(s)
   // A question with no item to answer shows the questions of its last message in full, without Decide.
   const qs = g.questions?.length ? g.questions : ['It asks a question at the end of its last message.']
   const body = g.items.length ? itemList(s, g.items, where, ask, 'ask-list note-items')
@@ -306,6 +314,7 @@ function note(g, where, ask, form) {
     ${body}
     ${g.hidden ? `<p class="note-more">and ${g.hidden} more</p>` : ''}
     <div class="note-acts"><button type="button" data-act="needs" data-id="${id}">Read it all</button>${second}</div>
+    ${why ? `<p class="note-more no-type">${esc(why)}</p>` : ''}
     ${form ? form(s) : ''}
   </li>`
 }

@@ -41,11 +41,12 @@ Rules for anyone who changes this repo, people and coding agents alike.
 
 ## Safety rules of the sessions board
 
-- **No typing into a tab without a confirm.** The board types into a terminal tab only what the person wrote
-  and sent, or a text the board made (a decision, Tell it now) after the person confirmed it in the board's
-  own dialog, which shows the exact text. It types only into the tab of a session on the board, only while
-  the agent is the program in front in that tab, never into a shell, and one line of at most 2,000
-  characters.
+- **No typing into a tab without a confirm.** The board types into a terminal tab only after the person
+  confirmed it in the board's own dialog, which shows the exact text: a message the person wrote, a quick
+  reply, a decision, Let it choose, Tell it now. A quick reply only fills the message box. Resume asks first
+  too. It types only into the tab of a session on the board, only while the agent is the program in front in
+  that tab, never into a shell, and one line of at most 2,000 characters. Where it cannot type, one plain
+  line says why, never a button that does nothing.
 - **No windows of the browser.** No `alert`, `confirm` or `prompt`: every question before an action is the
   board's own dialog (`src/ui/confirm.js`). A test fails when one is left in `src/ui`.
 - **Class sessions load no settings files.** Summon starts a class with `--setting-sources ""`, so neither

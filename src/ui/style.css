@@ -150,6 +150,8 @@ button.ghost[aria-pressed="true"] { border-color: var(--brass); color: var(--lin
 .nudge { display: flex; gap: 8px; margin-top: 12px; align-items: center; flex-wrap: wrap; }
 .nudge input { flex: 1; min-width: 220px; padding: 7px 10px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); }
 .chip { border-radius: 999px; padding: 4px 11px; font-size: 13px; }
+/* The quick replies of the message form, on a row of their own under the box: each only fills the box. */
+.nudge-quick { display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; }
 .nudge-note { width: 100%; color: var(--faint); font-size: 12px; margin: 2px 0 0; }
 /* The message is written in the details panel, under its buttons, or in a dialog. */
 .detail .nudge { margin: 0 0 14px; }

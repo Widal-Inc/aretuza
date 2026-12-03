@@ -5,7 +5,9 @@
 import { paintBoardMark } from './logo.js'
 import { CALM_MS, MOTIONS, mountTower, paintDoor, paintSpire, setClassLooks } from './tower.js'
 import { ago, esc, keep, markPrCount, mdToHtml } from './dom.js'
-import { cacheEnds, cacheNote, CACHE_SOON, limitsNow, stillUnsent, unsentLine, counts, decisionBoard, decisionLogSheet, limitLine, decisionMessage, decisionsSheet, floorsOf, itemList, label, lastSentences, logButton, needsYou, onBoard, openItems, questionsOf, recentLog } from './decisions.js'
+import { cacheEnds, cacheNote, CACHE_SOON, LET_IT_CHOOSE, limitsNow, stillUnsent, unsentLine, counts, decisionBoard, decisionLogSheet, limitLine, decisionMessage, decisionsSheet, floorsOf, itemList, label, lastSentences, logButton, needsYou, onBoard, openItems, questionsOf, recentLog } from './decisions.js'
+import { canType, messageForm, recommends, resumeQuestion, sendQuestion, whyNoTyping } from './reply.js'
+import { plateWarning, sharedLine, signalFacts } from './signals.js'
 import { currentRank, initLibrary, libraryFloor, noteDecision, openLessonPage, openLibrary, paintLibraryRooms } from './library.js'
 import { initSummon, openSummon } from './summon.js'
 import { readHash } from './link.js'
@@ -25,6 +27,8 @@ const ui = {
   needs: null, needsHtml: null, needsFrom: null, decisionsHtml: null, decisionsFrom: null, level: 0,
   // The answer form that is open, { sid, key, mode: 'decide' or 'dismiss', where }, and what is typed in it.
   ask: null, askDraft: '', log: null, logHtml: null, logFrom: null,
+  // What is typed in the message form of each session, by id, so a redraw or a confirm never loses it.
+  nudgeDraft: new Map(),
   // The sessions whose open items are on the decision board, with how many: their rooms show no bubble.
   pinned: new Map(),
   // The whole last message of each session that waits with nothing on its list, by id: { at, text }.
@@ -88,22 +92,18 @@ function matches(s) {
 function sentNote(s) {
   const u = ui.unsent.get(s.id)
   if (u) return `<p class="sent unsent-note">You decided “${esc(u.text)}”, logged ${esc(since(u.at))}. Not sent yet: ${esc(label(s))} still waits. ${canType(s) ? `<button type="button" class="ghost link" data-act="tell" data-id="${esc(s.id)}">Tell it now</button>` : ''}</p>`
-  return ui.sent.get(s.id) ? `<p class="sent">Sent “${esc(ui.sent.get(s.id).text)}” ${esc(ago(ui.sent.get(s.id).at))} ago</p>` : ''
+  return ui.sent.get(s.id) ? `<p class="sent">Sent “${esc(ui.sent.get(s.id).text)}” ${esc(since(ui.sent.get(s.id).at))}</p>` : ''
 }
-/** The board can type into a session's tab: it runs here, in a tab, with the agent as the program in front. */
-const canType = (s) => !!s && !s.hub && s.state !== 'ended' && !!s.pid && !!(s.terminal && s.foreground)
+// The message form, in the details panel, the Needs you dialog and the sheet of all decisions. A quick reply only
+// fills the box, and Send asks first with the exact text (reply.js). Where the board cannot type into the
+// session's tab, the form does not open, and the line under its buttons says why.
 function nudgeBox(s) {
-  if (ui.nudgeOpen !== s.id) return ''
-  const working = s.state === 'working'
-  return `<form class="nudge" data-nudge="${esc(s.id)}">
-    <input name="text" placeholder="Message to ${esc(label(s))}" aria-label="Message to ${esc(label(s))}" autocomplete="off">
-    <button class="primary" type="submit">Send</button>
-    <button type="button" class="chip" data-chip="Continue.">Continue</button>
-    <button type="button" class="chip" data-chip="Where are you, and what is left? Answer in three lines.">Status?</button>
-    <button type="button" class="chip" data-chip="Yes, go ahead.">Yes, go ahead</button>
-    <p class="nudge-note">Typed into its ${esc(s.terminal?.app || 'terminal')} tab and sent with Return${working ? '. It works now, so the message waits in its queue.' : '.'}</p>
-  </form>`
+  if (ui.nudgeOpen !== s.id || !canType(s)) return ''
+  const recommend = needsYou(s) && recommends([s.summary?.now, s.summary?.explain, fullText(s)])
+  return messageForm(s, { name: label(s), draft: ui.nudgeDraft.get(s.id) || '', recommend })
 }
+/** One line under a session's buttons where the board cannot type into its tab, saying why. */
+const noTypeLine = (s) => (whyNoTyping(s) ? `<p class="no-type">${esc(whyNoTyping(s))}</p>` : '')
 function prLink(p) {
   const c = p.checks
   let note = '', cls = ''
@@ -237,6 +237,7 @@ function room(s) {
     <div class="plate">
       <b class="plate-title">${esc(cleanTitle(s.title) || label(s))}</b>
       ${pinned ? `<button type="button" class="board-link" data-act="board-jump" data-id="${esc(s.id)}" title="Answer on the decision board">${pinned} on the decision board</button>` : `<span class="what">${esc(roomWhat(s))}</span>`}
+      ${plateWarning(s)}
       ${cacheNote(s)}
       ${unsentLine(ui.unsent.get(s.id))}
       <span class="meta">${open && !pinned ? `<button type="button" class="todo-chip" data-act="needs" data-id="${esc(s.id)}">${forYou(open)}</button> ` : ''}${esc([s.title ? label(s) : '', meta].filter(Boolean).join(' · '))}</span>
@@ -263,10 +264,10 @@ function jumpToNote(id) {
   clearTimeout(jumpToNote.t)
   jumpToNote.t = setTimeout(() => document.querySelectorAll('.note.flash').forEach((n) => n.classList.remove('flash')), 2000)
 }
-function floor(cls, title, list, empty) {
+function floor(cls, title, list, empty, top = '') {
   if (!list.length && !empty) return ''
   return `<section class="floor ${cls}">
-    <h2 class="sign">${esc(title)} <b>${list.length}</b></h2>
+    ${top}<h2 class="sign">${esc(title)} <b>${list.length}</b></h2>
     ${list.length ? `<div class="rooms">${list.map(room).join('')}</div>` : `<p class="floor-empty">${esc(empty)}</p>`}
   </section>`
 }
@@ -300,7 +301,7 @@ function towerView() {
       <div class="parapet" aria-hidden="true"></div>
       ${decisionBoard(all, { searching: !!ui.search, ask: askState(), textOf: fullText })}
       ${prFloor(ui.board?.prs, { search: ui.search })}
-      ${floor('f-needs', FLOOR.needs, f.needs, ui.search ? 'No session that needs you matches the search.' : 'Nothing waits for you.')}
+      ${floor('f-needs', FLOOR.needs, f.needs, ui.search ? 'No session that needs you matches the search.' : 'Nothing waits for you.', sharedLine(all, { name: label }))}
       ${floor('f-working', FLOOR.working, f.working, ui.search ? '' : 'No session works right now.')}
       ${f.brewing.length || f.parked.length || f.ended.length ? `<section class="floor f-lower"><div class="wing">
         ${part(FLOOR.brewing, f.brewing)}${part(FLOOR.parked, f.parked)}${part(FLOOR.ended, f.ended)}
@@ -424,6 +425,7 @@ function detailPanel() {
     ['Context', s.ctx ? `${Math.round(s.ctx / 1000)}k tokens` : ''],
     ['Tasks', s.tasksTotal ? `${s.tasksDone} of ${s.tasksTotal} done${s.task ? `; now: ${s.task}` : ''}` : ''],
     ['Files changed', s.filesCount ? `${s.filesCount}${s.partial ? '+' : ''}` : ''],
+    ...signalFacts(s),
   ].filter(([, v]) => v)
   const openThreads = (s.threads || []).filter((t) => t.status !== 'done' && !t.split).length
   let body = ''
@@ -441,18 +443,18 @@ function detailPanel() {
     body = `<p class="msg-label">You asked last</p><div class="msg msg-box" data-scroll="asked-${esc(s.id)}" tabindex="0">${esc(d?.lastPrompt || s.lastPrompt || '')}</div><p class="msg-label">It said last</p><div class="msg msg-box" data-scroll="said-${esc(s.id)}" tabindex="0">${esc(d?.lastText || s.lastText || '')}</div>`
   }
   // A room of the tower has no place for the message form, so it is in this panel. The panel is written
-  // again at every tab change, and a message that is being written keeps its text.
-  const written = el.querySelector(`form[data-nudge="${CSS.escape(s.id)}"] input`)?.value || ''
+  // again at every tab change, and a message that is being written keeps its text (ui.nudgeDraft).
   const html = `
     <button data-act="close" class="ghost close" aria-label="Close details" title="Close (Esc)">×</button>
     <h3>${esc(label(s))}</h3><p class="sub">${esc(s.title || '')}</p>
     <div class="row-actions">
       ${s.hub ? `<a class="button-link" href="${esc(s.hubUrl)}" target="_blank" rel="noopener noreferrer">Open on the hub</a>` : s.state === 'ended'
         ? `<button data-act="resume" data-id="${esc(s.id)}" ${s.resumable ? '' : 'disabled'}>Resume in a new tab</button>`
-        : `<button data-act="focus" data-id="${esc(s.id)}" ${s.terminal ? '' : 'disabled'}>Go to tab</button>
-      <button data-act="nudge" data-id="${esc(s.id)}" ${s.terminal && s.foreground ? '' : 'disabled'}>${WRITE}</button>`}
+        : `${s.terminal ? `<button data-act="focus" data-id="${esc(s.id)}">Go to tab</button>` : ''}
+      ${canType(s) ? `<button data-act="nudge" data-id="${esc(s.id)}">${WRITE}</button>` : ''}`}
       ${moreMenu(s, 'panel', { close: closable(s) })}
     </div>
+    ${noTypeLine(s)}
     ${nudgeBox(s)}
     ${sentNote(s)}
     ${askBlock(s)}
@@ -469,8 +471,6 @@ function detailPanel() {
   if (html === el._html) return
   el._html = html
   keep(el, () => { el.innerHTML = html })
-  const input = written && el.querySelector('form.nudge input')
-  if (input) input.value = written
   // Another session: the panel starts at its top, where the ask is. A redraw of the same one keeps its place.
   if (el._sid !== s.id) { el.scrollTop = 0; el._sid = s.id }
 }
@@ -526,8 +526,8 @@ function needsHtml(s) {
   const cache = m != null && m <= CACHE_SOON ? `<p class="sheet-cache${m < 10 ? ' soon' : ''}">Answer within ${m} min to keep the prompt cache${s.ctx ? ` (${Math.round(s.ctx / 1000)}k tokens)` : ''}. After that, the next answer reads it all again at the full price.</p>` : ''
   const acts = s.hub ? `<a class="button-link" href="${esc(s.hubUrl)}" target="_blank" rel="noopener noreferrer">Open on the hub</a>`
     : s.state === 'ended' ? `<button data-act="resume" data-id="${esc(s.id)}" ${s.resumable ? '' : 'disabled'}>Resume in a new tab</button>`
-    : `<button data-act="focus" data-id="${esc(s.id)}" ${s.terminal ? '' : 'disabled title="This session has no Terminal or iTerm2 tab"'}>Go to tab<span class="key">g</span></button>
-      <button data-act="nudge" data-id="${esc(s.id)}" aria-expanded="${ui.nudgeOpen === s.id}" ${s.terminal && s.foreground ? '' : 'disabled title="The board types only into a tab where the agent is the program in front"'}>${WRITE}<span class="key">m</span></button>
+    : `${s.terminal ? `<button data-act="focus" data-id="${esc(s.id)}">Go to tab<span class="key">g</span></button>` : ''}
+      ${canType(s) ? `<button data-act="nudge" data-id="${esc(s.id)}" aria-expanded="${ui.nudgeOpen === s.id}">${WRITE}<span class="key">m</span></button>` : ''}
       ${moreMenu(s, 'needs', { close: closable(s) })}`
   // Once its items are answered here, the next session that needs you is one click away.
   const nextButton = next && ui.needsAnswered.has(s.id) && !open.length ? `<button type="button" class="primary" data-needs-step="1">Next: ${esc(label(next))}</button>` : ''
@@ -558,6 +558,7 @@ function needsHtml(s) {
     </div>
     <footer class="sheet-foot">
       ${sentNote(s)}
+      ${noTypeLine(s)}
       ${nudgeBox(s)}
       <div class="sheet-acts">${nextButton}${acts}</div>
     </footer>`
@@ -686,6 +687,7 @@ async function submitAsk(f, submitter) {
   const { sid, key, mode } = f.dataset
   const text = f.elements.text.value.trim()
   if (mode === 'dismiss') return answer({ sid, key, action: 'dismiss', text })
+  if (submitter?.value === 'choose') return letItChoose(sid, key)
   if (!text) { toast('Write what you decided first.', true); f.elements.text.focus(); return }
   if (submitter?.value !== 'send') return answer({ sid, key, action: 'decide', text })
   const s = byId(sid)
@@ -696,6 +698,19 @@ async function submitAsk(f, submitter) {
   const ok = await askToConfirm({ title: `Send this to ${label(s)}?`, lead: `It is typed into its ${s.terminal?.app || 'terminal'} tab and sent with Return, and written in the decision log.`, text: decisionMessage(item.text, text), textLabel: 'The exact text it gets', yes: 'Log and send' })
   if (!ok) return
   answer({ sid, key, action: 'decide', text, send: true })
+}
+
+// Let it choose: the decision is left to the session. After the same confirm as Log and tell the session, the board
+// logs it and types `Decision on "<the ask>": Left to you: ...` into its tab. The answer form stays open behind
+// the question, so Cancel goes back to it.
+async function letItChoose(sid, key) {
+  const s = byId(sid)
+  const item = (s?.actions || []).find((a) => a.key === key)
+  if (!s || !item) return toast('That is not on the board any more.', true)
+  if (!canType(s)) return toast(whyNoTyping(s) || 'The board cannot type into its tab.', true)
+  const ok = await askToConfirm({ title: `Let ${label(s)} choose?`, lead: `It is typed into its ${s.terminal?.app || 'terminal'} tab and sent with Return, and written in the decision log as left to the session.`, text: decisionMessage(item.text, LET_IT_CHOOSE), textLabel: 'The exact text it gets', yes: 'Log and send' })
+  if (!ok) return
+  answer({ sid, key, action: 'decide', text: LET_IT_CHOOSE, send: true })
 }
 
 function draw() {
@@ -800,6 +815,10 @@ async function closeSession(id) {
 }
 async function resumeSession(id) {
   const s = byId(id)
+  if (!s) return
+  if (!s.resumable) return toast('The folder it ran in is not there any more, so the board cannot resume it.', true)
+  // It opens a new tab and starts the session again, which reads its whole history: the board asks first.
+  if (!(await askToConfirm(resumeQuestion(s, label(s))))) return
   try { const r = await post('/api/resume', { id }); toast(`Resumed ${label(s)} on ${s?.agent || 'Claude Code'}, in a new ${r.app} tab`) } catch (e) { toast(e.message, true) }
 }
 async function focusTab(id) {
@@ -816,11 +835,20 @@ function select(id, open = false, scroll = true) {
   draw()
   if (scroll) document.querySelector(`.room[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' })
 }
+// Send in the message form: the board's own dialog shows the exact text and the session first, for a quick reply
+// and for a message the person typed alike. Esc or Cancel keeps the text in the box.
+async function confirmSend(id, text) {
+  const s = byId(id)
+  if (!s) return toast('That session is not on the board any more.', true)
+  if (!canType(s)) return toast(whyNoTyping(s) || 'The board cannot type into its tab.', true)
+  if (!(await askToConfirm(sendQuestion(s, label(s), text)))) return
+  await sendNudge(id, text)
+}
 async function sendNudge(id, text) {
   const s = byId(id)
   try {
     const r = await post('/api/nudge', { pid: s.pid, text })
-    ui.sent.set(id, { text: r.sent, at: Date.now() }); ui.nudgeOpen = null
+    ui.sent.set(id, { text: r.sent, at: Date.now() }); ui.nudgeOpen = null; ui.nudgeDraft.delete(id)
     if (ui.unsent.delete(id)) saveUnsent() // the person wrote to it: it does not wait for a decision that was not sent
     if (needsYou(s)) noteDecision() // an answer to a session that waited for the person
     toast(`Sent to ${label(s)} in ${r.app}`); draw()
@@ -849,8 +877,9 @@ document.addEventListener('click', (e) => {
   // The speech bubble above a room that needs you opens all it needs, in full.
   const bubble = e.target.closest('.room .bubble')
   if (bubble) { e.stopPropagation(); openNeeds(bubble.closest('[data-id]').dataset.id); return }
-  const chip = e.target.closest('[data-chip]')
-  if (chip) { const f = chip.closest('form'); sendNudge(f.dataset.nudge, chip.dataset.chip); return }
+  // A quick reply only fills the message box: nothing is sent until Send, and Send asks first.
+  const fill = e.target.closest('[data-fill]')
+  if (fill) { const f = fill.closest('form'); const input = f.elements.text; input.value = fill.dataset.fill; ui.nudgeDraft.set(f.dataset.nudge, input.value); input.focus(); return }
   const tab = e.target.closest('[data-tab]')
   if (tab) { ui.tab = tab.dataset.tab; detailPanel(); return }
   const act = e.target.closest('[data-act]')
@@ -889,7 +918,12 @@ document.addEventListener('change', (e) => {
   if (m) m.innerHTML = SPLIT_MODELS[sel.value].map(([v, n]) => `<option value="${v}">${esc(n)}</option>`).join('')
 })
 // What is typed in an answer form is kept, so a redraw of the page never loses it.
-document.addEventListener('input', (e) => { if (e.target.name === 'text' && e.target.closest('form.ask-form')) ui.askDraft = e.target.value })
+document.addEventListener('input', (e) => {
+  if (e.target.name !== 'text') return
+  if (e.target.closest('form.ask-form')) ui.askDraft = e.target.value
+  const nudge = e.target.closest('form.nudge')
+  if (nudge) ui.nudgeDraft.set(nudge.dataset.nudge, e.target.value)
+})
 document.addEventListener('submit', async (e) => {
   const f = e.target
   if (f.matches('form.split')) {
@@ -898,7 +932,7 @@ document.addEventListener('submit', async (e) => {
     return
   }
   if (f.matches('form.ask-form')) { e.preventDefault(); submitAsk(f, e.submitter); return }
-  if (f.matches('form.nudge')) { e.preventDefault(); const t = f.elements.text.value; if (t.trim()) sendNudge(f.dataset.nudge, t) }
+  if (f.matches('form.nudge')) { e.preventDefault(); const t = f.elements.text.value; if (t.trim()) confirmSend(f.dataset.nudge, t); else { toast('Write a message first, or pick a quick reply.', true); f.elements.text.focus() } }
 })
 document.addEventListener('toggle', (e) => { const d = e.target; if (d.dataset?.fold) localSet(`fold-${d.dataset.fold}`, d.open ? '1' : '0') }, true)
 
@@ -992,6 +1026,12 @@ $('#ask').addEventListener('submit', async (e) => {
   try { const r = await post('/api/ask', { question: q }); out.innerHTML = esc(r.answer).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '$1') + `<span class="ask-cost">Answered for $${(r.cost ?? 0).toFixed(3)}</span>` } catch (err) { out.textContent = `No answer: ${err.message}` }
 })
 
+// m opens the message form where the board can type into the session's tab, and else says why it cannot.
+function openMessage(s) {
+  if (!s) return
+  if (canType(s)) { ui.nudgeOpen = s.id; draw(); return }
+  toast(whyNoTyping(s) || (s.hub ? 'This session runs on the hub: answer it there.' : 'This session has ended: press g to resume it first.'), true)
+}
 document.addEventListener('keydown', (e) => {
   const inField = e.target.closest('input, textarea, dialog')
   if (e.key === 'Escape') {
@@ -1007,7 +1047,7 @@ document.addEventListener('keydown', (e) => {
   const needs = $('#needs').open && byId(ui.needs)
   if (needs && !e.target.closest('input, textarea') && !e.metaKey && !e.ctrlKey) {
     if (e.key === 'g') { e.preventDefault(); focusTab(needs.id); return }
-    if (e.key === 'm' && needs.terminal && needs.foreground && !needs.hub) { e.preventDefault(); ui.nudgeOpen = needs.id; draw(); return }
+    if (e.key === 'm') { e.preventDefault(); openMessage(needs); return }
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); stepNeeds(e.key === 'ArrowRight' ? 1 : -1); return }
   }
   if (inField) return
@@ -1026,7 +1066,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 's') { e.preventDefault(); openSummon() }
   else if (e.key === 'p') { e.preventDefault(); location.href = '/prs' }
   else if (e.key === 'g' && ui.selected) focusTab(ui.selected)
-  else if (e.key === 'm' && ui.selected) { e.preventDefault(); ui.nudgeOpen = ui.selected; draw() }
+  else if (e.key === 'm' && ui.selected) { e.preventDefault(); openMessage(byId(ui.selected)) }
   else if (e.key === '/') { e.preventDefault(); $('#search').focus() }
   else if (e.key === 'a') { e.preventDefault(); $('#ask-input').focus() }
   else if (e.key === '?') $('#help').showModal()

@@ -779,7 +779,7 @@ test('the decision board lists the open items by session, most urgent first, and
   assert.equal((html.match(/data-ask="decide"/g) || []).length + (html.match(/data-ask="done"/g) || []).length, 5, 'and Decide or Done for each')
   assert.ok(html.includes('data-decision-log'), 'the board opens the decision log')
   assert.ok(/data-act="needs" data-id="c"/.test(html) && /data-act="reply" data-id="a"/.test(html) && /data-act="resume" data-id="d"/.test(html), 'Read it all, Reply, and Resume for one that ended')
-  assert.ok(/data-act="reply" data-id="b" disabled/.test(html), 'Reply is off without a terminal tab to type into')
+  assert.ok(!/data-act="reply" data-id="b"/.test(html) && /class="note-more no-type">The board cannot type here: no Terminal or iTerm2 tab was found for it/.test(html), 'no Write a message without a terminal tab to type into: one line says why')
   assert.ok(!html.includes('data-decisions-all'), 'no "Show all" when every item fits')
   assert.match(html, /Decisions <b>5<\/b>/)
   // More than fit: the most urgent ones, and "Show all N" for the rest, in a sheet with every item.
@@ -1467,7 +1467,8 @@ test('no tick box is left on a decision item: the board, the sheet, Needs you an
   const row = itemRow(s, s.actions[0], 'needs', open)
   assert.ok(row.includes('value="Merge &lt;it&gt;"') && row.includes('data-choice="Yes"') && />Log it</.test(row) && /value="send">Log and tell the session</.test(row))
   assert.ok(!itemRow(s, s.actions[0], 'board', open).includes('<form'), 'not in another place')
-  assert.ok(/value="send" disabled/.test(itemRow({ ...s, foreground: false }, s.actions[0], 'needs', open)), 'no telling without a tab where the agent is in front')
+  const away = itemRow({ ...s, foreground: false }, s.actions[0], 'needs', open)
+  assert.ok(!/value="send"|value="choose"/.test(away) && away.includes('the agent is not the program in front of its tab'), 'no telling without a tab where the agent is in front: one line says why')
   const dismiss = itemRow(s, s.actions[1], 'detail', { open: { sid: 'a', key: s.actions[1].key, mode: 'dismiss', where: 'detail' } })
   assert.ok(dismiss.includes('Why drop it?') && />Dismiss it</.test(dismiss) && !dismiss.includes('required'), 'a reason is optional')
   assert.ok(/data-ask="decide"[^>]*disabled title="Answer it on the hub"/.test(itemRow({ ...s, hub: true }, s.actions[0], 'board')), 'a hub session is answered on the hub')
