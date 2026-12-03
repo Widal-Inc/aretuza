@@ -6,7 +6,7 @@ Widal.Code shows what the AI coding agents on your machine spend, and what the s
 
 The project is called Widal.Code. Its command is `widal`, and its folder on your machine is `~/.widal`.
 
-Status: version 0.6.5, started on 2026-11-12. So far it has run on macOS only. No dependencies, Node 22 or newer. Made by Widal, Inc. Free and open source under the MIT licence (see "Licence").
+Status: version 0.6.6, started on 2026-11-12. So far it has run on macOS only. No dependencies, Node 22 or newer. Made by Widal, Inc. Free and open source under the MIT licence (see "Licence").
 
 ## All your sessions on one page
 
@@ -14,6 +14,7 @@ Status: version 0.6.5, started on 2026-11-12. So far it has run on macOS only. N
 
 - **For you:** what your sessions need from you, as items to tick off, such as a key to give or a time to confirm.
 - **Needs you, Working, Parked:** each session with a short summary (its goal, what it has done, what it needs now), its branch, its cost today, how long its cache stays warm and its pull requests.
+- **What is going on:** click a mage, or a session in the list, and its details open with a few plain sentences on what the session is working on, how far it has got and whether it needs you, written for someone who has not looked at it before, and a line that says what it does right now.
 - **Requests:** what you asked each session, grouped into threads, with the ones that are not done yet. **Split off** moves one thread into a new session of its own, with the model and effort you pick.
 - **Actions:** Go to tab brings the session's Terminal or iTerm2 tab to the front, Write a message types into it, and Resume starts an ended session again. `widal start "<task>" --model sonnet` starts a new session in a new tab.
 
@@ -726,12 +727,12 @@ It prints the address, http://127.0.0.1:4777, and opens it. `--port 5000` takes 
 | Ended today | Sessions that ran today and whose program has ended. |
 | Requests | What you asked each session, grouped into threads, with the ones that are not done yet: in progress, waiting for you, not started or dropped. A long session holds many requests, and this shows which ones got lost on the way. Each thread can be split off into a session of its own (see below). |
 | CI and deploys | For each GitHub repository the sessions work in: the newest deploy to each environment (live, deploying or failed, with its commit), and the newest runs of GitHub Actions, failing ones first. |
-| Details | Click a session, or press Enter: all its threads of requests with their state, its steps with their times, the files it changed, and the last messages both ways. |
+| Details | Click a session, or press Enter. At the top, What is going on: three or four plain sentences on what the session works on, how far it has got and whether it needs you, for a reader who has not looked at it, and Right now, what its last step does in plain words (such as "changing a file"). Below: all its threads of requests with their state, its steps with their times, the files it changed, and the last messages both ways. |
 | Ask | A question in plain words at the bottom, such as "what waits for me". Your own Claude Code answers it with Claude Haiku from a summary of the board (`claude -p`), at about a tenth of a cent to a cent a question. |
 
 **The tower.** The page opens as a tower and remembers the view you chose. Each room shows the session's task, what it does or needs now, how long it has been in that state, its cost today and the minutes its cache stays warm. A session that needs you has a speech bubble above its room with the first thing it needs from you, in full. Only what needs you moves noticeably: the lantern of a session that asks you a question pulses, and its speech bubble bobs for a few seconds when it arrives. Working mages move a little, idle and ended ones not at all. The button Pause motion stops all of it, and so does the system setting for reduced motion. The drawings are made in code for this page; they come from no game.
 
-**Summaries.** Each session gets three lines: its goal, what it has done so far, and what it does now or needs from you, and the list of things it asks you for, which fills For you. Claude Haiku writes them from the session's log, through your own Claude Code (`claude -p`), so the session's text goes only where your sessions already go. A summary is written again when the session changes its state, or every five minutes while it works. One is written at a time, at most 60 an hour (set `WIDAL_UI_SUMMARIES_PER_HOUR` for another number), at about a tenth of a cent each; the page shows what they cost today. The button Summaries in the top bar turns them off and on (kept in `ui.json` in the tool's folder), and the summaries are kept in `ui-summaries.json` there. Without a summary yet, a session shows what it said last.
+**Summaries.** Each session gets three lines: its goal, what it has done so far, and what it does now or needs from you, a plain explanation of the same for the details, and the list of things it asks you for, which fills For you. Claude Haiku writes them from the session's log, through your own Claude Code (`claude -p`), so the session's text goes only where your sessions already go. A summary is written again when the session changes its state, or every five minutes while it works. One is written at a time, at most 60 an hour (set `WIDAL_UI_SUMMARIES_PER_HOUR` for another number), at about a tenth of a cent each; the page shows what they cost today. The button Summaries in the top bar turns them off and on (kept in `ui.json` in the tool's folder), and the summaries are kept in `ui-summaries.json` there. Without a summary yet, a session shows what it said last.
 
 **Requests.** The board reads the whole log of each session for what you asked: the prompts you typed and the messages you sent while it worked, never the notices of the tool. The summary groups them into threads, at most 10 a session, from the newest 30 requests, and gives each thread its state and what is left. A thread is done only when the log shows it done. The state is judged from the newest part of the log, so in a long session a thread finished long ago can show as not started.
 

@@ -341,3 +341,10 @@ a.pr.good span { color: var(--muted); }
 form.split { width: 100%; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 8px 0 4px 102px; }
 form.split select { font: inherit; padding: 3px 6px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); color: var(--ink); }
 @media (max-width: 760px) { form.split { padding-left: 0; } }
+
+/* What is going on: the plain explanation of a session at the top of its details. */
+.explain { margin: 10px 0 14px; padding: 12px 14px; border-left: 3px solid var(--focus); background: var(--desk); border-radius: 0 8px 8px 0; }
+.explain h4 { margin: 0 0 6px; font: 600 12.5px/1.3 var(--sans); color: var(--muted); }
+.explain p { margin: 0; font: 15.5px/1.55 var(--serif); color: var(--ink); }
+.explain .explain-now { margin-top: 8px; font: 13.5px/1.45 var(--sans); color: var(--muted); }
+.explain .explain-now b { color: var(--ink); font-weight: 600; margin-right: 4px; }

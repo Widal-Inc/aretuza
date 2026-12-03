@@ -132,7 +132,7 @@ test('the prompt of a summary holds the request, the recent steps, the files and
   const log = freshState()
   eat(log, JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: '/repo/src/login.ts' } }, { type: 'text', text: 'Fixed the login. Shall I open a pull request?' }] } }))
   const p = summaryPrompt({ title: 'Login', state: 'asks', since: Date.now() - 120e3, project: 'repo', prs: [] }, log, 'Fix the login bug where the session expires')
-  for (const want of ['Fix the login bug where the session expires', 'edit: /repo/src/login.ts', 'src/login.ts', 'Shall I open a pull request?', '"goal"', '"done"', '"now"']) assert.ok(p.includes(want), want)
+  for (const want of ['Fix the login bug where the session expires', 'edit: /repo/src/login.ts', 'src/login.ts', 'Shall I open a pull request?', '"goal"', '"done"', '"now"', '"explain"', 'knows little about software', 'never a bare command']) assert.ok(p.includes(want), want)
 })
 
 test('a Claude Code process that is not an interactive session, such as a summary being written, is not on the board', async () => {
