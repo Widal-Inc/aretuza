@@ -405,6 +405,30 @@ async function nudge(pid, text) {
   return { app: t.app, sent: text }
 }
 
+// ---- Close a session that is done: its agent ends, as with /exit, and its tab stays open at the shell.
+// The board sends the process SIGTERM, so a text left half typed in the prompt is never sent. The
+// session's log stays, and Resume on the board starts it again.
+/** The states in which the board closes a session: it waits for the person and runs nothing of its own. */
+export const CLOSABLE = ['yourturn', 'asks', 'parked']
+/** Why the board does not close this session, or null when it may. */
+export function closeRefusal(s) {
+  if (!s || s.hub || s.state === 'ended' || !s.pid) return 'That is not a running agent session on this computer.'
+  if (s.state === 'working') return 'This session is working: wait until it finishes its turn, or stop it in its tab.'
+  if (s.state === 'background') return 'This session waits for work of its own that runs in the background: stop that in its tab first.'
+  if (!CLOSABLE.includes(s.state)) return 'This session cannot be closed from the board.'
+  return null
+}
+async function closeSession(pid) {
+  pid = Number(pid)
+  const s = (await board()).sessions.find((x) => x.pid === pid && !x.hub)
+  const no = closeRefusal(s)
+  if (no) throw new Error(no)
+  process.kill(pid, 'SIGTERM')
+  for (let i = 0; i < 50 && alive(pid); i++) await new Promise((r) => setTimeout(r, 100))
+  if (alive(pid)) throw new Error('The session did not end within 5 seconds. Go to its tab and type /exit.')
+  return { closed: true, agent: s.agent }
+}
+
 // ---- CI and deploys: for the GitHub repositories the sessions work in, the newest runs of GitHub
 // Actions, the checks of each session's pull requests, and the newest deploy to each environment.
 // Read with the person's own `gh` sign-in, in the background, at most once in CI_SECONDS per
@@ -830,6 +854,7 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
         return send(res, 200, await summarize(s, summaryKey(s)))
       }
       if (req.method === 'POST' && url.pathname === '/api/resume') return send(res, 200, await resume((await body(req)).id))
+      if (req.method === 'POST' && url.pathname === '/api/close') return send(res, 200, await closeSession((await body(req)).pid))
       if (req.method === 'POST' && url.pathname === '/api/ask') return send(res, 200, await ask((await body(req)).question))
       const file = join(PUBLIC, url.pathname === '/' ? 'index.html' : url.pathname.replace(/\.\./g, ''))
       if (existsSync(file) && statSync(file).isFile()) { res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'text/plain' }); return res.end(readFileSync(file)) }

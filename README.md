@@ -6,7 +6,7 @@ Widal.Code shows what the AI coding agents on your machine spend, and what the s
 
 The project is called Widal.Code. Its command is `widal`, and its folder on your machine is `~/.widal`.
 
-Status: version 0.6.6, started on 2026-11-12. So far it has run on macOS only. No dependencies, Node 22 or newer. Made by Widal, Inc. Free and open source under the MIT licence (see "Licence").
+Status: version 0.6.7, started on 2026-11-12. So far it has run on macOS only. No dependencies, Node 22 or newer. Made by Widal, Inc. Free and open source under the MIT licence (see "Licence").
 
 ## All your sessions on one page
 
@@ -16,7 +16,7 @@ Status: version 0.6.6, started on 2026-11-12. So far it has run on macOS only. N
 - **Needs you, Working, Parked:** each session with a short summary (its goal, what it has done, what it needs now), its branch, its cost today, how long its cache stays warm and its pull requests.
 - **What is going on:** click a mage, or a session in the list, and its details open with a few plain sentences on what the session is working on, how far it has got and whether it needs you, written for someone who has not looked at it before, and a line that says what it does right now.
 - **Requests:** what you asked each session, grouped into threads, with the ones that are not done yet. **Split off** moves one thread into a new session of its own, with the model and effort you pick.
-- **Actions:** Go to tab brings the session's Terminal or iTerm2 tab to the front, Write a message types into it, and Resume starts an ended session again. `widal start "<task>" --model sonnet` starts a new session in a new tab.
+- **Actions:** Go to tab brings the session's Terminal or iTerm2 tab to the front, Write a message types into it, Close session ends a session that is done, and Resume starts an ended session again. `widal start "<task>" --model sonnet` starts a new session in a new tab.
 
 ![The sessions board as a tower: sessions that need you at the top with what they need, working sessions below, idle and ended ones at the foot, and the details of one session at the side](docs/images/board.png)
 
@@ -744,6 +744,7 @@ It prints the address, http://127.0.0.1:4777, and opens it. `--port 5000` takes 
 
 - **Go to tab** brings the Terminal or iTerm2 tab that runs the session to the front.
 - **Write a message** types one line into that tab and sends it with Return, as if you typed it. Quick buttons send "Continue.", a status question, or "Yes, go ahead.". A session that works gets the message in its queue. In the list you write the message in the session's card, and in the tower in the details panel of the session, which a click on its room opens.
+- **Close session** ends a session that is done: one that waits for you, or has been idle for hours, and runs nothing of its own. The board asks first, then ends the Claude Code or Codex process the way `/exit` does, so a text you left half typed in its prompt is not sent. Its tab stays open at the shell, its history is kept, and the session moves to Ended. The board does not close a session that works or waits for its own background work.
 - **Resume in a new tab** starts a session that has ended again: a new terminal tab in the session's folder runs `claude --resume` with its id.
 - **Copy resume** copies that command.
 - **Split off** moves one thread of a session into a new session of its own, so that each session keeps one job. A new terminal tab starts Claude Code in the same folder, with the same permission mode and extra folders as the first session, and with a first prompt that hands over the thread: what you asked about it, its state, what is left, the files the first session changed and its pull requests. You pick the model and the effort for the new session, or keep the defaults. The first session goes on as it was. The board marks the thread as split off (kept in `ui-threads.json` in the tool's folder).
