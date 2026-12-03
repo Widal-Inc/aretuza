@@ -2467,3 +2467,27 @@ test('the Library has four tabs, Lessons, Practice, Courses and reading, and Fie
   for (const c of ['.lib-course {', '.lib-read-item {', '.lib-band {', '.lib-code {', '.lib-account {', '.lib-unlink-ask {']) assert.ok(css.includes(c), c)
   assert.ok(!/[\u2013\u2014]/.test(css + lib))
 })
+
+test('an address with #s=<id> opens the board at that session, also in a tab that already shows the board', async () => {
+  const { sessionHash, readHash } = await import('../src/ui/link.js')
+  // The id as encodeURIComponent writes it; the menu bar app (macos/) makes the same address, and its test has the same text.
+  assert.equal(sessionHash('hub:a b/c', { at: 5 }), '#s=hub%3Aa%20b%2Fc&at=5')
+  assert.equal(sessionHash('7f3c2a10-1b2c-4d5e-8f90-a1b2c3d4e5f6'), '#s=7f3c2a10-1b2c-4d5e-8f90-a1b2c3d4e5f6')
+  for (const id of ['hub:a b/c', 'codex-4242', '7f3c2a10-1b2c-4d5e-8f90-a1b2c3d4e5f6', 'x&s=y']) assert.equal(readHash(sessionHash(id, { at: 1 })).id, id)
+  // The forms the page read before stay the same: the tab of the details, and m=1 for the message form.
+  assert.deepEqual(readHash('#s=abc&tab=files&m=1'), { id: 'abc', tab: 'files', message: true })
+  assert.deepEqual(readHash('#s=abc'), { id: 'abc', tab: null, message: false })
+  assert.deepEqual(readHash('#tab=files&m=1'), { id: null, tab: 'files', message: false })
+  assert.deepEqual(readHash(''), { id: null, tab: null, message: false })
+  assert.equal(readHash('#s=abc&tab=<b>').tab, null, 'a tab name is one word')
+  // The page reads the address with link.js, and opens the session both when it loads with it and when it changes.
+  const app = await readUi('app.js')
+  assert.ok(app.includes("import { readHash } from './link.js'") && !/location\.hash\.match\(/.test(app))
+  const open = app.slice(app.indexOf('function openLinked('), app.indexOf('\n}\n', app.indexOf('function openLinked(')))
+  assert.ok(open.includes('select(id, true)'), 'it chooses the session, opens its details and scrolls to its room')
+  assert.ok(/dialog\[open\][^\n]*d\.contains\(typed\)\)\s*d\.close\(\)/.test(open), 'a dialog over the tower closes, unless the person types in it')
+  assert.ok(/addEventListener\('hashchange', \(\) => \{ const id = fromHash\(\); if \(id\) openLinked\(id\) \}\)/.test(app), 'a change of the address in an open tab')
+  const boot = app.slice(app.indexOf('async function boot()'), app.indexOf('\n}\n', app.indexOf('async function boot()')))
+  assert.ok(/if \(firstDraw && linked && ui\.selected === linked\) openLinked\(linked\)/.test(boot), 'a tab that loads with the address')
+  assert.ok(boot.indexOf('await _refresh()') < boot.indexOf('openLinked(linked)'), 'after the first read of the board, so the room is there to scroll to')
+})
