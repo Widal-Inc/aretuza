@@ -1,5 +1,5 @@
-// Tests for the board's two looks (December 2026): Clean, the default, with session cards and the board's own
-// line icons, and Pixel art, the tower as it was. The look is kept in ui.json in the tool's folder and written on
+// Tests for the board's looks (December 2026): Clean, the default, with session cards and the board's own
+// line icons, Pixel art, the tower as it was, and the three quiet towers (tested on their own in quiet.test.mjs). The look is kept in ui.json in the tool's folder and written on
 // the html element of every page the server serves. Each icon has a label, no page holds an emoji, and the pixel
 // look draws exactly what it drew before. Every folder is a made-up one; no real board is asked. Run: node --test
 import assert from 'node:assert/strict'
@@ -61,7 +61,7 @@ test('the look is Clean by default, kept in ui.json when chosen, and written on 
     // Anything else is refused, and the look stays as it was.
     const bad = await look('neon')
     assert.equal(bad.status, 400)
-    assert.match(bad.body.error, /"clean" or "pixel"/)
+    assert.match(bad.body.error, /"clean", "pixel", "quiet-a", "quiet-b" or "quiet-c"/)
     assert.match((await page('')).text, /data-look="pixel"/)
 
     // An existing install that never chose a look, with its other settings, shows the clean look too.
@@ -82,7 +82,7 @@ test('the Look choice is in the Settings menu of the tower and the Library, and 
   for (const f of ['index.html', 'library.html']) {
     const html = ui(f)
     const menu = html.slice(html.indexOf('<details class="settings"'), html.indexOf('</details>'))
-    assert.match(menu, /<label class="set-row look-pick"[^>]*><span>Look<\/span><select id="look"><option value="clean">Clean<\/option><option value="pixel">Pixel art<\/option><\/select><\/label>/, `${f}: a quick choice in the menu`)
+    assert.match(menu, /<label class="set-row look-pick"[^>]*><span>Look<\/span><select id="look"><option value="clean">Clean<\/option><option value="pixel">Pixel art<\/option><option value="quiet-a">Quiet pixel tower<\/option><option value="quiet-b">Drawn tower<\/option><option value="quiet-c">Tower of cards<\/option><\/select><\/label>/, `${f}: a quick choice in the menu`)
   }
   for (const f of ['app.js', 'library-page.js']) {
     assert.match(ui(f), /chooseLook\(e\.target\.value\)/, `${f} saves the choice with the server`)
@@ -96,11 +96,11 @@ test('the Look choice is in the Settings menu of the tower and the Library, and 
   assert.ok(board.indexOf('set-look') < board.indexOf('summaries-on') && board.indexOf('summaries-on') < board.indexOf('set-motion'), 'Look, then Summaries, then Motion')
   assert.match(js, /e\.target\.id === 'set-look'\) \{\s*chooseLook\(/)
   const { lookOptions, LOOKS, DEFAULT_LOOK, cleanLook } = awaitLook
-  assert.deepEqual(LOOKS, ['clean', 'pixel'])
+  assert.deepEqual(LOOKS, ['clean', 'pixel', 'quiet-a', 'quiet-b', 'quiet-c'])
   assert.equal(DEFAULT_LOOK, 'clean')
   assert.equal(cleanLook('pixel'), 'pixel')
   assert.equal(cleanLook(undefined), 'clean')
-  assert.equal(lookOptions('pixel'), '<option value="clean">Clean</option><option value="pixel" selected>Pixel art</option>')
+  assert.equal(lookOptions('pixel'), '<option value="clean">Clean</option><option value="pixel" selected>Pixel art</option><option value="quiet-a">Quiet pixel tower</option><option value="quiet-b">Drawn tower</option><option value="quiet-c">Tower of cards</option>')
 })
 
 test('no page links the experimental board v2 any more, and the Settings page has six tabs, each with its address', () => {
@@ -202,8 +202,8 @@ test('the pixel look draws what it drew before: no line icon, its own pictures, 
   const { pixelIcon } = await import('../src/ui/rewards.js')
   assert.match(pixelIcon('book'), /^<svg class="px-icon"/, 'the Library\'s pixel icons are as they were')
 
-  // Every rule of clean.css is under :root[data-look="clean"], except the one that hides its own elements in the
-  // pixel look. So the pixel look gets no new style.
+  // Every rule of clean.css is under the looks of the clean family (the clean look and the quiet towers B and C),
+  // except the one that hides its own elements in the pixel family. So the pixel look gets no new style.
   const css = ui('clean.css').replace(/\/\*[\s\S]*?\*\//g, '')
   const top = []
   let depth = 0, start = 0
@@ -212,19 +212,20 @@ test('the pixel look draws what it drew before: no line icon, its own pictures, 
     else if (css[i] === '}') { depth--; if (depth === 0) start = i + 1 }
   }
   assert.equal(depth, 0, 'the braces of clean.css match')
-  assert.deepEqual(top, [':root:not([data-look="clean"]) :is(svg.icon, .card-icon, .lib-room-icon, .set-agent-icon, .sum-icon)', ':root[data-look="clean"]', '@keyframes clean-arrive'])
-  assert.match(css, /:root:not\(\[data-look="clean"\]\) :is\([^)]*\) \{ display: none !important; \}/, 'the clean look\'s own elements never show in the pixel look')
-  // The clean styles come last on every page, after the pixel look's own.
+  const family = '[data-look="clean"], [data-look="quiet-b"], [data-look="quiet-c"]'
+  assert.deepEqual(top, [`:root:not(${family}) :is(svg.icon, .card-icon, .lib-room-icon, .set-agent-icon, .sum-icon)`, `:root:is(${family})`, '@keyframes clean-arrive'])
+  assert.ok(css.includes(`:root:not(${family}) :is(`) && /:root:not\([^{]*\) :is\([^)]*\) \{ display: none !important; \}/.test(css), 'the clean look\'s own elements never show in the pixel look')
+  // The clean styles come after the pixel look's own on every page, and the quiet towers' styles last on the tower's page.
   for (const f of Object.values(PAGES)) {
     const links = [...ui(f).matchAll(/<link rel="stylesheet" href="\/([\w.-]+)">/g)].map((m) => m[1])
-    assert.equal(links.at(-1), 'clean.css', `${f} loads clean.css last`)
+    assert.deepEqual(links.slice(-2), f === 'index.html' ? ['clean.css', 'quiet.css'] : [links.at(-2), 'clean.css'], `${f} loads clean.css after the pixel styles`)
   }
   assert.match(css, /@media \(prefers-reduced-motion: no-preference\) \{\s*\.room\.arrived \{ animation: clean-arrive/, 'a card moves only when the system allows motion')
   assert.match(css, /body\[data-motion="off"\] \.room\.arrived \{ animation: none; \}/, 'and never with Motion off')
 })
 
-test('AGENTS.md asks that both looks keep the same features', () => {
+test('AGENTS.md asks that all looks keep the same features', () => {
   const agents = readFileSync(new URL('../AGENTS.md', import.meta.url), 'utf8')
-  assert.match(agents, /two looks/i)
+  assert.match(agents, /the looks of the board/i)
   assert.match(agents, /same features/i)
 })

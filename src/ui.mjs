@@ -987,14 +987,14 @@ function saveCache() {
   try { mkdirSync(home(), { recursive: true }); writeFileSync(join(home(), 'ui-summaries.json'), JSON.stringify(cache)) } catch {}
 }
 const uiSettings = () => ({ summaries: true, ...(readJson(join(home(), 'ui.json')) || {}) })
-// ---- The look of the board: Clean (the default, also for an install that never chose one) or Pixel art. Kept in
-// ui.json in the tool's folder, so it holds across browsers and restarts. The server writes it on the html element
-// of each page it serves (pageHtml), so a page never shows the other look first.
-/** The look the board shows: 'clean' or 'pixel'. */
+// ---- The look of the board: Clean (the default, also for an install that never chose one), Pixel art or one of the
+// three quiet towers (look.js). Kept in ui.json in the tool's folder, so it holds across browsers and restarts. The
+// server writes it on the html element of each page it serves (pageHtml), so a page never shows another look first.
+/** The look the board shows: one of LOOKS in look.js. */
 export const boardLook = () => cleanLook(uiSettings().look)
 /** Keeps the look the person chose. Anything but a known look is refused. */
 export function setLook(look) {
-  if (!LOOKS.includes(look)) throw new Error(`The look is ${LOOKS.map((l) => `"${l}"`).join(' or ')}.`)
+  if (!LOOKS.includes(look)) throw new Error(`The look is ${LOOKS.slice(0, -1).map((l) => `"${l}"`).join(', ')} or "${LOOKS.at(-1)}".`)
   mkdirSync(home(), { recursive: true })
   writeFileSync(join(home(), 'ui.json'), JSON.stringify({ ...uiSettings(), look }))
   return { look }
@@ -2596,7 +2596,7 @@ export async function settingsView() {
     // POST /api/prs/settings), and how many need the person at the newest read of the board.
     prs: { on: prsOn(), settings: prSettings(), needs: lastBoard?.prs?.counts?.needs ?? null },
     summaries: summaryStatus(),
-    // The board's look: Clean or Pixel art (ui.json, changed with POST /api/look).
+    // The board's look: Clean, Pixel art or a quiet tower (ui.json, changed with POST /api/look).
     look: boardLook(),
     contact: CONTACT_URL,
   }

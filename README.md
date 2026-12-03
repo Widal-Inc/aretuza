@@ -17,7 +17,7 @@ All the pictures use made-up sessions. Nothing in them comes from a real compute
 
 ![The tower in the clean look: the decision board at the top with what three sessions ask of you, the cards of the floor Needs you below it, and the details of one session at the side](docs/images/board.png)
 
-The same board also comes in pixel art, with each session as a mage in a room of the tower. To switch, pick Look in the Settings menu of the top bar, or under Board on the Settings page: Clean or Pixel art. Both have the same features.
+The same board also comes in pixel art, with each session as a mage in a room of the tower. To switch, pick Look in the Settings menu of the top bar, or under Board on the Settings page: Clean or Pixel art. Three quiet towers sit between the two, where nothing moves on its own: the pixel tower kept still, a drawn tower with cards, and a tower of cards. All looks have the same features.
 
 ![The same tower in pixel art: the decision board as notes on a wooden board, and below it the rooms of the floor Needs you, each with a mage](docs/images/board-pixel.png)
 
