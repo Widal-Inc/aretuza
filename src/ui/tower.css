@@ -133,7 +133,7 @@ body[data-motion="off"] .bubble { animation: none !important; }
 /* ---- The decision board: what the sessions ask of you, pinned as parchment notes on a wooden board,
    between the Library and the Needs you floor. The sheet of all decisions (#decisions) uses the same notes. */
 .decisions-sheet { --parchment: #f3e6c4; --ink-dark: #2b2118; --ink-soft: #6b5a44; width: min(880px, calc(100vw - 32px)); }
-/* Parchment is light in dark mode too, so its tick boxes and fields are drawn light. */
+/* Parchment is light in dark mode too, so its fields and buttons are drawn light. */
 .note, .search-note, .f-ci .repo { color-scheme: light; }
 .f-decide .sign { background: #8a4f12; }
 .board, .board-sheet {
@@ -169,13 +169,24 @@ body[data-motion="off"] .bubble { animation: none !important; }
 .note-name:hover { text-decoration: underline; text-underline-offset: 2px; }
 .note-when { margin-left: auto; flex: none; font-size: 11.5px; color: var(--ink-soft); white-space: nowrap; }
 .note.st-asks .note-when { color: #8a2f12; font-weight: 700; }
-.note-items { list-style: none; margin: 6px 0 0; padding: 0; }
-.note-items li { padding: 5px 0; border-top: 1px dashed rgba(43, 33, 24, 0.3); }
-.note-items li:first-child { border-top: 0; padding-top: 2px; }
-.note-items label { display: flex; gap: 7px; align-items: flex-start; cursor: pointer; }
-.note-items input { flex: none; width: 14px; height: 14px; margin: 2px 0 0; accent-color: #8a4f12; }
-.note-text { font: 14px/1.35 var(--serif); overflow-wrap: anywhere; }
-.note-more { margin: 2px 0 0 21px; font-size: 12px; color: var(--ink-soft); }
+/* Each thing a session asks, on a note: its text, then Decide and Dismiss (or Done), and the form under it. */
+.ask-list.note-items { margin: 6px 0 0; }
+.note-items .ask-item { display: block; padding: 6px 0; border-top: 1px dashed rgba(43, 33, 24, 0.3); }
+.note-items .ask-item:first-child { border-top: 0; padding-top: 2px; }
+.note-items .ask-text { display: block; font: 14px/1.35 var(--serif); }
+.note-items .ask-acts { margin-top: 5px; }
+.note .ask-acts button, .note .ask-form button {
+  padding: 1px 8px; font-size: 12px;
+  color: var(--ink-dark); background: #fbf4e2;
+  border: 0; border-radius: 0; box-shadow: 0 0 0 1px #8a6a3a, 2px 2px 0 1px rgba(43, 33, 24, 0.3);
+}
+.note .ask-acts button:hover:not(:disabled), .note .ask-form button:hover:not(:disabled) { background: #ffe9b0; }
+.note .ask-acts button[aria-expanded="true"], .note .ask-form button.primary { background: var(--ink-dark); color: var(--parchment); }
+.note .ask-form { margin-top: 7px; padding: 8px; gap: 6px; background: #fffaf0; border: 0; border-radius: 0; box-shadow: 0 0 0 1px #8a6a3a; cursor: default; }
+.note .ask-label { color: var(--ink-soft); font-size: 12px; }
+.note .ask-form input { padding: 4px 6px; font-size: 13.5px; background: #fff; color: var(--ink-dark); border-color: #8a6a3a; border-radius: 0; }
+.note .ask-form .chip { border-radius: 999px; }
+.note-more { margin: 2px 0 0; font-size: 12px; color: var(--ink-soft); }
 .note-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .note-acts button, .note .nudge button {
   padding: 2px 9px; font-size: 12.5px;
@@ -189,6 +200,8 @@ body[data-motion="off"] .bubble { animation: none !important; }
 .note .nudge button.primary { background: var(--ink-dark); color: var(--parchment); }
 .note .nudge-note, .note .sent { color: var(--ink-soft); }
 .board-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-top: 14px; color: #f3e6c4; font-size: 12.5px; }
+.board-buttons { display: flex; flex-wrap: wrap; gap: 10px; }
+.board-all.small { margin-left: 8px; padding: 2px 10px; font-size: 12.5px; }
 .board-all {
   padding: 4px 12px; border: 0; border-radius: 0;
   background: var(--parchment); color: var(--ink-dark); font-weight: 700;

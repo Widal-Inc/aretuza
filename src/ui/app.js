@@ -2,7 +2,7 @@
 // treated as text, never as markup. The board has two views: the tower, and the Library in its dialog.
 import { mountTower, paintSpire } from './tower.js'
 import { ago, esc, keep, mdToHtml } from './dom.js'
-import { counts, decisionBoard, decisionsSheet, floorsOf, label, needsYou, openItems } from './decisions.js'
+import { counts, decisionBoard, decisionLogSheet, decisionMessage, decisionsSheet, floorsOf, itemList, label, logButton, needsYou, openItems, recentLog } from './decisions.js'
 import { currentRank, initLibrary, libraryFloor, noteDecision, openLibrary, paintLibraryRooms } from './library.js'
 const $ = (s) => document.querySelector(s)
 
@@ -10,6 +10,8 @@ const ui = {
   board: null, selected: null, nudgeOpen: null, search: '', tab: 'requests', detail: null, towerHtml: null, motion: localGet('motion') !== 'off',
   notify: localGet('notify') === '1', prev: new Map(), arrived: new Set(), order: [], sent: new Map(),
   needs: null, needsHtml: null, needsFrom: null, decisionsHtml: null, decisionsFrom: null, level: 0,
+  // The answer form that is open, { sid, key, mode: 'decide' or 'dismiss', where }, and what is typed in it.
+  ask: null, askDraft: '', log: null, logHtml: null, logFrom: null,
 }
 function localGet(k) { try { return localStorage.getItem(k) } catch { return null } }
 function localSet(k, v) { try { localStorage.setItem(k, v) } catch {} }
@@ -95,9 +97,11 @@ function threadRow(s, t) {
     ${splitForm(s, t)}
   </li>`
 }
-function cardTodos(s) {
-  if (!(s.actions || []).length) return ''
-  return `<ul class="todo small">${s.actions.map((a) => `<li class="${a.done ? 'done' : ''}"><label><input type="checkbox" data-done="${esc(a.key)}" data-sid="${esc(s.id)}" ${a.done ? 'checked' : ''}> <span class="todo-text">${esc(a.text)}</span></label></li>`).join('')}</ul>`
+// What a session asks, with Decide and Dismiss (Done for a plain thing to do), in each place that lists it.
+const askState = () => ({ open: ui.ask, draft: ui.askDraft })
+function cardAsks(s) {
+  const open = openItems(s)
+  return open.length ? itemList(s, open, 'detail', askState(), 'ask-list small') : ''
 }
 // CI and deploys: a floor at the foot of the tower, one parchment board per repository the sessions work in.
 // It is folded until the person opens it; the sign says how many runs fail.
@@ -217,7 +221,7 @@ function towerView() {
       ${searchNote(all.length, sessions.length)}
       <div class="parapet" aria-hidden="true"></div>
       ${libraryFloor()}
-      ${decisionBoard(all, { searching: !!ui.search })}
+      ${decisionBoard(all, { searching: !!ui.search, ask: askState() })}
       ${floor('f-needs', 'Needs you', f.needs, ui.search ? 'No session that needs you matches the search.' : 'Nothing waits for you.')}
       ${floor('f-working', 'Working', f.working, ui.search ? '' : 'No session works right now.')}
       ${f.brewing.length || f.parked.length || f.ended.length ? `<section class="floor f-lower"><div class="wing">
@@ -274,7 +278,7 @@ function detailPanel() {
   // The board reads the details again every few seconds. While the person types in a form of this
   // panel, the panel is left as it is: writing it again would take the cursor out of the form.
   const typed = typedForm()
-  if (typed && el.contains(typed) && (typed.dataset.nudge || typed.dataset.split) === s.id) return
+  if (typed && el.contains(typed) && (typed.dataset.nudge || typed.dataset.split || typed.dataset.sid) === s.id) return
   const d = ui.detail?.id === s.id ? ui.detail : null
   if (ui.tab === 'requests' && !(s.threads || []).length && !s.summary) ui.tab = 'timeline'
   const facts = [
@@ -323,7 +327,8 @@ function detailPanel() {
     ${sentNote(s)}
     ${explainBlock(s)}
     ${s.summary ? `${summaryBlock(s)}<p class="sum-meta">Summary ${esc(ago(s.summary.at))} ago, $${(s.summary.cost || 0).toFixed(4)} <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it again</button></p>` : (s.agent === 'Claude Code' && ui.board?.summaries?.on ? `<p class="sum-meta">The summary comes within a minute. <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it now</button></p>` : '')}
-    ${(s.actions || []).length ? `<p class="msg-label">Decisions for you${needLink}</p>${cardTodos(s)}` : needLink ? `<p class="msg-label">Waits for you${needLink}</p>` : ''}
+    ${openItems(s).length ? `<p class="msg-label">Decisions for you${needLink}</p>${cardAsks(s)}` : needLink ? `<p class="msg-label">Waits for you${needLink}</p>` : ''}
+    ${d?.decisions?.length ? `<p class="msg-label">Logged for this session ${logButton('ghost link')}</p>${recentLog(d.decisions)}` : ''}
     <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}${(s.prs || []).length ? `<dt>Pull requests</dt><dd class="prs">${s.prs.map(prLink).join(' ')}</dd>` : ''}</dl>
     <div class="tabs" role="tablist">${[['requests', `Requests${openThreads ? ` <b title="not done yet">${openThreads}</b>` : ''}`], ['timeline', 'Steps'], ['files', 'Files'], ['messages', 'Messages']].map(([k, v]) => `<button role="tab" data-tab="${k}" aria-selected="${ui.tab === k}">${v}</button>`).join('')}</div>
     ${d?.partial || s.partial ? '<p class="partial">Long log: only its newest part is read, so older steps and files are not shown.</p>' : ''}
@@ -339,10 +344,12 @@ function detailPanel() {
 
 /** The form the person types in. A form that was sent or closed is not typed in any more, even while it still has the focus. */
 function typedForm() {
-  const f = document.activeElement?.closest?.('form.nudge, form.split')
+  const f = document.activeElement?.closest?.('form.nudge, form.split, form.ask-form')
   if (!f) return null
+  if (f.matches('form.ask-form')) return isOpenAsk(f.dataset) ? f : null
   return (f.matches('form.split') ? ui.splitOpen === `${f.dataset.split}|${f.dataset.key}` : ui.nudgeOpen === f.dataset.nudge) ? f : null
 }
+const isOpenAsk = (d) => !!ui.ask && ui.ask.sid === d.sid && ui.ask.key === d.key && ui.ask.where === d.where && ui.ask.mode === (d.mode || d.ask)
 // ---- Needs you, in full: a click on the speech bubble of a room, on the "decisions" chip of a session,
 // or on Read it all on the decision board
 // opens everything the session needs from the person in one dialog that scrolls: all it asks, the plain
@@ -354,7 +361,7 @@ function questionsIn(text) {
 function needsHtml(s) {
   const d = ui.detail?.id === s.id ? ui.detail : null
   const still = needsYou(s)
-  const open = openItems(s), done = (s.actions || []).filter((a) => a.done)
+  const open = openItems(s), answered = (s.actions || []).filter((a) => a.done)
   const full = d?.lastText || s.lastText || ''
   const asked = d?.lastPrompt || s.lastPrompt || ''
   const qs = open.length ? [] : questionsIn(full)
@@ -378,11 +385,11 @@ function needsHtml(s) {
       <p class="sheet-facts">${facts.map((f, i) => (i ? `<span>${esc(f)}</span>` : `<b>${esc(f)}</b>`)).join('')}</p>
       <section class="needs-asks">
         <h3>What it needs from you${open.length > 1 ? ` <span class="n">${open.length} things</span>` : ''}</h3>
-        ${open.length ? `<ul class="todo">${open.map((a) => `<li><label><input type="checkbox" data-done="${esc(a.key)}" data-sid="${esc(s.id)}"> <span class="todo-text">${esc(a.text)}</span></label></li>`).join('')}</ul><p class="sheet-note">Tick a thing when you have done it.</p>`
+        ${open.length ? `${itemList(s, open, 'needs', askState(), 'ask-list big')}<p class="sheet-note">Decide or dismiss each one. Every answer goes in the decision log, and Log and tell the session also types it into its tab.</p>`
           : qs.length ? `<ul class="needs-qs">${qs.map((q) => `<li>${esc(q)}</li>`).join('')}</ul><p class="sheet-note">The questions in its last message.</p>`
-          : done.length ? '<p class="sheet-note">You marked all it asked for as done. If it still waits, tell it so with Write a message.</p>'
+          : answered.length ? '<p class="sheet-note">You answered all it asked for. If it still waits, tell it so with Write a message.</p>'
           : `<p class="sheet-note">Nothing in particular: it finished its turn and waits for what you want next. Its last message is below.</p>`}
-        ${done.length ? `<p class="sheet-note">Done already: ${done.map((a) => esc(a.text)).join('; ')}</p>` : ''}
+        ${answered.length ? `<p class="sheet-note">Answered already: ${answered.map((a) => esc(a.text)).join('; ')}</p>` : ''}
       </section>
       ${s.summary?.explain ? `<section class="explain"><h4>What is going on</h4><p>${esc(s.summary.explain)}</p></section>` : ''}
       <section class="needs-last">
@@ -428,14 +435,14 @@ function openNeeds(id) {
 }
 
 // ---- All decisions: "Show all N" on the decision board opens every open item in a sheet that scrolls,
-// with the same tick boxes, Read it all and Reply. Reply writes the message in the sheet itself.
+// with the same answers, Read it all and Reply. Reply writes the message in the sheet itself.
 function renderDecisions() {
   const dlg = $('#decisions')
   if (!dlg.open) return
   // Never written over while the person types a message in it.
   const typed = typedForm()
   if (typed && dlg.contains(typed)) return
-  const html = decisionsSheet((ui.board?.sessions || []).filter(matches), { form: (s) => sentNote(s) + nudgeBox(s) })
+  const html = decisionsSheet((ui.board?.sessions || []).filter(matches), { form: (s) => sentNote(s) + nudgeBox(s), ask: askState() })
   if (html === ui.decisionsHtml) return
   ui.decisionsHtml = html
   const inner = $('#decisions-in')
@@ -448,9 +455,76 @@ function openDecisions() {
   dlg.querySelector('#decisions-title')?.focus({ preventScroll: true })
 }
 
+// ---- The decision log: "Decision log" on the decision board, in the sheet of all decisions and in a
+// session's details opens every answer, newest first, grouped by day.
+function renderLog() {
+  const dlg = $('#decision-log')
+  if (!dlg.open) return
+  const html = decisionLogSheet(ui.log)
+  if (html === ui.logHtml) return
+  ui.logHtml = html
+  const inner = $('#decision-log-in')
+  keep(inner, () => { inner.innerHTML = html })
+}
+async function loadLog() {
+  try {
+    const r = await fetch('/api/decisions')
+    if (!r.ok) throw new Error((await r.json()).error || 'failed')
+    ui.log = await r.json()
+    renderLog()
+  } catch (e) { toast(`The decision log was not read: ${e.message}`, true) }
+}
+function openLog() {
+  const dlg = $('#decision-log')
+  if (!dlg.open) { ui.logFrom = document.activeElement; ui.log = null; ui.logHtml = null; dlg.showModal() }
+  renderLog()
+  loadLog()
+  dlg.querySelector('#log-title')?.focus({ preventScroll: true })
+}
+
+// ---- Answering a thing a session asks: Decide and Dismiss open a small form under it, Done answers at once.
+const focusAsk = () => (document.querySelector('dialog[open]') || document).querySelector('form.ask-form input[name="text"]')?.focus()
+function toggleAsk(b) {
+  const same = isOpenAsk(b.dataset)
+  ui.ask = same ? null : { sid: b.dataset.sid, key: b.dataset.key, mode: b.dataset.ask, where: b.dataset.where }
+  ui.askDraft = ''
+  // One form at a time: the message form closes, as Reply closes this one.
+  if (!same) ui.nudgeOpen = null
+  draw()
+  if (!same) focusAsk()
+}
+async function answer({ sid, key, action, text = '', send = false }) {
+  const s = byId(sid)
+  try {
+    const r = await post('/api/decision', { id: sid, key, action, text, send })
+    ui.ask = null
+    ui.askDraft = ''
+    const item = (s?.actions || []).find((a) => a.key === key)
+    if (item) item.done = true // it leaves the board now; the next read of the board agrees
+    noteDecision() // a decision answered, dismissed or done: it counts for the streak
+    toast(action === 'dismiss' ? 'Dismissed, and written in the decision log' : action === 'done' ? 'Marked done, and written in the decision log' : r.sent ? `Logged, and sent to ${label(s || r)}` : 'Logged in the decision log')
+    if ($('#decision-log').open) loadLog()
+    draw()
+    refresh()
+  } catch (err) { toast(err.message, true) }
+}
+function submitAsk(f, submitter) {
+  const { sid, key, mode } = f.dataset
+  const text = f.elements.text.value.trim()
+  if (mode === 'dismiss') return answer({ sid, key, action: 'dismiss', text })
+  if (!text) { toast('Write what you decided first.', true); f.elements.text.focus(); return }
+  if (submitter?.value !== 'send') return answer({ sid, key, action: 'decide', text })
+  const s = byId(sid)
+  const item = (s?.actions || []).find((a) => a.key === key)
+  if (!s || !item) return toast('That is not on the board any more.', true)
+  // The exact text that is typed into the tab, before anything is sent.
+  if (!confirm(`Send this to ${label(s)} in its ${s.terminal?.app || 'terminal'} tab?\n\n${decisionMessage(item.text, text)}\n\nIt is typed into the tab and sent with Return, and written in the decision log.`)) return
+  answer({ sid, key, action: 'decide', text, send: true })
+}
+
 function draw() {
   // Never redraw the tower under a message being typed; the header, the details and the dialogs still update.
-  if (typedForm()) { header(); markViews(); detailPanel(); renderNeeds(); renderDecisions(); return }
+  if (typedForm()) { header(); markViews(); detailPanel(); renderNeeds(); renderDecisions(); renderLog(); return }
   const html = towerView()
   // The rooms keep their animation between polls: they are redrawn only when something changed.
   if (html !== ui.towerHtml) {
@@ -465,6 +539,7 @@ function draw() {
   detailPanel()
   renderNeeds()
   renderDecisions()
+  renderLog()
   if (ui.nudgeOpen) {
     // While a dialog is open, its form is the one to type in: the page behind it takes no focus.
     const host = $('#needs').open ? $('#needs') : $('#decisions').open ? $('#decisions') : document
@@ -567,6 +642,13 @@ document.addEventListener('click', (e) => {
   const lib = e.target.closest('[data-library-open]')
   if (lib) { openLibrary(lib.dataset.libraryOpen || undefined); markViews(); return }
   if (e.target.closest('[data-decisions-all]')) { openDecisions(); return }
+  if (e.target.closest('[data-decision-log]')) { openLog(); return }
+  // Decide, Dismiss and Done on a thing a session asks; a quick choice fills the box; Cancel closes the form.
+  const ans = e.target.closest('button[data-ask]')
+  if (ans) { e.stopPropagation(); if (ans.dataset.ask === 'done') answer({ sid: ans.dataset.sid, key: ans.dataset.key, action: 'done' }); else toggleAsk(ans); return }
+  const choice = e.target.closest('button[data-choice]')
+  if (choice) { const input = choice.closest('form').elements.text; input.value = choice.dataset.choice; ui.askDraft = input.value; input.focus(); return }
+  if (e.target.closest('[data-ask-cancel]')) { ui.ask = null; ui.askDraft = ''; draw(); return }
   if (e.target.closest('[data-search-clear]')) { ui.search = ''; $('#search').value = ''; draw(); return }
   // The speech bubble above a room that needs you opens all it needs, in full.
   const bubble = e.target.closest('.room .bubble')
@@ -586,9 +668,9 @@ document.addEventListener('click', (e) => {
     if (a === 'end') closeSession(id)
     if (a === 'split') { const k = `${id}|${act.dataset.key}`; ui.splitOpen = ui.splitOpen === k ? null : k; draw() }
     // Reply opens the message form: in the sheet of all decisions when it is open, else in the details panel.
-    if (a === 'reply') { ui.nudgeOpen = id; select(id, true) }
+    if (a === 'reply') { ui.ask = null; ui.nudgeOpen = id; select(id, true) }
     if (a === 'summarize') { toast('Writing the summary…'); post('/api/summarize', { id }).then(() => refresh()).catch((err) => toast(err.message, true)) }
-    if (a === 'nudge') { ui.selected = id; ui.nudgeOpen = ui.nudgeOpen === id ? null : id; draw() }
+    if (a === 'nudge') { ui.selected = id; ui.ask = null; ui.nudgeOpen = ui.nudgeOpen === id ? null : id; draw() }
     if (a === 'open') select(id, true)
     if (a === 'needs') openNeeds(id)
     if (a === 'close') { ui.selected = null; ui.nudgeOpen = null; draw() }
@@ -597,15 +679,8 @@ document.addEventListener('click', (e) => {
   }
   if (card && !e.target.closest('form, a, summary, label, input')) select(card.dataset.id, true)
 })
-document.addEventListener('change', async (e) => {
-  const box = e.target.closest('[data-done]')
-  if (!box) return
-  try {
-    await post('/api/action', { id: box.dataset.sid, key: box.dataset.done, done: box.checked })
-    if (box.checked) noteDecision() // a thing the session asked for, done: it counts for the streak
-    toast(box.checked ? 'Marked done' : 'Marked open again'); refresh()
-  } catch (err) { toast(err.message, true); box.checked = !box.checked }
-})
+// What is typed in an answer form is kept, so a redraw of the page never loses it.
+document.addEventListener('input', (e) => { if (e.target.name === 'text' && e.target.closest('form.ask-form')) ui.askDraft = e.target.value })
 document.addEventListener('submit', async (e) => {
   const f = e.target
   if (f.matches('form.split')) {
@@ -613,6 +688,7 @@ document.addEventListener('submit', async (e) => {
     try { const r = await post('/api/split', { id: f.dataset.split, key: f.dataset.key, model: f.elements.model.value, effort: f.elements.effort.value }); ui.splitOpen = null; toast(`Split off "${r.title}" into a new ${r.app} tab`); refresh() } catch (err) { toast(err.message, true) }
     return
   }
+  if (f.matches('form.ask-form')) { e.preventDefault(); submitAsk(f, e.submitter); return }
   if (f.matches('form.nudge')) { e.preventDefault(); const t = f.elements.text.value; if (t.trim()) sendNudge(f.dataset.nudge, t) }
 })
 document.addEventListener('toggle', (e) => { const d = e.target; if (d.dataset?.fold) localSet(`fold-${d.dataset.fold}`, d.open ? '1' : '0') }, true)
@@ -637,6 +713,14 @@ $('#decisions').addEventListener('close', () => {
   ui.nudgeOpen = null
   draw()
   const back = ui.decisionsFrom?.isConnected ? ui.decisionsFrom : document.querySelector('[data-decisions-all]')
+  back?.focus?.({ preventScroll: true })
+})
+$('#decision-log').addEventListener('click', (e) => {
+  if (e.target === e.currentTarget || e.target.closest('[data-close="decision-log"]')) e.currentTarget.close() // the backdrop, or the close button
+})
+$('#decision-log').addEventListener('close', () => {
+  ui.logHtml = null
+  const back = ui.logFrom?.isConnected ? ui.logFrom : document.querySelector('[data-decision-log]')
   back?.focus?.({ preventScroll: true })
 })
 $('#library-open').addEventListener('click', () => { openLibrary(); markViews() })
@@ -677,6 +761,8 @@ $('#ask').addEventListener('submit', async (e) => {
 document.addEventListener('keydown', (e) => {
   const inField = e.target.closest('input, textarea, dialog')
   if (e.key === 'Escape') {
+    // An answer form closes first, and the dialog it is in stays open; the decision log over it closes as usual.
+    if (ui.ask && e.target.closest('form.ask-form')) { e.preventDefault(); ui.ask = null; ui.askDraft = ''; draw(); return }
     if (ui.nudgeOpen) { ui.nudgeOpen = null; draw(); return }
     if (inField) { e.target.blur(); return }
     ui.selected = null; draw(); return

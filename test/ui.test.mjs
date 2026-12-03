@@ -645,7 +645,7 @@ test('the page opens what a session needs in full from its bubble and its chip, 
   assert.ok(/closest\('\.room \.bubble'\)[^\n]*\n[^\n]*openNeeds/.test(app), 'a click on the bubble opens the Needs you view')
   assert.ok(app.includes("if (a === 'needs') openNeeds(id)") && /class="todo-chip" data-act="needs"/.test(app), 'the "decisions" chip opens it too')
   const view = app.slice(app.indexOf('function needsHtml('), app.indexOf('\nfunction renderNeeds('))
-  for (const want of ['open.map(', 'summary?.explain', 'mdToHtml(full)', 'ago(s.since)', 'data-act="focus"', 'data-act="nudge"', 'closable(s)', 'nudgeBox(s)']) assert.ok(view.includes(want), want)
+  for (const want of ["itemList(s, open, 'needs'", 'summary?.explain', 'mdToHtml(full)', 'ago(s.since)', 'data-act="focus"', 'data-act="nudge"', 'closable(s)', 'nudgeBox(s)']) assert.ok(view.includes(want), want)
   assert.ok(html.includes('<dialog id="needs"') && html.includes('<dialog id="library"') && html.includes('id="library-open"'))
   assert.ok(lib.includes("instructor: 'Mihail Eric'") && lib.includes('function credit()'), 'the Library credits the course')
   assert.ok(/import\('\.\/tower\.js'\)[^\n]*paintLibrary/.test(lib), 'the tower drawing of the Library is optional')
@@ -688,17 +688,17 @@ test('a session idle for hours with open items stands on Needs you, and the top 
   assert.deepEqual(f.parked.map((s) => s.id).sort(), ['hub-idle', 'idle-done', 'idle-none'])
   assert.deepEqual(f.ended.map((s) => s.id), ['ended'], 'an ended session stays in Ended today')
   assert.equal(needsYou(sessions[2]), true)
-  assert.equal(needsYou(sessions[3]), false, 'every item ticked: it does not need you')
+  assert.equal(needsYou(sessions[3]), false, 'every item answered: it does not need you')
   const c = counts(sessions)
   assert.equal(c.needYou, f.needs.length, 'the top bar counts the sessions on the Needs you floor')
-  assert.equal(c.decisions, 4, 'the open items of every session, ticked ones not counted')
+  assert.equal(c.decisions, 4, 'the open items of every session, answered ones not counted')
   // The page uses the same rule for its floors and its top bar.
   const { readFileSync } = await import('node:fs')
   const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8')
   assert.ok(/const f = floorsOf\(all\)/.test(app) && /counts\(ss\)/.test(app) && !/NEEDS\.has/.test(app))
 })
 
-test('the decision board lists the open items by session, most urgent first, and never a ticked one', async () => {
+test('the decision board lists the open items by session, most urgent first, and never an answered one', async () => {
   const { decisionBoard, decisionsSheet, decisionGroups, BOARD_SIZE } = await import('../src/ui/decisions.js')
   const sessions = [
     { id: 'a', name: 'shop-api', state: 'yourturn', since: mins(20), terminal: { app: 'Terminal' }, foreground: true, actions: [item('Approve the <b>permission</b> text'), item('Give the signing key', true)] },
@@ -710,9 +710,11 @@ test('the decision board lists the open items by session, most urgent first, and
   assert.deepEqual(decisionGroups(sessions).map((g) => g.s.id), ['c', 'a', 'b', 'd'])
   const html = decisionBoard(sessions)
   for (const t of ['Approve the &lt;b&gt;permission&lt;/b&gt; text', 'Pick the example customer', 'Confirm Saturday at 06:00', 'Post the notes']) assert.ok(html.includes(t), t)
-  assert.ok(!html.includes('Give the signing key'), 'a ticked item is not on the board')
+  assert.ok(!html.includes('Give the signing key'), 'an answered item is not on the board')
   assert.ok(!html.includes('<b>permission'), 'what a session wrote is text, not markup')
-  assert.equal((html.match(/type="checkbox" data-done=/g) || []).length, 5, 'a tick box for each open item')
+  assert.equal((html.match(/data-ask="dismiss"/g) || []).length, 5, 'Dismiss for each open item')
+  assert.equal((html.match(/data-ask="decide"/g) || []).length + (html.match(/data-ask="done"/g) || []).length, 5, 'and Decide or Done for each')
+  assert.ok(html.includes('data-decision-log'), 'the board opens the decision log')
   assert.ok(/data-act="needs" data-id="c"/.test(html) && /data-act="reply" data-id="a"/.test(html) && /data-act="resume" data-id="d"/.test(html), 'Read it all, Reply, and Resume for one that ended')
   assert.ok(/data-act="reply" data-id="b" disabled/.test(html), 'Reply is off without a terminal tab to type into')
   assert.ok(!html.includes('data-decisions-all'), 'no "Show all" when every item fits')
@@ -720,15 +722,15 @@ test('the decision board lists the open items by session, most urgent first, and
   // More than fit: the most urgent ones, and "Show all N" for the rest, in a sheet with every item.
   const many = [...sessions, { id: 'f', name: 'mobile', state: 'yourturn', since: mins(40), actions: [item('One'), item('Two'), item('Three')] }]
   const board = decisionBoard(many)
-  assert.equal((board.match(/type="checkbox"/g) || []).length, BOARD_SIZE)
+  assert.equal((board.match(/data-ask="dismiss"/g) || []).length, BOARD_SIZE)
   assert.ok(board.includes('data-decisions-all') && board.includes('Show all 8'))
   assert.ok(board.includes('and 1 more'), 'a session whose items do not all fit says how many are left out')
   assert.ok(!board.includes('Post the notes'), 'the least urgent item waits in the sheet')
   const sheet = decisionsSheet(many)
-  assert.equal((sheet.match(/type="checkbox"/g) || []).length, 8)
+  assert.equal((sheet.match(/data-ask="dismiss"/g) || []).length, 8)
   assert.ok(sheet.includes('Post the notes') && !sheet.includes('Give the signing key'))
-  // Nothing open: the board says so.
-  assert.match(decisionBoard([{ id: 'x', state: 'parked', actions: [item('Done', true)] }]), /Nothing to decide/)
+  // Nothing open: the board says so, and the decision log is still there.
+  assert.match(decisionBoard([{ id: 'x', state: 'parked', actions: [item('Done', true)] }]), /Nothing to decide[^]*data-decision-log/)
 })
 
 test('the board says the account on code.widal.com is not connected while this computer is not linked to it', async () => {
@@ -838,7 +840,10 @@ test('the rewards strip shows only with the account, and the board counts answer
   const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8')
   assert.ok(lib.includes("${connected() ? rewardsStrip(all, done) : ''}"), 'the strip needs the account')
   assert.ok(lib.includes('Register free on code.widal.com to keep your progress on every computer and turn on rewards and streaks') && lib.includes("const SITE = 'https://code.widal.com'"))
-  assert.ok(/if \(needsYou\(s\)\) noteDecision\(\)/.test(app) && /if \(box\.checked\) noteDecision\(\)/.test(app))
+  assert.ok(/if \(needsYou\(s\)\) noteDecision\(\)/.test(app))
+  // A decide, dismiss or done counts as a decision answered, as a tick did before.
+  const answer = app.slice(app.indexOf('async function answer('), app.indexOf('\nfunction submitAsk('))
+  assert.ok(answer.includes("post('/api/decision'") && answer.indexOf('noteDecision()') > answer.indexOf("post('/api/decision'"), 'noteDecision follows a logged answer')
   for (const f of ['library.js', 'rank.js', 'rewards.js', 'tower.js', 'library.css']) assert.ok(!/[\u2013\u2014]/.test(readFileSync(new URL(`../src/ui/${f}`, import.meta.url), 'utf8')), `no en or em dash in ${f}`)
 })
 
@@ -1025,4 +1030,195 @@ test('a practice card names the session, opens its lesson, and Done hides it for
   assert.ok(lib.includes("tab('shelf', 'Practice on your work'") && lib.includes('function readingPart()') && lib.includes('${tryNowLine(S.data?.practice)}'))
   const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8')
   assert.ok(app.includes('focusTab: (id) => focusTab(id)') && app.includes('openLibrary(lib.dataset.libraryOpen || undefined)'))
+})
+
+// ---- Decisions are answered, never ticked (Nils, 3 Dec 2026): Decide writes down what the person decided,
+// and can tell the session; Dismiss drops it with an optional reason; a plain thing to do gets Done. Every
+// answer is a line in decisions.jsonl in the tool's folder.
+test('an ask is a decision when it is a question or a choice, a task when it is a plain thing to do, and a decision when unsure', async () => {
+  const { kindOf, choicesOf, decisionMessage } = await import('../src/ui/decisions.js')
+  const server = await import('../src/ui.mjs')
+  for (const t of ['Say whether to open the pull request against main', 'Approve the new permission text', 'Confirm the maintenance window on Saturday at 06:00', 'Pick the example customer', 'Which version number do you want?', 'Something unclear']) assert.equal(kindOf(t), 'decision', t)
+  for (const t of ['Give the signing key for the beta build', 'Post the notes', 'the Slack app token', 'Review pull request 88']) assert.equal(kindOf(t), 'task', t)
+  assert.deepEqual(choicesOf('Pick Postgres or SQLite'), ['Postgres', 'SQLite'])
+  assert.deepEqual(choicesOf('Should I merge it now or wait for review?'), ['Merge it now', 'Wait for review'])
+  assert.deepEqual(choicesOf('Choose the region: us-east-1, eu-west-1 or ap-south-1'), ['us-east-1', 'eu-west-1', 'ap-south-1'])
+  assert.deepEqual(choicesOf('Say whether refunds go in'), ['Yes', 'No'])
+  assert.deepEqual(choicesOf('Pick the example customer'), [])
+  assert.deepEqual(choicesOf('Give the key, the token (or a new one, made today with the old account and its settings) and more'), [], 'no choices when the parts are not short options')
+  // The page shows the very text that the server types into the tab.
+  for (const [ask, text] of [['Pick one', 'Yes'], ['Say whether\nto merge', '  No,\twait  '], ['A "quoted" ask', 'Do it']]) assert.equal(decisionMessage(ask, text), server.decisionMessage(ask, text))
+  assert.equal(decisionMessage('Pick Postgres or SQLite', 'SQLite'), 'Decision on "Pick Postgres or SQLite": SQLite')
+  const { DECISION_MAX, REASON_MAX } = await import('../src/ui/decisions.js')
+  assert.deepEqual([DECISION_MAX, REASON_MAX], [server.DECISION_MAX, server.REASON_MAX], 'the page and the server allow the same lengths')
+})
+
+test('no tick box is left on a decision item: the board, the sheet, Needs you and the details have Decide, Dismiss or Done', async () => {
+  const { decisionBoard, decisionsSheet, itemRow } = await import('../src/ui/decisions.js')
+  const { readFileSync } = await import('node:fs')
+  const s = { id: 'a', name: 'shop-api', state: 'asks', since: mins(2), terminal: { app: 'Terminal' }, foreground: true, actions: [item('Say whether to merge'), item('Give the signing key')] }
+  for (const html of [decisionBoard([s]), decisionsSheet([s])]) {
+    assert.ok(!/checkbox|data-done/.test(html), 'no tick box')
+    assert.ok(/data-ask="decide"[^>]*>Decide</.test(html) && /data-ask="done"[^>]*>Done</.test(html) && /data-ask="dismiss"[^>]*>Dismiss</.test(html))
+  }
+  const read = (f) => readFileSync(new URL(`../src/ui/${f}`, import.meta.url), 'utf8')
+  const app = read('app.js')
+  assert.ok(!/checkbox|data-done|api\/action|box\.checked/.test(app), 'the page has no tick box and no old marking call')
+  assert.ok(app.includes("itemList(s, open, 'needs'") && app.includes("itemList(s, open, 'detail'"), 'Needs you and the details list the items with their answers')
+  const css = read('style.css') + read('tower.css') + read('sheet.css')
+  assert.ok(!/\.todo[ .{]|\.note-items (label|input)|checkbox/.test(css), 'no style for a tick box')
+  // The form opens only where it was asked for, with the quick choices, Log it, and Log and tell the session.
+  const open = { open: { sid: 'a', key: s.actions[0].key, mode: 'decide', where: 'needs' }, draft: 'Merge <it>' }
+  const row = itemRow(s, s.actions[0], 'needs', open)
+  assert.ok(row.includes('value="Merge &lt;it&gt;"') && row.includes('data-choice="Yes"') && />Log it</.test(row) && /value="send">Log and tell the session</.test(row))
+  assert.ok(!itemRow(s, s.actions[0], 'board', open).includes('<form'), 'not in another place')
+  assert.ok(/value="send" disabled/.test(itemRow({ ...s, foreground: false }, s.actions[0], 'needs', open)), 'no telling without a tab where the agent is in front')
+  const dismiss = itemRow(s, s.actions[1], 'detail', { open: { sid: 'a', key: s.actions[1].key, mode: 'dismiss', where: 'detail' } })
+  assert.ok(dismiss.includes('Why drop it?') && />Dismiss it</.test(dismiss) && !dismiss.includes('required'), 'a reason is optional')
+  assert.ok(/data-ask="decide"[^>]*disabled title="Answer it on the hub"/.test(itemRow({ ...s, hub: true }, s.actions[0], 'board')), 'a hub session is answered on the hub')
+})
+
+test('the decision log sheet groups the answers by day, newest first, and says what was decided, dismissed or done, and whether it was sent', async () => {
+  const { decisionLogSheet, logDays, dayLabel, recentLog } = await import('../src/ui/decisions.js')
+  const at = new Date(2026, 11, 3, 15, 30).getTime()
+  const e = (min, o) => ({ at: at - min * 60e3, id: 'x', name: 'shop-api', project: 'shop', ask: 'Say whether to merge', key: 'abcdef012345', ...o })
+  const entries = [e(5, { action: 'decide', text: 'Yes, <merge>', sent: true }), e(60, { action: 'dismiss', text: '', sent: false }), e(26 * 60, { action: 'done', text: '', sent: false, name: null, project: 'docs' })]
+  assert.deepEqual(logDays(entries).map((d) => d.entries.length), [2, 1])
+  assert.equal(dayLabel(at, at), 'Today')
+  assert.equal(dayLabel(at - 26 * 3600e3, at), 'Yesterday')
+  const html = decisionLogSheet({ decisions: entries, total: 3 }, { now: at })
+  assert.ok(html.indexOf('Today') < html.indexOf('Yesterday'))
+  for (const want of ['<b>shop-api</b>', 'Say whether to merge', '<b>Decided</b>', 'Yes, &lt;merge&gt;', 'sent to the session', '<b>Dismissed</b>', 'no reason given', 'not sent', '<b>Done</b>', '<b>docs</b>']) assert.ok(html.includes(want), want)
+  assert.match(decisionLogSheet({ decisions: [], total: 0 }), /Nothing logged yet/)
+  assert.match(decisionLogSheet({ decisions: entries.slice(0, 1), total: 250 }), /the newest 1 of 250/)
+  assert.ok(recentLog(entries.slice(0, 2)).includes('Yes, &lt;merge&gt;'))
+})
+
+test('decide, dismiss and done each write a line in the decision log and take the item off the board; old marks still hide items', async () => {
+  const { spawn } = await import('node:child_process')
+  const { readFileSync, existsSync } = await import('node:fs')
+  const { createHash } = await import('node:crypto')
+  const { readDecisions } = await import('../src/ui.mjs')
+  const id = '44444444-2222-4333-8444-555555555555'
+  const cwd = join(dir, 'decide-project')
+  mkdirSync(projectDir(cwd), { recursive: true })
+  // A made-up running session: a process of its own, with no terminal, so nothing can ever be typed into it.
+  const child = spawn('sleep', ['120'], { detached: true, stdio: 'ignore' })
+  const asks = ['say whether to open the pull request or wait', 'give the signing key', 'confirm Saturday at 06:00', 'post the notes', 'pick the example customer']
+  writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions', `${child.pid}.json`), JSON.stringify({ pid: child.pid, sessionId: id, cwd, name: 'decide-test', status: 'idle', statusUpdatedAt: Date.now() - 60e3, kind: 'interactive' }))
+  writeFileSync(join(projectDir(cwd), `${id}.jsonl`), line({ type: 'assistant', timestamp: new Date().toISOString(), message: { content: [{ type: 'text', text: `Waiting on you: ${asks.join(', ')}.` }] } }))
+  const keyOf = (t) => createHash('sha1').update(t.toLowerCase().replace(/\W+/g, ' ').trim()).digest('hex').slice(0, 12)
+  // A mark that the tick box of the board before December 2026 wrote: the item stays handled.
+  const marksFile = join(process.env.WIDAL_HOME, 'ui-actions.json')
+  const before = existsSync(marksFile) ? JSON.parse(readFileSync(marksFile, 'utf8')) : {}
+  writeFileSync(marksFile, JSON.stringify({ ...before, [id]: { [keyOf('post the notes')]: { done: true, at: Date.now() - 864e5 } } }))
+  const items = async () => (await board()).sessions.find((x) => x.id === id)?.actions || []
+  const open = async () => (await items()).filter((a) => !a.done).map((a) => a.text)
+  const { server, url } = await startUi({ port: 0, open: false, log: false })
+  try {
+    assert.deepEqual(await open(), ['say whether to open the pull request or wait', 'give the signing key', 'confirm Saturday at 06:00', 'pick the example customer'], 'the item ticked before is not on the board')
+    const post = (b) => fetch(url + 'api/decision', { method: 'POST', headers: { 'content-type': 'application/json', origin: url.slice(0, -1) }, body: JSON.stringify(b) }).then(async (r) => ({ status: r.status, body: await r.json() }))
+    const k = (t) => keyOf(t)
+    // decide, logged only
+    const d = await post({ id, key: k(asks[0]), action: 'decide', text: '  Wait\nfor review ', send: false })
+    assert.equal(d.status, 200, JSON.stringify(d.body))
+    assert.deepEqual([d.body.action, d.body.text, d.body.sent, d.body.ask, d.body.name, d.body.project], ['decide', 'Wait for review', false, asks[0], 'decide-test', 'decide-project'])
+    // dismiss with a reason, and done
+    assert.equal((await post({ id, key: k(asks[1]), action: 'dismiss', text: 'Not needed any more' })).status, 200)
+    assert.equal((await post({ id, key: k(asks[2]), action: 'done' })).status, 200)
+    assert.deepEqual(await open(), ['pick the example customer'], 'each answered item leaves the board')
+    const lines = readFileSync(join(process.env.WIDAL_HOME, 'decisions.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.id === id)
+    assert.deepEqual(lines.map((e) => [e.action, e.ask, e.text, e.sent]), [['decide', asks[0], 'Wait for review', false], ['dismiss', asks[1], 'Not needed any more', false], ['done', asks[2], '', false]])
+    for (const e of lines) for (const f of ['at', 'id', 'name', 'project', 'ask', 'action', 'text', 'sent']) assert.ok(f in e, `${e.action}: ${f}`)
+    const marks = JSON.parse(readFileSync(marksFile, 'utf8'))[id]
+    assert.equal(marks[k(asks[0])].action, 'decide')
+    assert.ok(marks[keyOf('post the notes')].done, 'the old mark is kept')
+    // Answered once is enough.
+    assert.match((await post({ id, key: k(asks[0]), action: 'decide', text: 'again' })).body.error, /answered already/)
+    // The log, newest first, from the server.
+    const log = await (await fetch(url + 'api/decisions')).json()
+    assert.deepEqual(log.decisions.filter((e) => e.id === id).map((e) => e.action), ['done', 'dismiss', 'decide'])
+    // The details of the session show its last three answers.
+    assert.deepEqual((await (await fetch(url + `api/session/${id}`)).json()).decisions.map((e) => e.action), ['done', 'dismiss', 'decide'])
+    // Through the server, telling the session goes through the real message path, which refuses a session
+    // without a terminal: nothing is typed, nothing logged, and the item stays.
+    const refused = await post({ id, key: k(asks[4]), action: 'decide', text: 'The first one', send: true })
+    assert.equal(refused.status, 400)
+    assert.match(refused.body.error, /no terminal[^]*Nothing was logged/)
+    assert.deepEqual(await open(), ['pick the example customer'])
+    assert.equal(readDecisions({ id }).total, 3)
+  } finally {
+    server.close()
+    child.kill()
+  }
+})
+
+test('Log and tell the session calls the message path only after every check, and logs only what was sent', async () => {
+  const { spawn } = await import('node:child_process')
+  const { createHash } = await import('node:crypto')
+  const { recordDecision, readDecisions, DECISION_MAX } = await import('../src/ui.mjs')
+  const id = '55555555-2222-4333-8444-555555555555'
+  const cwd = join(dir, 'tell-project')
+  mkdirSync(projectDir(cwd), { recursive: true })
+  const child = spawn('sleep', ['120'], { detached: true, stdio: 'ignore' })
+  writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions', `${child.pid}.json`), JSON.stringify({ pid: child.pid, sessionId: id, cwd, name: 'tell-test', status: 'idle', statusUpdatedAt: Date.now() - 60e3, kind: 'interactive' }))
+  writeFileSync(join(projectDir(cwd), `${id}.jsonl`), line({ type: 'assistant', timestamp: new Date().toISOString(), message: { content: [{ type: 'text', text: 'Waiting on you: pick Postgres or SQLite, and say whether to deploy.' }] } }))
+  const key = (t) => createHash('sha1').update(t.toLowerCase().replace(/\W+/g, ' ').trim()).digest('hex').slice(0, 12)
+  const calls = []
+  const tell = async (pid, text) => { calls.push([pid, text]); return { sent: text } }
+  try {
+    const pick = key('pick Postgres or SQLite')
+    // Every bad input is refused before anything is sent.
+    const bad = [
+      [{ id: 'x', key: pick, action: 'decide', text: 'SQLite', send: true }, /not a session/],
+      [{ id: '77777777-2222-4333-8444-555555555555', key: pick, action: 'decide', text: 'SQLite', send: true }, /not on the board/],
+      [{ id, key: 'nothex', action: 'decide', text: 'SQLite', send: true }, /not a thing a session asks/],
+      [{ id, key: 'abcdef012345', action: 'decide', text: 'SQLite', send: true }, /not one of the things this session asks/],
+      [{ id, key: pick, action: 'agree', text: 'SQLite', send: true }, /decide, dismiss or done/],
+      [{ id, key: pick, action: 'decide', text: '  \n ', send: true }, /Write what you decided/],
+      [{ id, key: pick, action: 'decide', text: 'x'.repeat(DECISION_MAX + 1), send: true }, /at most 1000 fit/],
+      [{ id, key: pick, action: 'decide', text: { a: 1 }, send: true }, /plain text/],
+      [{ id, key: pick, action: 'decide', text: 'SQLite', send: 'yes' }, /true or false/],
+      [{ id, key: pick, action: 'dismiss', text: 'x'.repeat(301) }, /at most 300 fit/],
+      [{ id, key: pick, action: 'dismiss', text: 'no', send: true }, /Only a decision is sent/],
+      [{ id: 'hub:abc', key: pick, action: 'done' }, /not a session/],
+      [null, /not a session/],
+    ]
+    for (const [input, why] of bad) await assert.rejects(recordDecision(input, { tell }), why, JSON.stringify(input))
+    assert.equal(calls.length, 0, 'nothing was sent for bad input')
+    // A message path that refuses (no tab, or the agent is not in front): nothing is logged, the item stays.
+    await assert.rejects(recordDecision({ id, key: pick, action: 'decide', text: 'SQLite', send: true }, { tell: async () => { throw new Error('The agent is not the foreground program of its tab, so nothing was typed.') } }), /foreground[^]*Nothing was logged/)
+    assert.equal(readDecisions({ id }).total, 0)
+    // All checks pass: the exact text goes to the session, then the line is written with sent: true.
+    const e = await recordDecision({ id, key: pick, action: 'decide', text: 'SQLite', send: true }, { tell })
+    assert.deepEqual(calls, [[child.pid, 'Decision on "pick Postgres or SQLite": SQLite']])
+    assert.equal(e.sent, true)
+    assert.deepEqual(readDecisions({ id }).decisions.map((x) => [x.action, x.text, x.sent]), [['decide', 'SQLite', true]])
+    // Log it alone never calls the message path.
+    await recordDecision({ id, key: key('say whether to deploy'), action: 'decide', text: 'No', send: false }, { tell })
+    assert.equal(calls.length, 1)
+  } finally { child.kill() }
+})
+
+test('GET /api/decisions gives the newest first, at most 200, and skips broken lines', async () => {
+  const { appendFileSync: append } = await import('node:fs')
+  const { readDecisions, LOG_MAX } = await import('../src/ui.mjs')
+  assert.equal(LOG_MAX, 200)
+  const file = join(process.env.WIDAL_HOME, 'decisions.jsonl')
+  const base = Date.now() - 864e5
+  let text = ''
+  for (let i = 0; i < 230; i++) text += JSON.stringify({ at: base + i * 1000, id: '66666666-2222-4333-8444-555555555555', name: 'many', ask: `ask ${i}`, key: 'abcdef012345', action: 'done', text: '', sent: false }) + '\n'
+  append(file, text + 'not json\n{"at":"soon","action":"done"}\n{"at":1,"action":"steal"}\n')
+  const { server, url } = await startUi({ port: 0, open: false, log: false })
+  try {
+    const r = await fetch(url + 'api/decisions')
+    assert.equal(r.status, 200)
+    const log = await r.json()
+    assert.equal(log.decisions.length, 200, 'at most 200')
+    assert.ok(log.total >= 230, 'the count of every good line')
+    for (let i = 1; i < log.decisions.length; i++) assert.ok(log.decisions[i - 1].at >= log.decisions[i].at, 'newest first')
+    const many = readDecisions({ id: '66666666-2222-4333-8444-555555555555', limit: 3 })
+    assert.deepEqual(many.decisions.map((e) => e.ask), ['ask 229', 'ask 228', 'ask 227'])
+    assert.equal(many.total, 230)
+  } finally { server.close() }
 })
