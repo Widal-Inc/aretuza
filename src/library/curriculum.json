@@ -138,7 +138,7 @@
             "Try a permission mode that asks less on a routine task, and a stricter one on a risky task.",
             "Write down every answer you give twice; a later lesson moves them into the repo."
           ],
-          "onTheBoard": "Sessions that ask you something stand on the Needs you floor with a pulsing lantern and a speech bubble, the longest wait first, and the For you list collects each thing they need as an item to tick off.",
+          "onTheBoard": "Sessions that ask you something stand on the Needs you floor with a pulsing lantern and a speech bubble, and the decision board above them pins each thing they need as an item to tick off, the most urgent first.",
           "courseTopic": "Fall 2025, Week 4: Coding Agent Patterns (autonomy levels and how people and agents work together)",
           "links": [
             {
@@ -193,7 +193,7 @@
             "For a change to a page, ask for a screenshot before and after.",
             "When the agent says it is done, look at the files it changed and the checks on its pull request."
           ],
-          "onTheBoard": "The details panel lists the files a session changed and its pull requests with their checks, and the CI and deploys lane shows failing runs first.",
+          "onTheBoard": "The details panel lists the files a session changed and its pull requests with their checks, and the CI and deploys floor at the foot of the tower shows failing runs first.",
           "courseTopic": "Fall 2025, Week 6: AI Testing and Security (AI written tests)",
           "links": [
             {
@@ -256,7 +256,7 @@
             "At the end, have the agent check each acceptance criterion and show the evidence.",
             "Keep the spec next to the code and update it when the plan changes."
           ],
-          "onTheBoard": "When the For you list fills with questions about what you meant, the spec is missing an answer: add it to the spec, not only to your reply.",
+          "onTheBoard": "When the decision board fills with questions about what you meant, the spec is missing an answer: add it to the spec, not only to your reply.",
           "courseTopic": "Fall 2026, Week 2: Advanced Context Engineering (spec-driven development); Fall 2025, Week 3: The AI IDE (PRDs for agents)",
           "links": [
             {
@@ -283,7 +283,7 @@
             "Move the answers you gave twice (from the lesson on questions) into the file.",
             "Start a new session and check that it follows the new rules without being told."
           ],
-          "onTheBoard": "Watch the For you list over a week: a question that comes back across sessions belongs in the repo's instruction file.",
+          "onTheBoard": "Watch the decision board over a week: a question that comes back across sessions belongs in the repo's instruction file.",
           "courseTopic": "Fall 2026, Week 4: Customizing Your Agent and Repository",
           "links": [
             {
@@ -407,7 +407,7 @@
             "Make the tests fast enough to run after every change.",
             "Fix one gap a week and repeat the fresh session test."
           ],
-          "onTheBoard": "The same setup question coming back on the Needs you floor, and red runs in the CI and deploys lane, point to the gaps that keep your repo from being agent ready.",
+          "onTheBoard": "The same setup question coming back on the Needs you floor, and red runs on the CI and deploys floor, point to the gaps that keep your repo from being agent ready.",
           "courseTopic": "Fall 2026, Week 5: Agent-Ready Codebases",
           "links": [
             {
@@ -473,7 +473,7 @@
             "For a high risk change, review the design first, then the risks, then the details.",
             "Turn each review comment you make more than once into a rule in the instruction file or a check."
           ],
-          "onTheBoard": "Each room lists its pull requests with their checks; open the Files tab to see what changed and decide how much review it needs before you merge.",
+          "onTheBoard": "The details panel lists a session's pull requests with their checks; open the Files tab to see what changed and decide how much review it needs before you merge.",
           "courseTopic": "Fall 2026, Week 6: Agentic Code Review",
           "links": [
             {
@@ -568,7 +568,7 @@
             "When it goes wrong, put the fix into the repo as a doc, a rule or a test, not only into your reply.",
             "Count how many of these pull requests merge without changes."
           ],
-          "onTheBoard": "Sessions you run on a Widal.Factory hub show in the same tower in their own robe color next to your local ones, and the CI and deploys lane shows whether their changes pass and ship.",
+          "onTheBoard": "Sessions you run on a Widal.Factory hub show in the same tower in their own robe color next to your local ones, and the CI and deploys floor shows whether their changes pass and ship.",
           "courseTopic": "Fall 2026, Week 9: The Software Factory",
           "links": [
             {

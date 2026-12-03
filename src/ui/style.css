@@ -89,40 +89,10 @@ button.ghost[aria-pressed="true"] { border-color: var(--amber-edge); color: var(
   padding-bottom: 120px;
 }
 .desk.with-detail { grid-template-columns: minmax(0, 1fr) 440px; }
-.lanes { padding: 20px 24px 40px; max-width: 1040px; width: 100%; }
-
-.lane { margin-bottom: 28px; }
-.lane-head { display: flex; align-items: baseline; gap: 10px; margin: 0 0 10px; }
-.lane-head h2 { font-size: 15px; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
-.lane-head .n { color: var(--muted); }
-.lane-head .hint { color: var(--faint); font-size: 13px; }
+.lanes { padding: 0 0 24px; width: 100%; }
 .lane-empty { color: var(--muted); padding: 14px 16px; border: 1px dashed var(--rule); border-radius: 8px; }
 
-/* A session strip */
-.strip {
-  position: relative;
-  background: var(--paper);
-  border: 1px solid var(--rule);
-  border-radius: 8px;
-  padding: 14px 16px 14px 20px;
-  margin-bottom: 10px;
-  cursor: pointer;
-}
-.strip::before { /* the agent's colour, a thin edge */
-  content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 4px; border-radius: 0 3px 3px 0; background: var(--agent);
-}
-.strip[data-agent="Claude Code"] { --agent: var(--claude); }
-.strip[data-agent="Codex"] { --agent: var(--codex); }
-.strip[data-agent="Antigravity"] { --agent: var(--agy); }
-.strip.selected { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
-.strip.need { background: var(--amber-bg); border-color: var(--amber-edge); }
-
-.strip-top { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
-.name { font-weight: 650; white-space: nowrap; }
-.title { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
-.wait { white-space: nowrap; color: var(--muted); }
-.need .wait { color: var(--amber); font-weight: 650; }
-
+/* The last words of a session without a summary, in its details */
 .said {
   font-family: var(--serif);
   font-size: 16.5px;
@@ -134,48 +104,13 @@ button.ghost[aria-pressed="true"] { border-color: var(--amber-edge); color: var(
 .said .who { font-family: var(--sans); font-size: 12px; color: var(--muted); margin-right: 6px; }
 
 .meta { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); font-size: 13px; align-items: center; }
-.meta .cost { color: var(--ink); }
-.meta .unit { color: var(--faint); }
-.meta a { color: inherit; }
-.meta .term { color: var(--ink); }
-.meta .warn { color: var(--red); }
-
-.actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
-.actions .key { color: var(--faint); font-size: 12px; margin-left: 4px; }
 
 .nudge { display: flex; gap: 8px; margin-top: 12px; align-items: center; flex-wrap: wrap; }
 .nudge input { flex: 1; min-width: 220px; padding: 7px 10px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); }
 .chip { border-radius: 999px; padding: 4px 11px; font-size: 13px; }
 .nudge-note { width: 100%; color: var(--faint); font-size: 12px; margin: 2px 0 0; }
-/* In the tower view the message is written in the details panel, under its buttons. */
+/* The message is written in the details panel, under its buttons, or in a dialog. */
 .detail .nudge { margin: 0 0 14px; }
-
-/* Working sessions: one quiet row each */
-.row {
-  display: grid;
-  grid-template-columns: 240px minmax(0, 1fr) 70px 60px 120px;
-  gap: 14px;
-  align-items: center;
-  padding: 10px 16px 10px 20px;
-  margin-bottom: 6px;
-}
-.row .who-col { display: flex; flex-direction: column; min-width: 0; }
-.row .who-col .title { font-size: 12.5px; }
-.row .now { color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row .now .kind { color: var(--faint); margin-right: 6px; }
-.row .num { text-align: right; color: var(--muted); white-space: nowrap; }
-.row .num.cost { color: var(--ink); }
-
-/* Parked and ended: folded lines */
-details.fold > summary { cursor: pointer; list-style: none; }
-details.fold > summary::-webkit-details-marker { display: none; }
-details.fold > summary h2::before { content: "▸ "; color: var(--faint); }
-details.fold[open] > summary h2::before { content: "▾ "; }
-.line {
-  display: grid; grid-template-columns: 200px minmax(0, 1fr) 110px 60px auto; gap: 14px; align-items: center;
-  padding: 7px 16px 7px 20px; margin-bottom: 4px; font-size: 13px;
-}
-.line .title { font-size: 13px; }
 
 /* Detail panel */
 .detail {
@@ -240,18 +175,6 @@ dialog dd { margin: 0; }
   .counts { grid-column: 1 / -1; order: 3; }
   .limit, .brand-sub { display: none; }
   .search input { width: 130px; }
-  .row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px; }
-  .row .who-col { grid-column: 1; grid-row: 1; }
-  .row .num.cost { grid-column: 2; grid-row: 1; }
-  .row .now { grid-column: 1 / -1; grid-row: 2; }
-  .row .num.hide-narrow { display: none; }
-  .line { grid-template-columns: minmax(0, 1fr) auto; }
-  .line .num.cost { display: none; }
-  .line .title, .line .hide-narrow { display: none; }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .strip.arrived { animation: arrive 0.6s ease-out; }
-  @keyframes arrive { from { box-shadow: 0 0 0 4px var(--amber-edge); } to { box-shadow: none; } }
 }
 
 .dir { color: var(--faint); margin-left: 8px; font-size: 12px; }
@@ -261,22 +184,15 @@ dialog dd { margin: 0; }
 .detail { position: sticky; }
 .sent { color: var(--muted); font-size: 12.5px; margin: 8px 0 0; }
 .ask-cost { display: block; font-family: var(--sans); font-size: 12px; color: var(--faint); margin-top: 6px; }
-.line-acts { display: flex; gap: 6px; justify-content: flex-end; }
-.line-acts button { padding: 3px 9px; font-size: 12.5px; }
 
 /* Summaries */
 .sum { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 3px 10px; margin: 10px 0 12px; max-width: 76ch; }
 .sum dt { color: var(--muted); font-size: 12.5px; padding-top: 2px; }
 .sum dd { margin: 0; font-family: var(--serif); font-size: 15.5px; line-height: 1.4; }
 .sum .sum-now { font-weight: 600; }
-.need .sum .sum-now { color: var(--amber); }
 .sum.small dd { font-size: 14px; }
 .sum-meta { color: var(--faint); font-size: 12px; margin: -4px 0 14px; }
 button.link { border: 0; padding: 0 4px; color: var(--focus); font-size: 12px; }
-.row .sum-line { display: block; font-family: var(--serif); font-size: 14.5px; white-space: normal; margin-bottom: 2px; }
-.row .now { white-space: normal; }
-.row .now .kind { font-family: var(--sans); }
-.sum-inline { color: var(--faint); margin-left: 6px; }
 button.ghost#summaries[aria-pressed="true"] { border-color: var(--rule); }
 
 /* CI and deploys */
@@ -284,7 +200,6 @@ a.pr { text-decoration: none; color: var(--ink); border-bottom: 1px solid var(--
 a.pr span { color: var(--muted); }
 a.pr.bad span { color: var(--red); font-weight: 600; }
 a.pr.good span { color: var(--muted); }
-.ci .repo { background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; padding: 12px 16px; margin-bottom: 10px; }
 .repo-head { display: flex; gap: 14px; align-items: baseline; flex-wrap: wrap; margin-bottom: 8px; }
 .repo-name { font-weight: 650; color: var(--ink); text-decoration: none; }
 .hint.bad { color: var(--red); font-weight: 600; }
@@ -304,27 +219,17 @@ a.pr.good span { color: var(--muted); }
 .runrow .ag { text-align: right; }
 @media (max-width: 760px) { .runrow { grid-template-columns: 64px minmax(0, 1fr) 70px; } .runrow .wf, .runrow .br { display: none; } }
 
-/* For you: what the sessions need from the person */
-.todo-group { background: var(--paper); border: 1px solid var(--amber-edge); border-radius: 8px; padding: 10px 14px 8px; margin-bottom: 10px; }
-.todo-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
-.todo-name { font-weight: 650; padding: 0; border: 0; color: var(--ink); }
-.todo-acts { margin-left: auto; display: flex; gap: 6px; }
-.todo-acts button { padding: 3px 10px; font-size: 13px; }
-.for-you .todo { list-style: none; margin: 0; padding: 0; }
-.for-you .todo li { padding: 5px 0; border-top: 1px solid var(--rule); }
-.for-you .todo li:first-child { border-top: 0; }
+/* What a session needs from the person, as items to tick off: in its details and in the Needs you dialog */
 .todo label { display: flex; gap: 10px; align-items: flex-start; flex: 1; min-width: 0; cursor: pointer; }
 .todo input[type="checkbox"] { margin-top: 3px; accent-color: var(--amber); }
 .todo-text { font-family: var(--serif); font-size: 15.5px; line-height: 1.4; }
-.chip-s { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
 .todo.small { list-style: none; margin: 4px 0 10px; padding: 0 0 0 62px; }
 .todo.small li { padding: 2px 0; }
 .todo.small .todo-text { font-size: 14.5px; }
 .todo li.done .todo-text { text-decoration: line-through; color: var(--faint); }
-@media (max-width: 760px) { .for-you .todo li { flex-wrap: wrap; } .todo.small { padding-left: 0; } }
+@media (max-width: 760px) { .todo.small { padding-left: 0; } }
 
-/* Requests: what the person asked each session */
-.req-group { background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; padding: 10px 14px 8px; margin-bottom: 10px; }
+/* Requests: what the person asked a session, in the Requests tab of its details */
 .threads { list-style: none; margin: 0; padding: 0; }
 .thread { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; padding: 6px 0; border-top: 1px solid var(--rule); }
 .thread:first-child { border-top: 0; }
@@ -348,3 +253,5 @@ form.split select { font: inherit; padding: 3px 6px; border: 1px solid var(--rul
 .explain p { margin: 0; font: 15.5px/1.55 var(--serif); color: var(--ink); }
 .explain .explain-now { margin-top: 8px; font: 13.5px/1.45 var(--sans); color: var(--muted); }
 .explain .explain-now b { color: var(--ink); font-weight: 600; margin-right: 4px; }
+.tabs button b { margin-left: 3px; font-weight: 650; color: var(--amber); }
+.detail .facts .prs { display: flex; flex-wrap: wrap; gap: 4px 12px; }
