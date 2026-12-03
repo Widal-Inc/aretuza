@@ -334,3 +334,27 @@ test('the board refuses a page that reaches it under another name than this comp
     assert.equal(await get('evil.example.com'), 403)
   } finally { server.close() }
 })
+
+test('the board closes only a session that waits for you and runs nothing of its own', async () => {
+  const { closeRefusal, CLOSABLE } = await import('../src/ui.mjs')
+  for (const state of ['yourturn', 'asks', 'parked']) assert.equal(closeRefusal({ pid: 42, state }), null, state)
+  assert.match(closeRefusal({ pid: 42, state: 'working' }), /working/)
+  assert.match(closeRefusal({ pid: 42, state: 'background' }), /background/)
+  assert.ok(closeRefusal({ pid: 42, state: 'ended' }))
+  assert.ok(closeRefusal({ pid: 42, state: 'yourturn', hub: true }), 'a session on the hub is not closed from this computer')
+  assert.ok(closeRefusal({ state: 'yourturn' }), 'no process, nothing to close')
+  assert.ok(closeRefusal(undefined))
+  // The page offers the button in the same states that the server accepts.
+  const { readFileSync } = await import('node:fs')
+  const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8')
+  assert.equal(app.match(/const CLOSABLE = (\[[^\]]*\])/)[1], JSON.stringify(CLOSABLE).replace(/"/g, "'").replace(/,/g, ', '))
+})
+
+test('the board refuses to close a process that is not a session on it', async () => {
+  const { server, url } = await startUi({ port: 0, open: false, log: false })
+  try {
+    const r = await fetch(`${url}api/close`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pid: process.pid }) })
+    const body = await r.json()
+    assert.match(body.error, /not a running agent session/)
+  } finally { server.close() }
+})

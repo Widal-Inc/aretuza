@@ -186,6 +186,7 @@ function strip(s) {
       <button data-act="focus" ${s.terminal ? '' : 'disabled'}>Go to tab<span class="key">g</span></button>
       <button data-act="nudge" ${s.terminal && s.foreground ? '' : 'disabled'}>Write a message<span class="key">m</span></button>
       <button data-act="open" class="ghost">Details<span class="key">Enter</span></button>
+      ${closable(s) ? '<button data-act="end" class="ghost" title="Ends this session in its tab; Resume starts it again">Close</button>' : ''}
     </div>
     ${nudgeBox(s)}
   </article>`
@@ -208,7 +209,7 @@ function row(s) {
 function line(s, word) {
   const acts = s.state === 'ended'
     ? `<button data-act="resume" ${s.resumable ? '' : 'disabled title="The folder it ran in is not there any more"'}>Resume in a new tab</button>`
-    : `<button data-act="focus" ${s.terminal ? '' : 'disabled'}>Go to tab</button><button data-act="nudge" ${s.terminal && s.foreground ? '' : 'disabled'}>Write a message</button>`
+    : `<button data-act="focus" ${s.terminal ? '' : 'disabled'}>Go to tab</button><button data-act="nudge" ${s.terminal && s.foreground ? '' : 'disabled'}>Write a message</button>${closable(s) ? '<button data-act="end" title="Ends this session in its tab; Resume starts it again">Close</button>' : ''}`
   return `<article class="strip line ${ui.selected === s.id ? 'selected' : ''}" data-id="${esc(s.id)}" data-agent="${esc(s.agent)}" tabindex="-1">
     <span class="name">${esc(label(s))}</span><span class="title" title="${esc(s.summary ? `${s.summary.goal}. ${s.summary.done}` : '')}">${esc(s.title || s.branch || '')}${s.summary ? ` <span class="sum-inline">${esc(s.summary.done)}</span>` : ''}</span>
     <span class="num hide-narrow">${esc(word)} ${esc(ago(s.since || s.lastAt))}</span><span class="num cost">${money(s)}</span>
@@ -396,7 +397,8 @@ function detailPanel() {
       ${s.hub ? `<a class="button-link" href="${esc(s.hubUrl)}" target="_blank" rel="noopener noreferrer">Open on the hub</a>` : s.state === 'ended'
         ? `<button data-act="resume" data-id="${esc(s.id)}" ${s.resumable ? '' : 'disabled'}>Resume in a new tab</button>`
         : `<button data-act="focus" data-id="${esc(s.id)}" ${s.terminal ? '' : 'disabled'}>Go to tab</button>
-      <button data-act="nudge" data-id="${esc(s.id)}" ${s.terminal && s.foreground ? '' : 'disabled'}>Write a message</button>`}
+      <button data-act="nudge" data-id="${esc(s.id)}" ${s.terminal && s.foreground ? '' : 'disabled'}>Write a message</button>
+      ${closable(s) ? `<button data-act="end" data-id="${esc(s.id)}" title="Ends this session in its tab; Resume starts it again">Close session</button>` : ''}`}
       ${s.hub ? '' : `<button data-act="copy" data-id="${esc(s.id)}" class="ghost" title="${esc(s.resume || '')}">Copy resume</button>`}
     </div>
     ${ui.view === 'tower' ? nudgeBox(s) : ''}
@@ -486,6 +488,16 @@ function toast(text, bad = false) {
 
 // ---- actions
 const byId = (id) => (ui.board?.sessions || []).find((s) => s.id === id)
+// A session the board can close: it runs on this computer and waits for you, with nothing of its own running.
+const CLOSABLE = ['yourturn', 'asks', 'parked']
+const closable = (s) => !s.hub && !!s.pid && CLOSABLE.includes(s.state)
+async function closeSession(id) {
+  const s = byId(id)
+  if (!s || !closable(s)) return
+  const again = s.agent === 'Codex' ? 'and codex resume in its folder starts it again' : 'and Resume on the board starts it again'
+  if (!confirm(`Close ${label(s)}?\n\nThis ends the ${s.agent} session, as /exit does. Its tab stays open at the shell, its history is kept, ${again}.`)) return
+  try { await post('/api/close', { pid: s.pid }); toast(`Closed ${label(s)}`); refresh() } catch (e) { toast(e.message, true) }
+}
 async function resumeSession(id) {
   const s = byId(id)
   try { const r = await post('/api/resume', { id }); toast(`Resumed ${label(s)} in a new ${r.app} tab`) } catch (e) { toast(e.message, true) }
@@ -525,6 +537,7 @@ document.addEventListener('click', (e) => {
     const a = act.dataset.act
     if (a === 'focus') focusTab(id)
     if (a === 'resume') resumeSession(id)
+    if (a === 'end') closeSession(id)
     if (a === 'split') { const k = `${id}|${act.dataset.key}`; ui.splitOpen = ui.splitOpen === k ? null : k; draw() }
     if (a === 'reply') { ui.selected = id; ui.nudgeOpen = id; ui.prefill = act.dataset.text ? `About "${act.dataset.text}": ` : null; draw() }
     if (a === 'summarize') { toast('Writing the summary…'); post('/api/summarize', { id }).then(() => refresh()).catch((err) => toast(err.message, true)) }
