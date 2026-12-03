@@ -66,6 +66,15 @@ export function firstItems(groups, n) {
   return out
 }
 
+/**
+ * The sessions whose open items the decision board shows, by id, with how many of their items it shows.
+ * The decision board is the one place to answer: a room of one of these sessions shows no speech bubble,
+ * and its plate points to its note instead.
+ */
+export function onBoard(sessions, limit = BOARD_SIZE) {
+  return new Map(firstItems(decisionGroups(sessions), limit).map((g) => [g.s.id, g.items.length + g.hidden]))
+}
+
 /** The two numbers in the top bar: open decisions, and sessions that need you (the Needs you floor). */
 export function counts(sessions) {
   return { decisions: sessions.reduce((n, s) => n + openItems(s).length, 0), needYou: sessions.filter(needsYou).length }

@@ -747,6 +747,25 @@ test('the tower starts with the decision board, keeps the Library at its foot ab
   assert.ok(/\.tower \.lib-try-now \{ display: none; \}/.test(css), 'the Try now line does not show in the tower')
 })
 
+test('an ask pinned on the decision board is answered there: its room shows no bubble, and its plate jumps to the note', async () => {
+  const { onBoard, BOARD_SIZE } = await import('../src/ui/decisions.js')
+  const sessions = [
+    { id: 'a', state: 'asks', since: mins(5), actions: [item('Say whether to merge')] },
+    { id: 'b', state: 'yourturn', since: mins(9), actions: [item('One'), item('Two'), item('Three'), item('Four'), item('Five'), item('Six')] },
+    { id: 'c', state: 'parked', since: mins(400), actions: [item('Confirm the window')] },
+    { id: 'd', state: 'yourturn', since: mins(2), actions: [] },
+  ]
+  const pinned = onBoard(sessions, BOARD_SIZE)
+  assert.deepEqual([...pinned], [['a', 1], ['b', 6]], 'the sessions whose notes the board shows, with all their open items')
+  assert.ok(!pinned.has('c'), 'a session left off a full board keeps its bubble')
+  assert.ok(!pinned.has('d'), 'a finished turn with nothing to decide keeps its bubble')
+  const app = await readUi('app.js')
+  const room = between(app, 'function room(s)', '\nfunction fitHints()')
+  assert.ok(room.includes('need && !pinned ?') && room.includes('data-act="board-jump"') && room.includes('on the decision board'))
+  assert.ok(/a === 'board-jump'\) jumpToNote\(id\)/.test(app) && /classList\.add\('flash'\)/.test(app) && /, 2000\)/.test(between(app, 'function jumpToNote(', '\n}')))
+  assert.ok(/<details class="sum-fold"/.test(between(app, 'function detailPanel()', '\nfunction typedForm()')), 'goal, done and needs fold under the plain explanation')
+})
+
 test('the board says the account on code.widal.com is not connected while this computer is not linked to it', async () => {
   const { account } = await import('../src/ui.mjs')
   assert.deepEqual(account(), { connected: false })

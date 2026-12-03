@@ -3,7 +3,7 @@
 import { paintBoardMark } from './logo.js'
 import { mountTower, paintDoor, paintSpire, setClassLooks } from './tower.js'
 import { ago, esc, keep, mdToHtml } from './dom.js'
-import { counts, decisionBoard, decisionLogSheet, decisionMessage, decisionsSheet, floorsOf, itemList, label, logButton, needsYou, openItems, recentLog } from './decisions.js'
+import { counts, decisionBoard, decisionLogSheet, decisionMessage, decisionsSheet, floorsOf, itemList, label, logButton, needsYou, onBoard, openItems, recentLog } from './decisions.js'
 import { currentRank, initLibrary, libraryFloor, noteDecision, openLessonPage, openLibrary, paintLibraryRooms } from './library.js'
 import { initSummon, openSummon } from './summon.js'
 const $ = (s) => document.querySelector(s)
@@ -14,6 +14,8 @@ const ui = {
   needs: null, needsHtml: null, needsFrom: null, decisionsHtml: null, decisionsFrom: null, level: 0,
   // The answer form that is open, { sid, key, mode: 'decide' or 'dismiss', where }, and what is typed in it.
   ask: null, askDraft: '', log: null, logHtml: null, logFrom: null,
+  // The sessions whose open items are on the decision board, with how many: their rooms show no bubble.
+  pinned: new Map(),
 }
 function localGet(k) { try { return localStorage.getItem(k) } catch { return null } }
 function localSet(k, v) { try { localStorage.setItem(k, v) } catch {} }
@@ -163,19 +165,22 @@ function bubbleOf(s) {
   return lastWords(s.lastText, 90, true) || (s.state === 'asks' ? 'Asks you something' : 'Finished a turn')
 }
 // A session idle for hours with things still open for you stands on the Needs you floor too: its mage
-// dozes, since its cache is cold, but its speech bubble says what it waits for.
+// dozes, since its cache is cold. The decision board is the one place to answer: a room whose asks are
+// pinned there shows no speech bubble, and its plate says how many wait on the board, with a link that
+// jumps to the note. Only a session that waits with nothing on the board keeps a bubble.
 function room(s) {
   const need = needsYou(s)
   const open = openItems(s).length
+  const pinned = ui.pinned.get(s.id) || 0
   const word = need && s.state === 'parked' ? 'idle, waits for you' : WAIT_WORD[s.state] || s.state
   const meta = [s.cls?.name, `${WAIT_WORD[s.state] || s.state} ${ago(s.since || s.lastAt)}`, money(s) && `${money(s)} today`, s.state !== 'ended' && cacheLeft(s)].filter(Boolean).join(' · ')
   return `<article class="room st-${esc(s.state)}${need ? ' wants' : ''}${s.cls ? ` cls-${esc(s.cls.id)}` : ''}${ui.selected === s.id ? ' sel' : ''}${ui.arrived.has(s.id) ? ' arrived' : ''}" data-id="${esc(s.id)}" data-agent="${esc(s.agent)}" tabindex="-1" aria-label="${esc(`${label(s)}: ${word}. ${roomWhat(s)}`)}">
-    ${need ? `<p class="bubble"><span>${esc(bubbleOf(s))}</span><span class="bubble-more">Read it all</span></p>` : ''}
+    ${need && !pinned ? `<p class="bubble"><span>${esc(bubbleOf(s))}</span><span class="bubble-more">Read it all</span></p>` : ''}
     <canvas data-room data-state="${esc(s.state)}" data-agent="${esc(s.agent)}" data-seed="${esc(s.id)}" data-cache="${cacheMinutes(s)}" data-level="${ui.level}"${s.cls?.look ? ` data-class="${esc(s.cls.id)}"` : ''} width="48" height="36" aria-hidden="true"></canvas>
     <div class="plate">
       <b class="plate-title">${esc(cleanTitle(s.title) || label(s))}</b>
-      <span class="what">${esc(roomWhat(s))}</span>
-      <span class="meta">${open ? `<button type="button" class="todo-chip" data-act="needs" data-id="${esc(s.id)}">${open} ${open === 1 ? 'decision' : 'decisions'}</button> ` : ''}${esc([s.title ? label(s) : '', meta].filter(Boolean).join(' · '))}</span>
+      ${pinned ? `<button type="button" class="board-link" data-act="board-jump" data-id="${esc(s.id)}" title="Answer on the decision board">${pinned} on the decision board</button>` : `<span class="what">${esc(roomWhat(s))}</span>`}
+      <span class="meta">${open && !pinned ? `<button type="button" class="todo-chip" data-act="needs" data-id="${esc(s.id)}">${open} ${open === 1 ? 'decision' : 'decisions'}</button> ` : ''}${esc([s.title ? label(s) : '', meta].filter(Boolean).join(' · '))}</span>
     </div>
   </article>`
 }
@@ -183,10 +188,21 @@ function room(s) {
 // how tall its tallest hint is, and keeps that much room above every row (--hint in tower.css).
 function fitHints() {
   for (const rooms of document.querySelectorAll('.f-needs .rooms')) {
+    // A floor with no bubble keeps no room for one.
     const tallest = Math.max(0, ...[...rooms.querySelectorAll('.bubble')].map((b) => b.offsetHeight))
-    if (tallest) rooms.style.setProperty('--hint', `${tallest}px`)
-    else rooms.style.removeProperty('--hint')
+    rooms.style.setProperty('--hint', `${tallest}px`)
   }
+}
+// "2 on the decision board" on a plate: the page scrolls to the session's note and outlines it for two seconds.
+function jumpToNote(id) {
+  const note = document.querySelector(`.f-decide .note[data-id="${CSS.escape(id)}"]`)
+  if (!note) { openNeeds(id); return }
+  const calm = !ui.motion || matchMedia('(prefers-reduced-motion: reduce)').matches
+  note.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' })
+  note.classList.add('flash')
+  note.querySelector('.note-name')?.focus({ preventScroll: true })
+  clearTimeout(jumpToNote.t)
+  jumpToNote.t = setTimeout(() => document.querySelectorAll('.note.flash').forEach((n) => n.classList.remove('flash')), 2000)
 }
 function floor(cls, title, list, empty) {
   if (!list.length && !empty) return ''
@@ -214,6 +230,7 @@ function towerView() {
   const all = sessions.filter(matches)
   const f = floorsOf(all)
   ui.order = [...f.needs, ...f.working, ...f.brewing, ...f.parked, ...f.ended].map((s) => s.id)
+  ui.pinned = onBoard(all)
   // The mages look stronger with the person's rank in the Library.
   ui.level = currentRank().level
   if (!sessions.length) return `<p class="lane-empty">No agent session runs on this Mac. Start Claude Code or Codex in a terminal and it appears here within a few seconds, or <button type="button" class="ghost link" data-summon>summon an agent</button> with a fixed role.</p>`
@@ -348,7 +365,7 @@ function detailPanel() {
     ${nudgeBox(s)}
     ${sentNote(s)}
     ${explainBlock(s)}
-    ${s.summary ? `${summaryBlock(s)}<p class="sum-meta">Summary ${esc(ago(s.summary.at))} ago, $${(s.summary.cost || 0).toFixed(4)} <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it again</button></p>` : (s.agent === 'Claude Code' && ui.board?.summaries?.on ? `<p class="sum-meta">The summary comes within a minute. <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it now</button></p>` : '')}
+    ${s.summary ? `${s.summary.explain ? `<details class="sum-fold" data-open-key="sum-fold"><summary>Goal, done and ${needsYou(s) ? 'what it needs' : 'now'}</summary>${summaryBlock(s)}</details>` : summaryBlock(s)}<p class="sum-meta">Summary ${esc(ago(s.summary.at))} ago, $${(s.summary.cost || 0).toFixed(4)} <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it again</button></p>` : (s.agent === 'Claude Code' && ui.board?.summaries?.on ? `<p class="sum-meta">The summary comes within a minute. <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it now</button></p>` : '')}
     ${openItems(s).length ? `<p class="msg-label">Decisions for you${needLink}</p>${cardAsks(s)}` : needLink ? `<p class="msg-label">Waits for you${needLink}</p>` : ''}
     ${d?.decisions?.length ? `<p class="msg-label">Logged for this session ${logButton('ghost link')}</p>${recentLog(d.decisions)}` : ''}
     <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}${k === 'Class' && s.cls?.lesson ? ` <button class="ghost link" data-act="lesson" data-lesson-id="${esc(s.cls.lesson.id)}">Lesson: ${esc(s.cls.lesson.title || s.cls.lesson.id)}</button>` : ''}</dd>`).join('')}${(s.prs || []).length ? `<dt>Pull requests</dt><dd class="prs">${s.prs.map(prLink).join(' ')}</dd>` : ''}</dl>
@@ -699,6 +716,7 @@ document.addEventListener('click', (e) => {
     if (a === 'nudge') { ui.selected = id; ui.ask = null; ui.nudgeOpen = ui.nudgeOpen === id ? null : id; draw() }
     if (a === 'open') select(id, true)
     if (a === 'needs') openNeeds(id)
+    if (a === 'board-jump') jumpToNote(id)
     if (a === 'close') { ui.selected = null; ui.nudgeOpen = null; draw() }
     if (a === 'copy') { navigator.clipboard?.writeText(byId(id)?.resume || ''); toast('Resume command copied') }
     if (a === 'summon') openSummon({ target: id })
