@@ -277,6 +277,25 @@ test('the tower paints every state of a session, and a session keeps its look', 
   assert.notDeepEqual(lookOf('same-id', 'Codex').robe, lookOf('same-id', 'Claude Code').robe, 'the robe shows the agent')
 })
 
+test('a working room shows its step on the desk, and the Library and the spire are drawn inside their canvas', async () => {
+  const { paintRoom, paintLibrary, paintSpire, W, H } = await import('../src/ui/tower.js')
+  const recorder = (calls) => ({ fillStyle: '', clearRect() {}, fillRect(x, y, w, h) { calls.push([this.fillStyle, x, y, w, h]) } })
+  const room = (step) => { const calls = []; paintRoom(recorder(calls), { state: 'working', agent: 'Codex', seed: 'same', cache: 20, step }, 0); return JSON.stringify(calls) }
+  const kinds = ['command', 'edit', 'read', 'search', 'subagent', 'web', 'tool']
+  assert.equal(new Set([...kinds, undefined].map(room)).size, kinds.length + 1, 'each kind of step has its own desk, and no step has a plain one')
+  assert.equal(room('something new'), room(undefined), 'a kind of step the tower does not know gets the plain desk')
+  const canvas = (calls) => { const ctx = recorder(calls); return { width: 48, height: 36, getContext: () => ctx } }
+  const inside = (calls, c) => calls.every(([, x, y, w, h]) => x >= 0 && y >= 0 && x + w <= c.width && y + h <= c.height)
+  const few = [], many = [], spire = []
+  const a = canvas(few), b = canvas(many), s = canvas(spire)
+  paintLibrary(a)
+  paintLibrary(b, { books: 40, frame: 3 })
+  paintSpire(s)
+  assert.deepEqual([a.width, a.height], [W, H], 'the Library is the size of a room')
+  assert.ok(few.length > 500 && inside(few, a) && inside(many, b) && inside(spire, s))
+  assert.ok(many.filter(([c]) => c === '#ecd27e').length > few.filter(([c]) => c === '#ecd27e').length, 'more of its own books show more gold bands')
+})
+
 test('no click on the page is caught by an attribute that the page body carries', async () => {
   const { readFileSync } = await import('node:fs')
   const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8')

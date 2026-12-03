@@ -11,7 +11,7 @@ body[data-view="tower"] .lanes { padding: 0 0 24px; max-width: none; }
 
 .scene {
   position: relative;
-  --s: 4; /* one pixel of the drawings is 4 screen pixels */
+  --s: 2; /* one pixel of the drawings is 2 screen pixels */
   --stone: #5b6075; --stone-dark: #474b5c; --stone-light: #6c7288; --mortar: #3c3f4c;
   --parchment: #f3e6c4; --parchment-edge: #c9b37e; --ink-dark: #2b2118; --ink-soft: #6b5a44;
   --needs: #ffb347; --work: #59d0ff; --brew: #7be07b; --idle: #9aa3c7; --gone: #8a8f99;
@@ -19,7 +19,8 @@ body[data-view="tower"] .lanes { padding: 0 0 24px; max-width: none; }
   padding: 8px 18px 0;
   min-height: 60vh;
 }
-.spire { display: block; margin: 0 auto -2px; width: 360px; height: 132px; image-rendering: pixelated; }
+/* The spire is 180 by 66 pixels, 2 screen pixels each like the rooms; on a very narrow phone it shrinks. */
+.spire { display: block; margin: 0 auto -2px; width: 360px; max-width: 100%; height: auto; aspect-ratio: 180 / 66; image-rendering: pixelated; }
 .tower { max-width: 760px; margin: 0 auto; position: relative; }
 .parapet {
   height: 18px;
@@ -50,21 +51,21 @@ body[data-view="tower"] .lanes { padding: 0 0 24px; max-width: none; }
 .floor-empty { margin: 0 0 4px; color: #e9e3cf; font: 14px/1.4 var(--sans); }
 
 .wing { display: flex; flex-wrap: wrap; gap: 18px 28px; }
-.wing > .part { flex: 0 1 calc(var(--n) * (48px * var(--s) + 8px) + (var(--n) - 1) * 16px); min-width: calc(48px * var(--s) + 8px); }
-.rooms { display: grid; grid-template-columns: repeat(auto-fill, calc(48px * var(--s) + 8px)); gap: 18px 16px; }
+.wing > .part { flex: 0 1 calc(var(--n) * (96px * var(--s) + 8px) + (var(--n) - 1) * 16px); min-width: calc(96px * var(--s) + 8px); }
+.rooms { display: grid; grid-template-columns: repeat(auto-fill, calc(96px * var(--s) + 8px)); gap: 18px 16px; }
 /* Each room of this floor has a hint above it. app.js measures the tallest hint and sets --hint, and
    the floor keeps that much room above every row. 44px is a hint of two lines, until it is measured. */
 .f-needs .rooms { padding-top: calc(var(--hint, 44px) + 10px); row-gap: calc(var(--hint, 44px) + 26px); }
 .room {
   position: relative; cursor: pointer;
   display: flex; flex-direction: column;
-  width: calc(48px * var(--s) + 8px);
+  width: calc(96px * var(--s) + 8px);
   background: #241b17;
   border: 4px solid #1f1c24;
   box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.35);
   outline: none;
 }
-.room canvas { display: block; width: calc(48px * var(--s)); height: calc(36px * var(--s)); image-rendering: pixelated; }
+.room canvas { display: block; width: calc(96px * var(--s)); height: calc(72px * var(--s)); image-rendering: pixelated; }
 .room:hover { border-color: #3a3546; }
 .room.sel { border-color: #ffcf6b; box-shadow: 0 0 0 3px rgba(255, 207, 107, 0.35), 4px 4px 0 rgba(0, 0, 0, 0.35); }
 .room:focus-visible { border-color: var(--focus); }
@@ -112,11 +113,10 @@ body[data-view="tower"] .lanes { padding: 0 0 24px; max-width: none; }
 
 @media (prefers-reduced-motion: reduce) { .bubble, .room.arrived { animation: none; } }
 @media (max-width: 560px) {
-  .scene { --s: 4; padding: 6px 8px 0; margin: 0; }
+  .scene { --s: 2; padding: 6px 8px 0; margin: 0; }
   .bar-right #summaries, .bar-right #notify, .bar-right .search { display: none; }
   .floor { padding: 10px 10px 14px; border-left-width: 6px; border-right-width: 6px; }
   .rooms { justify-content: center; }
-  .spire { width: 240px; height: 88px; }
 }
 
 /* The header keeps its counts when the view switch is there. */
