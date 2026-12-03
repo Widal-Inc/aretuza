@@ -1032,13 +1032,13 @@ Reply with one JSON object and nothing else:
  "goal": "what the person wants from this session, at most 14 words",
  "done": "what the session has done so far that matters, at most 24 words",
  "now": "what it does right now, or what it needs from the person to go on, at most 20 words",
- "asks": ["each concrete thing the person must do, give, confirm or decide for the session to go on, as an instruction of at most 16 words, taken from the session's last message; [] when it needs nothing"],
+ "asks": ["each separate thing the person must do, give or decide for the session to go on, as an instruction of at most 16 words, taken from the session's last message: one item per decision or task, with its steps in that one item; [] when it needs nothing"],
  "lesson": "one lesson a developer could reuse from this session so far, at most 30 plain words, such as a mistake to avoid or a step that saved time; an empty string when the session has taught nothing yet. Never a secret, a key, a password, an address, or the name of a customer or a person",
  "practice": {"lesson": "the id of the one lesson from LESSONS below that the person can best practice in this session now", "try": "one concrete thing the person can do in this session now that practices that lesson, in plain words, 1 or 2 sentences, such as what to ask the session or what to check"} or null when no lesson fits,
  "threads": [{"title": "one thing the person asked the session for, at most 10 words", "status": "done, in_progress, waiting_on_you, not_started or dropped", "next": "what is left, at most 16 words, or empty when done", "requests": [the numbers of the requests about it]}]}
 For "threads": group the numbered requests into the separate pieces of work the person asked for (at most 10, the newest work first); merge follow-ups into their thread; "dropped" is work the person asked for that the session never did or answered. Judge each status from the steps, the files and the last message.
 For "practice": use only an id from LESSONS. Base "try" on what this session does now (its request, steps, files or last message), never a general tip, and give null when nothing fits. Never a secret, a key, a password, an address, or the name of a customer or a person.
-Plain words, no markdown, no names of states. In "explain", explain any technical word you cannot avoid. Put a thing in "asks" only when the session asks the person for it; never invent one. Write a "lesson" only when the facts show it, never a general tip.
+Plain words, no markdown, no names of states. In "explain", explain any technical word you cannot avoid. Put a thing in "asks" only when the session asks the person for it; never invent one. Never list the same thing twice in other words, never split one task into its steps, and never add an item for replying to or telling the session, since answering an item tells the session. Write a "lesson" only when the facts show it, never a general tip.
 
 LESSONS (id: title):
 ${lessonIndex().map((l) => `${l.id}: ${short(l.title, 50)}`).join('\n')}
@@ -1086,7 +1086,7 @@ async function summarize(s, key) {
   const r = JSON.parse(stdout)
   const text = String(r.result || '')
   const obj = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1))
-  const asks = (Array.isArray(obj.asks) ? obj.asks : []).map((a) => short(a, 180)).filter(Boolean).slice(0, 8)
+  const asks = cleanAsks((Array.isArray(obj.asks) ? obj.asks : []).map((a) => short(a, 180)).filter(Boolean)).slice(0, 8)
   const STATES = ['done', 'in_progress', 'waiting_on_you', 'not_started', 'dropped']
   const shown = requests.slice(-30)
   const threads = (Array.isArray(obj.threads) ? obj.threads : []).slice(0, 10).map((t) => ({
@@ -1147,12 +1147,38 @@ function markAction(id, key, done) {
   saveMarks(m)
   return { id, key, done: !!done }
 }
+// An item that only asks the person to report back to the session ("Reply done when...", "Tell the session to
+// go on"): answering any item on the board already tells the session, so it is a copy of the item before it.
+const FOLLOW_UP = /^(?:then\s+)?(?:reply|answer|respond|report back|come back|say|write back|let (?:the|this|it) session know|tell (?:the|this) session|tell it|confirm (?:to|with) (?:the|this) session|confirm when)\b/i
+const WORDS = (t) => new Set(String(t).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w.length > 3))
+/** How alike two items are by their longer words, from 0 to 1. */
+function alike(a, b) {
+  const x = WORDS(a), y = WORDS(b)
+  if (!x.size || !y.size) return 0
+  let both = 0
+  for (const w of x) if (y.has(w)) both++
+  return both / Math.min(x.size, y.size)
+}
+/**
+ * The things a session asks, each once: drops an item that is the same thing in other words as an earlier one,
+ * and, when there are other items, one that only asks the person to reply to or tell the session.
+ */
+export function cleanAsks(list) {
+  const items = (Array.isArray(list) ? list : []).map((t) => String(t || '').trim()).filter(Boolean)
+  const kept = []
+  for (const t of items) {
+    if (kept.some((k) => k.toLowerCase() === t.toLowerCase() || alike(k, t) >= 0.75)) continue
+    kept.push(t)
+  }
+  const real = kept.filter((t) => !FOLLOW_UP.test(t))
+  return real.length ? real : kept
+}
 /** The action items of one session: from its summary, or from its last message. */
 function actionsOf(s) {
   // A summary written before the action items has no list: the line of the message stands in until it is written again.
   const texts = Array.isArray(s.asks) ? s.asks : s.summary?.asks?.length ? s.summary.asks : Array.isArray(s.summary?.asks) ? [] : askLines.get(s.id) ?? asksFromText(s.lastText)
   const m = actionMarks()[s.id] || {}
-  return texts.map((text) => { const key = itemKey(text); return { key, text, done: !!m[key]?.done } })
+  return cleanAsks(texts).map((text) => { const key = itemKey(text); return { key, text, done: !!m[key]?.done } })
 }
 
 // ---- The decision log: every answer to a thing a session asks, one JSON line each in
