@@ -5,9 +5,8 @@
 // A session in the same folder or on the same branch as another, with no shared file yet, shows only in its
 // details. Plain functions and markup, so the page and the tests use the same code; every name and path a
 // session wrote is escaped.
-import { ago, esc } from './dom.js'
+import { agoText as since, esc } from './dom.js'
 
-const since = (ms) => { const a = ago(ms); return a === 'just now' ? a : `${a} ago` }
 const baseName = (f) => String(f || '').split('/').filter(Boolean).at(-1) || String(f || '')
 
 /**

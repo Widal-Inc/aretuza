@@ -95,7 +95,7 @@ dialog .toast { bottom: auto; top: 12px; }
 .settings > summary::after { content: " \25BE"; color: var(--muted); font-size: 11px; }
 .settings > summary:hover, .settings[open] > summary { border-color: var(--faint); }
 .settings-menu {
-  position: absolute; z-index: 9; right: 0; top: calc(100% + 6px); width: 300px; max-width: calc(100vw - 32px);
+  position: absolute; z-index: 9; right: 0; top: calc(100% + 6px); width: 340px; max-width: calc(100vw - 32px);
   display: flex; flex-direction: column; gap: 2px; padding: 6px;
   background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; box-shadow: 0 10px 30px rgba(8, 10, 30, 0.2);
 }
@@ -108,13 +108,30 @@ dialog .toast { bottom: auto; top: 12px; }
 .set-row b { font-weight: 600; color: var(--muted); white-space: nowrap; }
 .set-row[aria-pressed="true"] b { color: var(--ink); }
 .set-row select { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: 3px 6px; }
+/* A choice too long for the row (Motion's default) goes under its name, and no choice runs out of the menu. */
+.settings-menu .set-row { flex-wrap: wrap; row-gap: 6px; }
+.settings-menu .set-row select { min-width: 0; max-width: 100%; }
 @media (prefers-color-scheme: dark) { .limit.warn { color: #f0a43a; } }
 @media (max-width: 1560px) { .brand-sub { display: none; } }
 @media (max-width: 1240px) { .bar { gap: 8px 16px; } .search input { width: 130px; } }
 /* Where room is short, the brand shows only its logo: the name stays in the page for screen readers. */
 @media (max-width: 1180px) { .brand { font-size: 0; gap: 0; } }
+/* Between a phone and a wide window the bar has no room for one row: the views, Summon, Search and Settings fill
+   the first row next to the logo, and the counts and the limit go to the second row, so Settings is never pushed
+   past the window's edge. */
+@media (min-width: 761px) and (max-width: 1020px) {
+  .bar { flex-wrap: wrap; }
+  .bar-right { order: 1; flex: 1 0 calc(100% - 48px); justify-content: flex-end; }
+  .counts { order: 2; }
+  .limit { order: 3; }
+}
 /* On a phone: the brand, the views and Settings in the first row, the counts in the second, and the limit
-   under them only while it warns. */
+   under them only while it warns. Settings may wrap to the left of its row, so its menu opens under the whole bar,
+   inside the window's edges. */
+@media (max-width: 560px) {
+  .settings { position: static; }
+  .settings-menu { right: 16px; }
+}
 @media (max-width: 760px) {
   .bar { flex-wrap: wrap; padding: 10px 16px; }
   .brand { font-size: 14px; gap: 8px; }
