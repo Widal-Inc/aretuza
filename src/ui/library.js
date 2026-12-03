@@ -726,7 +726,8 @@ export function tutorialParts(l) {
   return (Array.isArray(l?.tutorial?.parts) ? l.tutorial.parts : []).filter((p) => typeof p?.id === 'string' && PART_ID.test(p.id) && typeof p.title === 'string')
 }
 // An address as it is compared: with plain characters, and without a slash at its end.
-const plainUrl = (u) => String(u).replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/\/+$/, '')
+// &amp; comes last, so that "&amp;quot;" stays "&quot;" and is never decoded twice.
+const plainUrl = (u) => String(u).replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\/+$/, '')
 /**
  * The list of a tutorial's parts, each a link to its address (/library/<lesson>#<part>) with its reading time, and
  * the questions at its end. `kind` is 'rail', the list beside the lesson that stays in view on a wide screen, or
