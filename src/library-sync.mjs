@@ -255,7 +255,10 @@ export class LibrarySync {
       writeProgress({ ...p, board: { link, learned, finished, rank: cleanRank(r.json.rank), user: board.user ?? null, at: now }, readAt: now, waitUntil: undefined, wait: undefined, refused: undefined, error: undefined })
       return { did: what, learned: learned.length }
     }
-    if (r.status === 401 || r.status === 403) {
+    // Only 401 means the board no longer takes the token (docs/free-accounts.md); a 403 or anything else is a
+    // passing refusal, tried again later, so a hiccup never ends the sync for good.
+    if (r.status === 403) return this.failed(now, 'refused', 'The board refused the progress for now (403).')
+    if (r.status === 401) {
       // The board no longer takes the token: the computer was removed there. Nothing more is sent for this link.
       writeProgress({ ...p, board: undefined, refused: { link, at: now, status: r.status }, error: 'The board no longer takes this computer\'s token. Link it again with widal board login.' })
       return { did: 'refused', status: r.status }

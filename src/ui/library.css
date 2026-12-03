@@ -1,5 +1,5 @@
-/* The Library: its room at the top of the tower, and its dialog with the lessons, the field notes and the
-   person's private shelf. The dialog's head carries the tower's night sky; plates use the tower's parchment. */
+/* The Library: its room at the top of the tower, and its dialog with the lessons, the practice cards with the
+   person's reading under them, and the field notes. The dialog's head carries the tower's night sky; plates use the tower's parchment. */
 :root {
   --lib-night: #11163a;
   --lib-night-2: #26306b;
@@ -69,6 +69,21 @@
 .lib-bar { display: block; height: 8px; background: rgba(43, 33, 24, 0.14); overflow: hidden; }
 .lib-bar i { display: block; height: 100%; background: linear-gradient(90deg, #59d0ff, #7be07b); }
 .lib-plate .lib-bar { height: 6px; margin: 2px 0; box-shadow: 0 0 0 1px rgba(43, 33, 24, 0.45); }
+/* One line under the room: the most useful thing to try now. It opens the practice cards. */
+.lib-try-now {
+  display: flex; align-items: baseline; gap: 8px;
+  width: 100%; max-width: 640px;
+  margin: 6px 0 0; padding: 5px 10px;
+  text-align: left; color: var(--parchment, #f3e6c4); font: 12.5px/1.4 var(--sans);
+  background: #241b17;
+  border: 2px solid #1f1c24; border-radius: 0;
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.3);
+  cursor: pointer;
+}
+.lib-try-now:hover { border-color: #3a3546; }
+.lib-try-now:focus-visible { border-color: var(--focus); outline: none; }
+.lib-try-now b { flex: none; color: #ffd98a; font-weight: 700; }
+.lib-try-now span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---- the dialog */
 .lib-sheet { width: min(1120px, calc(100vw - 32px)); height: min(920px, calc(100dvh - 48px)); }
@@ -277,6 +292,44 @@
 .lib-shelf-date { color: var(--faint); font-size: 12.5px; }
 .lib-shelf-sum { color: var(--muted); font-size: 13.5px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .lib-md { font-size: 16px; }
+
+/* Practice on your work: a card for each thing to try on a session that runs now */
+.lib-part-title { margin: 0 0 6px; font: 700 19px/1.3 var(--sans); letter-spacing: -0.01em; }
+.lib-part-title:focus { outline: none; }
+.lib-part-title span { margin-left: 6px; font-weight: 400; font-size: 13px; color: var(--faint); }
+.lib-practice .lib-lead { margin-bottom: 14px; }
+.lib-tries { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+.lib-try {
+  display: grid; align-content: start; gap: 6px;
+  padding: 12px 16px 14px;
+  background: var(--lib-plate); color: var(--lib-plate-ink);
+  border: 1px solid var(--lib-plate-edge); border-top: 3px solid #e0a040;
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.08);
+}
+.lib-try-who { margin: 0; font-size: 12.5px; line-height: 1.35; opacity: 0.85; }
+.lib-try-lesson {
+  justify-self: start; display: inline-flex; align-items: center; gap: 7px;
+  padding: 0; border: 0; background: none; color: inherit;
+  font: 650 15.5px/1.3 var(--sans); text-align: left; cursor: pointer;
+}
+.lib-try-lesson span { text-decoration: underline; text-decoration-color: rgba(201, 162, 74, 0.7); text-underline-offset: 3px; }
+.lib-try-lesson:hover span { text-decoration-color: currentColor; }
+.lib-try-text { margin: 0; font: 16px/1.5 var(--serif); }
+.lib-try-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.lib-try-acts button { padding: 5px 12px; font-size: 13px; }
+.lib-try-acts button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* Reading: the person's notes and talks, smaller, under the practice cards */
+.lib-reading { margin-top: 32px; padding-top: 18px; border-top: 1px solid var(--rule); }
+.lib-reading .lib-part-title { font-size: 15.5px; }
+.lib-reading .lib-private-box { margin: 4px 0 14px; padding: 8px 12px; font-size: 12.5px; }
+.lib-reading .lib-shelf-group { margin: 0 0 16px; }
+.lib-reading .lib-shelf-group h3 { font-size: 14px; }
+.lib-reading .lib-shelf { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
+.lib-reading .lib-shelf-item { padding: 9px 12px; gap: 2px; border-radius: 8px; }
+.lib-reading .lib-shelf-title { font-size: 13.5px; }
+.lib-reading .lib-shelf-sum { font-size: 12.5px; -webkit-line-clamp: 2; }
+.lib-reading .lib-empty { font-size: 13px; }
 .lib-doc-source { margin: -6px 0 16px; color: var(--muted); font-size: 14px; }
 
 @media (max-width: 900px) {
@@ -296,7 +349,7 @@
   .lib-rewards { grid-template-columns: auto minmax(0, 1fr); padding-right: 12px; }
   .lib-streak, .lib-badges-box { grid-column: 1 / -1; }
   .lib-lesson-foot button { max-width: 100%; }
-  .lib-shelf { grid-template-columns: minmax(0, 1fr); }
+  .lib-shelf, .lib-reading .lib-shelf, .lib-tries { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 560px) {
   .lib-shelves { width: 112px; }
