@@ -25,7 +25,7 @@ export function ago(ms) {
 }
 
 // The attributes that name a button or a field again after a rewrite, so the focus can go back to it.
-const NAMES = ['data-act', 'data-id', 'data-tab', 'data-ask', 'data-sid', 'data-key', 'data-where', 'data-choice', 'data-chip', 'data-lib', 'data-lib-view', 'data-lesson', 'data-shelf', 'data-close']
+const NAMES = ['data-act', 'data-id', 'data-tab', 'data-ask', 'data-sid', 'data-key', 'data-where', 'data-choice', 'data-fill', 'data-lib', 'data-lib-view', 'data-lesson', 'data-shelf', 'data-close']
 function focusName(root) {
   const a = typeof document === 'undefined' ? null : document.activeElement
   if (!a || a === root || !root.contains(a)) return null
