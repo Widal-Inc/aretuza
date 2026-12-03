@@ -778,10 +778,11 @@ function draw() {
     ui.towerHtml = html
     // The looks of the classes of the sessions on the board, for the rooms of the sessions started as a class.
     setClassLooks(Object.fromEntries((ui.board?.sessions || []).filter((s) => s.cls?.look).map((s) => [s.cls.id, s.cls.look])))
-    // The pixel look paints the rooms, the spire, the Library and the door; the clean look draws no picture. A quiet
-    // tower starts no timer: the quiet pixel tower paints its portraits, its spire and its door once, still.
+    // The pixel look paints the rooms, the spire, the Library and the door; the clean look draws no picture. The quiet
+    // pixel tower paints its windows, its spire and its door; only the windows of working sessions move a little, on
+    // tower.js's one timer, and only while the Motion setting is not Off.
     if (isQuiet()) {
-      if (!isClean()) { paintPortraits(lanes); const sp = $('.spire'); if (sp) paintSpire(sp, { sky: false }); const door = $('.door-art'); if (door) paintDoor(door) }
+      if (!isClean()) { paintPortraits(lanes, { motion: ui.motion }); const sp = $('.spire'); if (sp) paintSpire(sp, { sky: false }); const door = $('.door-art'); if (door) paintDoor(door, { quiet: true }) }
     } else if (!isClean()) {
       mountTower(lanes, { motion: ui.motion }); fitHints(); const sp = $('.spire'); if (sp) paintSpire(sp); paintLibraryRooms(lanes)
       const door = $('.door-art'); if (door) paintDoor(door)

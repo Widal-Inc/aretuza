@@ -6,8 +6,9 @@
 // They share this markup. A session is a card of two lines: its task, with one short flag only when something is
 // wrong, and the first thing it needs from the person (or what it does now) with how long it has waited or worked.
 // Everything else is in the details panel, a click away. Nothing here starts a timer or an animation: a quiet tower
-// is drawn again only when something on it changed, and the portraits of quiet-a are painted once (paintPortraits
-// in tower.js). Plain functions, so the page and the tests use the same code; every word a session wrote is escaped.
+// is drawn again only when something on it changed. In quiet-a each session is a window with its mage, painted by
+// paintPortraits in tower.js, where the windows of working sessions move a little on one timer. Plain functions, so
+// the page and the tests use the same code; every word a session wrote is escaped.
 import { esc } from './dom.js'
 import { cacheEnds, needsYou } from './decisions.js'
 import { classIcon, icon, sessionIcon } from './icons.js'
@@ -33,10 +34,15 @@ export function quietFlag(s, unsent = null, now = Date.now()) {
   return null
 }
 
-/** The small still emblem of a card: the session's portrait in the quiet pixel tower, else the icon of its class or state. */
+/**
+ * The emblem of a card: in the quiet pixel tower the session's window, 36 by 28 pixels, which tower.js paints with its
+ * mage (a working session names the kind of its last step, for the small sign in its window); else the icon of its
+ * class or state.
+ */
 export function quietEmblem(s, need, { level = 0, look = pageLook() } = {}) {
   if (look === 'quiet-a') {
-    return `<canvas class="q-portrait" data-portrait data-state="${esc(s.state)}" data-agent="${esc(s.agent)}" data-seed="${esc(s.id)}" data-level="${esc(String(level))}"${s.cls?.look ? ` data-class="${esc(s.cls.id)}"` : ''} width="24" height="24" aria-hidden="true"></canvas>`
+    const step = s.state === 'working' ? ` data-step="${esc(s.lastStep?.kind || 'none')}"` : ''
+    return `<canvas class="q-portrait" data-portrait data-state="${esc(s.state)}" data-agent="${esc(s.agent)}" data-seed="${esc(s.id)}" data-level="${esc(String(level))}"${step}${s.cls?.look ? ` data-class="${esc(s.cls.id)}"` : ''} width="36" height="28" aria-hidden="true"></canvas>`
   }
   return icon(s.cls?.id ? classIcon(s.cls.id) : sessionIcon(s, need), { size: 16, hidden: true })
 }

@@ -1,6 +1,7 @@
-// Tests for the three quiet towers of the board (December 2026): quiet-a, the pixel tower kept still; quiet-b, a
-// drawn tower with cards; quiet-c, a tower of cards. Each is a value of the Look setting, served on the html element
-// of every page, and none starts an animation loop or a drawing timer without a click. Every folder is a made-up
+// Tests for the three quiet towers of the board (December 2026): quiet-a, the pixel tower with each session a window;
+// quiet-b, a drawn tower with cards; quiet-c, a tower of cards. Each is a value of the Look setting, served on the html
+// element of every page. None starts an animation loop without a click, but for quiet-a's one timer, which moves the
+// windows of working sessions a little and runs only while one shows and motion is allowed. Every folder is a made-up
 // one; no real board is asked. Run: node --test
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync } from 'node:fs'
@@ -64,9 +65,11 @@ test('each quiet tower is a Look of its own, kept in ui.json and served on the h
         assert.match(text, new RegExp(`^<!doctype html>\\n<html lang="en" data-look="${v}">`), `/${p} is served with ${v} on its html element`)
       }
       assert.equal((await (await fetch(url + 'api/board')).json()).look, v, `the board tells an open page ${v}`)
-      const css = await fetch(url + 'quiet.css')
-      assert.equal(css.status, 200)
-      assert.match(css.headers.get('content-type'), /text\/css/)
+      for (const f of ['quiet.css', 'quiet-pixel.css']) {
+        const css = await fetch(url + f)
+        assert.equal(css.status, 200, f)
+        assert.match(css.headers.get('content-type'), /text\/css/)
+      }
     }
   } finally { server.close() }
 })
@@ -81,19 +84,21 @@ test('the Look menus and the Settings page offer the three quiet towers, and the
     }
   }
   const links = [...ui('index.html').matchAll(/<link rel="stylesheet" href="\/([\w.-]+)">/g)].map((m) => m[1])
-  assert.equal(links.at(-1), 'quiet.css')
+  assert.deepEqual(links.slice(-2), ['quiet.css', 'quiet-pixel.css'], 'the quiet towers last, and the quiet pixel tower after the shared rules')
 })
 
-// ---- Calm: nothing moves on its own
-test('no quiet tower starts an animation loop or a drawing timer without a click', async () => {
-  // The page: in a quiet tower draw() paints once, still, and never mounts the pixel tower's animated rooms.
+// ---- Calm: nothing moves on its own, but for the windows of working sessions in quiet-a
+test('no quiet tower starts an animation loop without a click, and quiet-a paints its windows still where none works', async () => {
+  // The page: in a quiet tower draw() never mounts the pixel tower's animated rooms. quiet-a paints its windows with
+  // the board's Motion setting, its small spire and its quiet door.
   const app = ui('app.js')
   const draw = body(app, 'function draw() {')
   const quiet = draw.slice(draw.indexOf('if (isQuiet()) {'), draw.indexOf('} else if (!isClean()) {'))
   assert.ok(quiet.length > 20, 'draw() has a branch for the quiet towers')
-  assert.match(quiet, /paintPortraits\(lanes\)/)
+  assert.match(quiet, /paintPortraits\(lanes, \{ motion: ui\.motion \}\)/)
   assert.match(quiet, /paintSpire\(sp, \{ sky: false \}\)/, 'the spire without the moon and stars')
-  assert.doesNotMatch(quiet, /mountTower|setInterval|setTimeout|requestAnimationFrame|paintLibraryRooms/, 'the quiet branch starts nothing')
+  assert.match(quiet, /paintDoor\(door, \{ quiet: true \}\)/, 'the door without torches')
+  assert.doesNotMatch(quiet, /mountTower|setInterval|setTimeout|requestAnimationFrame|paintLibraryRooms/, 'the quiet branch starts nothing itself')
   assert.ok(draw.indexOf('mountTower(') > draw.indexOf('} else if (!isClean()) {'), 'only the pixel look mounts the animated rooms')
   // The page's own timers: the 3 second poll of the board's data, and nothing else that repeats or draws.
   assert.deepEqual([...app.matchAll(/setInterval\(([^)]*)\)/g)].map((m) => m[1]), ['refresh, 3000'])
@@ -103,7 +108,11 @@ test('no quiet tower starts an animation loop or a drawing timer without a click
   assert.doesNotMatch(body(ui('library.js'), 'export function libraryLine() {'), /canvas|setInterval|setTimeout|requestAnimationFrame/, 'the Library line has no picture to paint')
 
   // The styles: no animation runs without end or more than once, none runs with reduced motion or Motion off, and
-  // no transition. The one fade answers a change of state.
+  // no transition. The one fade answers a change of state. quiet-a's own styles animate nothing.
+  const pixel = ui('quiet-pixel.css').replace(/\/\*[\s\S]*?\*\//g, '')
+  assert.doesNotMatch(pixel, /infinite|transition\s*:|animation|@keyframes/, 'quiet-pixel.css animates nothing')
+  assert.ok(pixel.trim().startsWith(':root[data-look="quiet-a"] {') && !pixel.includes('quiet-b') && !pixel.includes('quiet-c'), 'every rule of quiet-pixel.css is for quiet-a')
+  assert.ok(!ui('quiet.css').includes(':root[data-look="quiet-a"]'), 'quiet.css keeps the shared rules and those of B and C')
   const css = ui('quiet.css').replace(/\/\*[\s\S]*?\*\//g, '')
   assert.doesNotMatch(css, /infinite|transition\s*:/)
   const runs = [...css.matchAll(/animation:\s*([^;}]+)/g)].map((m) => m[1].trim())
@@ -112,31 +121,140 @@ test('no quiet tower starts an animation loop or a drawing timer without a click
   assert.equal(runs.filter((r) => r !== 'none').length, 1, 'one fade, nothing else')
   assert.match(css, /@media \(prefers-reduced-motion: no-preference\) \{\s*body:not\(\[data-motion="off"\]\) \.room\.q-card\.arrived \{ animation: quiet-arrive/, 'only with motion allowed and Motion not Off')
   assert.match(css, /\.room\.q-card\.arrived, \.room\.q-card\.arrived \.bubble \{ animation: none; \}/, 'the pixel tower\'s bob and blink are off in every quiet tower')
-  for (const look of QUIET) assert.ok(css.includes(`:root[data-look="${look}"]`), `${look} has its styles`)
+  for (const look of QUIET) assert.ok((css + pixel).includes(`:root[data-look="${look}"]`), `${look} has its styles`)
 
-  // Painting the portraits, the spire and the door, as draw() does, schedules nothing.
+  // Painting the windows, the spire and the door, as draw() does, schedules nothing outside a page.
   const calls = []
   const keep = { setInterval: globalThis.setInterval, setTimeout: globalThis.setTimeout, raf: globalThis.requestAnimationFrame }
   globalThis.setInterval = (...a) => { calls.push('setInterval'); return keep.setInterval(...a) }
   globalThis.setTimeout = (...a) => { calls.push('setTimeout'); return keep.setTimeout(...a) }
   globalThis.requestAnimationFrame = () => { calls.push('requestAnimationFrame'); return 0 }
   try {
-    const { paintPortraits, paintSpire, paintDoor, PORTRAIT } = await import('../src/ui/tower.js')
+    const { paintPortraits, paintSpire, paintDoor, quietClockState, WIN_W, WIN_H, QUIET_SPIRE_W, QUIET_SPIRE_H, QUIET_DOOR_W, QUIET_DOOR_H } = await import('../src/ui/tower.js')
     const fills = []
     const ctx = { clearRect() {}, fillRect(x, y, w, h) { fills.push([x, y, w, h]) }, set fillStyle(v) {}, get fillStyle() { return '' } }
     const canvas = (dataset = {}) => ({ width: 0, height: 0, dataset, getContext: () => ctx })
-    const portraits = ['asks', 'working', 'background', 'parked', 'ended'].map((state, i) => canvas({ portrait: '', state, agent: 'Claude Code', seed: `s${i}`, level: '3' }))
-    paintPortraits({ querySelectorAll: (sel) => (sel === 'canvas[data-portrait]' ? portraits : []) })
-    for (const c of portraits) assert.deepEqual([c.width, c.height], [PORTRAIT, PORTRAIT])
-    assert.ok(fills.length > 100, 'the mages are painted')
-    assert.ok(fills.every(([x, y, w, h]) => x >= 0 && y >= 0 && x + w <= PORTRAIT && y + h <= PORTRAIT), 'inside the portrait')
-    paintSpire(canvas(), { sky: false })
-    paintDoor(canvas())
+    const windows = ['asks', 'working', 'background', 'parked', 'ended'].map((state, i) => canvas({ portrait: '', state, agent: 'Claude Code', seed: `s${i}`, level: '3', ...(state === 'working' ? { step: 'edit' } : {}) }))
+    paintPortraits({ querySelectorAll: (sel) => (sel === 'canvas[data-portrait]' ? windows : []) })
+    for (const c of windows) assert.deepEqual([c.width, c.height], [WIN_W, WIN_H])
+    assert.ok(fills.length > 100, 'the windows and their mages are painted')
+    assert.ok(fills.every(([x, y, w, h]) => x >= 0 && y >= 0 && x + w <= WIN_W && y + h <= WIN_H), 'inside the window')
+    assert.equal(quietClockState().running, false, 'outside a page nothing moves')
+    for (const [paint, w, h] of [[(c) => paintSpire(c, { sky: false }), QUIET_SPIRE_W, QUIET_SPIRE_H], [(c) => paintDoor(c, { quiet: true }), QUIET_DOOR_W, QUIET_DOOR_H]]) {
+      fills.length = 0
+      const c = canvas()
+      paint(c)
+      assert.deepEqual([c.width, c.height], [w, h])
+      assert.ok(fills.length > 50 && fills.every(([x, y, fw, fh]) => x >= 0 && y >= 0 && x + fw <= w && y + fh <= h), 'the spire and the door inside their canvas')
+    }
   } finally {
     globalThis.setInterval = keep.setInterval; globalThis.setTimeout = keep.setTimeout
     if (keep.raf === undefined) delete globalThis.requestAnimationFrame; else globalThis.requestAnimationFrame = keep.raf
   }
   assert.deepEqual(calls, [], 'no timer and no animation frame')
+})
+
+test('quiet-a runs its one timer only while a working window shows and motion is allowed', async () => {
+  const tower = await import('../src/ui/tower.js')
+  const { paintPortraits, quietClockState, QUIET_FPS, LIVE } = tower
+  assert.deepEqual([...LIVE], ['working', 'background'], 'only a session that works, or waits on its own work, moves')
+  assert.ok(QUIET_FPS >= 1 && QUIET_FPS <= 4, 'a few frames a second at most')
+  // A made-up page: its visibility, the system's reduced motion setting and the timers are stand-ins the test turns.
+  const keep = { document: globalThis.document, matchMedia: globalThis.matchMedia, setInterval: globalThis.setInterval, clearInterval: globalThis.clearInterval, io: globalThis.IntersectionObserver }
+  const page = { visibilityState: 'visible', on: {}, addEventListener(type, fn) { (this.on[type] ||= []).push(fn) } }
+  const system = { reduced: false, on: [] }
+  const timers = new Map()
+  let started = 0, stopped = 0, next = 1
+  globalThis.document = page
+  globalThis.matchMedia = (q) => ({ matches: /reduced-motion: reduce/.test(q) ? system.reduced : false, addEventListener: (type, fn) => system.on.push(fn) })
+  globalThis.setInterval = (fn, ms) => { started++; const id = next++; timers.set(id, { fn, ms }); return id }
+  globalThis.clearInterval = (id) => { if (timers.delete(id)) stopped++ }
+  delete globalThis.IntersectionObserver
+  const fills = new Map()
+  const win = (state, extra = {}) => {
+    const c = { width: 0, height: 0, isConnected: true, dataset: { portrait: '', state, agent: 'Codex', seed: state, level: '0', ...extra } }
+    const ctx = { clearRect() {}, fillRect() { fills.set(c, (fills.get(c) || 0) + 1) }, fillStyle: '' }
+    c.getContext = () => ctx
+    return c
+  }
+  const root = (list) => ({ querySelectorAll: (sel) => (sel === 'canvas[data-portrait]' ? list : []) })
+  const running = () => quietClockState().running
+  const tick = () => { for (const t of timers.values()) t.fn() }
+  const fire = (list) => { for (const fn of list || []) fn() }
+  try {
+    // Nothing works: every window is painted once and nothing runs.
+    const still = ['asks', 'yourturn', 'parked', 'ended'].map((s) => win(s))
+    paintPortraits(root(still), { motion: 'needs' })
+    assert.equal(running(), false, 'no working window, no timer')
+    assert.equal(started, 0)
+
+    // A working window shows: one timer, at QUIET_FPS frames a second; painting again starts no second one.
+    const working = win('working', { step: 'command' })
+    paintPortraits(root([...still, working]), { motion: 'needs' })
+    assert.equal(running(), true, 'a working window moves with the default Motion setting')
+    assert.equal(started, 1)
+    assert.equal([...timers.values()][0].ms, Math.round(1000 / QUIET_FPS))
+    paintPortraits(root([...still, working]), { motion: 'needs' })
+    assert.equal(started, 1, 'one shared timer, never a second')
+    // A frame repaints only the windows that move.
+    const before = new Map(fills)
+    tick()
+    assert.ok(fills.get(working) > before.get(working), 'the working window is drawn again')
+    for (const c of still) assert.equal(fills.get(c), before.get(c), `the ${c.dataset.state} window holds still`)
+
+    // The page is hidden: it stops, and starts again when the page shows.
+    page.visibilityState = 'hidden'; fire(page.on.visibilitychange)
+    assert.equal(running(), false, 'stopped while the page is hidden')
+    assert.equal(stopped, 1)
+    page.visibilityState = 'visible'; fire(page.on.visibilitychange)
+    assert.equal(running(), true, 'running again when the page shows')
+
+    // The system asks for less motion: it stops at once, and the windows show their still picture.
+    system.reduced = true; fire(system.on)
+    assert.equal(running(), false, 'stopped with reduced motion')
+    paintPortraits(root([...still, working]), { motion: 'all' })
+    assert.equal(running(), false, 'and it does not start again while reduced motion is on')
+    system.reduced = false; fire(system.on)
+    assert.equal(running(), true)
+
+    // The board's Motion setting Off stops it; Needs you only and All let the windows move.
+    paintPortraits(root([...still, working]), { motion: 'off' })
+    assert.equal(running(), false, 'stopped with Motion off')
+    tick()
+    paintPortraits(root([...still, working]), { motion: 'all' })
+    assert.equal(running(), true)
+
+    // When no session works any more, it stops.
+    paintPortraits(root(still), { motion: 'needs' })
+    assert.equal(running(), false, 'stopped when none works')
+    // A session that waits on its own work moves too, and a window taken off the page stops it at the next frame.
+    const waiting = win('background')
+    paintPortraits(root([waiting]), { motion: 'needs' })
+    assert.equal(running(), true, 'a background window moves')
+    waiting.isConnected = false
+    tick()
+    assert.equal(running(), false, 'stopped when its window left the page')
+
+    // Only the windows in the viewport count, when the browser can tell.
+    const observers = []
+    globalThis.IntersectionObserver = class { constructor(fn) { this.fn = fn; this.seen = []; observers.push(this) } observe(c) { this.seen.push(c) } disconnect() { this.seen = [] } }
+    const far = win('working', { step: 'read' })
+    paintPortraits(root([...still, far]), { motion: 'needs' })
+    assert.equal(running(), false, 'not before the browser says the window shows')
+    const io = observers.at(-1)
+    assert.deepEqual(io.seen, [far], 'only the working window is watched')
+    io.fn([{ target: far, isIntersecting: true }])
+    assert.equal(running(), true, 'running while it is on screen')
+    io.fn([{ target: far, isIntersecting: false }])
+    assert.equal(running(), false, 'stopped when it is scrolled away')
+  } finally {
+    paintPortraits(root([]), { motion: 'needs' })
+    for (const [k, v] of Object.entries({ document: keep.document, matchMedia: keep.matchMedia, setInterval: keep.setInterval, clearInterval: keep.clearInterval, IntersectionObserver: keep.io })) {
+      if (v === undefined) delete globalThis[k]; else globalThis[k] = v
+    }
+  }
+  assert.equal(running(), false)
+  assert.equal(started - stopped, 0, 'every timer it started is stopped')
 })
 
 // ---- The card of two lines
@@ -156,7 +274,10 @@ test('a session on a quiet tower is a card of two lines: its task with one flag 
     assert.match(html, /aria-label="Retries &lt;on&gt; &quot;timeout&quot;: asks you 6 min\. Say whether to open the pull request, and 2 more"/)
   }
   const a = onPage('quiet-a', () => quietCard(s, { ...o, level: 4 }))
-  assert.match(a, /<canvas class="q-portrait" data-portrait data-state="asks" data-agent="Claude Code" data-seed="s1" data-level="4" width="24" height="24" aria-hidden="true"><\/canvas>/, 'the quiet pixel tower shows a still portrait')
+  assert.match(a, /<canvas class="q-portrait" data-portrait data-state="asks" data-agent="Claude Code" data-seed="s1" data-level="4" width="36" height="28" aria-hidden="true"><\/canvas>/, 'the quiet pixel tower shows the session as a window')
+  assert.match(quietEmblem({ ...s, state: 'working', lastStep: { kind: 'edit' } }, false, { look: 'quiet-a' }), /data-state="working"[^>]* data-step="edit"/, 'a working window names its kind of step, for its sign')
+  assert.match(quietEmblem({ ...s, state: 'working' }, false, { look: 'quiet-a' }), /data-step="none"/)
+  assert.doesNotMatch(a, /data-step/, 'only a working window has a sign')
   assert.doesNotMatch(a, /<svg class="icon/, 'and no line icon')
   assert.match(onPage('quiet-b', () => quietEmblem({ ...s, state: 'working', cls: { id: 'judge' } }, false)), /i-judge/, 'a class shows its emblem')
 
@@ -179,7 +300,7 @@ test('a session on a quiet tower is a card of two lines: its task with one flag 
   const roof = quietRoof()
   assert.match(roof, /^<div class="q-roof" aria-hidden="true">/)
   assert.equal(roof.match(/<span><\/span>/g).length, 16)
-  for (const f of ['quiet.js', 'quiet.css']) assert.doesNotMatch(ui(f), /[\u2013\u2014]|[\p{Extended_Pictographic}]/u, `${f}: no dash and no emoji`)
+  for (const f of ['quiet.js', 'quiet.css', 'quiet-pixel.css']) assert.doesNotMatch(ui(f), /[\u2013\u2014]|[\p{Extended_Pictographic}]/u, `${f}: no dash and no emoji`)
 })
 
 test('the quiet towers keep every floor in the same order, with the Library as one line with the rank', async () => {

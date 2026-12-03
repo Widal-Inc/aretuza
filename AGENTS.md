@@ -44,7 +44,7 @@ Rules for anyone who changes this repo, people and coding agents alike.
 ## The looks of the board
 
 - The sessions board has five looks. The default, for a new install and for one that never chose a look, is the
-  Quiet pixel tower (`quiet-a`): the pixel tower kept still, with each session as a card with a small portrait. The
+  Quiet pixel tower (`quiet-a`): the pixel tower, with each session as a window with its mage and a plaque. The
   others are the Drawn tower (`quiet-b`), a flat drawing of a tower with each session as a card set in it like a
   window; Clean, with calm sections, session cards and small line icons; Pixel art, the tower of mages; and the
   Tower of cards (`quiet-c`). The default is `DEFAULT_LOOK` in `src/ui/look.js`, and the Look menus list it first
@@ -56,8 +56,10 @@ Rules for anyone who changes this repo, people and coding agents alike.
   clean look and the quiet towers B and C), and its icons come from `cleanIcon()`, which draws nothing in the
   pixel look and the quiet pixel tower. Leave the pixel look as it is.
 - Nothing on a quiet tower moves on its own: no animation loop and no timer that draws. A card that just started
-  to need the person may fade once. Their card and roof markup is in `src/ui/quiet.js`, their styles in
-  `src/ui/quiet.css`, and a test checks both.
+  to need the person may fade once. The one exception is quiet-a: the windows of working sessions move a little, on
+  one timer in `src/ui/tower.js` that runs only while such a window is on screen, the page is visible, the system
+  allows motion and Motion is not Off. Their card and roof markup is in `src/ui/quiet.js`, their styles in
+  `src/ui/quiet.css` (quiet-a's own in `src/ui/quiet-pixel.css`), and a test checks them.
 - A new meaning that the clean look shows as an icon gets its own icon in `src/ui/icons.js`, with a label.
 
 ## Safety rules of the sessions board

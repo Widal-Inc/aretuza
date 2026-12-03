@@ -1,0 +1,185 @@
+/* The quiet pixel tower (look quiet-a), the board's default look. It keeps the pixel tower as the frame and makes it
+   calm: muted stone, the floors in the same order, and each session a room of its own, shown as a window in the wall
+   (its mage inside, painted by tower.js) with one plaque beside it of two lines: the task, then what it needs or does
+   with the time.
+
+   - One pixel scale: every drawing (the windows, the spire, the door, the Library's book) shows each of its pixels as
+     2 by 2 screen pixels, kept sharp, and the lines of the tower keep to the same 2 pixel grid: plaques 2, ledges 4,
+     walls 8 (4 on a phone).
+   - One warm color: amber marks only what needs the person (the lantern in a window, the counts of Decisions and
+     Needs you, a flag, the time a decision waits). The rest is in the midnight and lavender tokens of style.css.
+   - Dusk stone under a pale sky when the system is light, night stone when it is dark. Inside every window it is
+     night, in both.
+   - Motion lives in one place: the windows of working sessions, which tower.js moves by a few pixels on one timer.
+     Nothing here animates, but for the one fade of quiet.css when a room starts to need the person.
+
+   quiet-a takes the pixel look's styles for the other pages and the dialogs (tower.css); every rule here is under
+   :root[data-look="quiet-a"], and this file is loaded after quiet.css. */
+
+:root[data-look="quiet-a"] {
+  --qa-sky: #e6e4ee;
+  --qa-stone: #d5d2e0;
+  --qa-wall: #bcb7cc;
+  --qa-plaque: #fcfbff;
+  --qa-edge: #b1abc5;
+  --qa-sign: #3a2a5c;
+  --qa-sign-ink: #f4f1fb;
+  --qa-sign-count: #cfc3ef;
+  --qa-need: #e9a23b;
+  --qa-need-count: #f3b860;
+  --qa-ground: #a7a1bd;
+  --qa-px: 2px;
+  @media (prefers-color-scheme: dark) {
+    /* At night the walls, ledges and battlements are the lighter stone, lit by the moon, so the tower stands out. */
+    --qa-sky: #0b0d1c;
+    --qa-stone: #20243a;
+    --qa-wall: #2e3350;
+    --qa-plaque: #191d30;
+    --qa-edge: #393f60;
+    --qa-sign: #3a3258;
+    --qa-sign-ink: #ece8f8;
+    --qa-sign-count: #c9bfe3;
+    --qa-need: #e0a04a;
+    --qa-need-count: #f0b45a;
+    --qa-ground: #121527;
+  }
+
+  /* ---- The frame: sky, spire, battlements, floors with walls and ledges. */
+  .scene {
+    --stone: var(--qa-stone); --stone-dark: var(--qa-wall); --stone-light: var(--qa-wall); --mortar: var(--qa-wall);
+    background: var(--qa-sky); padding: 16px 24px 0; min-height: 0;
+  }
+  .tower { max-width: 840px; }
+  /* The spire, 60 by 44 pixels (tower.js), its tip with the logo. */
+  .spire { display: block; width: 120px; height: 88px; aspect-ratio: auto; margin: 0 auto -2px; image-rendering: pixelated; }
+  /* The battlements: merlons 16 pixels wide every 28, centred on the tower so both ends match. */
+  .parapet {
+    height: 16px;
+    background:
+      linear-gradient(var(--qa-wall) 0 0) bottom / 100% 6px no-repeat,
+      linear-gradient(90deg, transparent 0 6px, var(--qa-wall) 6px 22px, transparent 22px) 50% 0 / 28px 10px repeat-x;
+  }
+  .floor {
+    padding: 14px 20px 20px;
+    background: var(--qa-stone);
+    border-left: 8px solid var(--qa-wall); border-right: 8px solid var(--qa-wall); border-bottom: 4px solid var(--qa-wall);
+  }
+  /* A floor's sign: a small plaque in deep violet, its count in lavender, or in amber where the floor needs you. */
+  .sign {
+    margin: 0 0 12px; padding: 2px 10px; gap: 8px;
+    background: var(--qa-sign); color: var(--qa-sign-ink); box-shadow: none;
+    font: 600 13px/1.5 var(--sans);
+  }
+  .f-needs .sign, .f-decide .sign, .ci-summary .sign { background: var(--qa-sign); box-shadow: none; }
+  .sign b { font-weight: 600; color: var(--qa-sign-count); }
+  .f-decide .sign b, .f-needs .sign b { color: var(--qa-need-count); }
+  .floor-empty { color: var(--ink); font-size: 13px; }
+
+  /* ---- A room: its window, then its plaque of two lines. */
+  .rooms { grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px 16px; justify-content: stretch; }
+  .f-needs .rooms { row-gap: 12px; }
+  .f-lower .wing { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px 16px; }
+  .wing > .part { flex: none; min-width: 0; }
+  .wing > .part .rooms { grid-template-columns: minmax(0, 1fr); }
+  .room.q-card {
+    --win: 72px;
+    grid-template-columns: var(--win) minmax(0, 1fr) auto;
+    column-gap: 0; row-gap: 2px; align-content: center;
+    min-height: 60px; padding: 0; isolation: isolate;
+    background: none; border: 0; color: var(--ink);
+  }
+  /* The plaque is drawn behind the two lines, from just right of the window to the end of the room. */
+  .room.q-card::before {
+    content: ""; position: absolute; z-index: -1; inset: 0 0 0 calc(var(--win) + 6px);
+    background: var(--qa-plaque); border: var(--qa-px) solid var(--qa-edge);
+  }
+  .room.q-card:hover::before { border-color: var(--faint); }
+  .room.q-card.sel::before { border-color: var(--link); box-shadow: 0 0 0 1px var(--link); }
+  .room.q-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+  .q-emblem { width: var(--win); height: 56px; align-self: end; }
+  .q-portrait { display: block; width: 72px; height: 56px; image-rendering: pixelated; }
+  .q-name { padding: 0 14px 0 20px; color: var(--ink); }
+  .q-line { padding: 0 0 0 20px; color: var(--muted); }
+  .q-flag { padding: 0 14px 0 0; }
+  .q-when { padding: 0 14px 0 12px; }
+  .wants .q-line { color: var(--ink); }
+  .q-more, .q-flag { color: var(--amber); }
+  .q-flag.f-soon { color: var(--red); }
+  .q-flag.f-shared { color: var(--muted); }
+  .q-when { color: var(--muted); }
+
+  /* ---- The decision board: one plaque, a row per session and a row per thing it asks. */
+  .board, .board-sheet.board { background: none; box-shadow: none; padding: 0; }
+  .f-decide .notes { display: block; background: var(--qa-plaque); border: var(--qa-px) solid var(--qa-edge); color-scheme: light dark; }
+  .f-decide .note { background: none; box-shadow: none; color: var(--ink); font: 13px/1.45 var(--sans); color-scheme: light dark; }
+  .f-decide .note + .note { border-top: var(--qa-px) solid var(--qa-stone); }
+  .f-decide .note::before { display: none; }
+  .note-name { color: var(--ink); font: 600 14px/1.35 var(--sans); }
+  .note-when { color: var(--muted); font-size: 12px; }
+  .note.st-asks .note-when { color: var(--amber); font-weight: 600; }
+  .note-cache .cache { color: var(--amber); }
+  .note-cache .cache.soon { color: var(--red); }
+  .note-cache .cache.soon::before { background: var(--red); border-radius: 0; }
+  .note-items .ask-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; border-top: 1px solid var(--rule); }
+  .note-items .ask-item:first-child { border-top: 0; }
+  .note-items .ask-text { flex: 1 1 260px; font: 14px/1.45 var(--sans); }
+  .note-items .ask-acts { margin-top: 0; }
+  .note .ask-kind { color: var(--muted); }
+  .note .ask-acts button, .note .ask-form button, .note .nudge button {
+    padding: 2px 10px; font: 13px/1.4 var(--sans); color: var(--ink);
+    background: var(--qa-plaque); border: 1px solid var(--qa-edge); border-radius: 0; box-shadow: none;
+  }
+  .note .ask-acts button:hover:not(:disabled), .note .ask-form button:hover:not(:disabled) { background: var(--qa-plaque); border-color: var(--faint); }
+  .note .ask-acts button[aria-expanded="true"], .note .ask-form button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+  .note .ask-form { background: var(--desk); border: 1px solid var(--qa-edge); border-radius: 0; box-shadow: none; }
+  .note .ask-form input { background: var(--paper); color: var(--ink); border: 1px solid var(--qa-edge); border-radius: 0; }
+  .note .ask-label, .note-more, .note .no-type { color: var(--muted); }
+  .note.flash { box-shadow: inset 0 0 0 2px var(--qa-need); }
+  .board-foot { color: var(--ink); }
+  .board-all {
+    padding: 2px 10px; background: var(--qa-plaque); color: var(--ink);
+    border: var(--qa-px) solid var(--qa-edge); border-radius: 0; box-shadow: none; font-weight: 600;
+  }
+  .board-all:hover { background: var(--qa-plaque); border-color: var(--faint); }
+
+  /* ---- The other plaques of the tower: since you looked, the search note, the shared files line, CI and deploys. */
+  .since-line, .search-note, .shared-line, .f-ci .repo {
+    background: var(--qa-plaque); color: var(--ink); box-shadow: none; border: var(--qa-px) solid var(--qa-edge); color-scheme: light dark;
+  }
+  .since-line button.link, .shared-line button.link { color: var(--link); }
+  .since-line .since-hide, .search-note button { color: var(--ink); border-color: var(--qa-edge); border-radius: 0; background: var(--qa-plaque); }
+  .ci-note { color: var(--ink); }
+  .ci-note.bad { color: var(--red); }
+  .f-ci .repo-name, .f-ci .env, .f-ci .runrow { color: var(--ink); }
+  .f-ci .hint, .f-ci .env span, .f-ci .runrow .st, .f-ci .runrow .br, .f-ci .runrow .ag { color: var(--muted); }
+
+  /* ---- The foot: the Library line, then the wall down to the ground with the door in it. */
+  .tower .f-library { padding-bottom: 12px; border-bottom-width: 0; }
+  .q-lib { color: var(--ink); }
+  .q-lib-line > span:not(.q-lib-next) { color: var(--muted); }
+  /* The Library's book is 12 pixels: shown at 2 by 2 screen pixels each, like every drawing of the tower. */
+  .q-lib-art svg { display: block; width: 24px; height: 24px; }
+  .ground {
+    position: relative; display: flex; justify-content: center; height: auto; margin: 0; padding: 8px 0 0;
+    background: var(--qa-stone); border-left: 8px solid var(--qa-wall); border-right: 8px solid var(--qa-wall);
+  }
+  .ground::after { content: ""; position: absolute; left: -32px; right: -32px; bottom: -4px; height: 4px; background: var(--qa-ground); }
+  .summon-door { display: inline-flex; align-items: flex-end; gap: 12px; margin: 0; padding: 0; background: none; border: 0; }
+  /* The door, 32 by 36 pixels (tower.js). */
+  .summon-door .door-art { display: block; width: 64px; height: 72px; margin: 0; image-rendering: pixelated; }
+  .summon-door .door-sign, .summon-door:hover .door-sign, .summon-door:focus-visible .door-sign {
+    margin: 0 0 24px; padding: 2px 10px; background: var(--qa-sign); color: var(--qa-sign-ink); box-shadow: none; font: 600 13px/1.5 var(--sans);
+  }
+  .summon-door:hover .door-sign { text-decoration: underline; text-underline-offset: 3px; }
+  .summon-door:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+  .scene { padding-bottom: 4px; }
+
+  @media (max-width: 640px) {
+    .scene { padding: 10px 8px 0; }
+    .floor { padding: 12px 10px 14px; border-left-width: 4px; border-right-width: 4px; }
+    .rooms { grid-template-columns: minmax(0, 1fr); }
+    .ground { border-left-width: 4px; border-right-width: 4px; }
+    .ground::after { left: -8px; right: -8px; }
+    .q-name, .q-flag, .q-when { padding-right: 10px; }
+  }
+}
