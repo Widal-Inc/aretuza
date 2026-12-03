@@ -472,6 +472,8 @@ test('the lessons have no em or en dash, only https links, and each waits only f
   const urls = [c.source.url, ...c.tracks.flatMap((t) => t.lessons.flatMap((l) => l.links.map((k) => k.url)))]
   assert.ok(urls.length > 21)
   for (const u of urls) assert.match(u, /^https:\/\/[^\s"<>]+$/, u)
+  // Nils, 3 Dec 2026: the Library takes what talks teach, and never links a video.
+  for (const u of urls) assert.ok(!/(^|\.|\/)(youtube\.com|youtu\.be|vimeo\.com)\//.test(u), `a video link: ${u}`)
   const seen = new Set()
   for (const l of c.tracks.flatMap((t) => t.lessons)) {
     for (const k of ['id', 'title', 'summary', 'onTheBoard', 'courseTopic']) assert.ok(typeof l[k] === 'string' && l[k], `${l.id}: ${k}`)

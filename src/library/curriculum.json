@@ -28,10 +28,6 @@
           "courseTopic": "Fall 2026, Week 1: The Internals of Coding Agents",
           "links": [
             {
-              "title": "How to code Claude Code in about 200 lines of code (video)",
-              "url": "https://www.youtube.com/watch?v=s7ZzkdvCMDY"
-            },
-            {
               "title": "How Claude Code works",
               "url": "https://code.claude.com/docs/en/how-claude-code-works"
             },
@@ -415,10 +411,6 @@
           "courseTopic": "Fall 2026, Week 5: Agent-Ready Codebases",
           "links": [
             {
-              "title": "Making codebases agent ready, Eno Reyes (video)",
-              "url": "https://www.youtube.com/watch?v=ShuJ_CN6zr4"
-            },
-            {
               "title": "Best practices for Claude Code",
               "url": "https://code.claude.com/docs/en/best-practices"
             }
@@ -649,10 +641,6 @@
             {
               "title": "How Stanford Teaches AI-Native Engineering, Mihail Eric on Latent Space",
               "url": "https://latent.space/p/cs146s/"
-            },
-            {
-              "title": "Will Repos Become Software Factories? Mihail Eric (video)",
-              "url": "https://www.youtube.com/watch?v=dpY7YzZo4kE"
             },
             {
               "title": "SlopCodeBench: code quality over time",
