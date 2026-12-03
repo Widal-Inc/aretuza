@@ -883,7 +883,7 @@ test('"aretuza check": the frameworks that are on, the open findings by kind wit
   assert.equal(data.note, 'Aretuza.Code checks technical controls and flags risks. It does not make a company compliant or certify it.')
   assert.ok(Number.isFinite(data.at))
   assert.match(run(['check'], { cwd: root }).stdout, new RegExp(`\\nFor ${root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: PCI DSS, from .*loobster-frameworks\\.json\\.\\n`))
-  assert.match(run(['help']).stdout, /^ {2}aretuza check \[--run\] \[--json\] {3}the open security findings/m)
+  assert.match(run(['help']).stdout, /^ {2}aretuza check \[--run\] \[--json\]\n {33}the open security findings/m)
 })
 
 test('"aretuza check --run" runs the settings, the actions of this folder\'s sessions and the code now', () => {

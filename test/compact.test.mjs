@@ -313,7 +313,7 @@ test('"aretuza compactions" reads the logs of 30 days unless --days says otherwi
   assert.deepEqual(seen(), ['Compactions, last 30 days. A compaction replaces a long conversation with a summary.', '2', '2 of 2'])
   assert.deepEqual(seen('--days', '14'), ['Compactions, last 14 days. A compaction replaces a long conversation with a summary.', '1', '1 of 1'])
   assert.deepEqual(seen('--days', '60'), ['Compactions, last 60 days. A compaction replaces a long conversation with a summary.', '3', '3 of 3'])
-  assert.match(run(['help']).stdout, /^  aretuza compactions \[--days 30\] +the compactions of your sessions: how many, and the context before and after$/m)
+  assert.match(run(['help']).stdout, /^  aretuza compactions \[--days 30\]\n {33}the compactions of your sessions: how many, and the context before and after$/m)
 
   // The parsed log is kept in the cache with its compactions. A cache file of the version
   // before has none: the log is parsed again.
