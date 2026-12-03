@@ -6,7 +6,7 @@
 import { paintBoardMark } from './logo.js'
 import { counts, floorsOf, label, limitLine, needsYou, openItems } from './decisions.js'
 import { headerCounts } from './words.js'
-import { initLibraryPage } from './library.js'
+import { initLibraryPage, redrawLibrary } from './library.js'
 
 const $ = (s) => document.querySelector(s)
 function localGet(k) { try { return localStorage.getItem(k) } catch { return null } }
@@ -62,8 +62,12 @@ async function refresh() {
       }
       page.prev.set(s.id, now)
     }
+    // The Library says whether summaries are on, and offers Open the session for a field note of a session on
+    // the board: it is drawn again when either changes.
+    const seen = `${!!b.summaries?.on}|${(b.sessions || []).map((s) => s.id).join(',')}`
     page.board = b
     header()
+    if (seen !== page.seen) { page.seen = seen; redrawLibrary() }
   } catch { /* the server restarts; try again on the next tick */ }
 }
 

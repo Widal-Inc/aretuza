@@ -981,6 +981,11 @@ function render() {
   for (const c of el.querySelectorAll('canvas[data-mage]')) {
     try { S.portrait(c, { level: currentRank().level }) } catch { S.portrait = null }
   }
+  // An address that names a part further down the page scrolls there once that part is drawn with its data.
+  if (S.scrollTo && S.data) {
+    const t = el.querySelector(S.scrollTo)
+    if (t) { S.scrollTo = null; requestAnimationFrame(() => t.scrollIntoView({ block: 'start' })) }
+  }
   const l = S.view === 'lessons' && S.lesson ? lessonsOf(S.data?.curriculum).find((x) => x.id === S.lesson) : null
   const part = { lessons: 'Lessons', shelf: 'Practice on your work', reading: S.part === 'reading' ? 'Reading' : 'Courses and reading', notes: 'Field notes' }[S.view]
   document.title = `${l ? l.title : part} · Library · Aretuza.Code`
@@ -1156,6 +1161,10 @@ async function askLibrary(form) {
   }
 }
 
+/** Draws the Library's page again, when something it shows from the board changed (summaries on or off, the sessions). */
+export function redrawLibrary() {
+  render()
+}
 /** The address of a part of the Library, or of the lessons, for a link from the tower. */
 export function libraryHref(part) {
   return part && PARTS[part] ? (part === 'lessons' ? '/library' : `/library/${part}`) : '/library'
@@ -1192,13 +1201,10 @@ function followAddress() {
   S.cheer = null
   if (r.lesson) { S.lessonBack = null; go({ view: 'lessons', lesson: r.lesson }, null, { push: false }) }
   else go({ view: r.view, lesson: null, part: r.view === 'reading' ? r.part : null }, null, { push: false })
-  // A part of Courses and reading scrolls to its own heading.
-  const target = r.part === 'courses' ? '#lib-courses-title' : r.part === 'reading' ? '#lib-read-title' : null
-  requestAnimationFrame(() => {
-    const t = target && root()?.querySelector(target)
-    if (t) t.scrollIntoView({ block: 'start' })
-    else scroller().scrollTop = 0
-  })
+  // Reading scrolls to its own heading, below the courses, once the list is there (render); the rest starts at the top.
+  S.scrollTo = r.part === 'reading' ? '#lib-read-title' : null
+  scroller().scrollTop = 0
+  if (S.scrollTo) { S.html = null; render() }
 }
 
 /**

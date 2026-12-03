@@ -456,6 +456,9 @@ a.lib-room, a.lib-try-now { text-decoration: none; }
   .lib-art { height: 80px; width: calc(80px * var(--w, 96) / var(--h, 36)); }
 }
 
+/* A part or a question that an address or a button scrolls to stands below the sticky top bar. */
+.lib-part-title, .lib-quiz, .lib-q, .lib-cheer, .lib-explain, .lib-lesson-title { scroll-margin-top: 76px; }
+
 /* ---- how far each track is */
 .lib-track-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 4px 0 8px; font-size: 13px; color: var(--muted); }
 .lib-track-bar > span:last-child { display: inline-flex; align-items: center; gap: 5px; }
