@@ -196,17 +196,25 @@ async function loadClasses() {
   } catch (e) { S.error = e.message }
 }
 
-/** Opens the Summon dialog. `target` is a session id to preset as what the class works on. */
-export async function openSummon({ target = null } = {}) {
+/**
+ * Opens the Summon dialog. `target` is a session id to preset as what the class works on; `cls` a class id to open
+ * at; `dir` a folder for a class with no session; `inputs` values to preset in its form, such as a pull request; and
+ * `fromPr` the pull request it was summoned from (owner/name#number), which the decision log names.
+ */
+export async function openSummon({ target = null, cls = null, dir = null, inputs = null, fromPr = null } = {}) {
   const dlg = dialog()
   if (!dlg) return
   const t = target ? sessions().find((s) => s.id === target) : null
-  Object.assign(S, { step: 'pick', cls: null, plan: null, request: null, error: null, busy: false, edited: false, target: t ? t.id : null, dir: t?.cwd || null })
+  Object.assign(S, { step: 'pick', cls: null, plan: null, request: null, error: null, busy: false, edited: false, target: t ? t.id : null, dir: t?.cwd || dir || null, preset: inputs || null, fromPr: fromPr || null })
   if (!dlg.open) { S.opener = document.activeElement; dlg.showModal() }
   render()
   await loadClasses()
+  const pick = cls && S.classes?.find((c) => c.id === cls)
+  if (pick && S.step === 'pick') { S.cls = pick; S.request = startRequest(); S.step = 'form'; render(); return }
   if (S.step === 'pick') render(null)
 }
+/** What the form starts with: the session picked, and the values given when the dialog opened. */
+const startRequest = () => (S.target || S.preset ? { target: S.target, inputs: { ...(S.preset || {}) } } : null)
 
 function requestFrom(form) {
   const c = S.cls
@@ -222,7 +230,7 @@ function requestFrom(form) {
   const target = form.elements.target?.value || null
   if (target) inputs.target_session = target
   const dir = target ? null : form.elements.dir?.value.trim() || null
-  return { class: c.id, dir, target, inputs }
+  return { class: c.id, dir, target, inputs, ...(S.fromPr ? { fromPr: S.fromPr } : {}) }
 }
 async function post(body) {
   const r = await fetch('/api/summon', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
@@ -251,7 +259,7 @@ export function initSummon(hooks = {}) {
     const t = e.target
     if (t === dlg || t.closest('[data-summon-close]')) { dlg.close(); return }
     const pick = t.closest('[data-summon-class]')
-    if (pick) { S.cls = S.classes.find((c) => c.id === pick.dataset.summonClass); S.request = S.target ? { target: S.target, inputs: {} } : null; S.error = null; S.step = 'form'; render(); return }
+    if (pick) { S.cls = S.classes.find((c) => c.id === pick.dataset.summonClass); S.request = startRequest(); S.error = null; S.step = 'form'; render(); return }
     const lesson = t.closest('[data-summon-lesson]')
     if (lesson) { dlg.close(); openLessonPage(lesson.dataset.summonLesson); return }
     if (t.closest('[data-summon-back]')) { S.step = 'pick'; S.error = null; render(); return }
