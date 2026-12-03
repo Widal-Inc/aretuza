@@ -105,7 +105,6 @@
         "Bash(vercel *)",
         "Read(**/.env)",
         "Read(**/.env.*)",
-        "Read(!**/.env.example)",
         "Read(**/*.pem)",
         "Read(**/*.key)",
         "Read(**/id_rsa*)",

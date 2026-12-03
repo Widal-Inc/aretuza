@@ -63,8 +63,11 @@
         "Bash(gh pr list *)",
         "Bash(gh issue view *)",
         "Edit(**/*.md)",
+        "Write(**/*.md)",
         "Edit(docs/**)",
-        "Edit(**/CHANGELOG*)"
+        "Write(docs/**)",
+        "Edit(**/CHANGELOG*)",
+        "Write(**/CHANGELOG*)"
       ],
       "deny": [
         "Bash(git push *)",
@@ -88,7 +91,6 @@
         "Bash(vercel *)",
         "Read(**/.env)",
         "Read(**/.env.*)",
-        "Read(!**/.env.example)",
         "Read(**/*.pem)",
         "Read(**/*.key)",
         "Read(**/id_rsa*)",
@@ -99,10 +101,6 @@
         "Read(~/.netrc)",
         "Read(~/.npmrc)",
         "Read(~/.widal/**)",
-        "Edit(**)",
-        "Edit(!**/*.md)",
-        "Edit(!docs/**)",
-        "Edit(!**/CHANGELOG*)",
         "NotebookEdit",
         "mcp__*__save_*",
         "mcp__*__create_*",

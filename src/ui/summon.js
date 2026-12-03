@@ -37,13 +37,18 @@ function head(kicker, title, sub) {
     <button type="button" class="ghost sheet-close" data-summon-close aria-label="Close" title="Close (Esc)">×</button>
   </header>`
 }
-function teamNotice() {
-  const p = S.team?.pending || []
-  if (!p.length) return ''
+// The notice for a repo's own class files. Its Trust button carries the folder and, for each file, the hash of
+// the file as this notice describes it, so the server trusts exactly what the person read, and refuses a file
+// that changed after the notice was shown.
+function teamNotice(team, dir) {
+  const p = team?.pending || []
+  if (!p.length || !dir) return ''
+  const files = p.map((x) => ({ name: x.name, hash: x.hash }))
   return `<section class="sum-team"><h3>This repo has classes of its own</h3>
-    <ul>${p.flatMap((x) => x.changes).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+    ${p.map((x) => `<p class="sum-team-file"><b>${esc(x.name)}</b></p><ul>${x.changes.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+      ${(x.texts || []).map((t) => `<details class="sum-more"><summary>${esc(t.label)} in ${esc(x.name)}</summary><pre class="sum-cmd" tabindex="0">${esc(t.text)}</pre></details>`).join('')}`).join('')}
     <p class="sheet-note">Until you trust them, the board uses your own and the built-in classes. A change to these files asks again.</p>
-    <button type="button" data-summon-trust>Trust this repo's classes</button></section>`
+    <button type="button" data-summon-trust data-trust-dir="${esc(dir)}" data-trust-files="${esc(JSON.stringify(files))}">Trust this repo's classes</button></section>`
 }
 function cards() {
   if (!S.classes) return '<p class="sheet-note">Reading the classes…</p>'
@@ -67,7 +72,7 @@ function pickView() {
     <div class="sheet-body" data-scroll="summon-pick">
       ${S.error ? `<p class="sum-error" role="alert">${esc(S.error)}</p>` : ''}
       ${cards()}
-      ${teamNotice()}
+      ${teamNotice(S.team, S.dir)}
       ${(S.errors || []).length ? `<p class="sheet-note">Not used: ${S.errors.map((e) => `${esc(e.file)} (${esc(e.error)})`).join('; ')}</p>` : ''}
     </div>`
 }
@@ -147,13 +152,14 @@ function confirmView() {
     p.round && ['Round', `${p.round} of ${p.maxRounds}`],
     ['Effort', p.effort || 'the model\'s default'],
     ['Permission mode', p.mode === 'dontAsk' ? 'dontAsk: anything outside its rules is refused, it never stops to ask' : p.mode === 'acceptEdits' ? 'acceptEdits: edits files without asking, asks before other commands' : p.mode],
+    ['Your settings', 'Not loaded: only the rules below count, and your hooks do not run in this session'],
     ['Session name', p.name],
   ].filter(Boolean)
   return `${head('Check before it starts', `Summon ${an(c.name)}`, `In a new terminal tab, in ${p.folder}.`)}
     <div class="sheet-body" data-scroll="summon-confirm">
       ${S.error ? `<p class="sum-error" role="alert">${esc(S.error)}</p>` : ''}
       ${(p.warnings || []).map((w) => `<p class="sum-warn">${esc(w)}</p>`).join('')}
-      ${p.team?.pending?.length ? teamNotice() : ''}
+      ${teamNotice(p.team, p.dir)}
       <dl class="facts sum-facts">
         <dt>Model</dt><dd><select data-summon-model aria-label="Model">${MODELS.map(([v, n]) => `<option value="${v}" ${p.model === v ? 'selected' : ''}>${n}</option>`).join('')}${MODELS.some(([v]) => v === p.model) ? '' : `<option value="${esc(p.model)}" selected>${esc(p.model)}</option>`}</select> <span class="hint">${esc(p.modelReason)}</span></dd>
         ${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}
@@ -250,17 +256,26 @@ export function initSummon(hooks = {}) {
     if (lesson) { dlg.close(); openLessonPage(lesson.dataset.summonLesson); return }
     if (t.closest('[data-summon-back]')) { S.step = 'pick'; S.error = null; render(); return }
     if (t.closest('[data-summon-edit]')) { S.step = 'form'; S.error = null; render(); return }
-    if (t.closest('[data-summon-trust]')) {
-      const dir = S.plan?.dir || S.dir
+    const trust = t.closest('[data-summon-trust]')
+    if (trust) {
+      let files = []
+      try { files = JSON.parse(trust.dataset.trustFiles || '[]') } catch {}
       try {
-        const r = await fetch('/api/classes/trust', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ dir }) })
+        const r = await fetch('/api/classes/trust', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ dir: trust.dataset.trustDir, files }) })
         const j = await r.json()
         if (!r.ok) throw new Error(j.error || 'failed')
-        S.classes = j.classes; S.team = j.team
+        S.classes = j.classes
+        if (S.step !== 'confirm') S.team = j.team
         hooks.toast?.('Trusted this repo\'s classes')
         if (S.step === 'confirm') return preview()
         render(null)
-      } catch (err) { S.error = err.message; render(null) }
+      } catch (err) {
+        // A file changed after the notice was shown: read the files again, so the notice shows what they say now.
+        if (S.step === 'confirm') await preview()
+        else await loadClasses()
+        S.error = err.message
+        render('.sum-error')
+      }
       return
     }
     if (t.closest('[data-summon-go]')) {

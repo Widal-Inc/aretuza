@@ -48,6 +48,7 @@
 .sum-team { margin: 14px 0; padding: 10px 12px; background: #fff1c9; box-shadow: 0 0 0 2px #8a5a12; }
 .sum-team h3 { margin: 0 0 6px; font-size: 14px; }
 .sum-team ul { margin: 0 0 6px; padding-left: 18px; }
+.sum-team-file { margin: 8px 0 2px; font-size: 13.5px; }
 .sum-facts { margin: 0 0 12px; }
 .sum-rules { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
 .sum-rules section { padding: 8px 12px; background: var(--parchment); box-shadow: 0 0 0 2px #2b2118; }

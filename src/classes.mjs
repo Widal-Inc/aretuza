@@ -12,10 +12,18 @@
 // added to the earlier lists, so a deny list never gets shorter. The person's own file always keeps its
 // deny rules, its cheaper model and its "disabled", even where the team file otherwise wins.
 //
-// How a class reaches Claude Code: --append-system-prompt-file adds the class's prompt to Claude Code's own
-// (nothing is replaced), --permission-mode sets how it asks, and --allowedTools and --disallowedTools set
-// what it may do. Deny rules win over every allow rule from any settings file, so they fence the class.
-// The board adds the ALWAYS rules to every class after the files are merged, and no file removes them.
+// How a class reaches Claude Code: --setting-sources "" (an empty value) starts it without the person's
+// settings files (user, project and local), --append-system-prompt-file adds the class's prompt to Claude
+// Code's own (nothing is replaced), --permission-mode sets how it asks, and --allowedTools and
+// --disallowedTools set what it may do. Because no settings file loads, the only allow rules are the class's
+// own, so in dontAsk mode an allow rule for some paths is the whole edit fence. This is on purpose: the
+// person's hooks, allow rules and other settings do not apply inside a class session. Deny rules still win
+// over every allow rule. The board adds the ALWAYS rules to every class after the files are merged, and no
+// file removes them.
+//
+// No rule may hold "!" at the start of its pattern. Claude Code does not read "Edit(!docs/**)" after
+// "Edit(**)" in a deny list as an exception: tried on 3 Dec 2026 (Claude Code 2.1.335), that pair refused the
+// edits inside docs/ too.
 import { createHash, randomBytes } from 'node:crypto'
 import { mkdirSync, readFileSync, readdirSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -28,7 +36,7 @@ export const ALWAYS = [
   'Bash(gh pr merge *)', 'Bash(gh pr checkout *)', 'Bash(gh release *)', 'Bash(gh secret *)',
   'Bash(gh workflow run *)', 'Bash(gh repo delete *)', 'Bash(npm publish *)',
   'Bash(aws *)', 'Bash(gcloud *)', 'Bash(az *)', 'Bash(kubectl *)', 'Bash(terraform *)', 'Bash(tofu *)', 'Bash(vercel *)',
-  'Read(**/.env)', 'Read(**/.env.*)', 'Read(!**/.env.example)', 'Read(**/*.pem)', 'Read(**/*.key)',
+  'Read(**/.env)', 'Read(**/.env.*)', 'Read(**/*.pem)', 'Read(**/*.key)',
   'Read(**/id_rsa*)', 'Read(**/id_ed25519*)', 'Read(~/.aws/**)', 'Read(~/.ssh/**)', 'Read(~/.config/gh/**)',
   'Read(~/.netrc)', 'Read(~/.npmrc)', 'Read(~/.widal/**)',
 ]
@@ -40,8 +48,28 @@ export const MODES = ['default', 'acceptEdits', 'plan', 'dontAsk', 'auto']
 // A permission rule as Claude Code writes it: a tool name (with * in an MCP name), and a pattern in brackets.
 // It never starts with "-", so that no rule can be read as one more flag on the command line.
 const RULE = /^[A-Za-z_*][\w*.-]{0,120}(\([^()\n\r\u0000]{1,280}\))?$/
-// Rules that would let a class run any command at all: no class file may allow them.
-const OPEN_RULES = new Set(['*', 'Bash', 'Bash(*)', 'Bash(**)', 'Bash( *)'])
+// The first word of a Bash rule's pattern: the name of a program or a path to one, such as npm, node or
+// ./scripts/check.sh. Letters, digits, ".", "_", "-" and "/" only, at least one letter or digit, not starting
+// with "-". It may end with ":*", Claude Code's older way to write "and any words after it" (git:*).
+const COMMAND_WORD = /^(?!-)(?=[^:]*[A-Za-z0-9])[A-Za-z0-9._/-]+(:\*)?$/
+/**
+ * Whether an allow rule would let a class run any command at all, so that no class may carry it: a bare Bash,
+ * a tool name with * in it (other than an MCP tool's, such as mcp__github__*), or a Bash rule whose pattern
+ * does not start with the name of a program, such as Bash(*), Bash(* *), Bash(:*) or Bash( foo), or one that
+ * starts with ** and a slash.
+ */
+export function openRule(rule) {
+  const m = String(rule).match(/^([^(]*)(?:\((.*)\))?$/s)
+  if (!m) return true
+  const [, tool, pattern] = m
+  if (tool.includes('*') && !tool.startsWith('mcp__')) return true
+  if (!/^bash$/i.test(tool)) return false
+  return pattern == null || !COMMAND_WORD.test(pattern.split(' ')[0])
+}
+/** A command the person or a team lets a class run without asking, such as Bash(npm run check *). */
+export const isCheckRule = (r) => typeof r === 'string' && /^Bash\([^()\n\r\u0000]{1,200}\)$/.test(r) && !openRule(r)
+// A rule whose pattern starts with "!": Claude Code does not read it as an exception (see the top of the file).
+const NOT_RULE = /\(!/
 const PLACEHOLDER = /\{([a-z_]+)\}/g
 const COLOR = /^#[0-9a-fA-F]{6}$/
 
@@ -127,7 +155,7 @@ const dearer = (a, b) => PRICE_ORDER.indexOf(familyOf(a)) > PRICE_ORDER.indexOf(
 const trustAll = () => readJson(trustFile()) || {}
 /** Whether the person trusts this file of this repo, as it is now. */
 export const trusted = (repo, entry) => trustAll()[repo]?.[entry.name] === entry.hash
-/** Trusts the given files of a repo, each as it is now. */
+/** Trusts the given files of a repo, each by the hash the person was shown: a file that changed since then stays untrusted. */
 export function trustTeam(repo, entries) {
   const t = trustAll()
   t[repo] = { ...(t[repo] || {}) }
@@ -139,36 +167,152 @@ export function trustTeam(repo, entries) {
 /** A rule in plain words, for the card and the trust notice. */
 export function ruleWords(r) {
   const m = String(r).match(/^(\w+)\((.*)\)$/)
-  if (!m) return r === 'WebSearch' || r === 'WebFetch' ? 'search and read web pages' : `use ${r}`
+  if (!m) return r === 'WebSearch' || r === 'WebFetch' ? 'search and read web pages' : r === 'Edit' || r === 'Write' ? 'edit or write any file' : `use ${r}`
   const [, tool, arg] = m
-  if (tool === 'Bash') return `run ${arg.replace(/ \*$/, '')}`
-  if (tool === 'Edit') return arg.startsWith('!') ? `edit ${arg.slice(1)}` : `edit ${arg}`
+  if (tool === 'Bash') return `run ${arg.replace(/( \*|:\*)$/, '')}`
+  if (tool === 'Edit') return `edit ${arg}`
+  if (tool === 'Write') return `create or write ${arg}`
   if (tool === 'Read') return `read ${arg}`
   return `use ${r}`
 }
-/** What a repo's file changes in a class, in plain words, for the person to read before they trust it. */
-export function teamChanges(before, file) {
-  const name = file.name || before?.name || file.id
-  if (!before) return [`This repo adds a class of its own: ${name}.`]
-  const out = []
-  if (file.disabled) out.push(`This repo hides the ${name}.`)
-  const c = file.agents?.claude || {}
-  const was = before.agents?.claude || {}
-  const added = (k) => (c[k] || []).filter((r) => !(was[k] || []).includes(r))
-  const allow = added('allow')
-  if (allow.length) out.push(`This repo changes the ${name}: it may also ${allow.map(ruleWords).join(', ')} without asking.`)
-  const carve = added('deny').filter((r) => /^\w+\(!/.test(r))
-  if (carve.length) out.push(`It lets the ${name} ${carve.map(ruleWords).join(', ')}.`)
-  const deny = added('deny').filter((r) => !/^\w+\(!/.test(r))
-  if (deny.length) out.push(`It may not ${deny.map(ruleWords).join(', ')}.`)
-  if (c.model && c.model !== was.model) out.push(`It runs on ${cap(c.model)}.`)
-  if (c.permissionMode && c.permissionMode !== was.permissionMode) out.push(`Its permission mode is ${c.permissionMode}.`)
-  if (typeof file.systemPrompt === 'string' && file.systemPrompt !== before.systemPrompt) out.push('It has its own instructions for the class.')
-  if (typeof file.firstPrompt === 'string' && file.firstPrompt !== before.firstPrompt) out.push('It has its own first prompt.')
-  const checks = (file.inputs || []).find((i) => i?.name === 'checks')
-  if (Array.isArray(checks?.default) && checks.default.length) out.push(`It may run ${checks.default.map((r) => ruleWords(r).replace(/^run /, '')).join(', ')} without asking.`)
-  if (file.maxRounds && file.maxRounds !== before.maxRounds) out.push(`It allows ${file.maxRounds} rounds.`)
-  return out.length ? out : [`This repo changes the ${name} in ways that do not change what it may do.`]
+const MODE_WORDS = {
+  default: 'it asks you before edits and before commands outside its rules',
+  acceptEdits: 'it edits files without asking, and asks before other commands',
+  plan: 'it only plans, and changes nothing until you agree',
+  dontAsk: 'anything outside its rules is refused without asking you',
+  auto: 'Claude Code decides by itself which steps to ask you about',
+}
+// Fields that say what a class is for and how it looks, not what it may do: the notice names them together.
+const ABOUT = {
+  purpose: 'what the class is for', useWhen: 'when to use it', notFor: 'what it is not for', target: 'what it works on',
+  lesson: 'the lesson it links to', alsoLessons: 'the other lessons it links to', unlock: 'the lessons after which the board suggests it',
+  handsBack: 'what it hands back', ends: 'how it ends its turn', look: 'how it looks in the tower', version: 'its version number',
+}
+const TYPE_WORDS = { list: 'a list of commands it may run without asking', boolean: 'a tick box' }
+// Two values are the same when they hold the same: the order of the fields does not count, and an empty list
+// or object counts as none, because merging adds empty lists.
+function plain(v) {
+  if (Array.isArray(v)) return v.length ? v.map(plain) : null
+  if (v && typeof v === 'object') {
+    const o = {}
+    for (const k of Object.keys(v).sort()) { const p = plain(v[k]); if (p !== null) o[k] = p }
+    return Object.keys(o).length ? o : null
+  }
+  return v ?? null
+}
+const same = (a, b) => JSON.stringify(plain(a)) === JSON.stringify(plain(b))
+const brief = (v) => { const t = typeof v === 'string' ? v : JSON.stringify(v); return t.length > 120 ? `${t.slice(0, 117)}...` : t }
+const andList = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`)
+/** The rules a default value of an input brings in, where a rule of the class holds that input's placeholder. */
+function rulesFromDefault(cl, input) {
+  const v = input.default
+  const tag = `{${input.name}}`
+  const fill = (rules) => (rules || []).flatMap((r) => {
+    if (r === tag) return (Array.isArray(v) ? v : [v]).filter((x) => x != null && x !== '').map(String)
+    if (!String(r).includes(tag) || v == null || typeof v === 'boolean') return []
+    return [String(r).split(tag).join(Array.isArray(v) ? v.join(', ') : String(v))]
+  })
+  return [...fill(cl.allow), ...(input.name === 'web' ? (v === true ? cl.allowWhenWeb || [] : []) : fill(cl.allowWhenWeb))]
+}
+/**
+ * What a repo's file changes in a class, in plain words, for the person to read before they trust it. `before`
+ * is the class the file builds on (the built-in and the person's own, merged), or nothing for a class of the
+ * repo's own; `mine` is the person's own file, whose cheaper model and "disabled" stay. Every field whose value
+ * differs once the file is merged on top is named: the allow, deny and web rules, the model, the effort, the
+ * permission mode, the prompts, the inputs and their defaults, and any field the board does not know. The
+ * notice says that nothing changes only when the merged class is the same as before.
+ */
+export function teamChanges(before, file, { mine = null } = {}) {
+  const fresh = !before
+  const was = before || { agents: { claude: {} }, inputs: [] }
+  const after = mergeClass(before, file)
+  const name = after.name || file.id
+  const also = fresh ? '' : ' also'
+  const out = fresh ? [`This repo adds a class of its own: ${name}.`] : []
+  const unknown = []
+
+  // What it may do: the rules, the model and how it asks.
+  const c = after.agents?.claude || {}, w = was.agents?.claude || {}
+  const inputLabel = (n) => (after.inputs || []).find((i) => i?.name === n)?.label || n
+  const words = (rules) => union(rules.map((r) => { const p = String(r).match(/^\{([a-z_]+)\}$/); return p ? `run the commands given in "${inputLabel(p[1])}"` : ruleWords(r) })).join(', ')
+  const added = (k) => (Array.isArray(c[k]) ? c[k] : []).filter((r) => !(w[k] || []).includes(r))
+  // The web rules count whenever web access is on, which is always for a class without a "web" input.
+  const hasWeb = (after.inputs || []).some((i) => i?.name === 'web')
+  const allow = [...added('allow'), ...(hasWeb ? [] : added('allowWhenWeb'))]
+  if (allow.length) out.push(`${fresh ? 'It' : `This repo changes the ${name}: it`} may${also} ${words(allow)} without asking.`)
+  const web = hasWeb ? added('allowWhenWeb') : []
+  if (web.length) out.push(`When web access is on, it may${also} ${words(web)} without asking.`)
+  const deny = added('deny').filter((r) => !(fresh && ALWAYS.includes(r)))
+  if (deny.length) out.push(`It may not ${words(deny)}.`)
+  if (!same(w.model, c.model)) {
+    const keep = mine?.agents?.claude?.model
+    out.push(keep && c.model && dearer(c.model, keep)
+      ? `It asks for ${cap(c.model)}, but your own file picks ${cap(keep)}, which costs less, so ${cap(keep)} stays.`
+      : `It runs on ${cap(c.model)}${w.model ? ` instead of ${cap(w.model)}` : ''}.`)
+  }
+  if (!same(w.effort, c.effort)) out.push(`Its effort is ${c.effort ?? 'the model\'s default'}${w.effort ? ` instead of ${w.effort}` : ''}.`)
+  if (!same(w.permissionMode, c.permissionMode)) out.push(`Its permission mode is ${c.permissionMode}${w.permissionMode ? ` instead of ${w.permissionMode}` : ''}${MODE_WORDS[c.permissionMode] ? `: ${MODE_WORDS[c.permissionMode]}` : ''}.`)
+  if (!same(w.modelRule, c.modelRule)) {
+    const r = c.modelRule || {}
+    out.push(`It changes how the ${name} picks its model: ${r.differentFromTarget ? 'another model than the one that wrote the change' : 'not by the model that wrote the change'}${Array.isArray(r.order) && r.order.length ? `, from ${r.order.join(', ')} in this order` : ''}.`)
+  }
+  for (const k of Object.keys({ ...w, ...c })) {
+    if (['allow', 'allowWhenWeb', 'deny', 'model', 'effort', 'permissionMode', 'modelRule'].includes(k) || same(w[k], c[k])) continue
+    unknown.push(`"${k}" for Claude Code (now ${brief(c[k])})`)
+  }
+  const x = after.agents?.codex || {}, wx = was.agents?.codex || {}
+  const codex = Object.keys({ ...wx, ...x }).filter((k) => !same(wx[k], x[k]))
+  if (codex.length) out.push(`It changes the settings for Codex (${codex.map((k) => `${k}: ${brief(x[k])}`).join(', ')}). Summon starts Claude Code only for now.`)
+  for (const k of Object.keys({ ...(was.agents || {}), ...(after.agents || {}) })) if (!['claude', 'codex'].includes(k) && !same(was.agents?.[k], after.agents?.[k])) unknown.push(`"agents.${k}"`)
+
+  // The inputs: a default value goes into the rules that hold its placeholder.
+  const wasInputs = new Map((Array.isArray(was.inputs) ? was.inputs : []).map((i) => [i?.name, i]))
+  for (const i of Array.isArray(after.inputs) ? after.inputs : []) {
+    if (!i || typeof i.name !== 'string') continue
+    const o = wasInputs.get(i.name)
+    if (same(o, i)) continue
+    const label = `"${i.label || i.name}"`
+    if (!o && !fresh) out.push(`It adds the input ${label}.`)
+    for (const k of Object.keys({ ...(o || {}), ...i })) {
+      if (k === 'name' || same(o?.[k], i[k])) continue
+      if (k === 'default') {
+        const v = i.default
+        out.push(v == null ? `The input ${label} has no default now.` : `The input ${label} now defaults to ${typeof v === 'boolean' ? (v ? 'on' : 'off') : `"${brief(Array.isArray(v) ? v.join(', ') : v)}"`}.`)
+        const opened = rulesFromDefault(c, i)
+        if (opened.length) out.push(`With that default, it may${also} ${words(opened)} without asking.`)
+      } else if (k === 'type') out.push(`The input ${label} is ${TYPE_WORDS[i.type] || `of the kind "${brief(i.type)}"`} now.`)
+      else if (!o) continue // the label, hint and "required" of a new input are part of the form only
+      else if (k === 'required') out.push(`The input ${label} is ${i.required ? 'needed' : 'optional'} now.`)
+      else if (k === 'label' || k === 'hint') out.push(`It changes the ${k} of the input "${o.label || i.name}".`)
+      else unknown.push(`"${k}" of the input ${label} (now ${brief(i[k])})`)
+    }
+  }
+
+  // The other fields.
+  const about = []
+  for (const k of Object.keys({ ...was, ...after })) {
+    if (['id', 'schema', 'agents', 'inputs'].includes(k) || same(was[k], after[k])) continue
+    if (k === 'name') { if (!fresh) out.push(`It renames the ${was.name} to ${after.name}.`) }
+    else if (k === 'disabled') {
+      if (after.disabled) out.push(`This repo hides the ${name}.`)
+      else if (was.disabled) out.push(`This repo shows the ${name} again${mine?.disabled ? ', but your own file keeps it hidden' : ''}.`)
+    } else if (k === 'maxRounds') out.push(`It allows ${brief(after.maxRounds)} rounds${was.maxRounds ? ` instead of ${was.maxRounds}` : ''}.`)
+    else if (k === 'systemPrompt') out.push(fresh ? 'It has its own instructions, shown below.' : `It replaces the ${name}'s instructions with its own, shown below.`)
+    else if (k === 'firstPrompt') out.push(fresh ? 'It has its own first prompt, shown below.' : `It replaces the ${name}'s first prompt with its own, shown below.`)
+    else if (ABOUT[k]) about.push(ABOUT[k])
+    else unknown.push(`"${k}" (now ${brief(after[k])})`)
+  }
+  if (about.length) out.push(`It${fresh ? ' sets' : ' also changes'} ${andList(about)}.`)
+  if (unknown.length) out.push(`It changes ${andList(unknown)}, which the board cannot describe.`)
+  if (out.length === (fresh ? 1 : 0)) out.push(same(after, was) ? `This repo's file changes nothing in the ${name}.` : `This repo changes the ${name} in a way the board cannot describe.`)
+  return out
+}
+/** The prompts a repo's file brings, in full, for the trust notice: [{ label, text }]. */
+export function teamTexts(before, file) {
+  const after = mergeClass(before, file)
+  return [['systemPrompt', 'Its instructions'], ['firstPrompt', 'Its first prompt']]
+    .filter(([k]) => typeof after[k] === 'string' && after[k] !== before?.[k])
+    .map(([k, label]) => ({ label, text: after[k].slice(0, 20000) }))
 }
 
 // ---- checking a class against the base rules
@@ -189,7 +333,8 @@ function checkLook(look) {
 }
 /**
  * The class if it keeps the base rules, else an error that says which one it breaks: no bypass of the
- * permissions, no rule that allows any command, only rules Claude Code can read, a known model and effort.
+ * permissions, no rule that allows any command (in its allow lists and in the default commands of its inputs),
+ * no rule with "!" at the start of its pattern, only rules Claude Code can read, a known model and effort.
  */
 export function checkClass(c) {
   const no = (why) => { throw new Error(`The class "${c?.id}" cannot be used: ${why}.`) }
@@ -208,8 +353,16 @@ export function checkClass(c) {
     for (const r of cl[k]) {
       const filled = String(r).replace(PLACEHOLDER, 'x')
       if (typeof r !== 'string' || !(RULE.test(filled) || /^\{[a-z_]+\}$/.test(r))) no(`"${String(r).slice(0, 60)}" is not a permission rule`)
-      if (k !== 'deny' && OPEN_RULES.has(r)) no(`its allow list lets it run any command ("${r}")`)
+      if (NOT_RULE.test(r)) no(`the rule "${r.slice(0, 60)}" starts its pattern with "!", which Claude Code does not read as an exception`)
+      if (k !== 'deny' && openRule(filled)) no(`its allow list lets it run any command ("${r.slice(0, 60)}"): a Bash rule must start with the name of a program`)
     }
+  }
+  // The commands an input lets it run without asking, such as the Builder's checks, follow the same rule.
+  for (const i of Array.isArray(c.inputs) ? c.inputs : []) {
+    if (!i || !(i.name === 'checks' || i.type === 'list') || i.default == null) continue
+    const list = (Array.isArray(i.default) ? i.default : String(i.default).split('\n')).map((x) => String(x).trim()).filter(Boolean)
+    const bad = list.find((r) => !isCheckRule(r))
+    if (bad !== undefined) no(`the default of its input "${i.name}" holds "${bad.slice(0, 60)}", which is not a command rule that starts with the name of a program`)
   }
   if (cl.modelRule?.order && !(Array.isArray(cl.modelRule.order) && cl.modelRule.order.every((m) => MODEL_NAME.test(String(m))))) no('its model order names something that is not a model')
   if (!textOk(c.systemPrompt, 12000)) no('it has no system prompt of at most 12,000 characters')
@@ -224,7 +377,7 @@ function finish(c, source) {
   out.source = source
   out.version = Number.isInteger(c.version) ? c.version : 1
   out.agents.claude.deny = union(ALWAYS, out.agents.claude.deny || [])
-  out.agents.claude.allow = (out.agents.claude.allow || []).filter((r) => !OPEN_RULES.has(r))
+  out.agents.claude.allow = (out.agents.claude.allow || []).filter((r) => !openRule(String(r).replace(PLACEHOLDER, 'x')))
   out.look = checkLook(c.look)
   out.inputs = Array.isArray(out.inputs) ? out.inputs.filter((i) => i && /^[a-z_]{1,30}$/.test(String(i.name))) : []
   return out
@@ -233,7 +386,8 @@ function finish(c, source) {
 /**
  * Every class for a folder: the built-in ones, the person's own on top, and the team's on top of those when
  * `repo` is given and the person trusts the team's file. Returns { classes: Map id -> class, team: { repo,
- * pending: [{ id, name, hash, changes }] }, errors }. A class that breaks the base rules is left out, with why.
+ * pending: [{ id, name, hash, changes, texts }] }, errors }. A pending file's hash is the one its notice
+ * describes, and the one a trust must name. A class that breaks the base rules is left out, with why.
  */
 export function loadClasses({ repo = null } = {}) {
   const errors = []
@@ -249,10 +403,18 @@ export function loadClasses({ repo = null } = {}) {
     const t = readClassDir(teamDir(repo))
     errors.push(...t.errors)
     for (const [id, e] of t.classes) {
-      if (!trusted(repo, e)) { team.pending.push({ id, name: e.name, hash: e.hash, changes: teamChanges(merged.get(id), e.data) }); continue }
+      const mine = person.classes.get(id)?.data
+      if (!trusted(repo, e)) {
+        const before = merged.get(id)
+        const changes = teamChanges(before, e.data, { mine })
+        // A file that breaks a base rule says so on the notice: once trusted, the class would be left out.
+        const next = mergeClass(before, e.data)
+        if (!next.disabled) try { checkClass({ ...next, id }) } catch (err) { changes.push(err.message) }
+        team.pending.push({ id, name: e.name, hash: e.hash, changes, texts: teamTexts(before, e.data) })
+        continue
+      }
       let c = mergeClass(merged.get(id), e.data)
       // The person's own file keeps its "disabled", its deny rules (added already) and its cheaper model.
-      const mine = person.classes.get(id)?.data
       if (mine?.disabled) c.disabled = true
       const myModel = mine?.agents?.claude?.model
       if (myModel && c.agents?.claude?.model && dearer(c.agents.claude.model, myModel)) c.agents.claude.model = myModel
@@ -330,24 +492,34 @@ export function sessionName(id, project, tail = randomBytes(2).toString('hex')) 
   const p = String(project || 'here').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 20).replace(/-+$/, '') || 'here'
   return `${id}-${p}-${tail}`
 }
-/** The rules of a class with its placeholders filled: { allow, deny }. Deny always starts with the ALWAYS rules. */
+/**
+ * The rules of a class with its placeholders filled: { allow, deny }. Deny always starts with the ALWAYS rules.
+ * Throws when a filled rule is not one rule, would allow any command, or starts its pattern with "!".
+ */
 export function rulesOf(c, values = {}, { web = values.web !== false } = {}) {
   const cl = c.agents.claude
-  const allow = union(fillRules(cl.allow, values), web ? fillRules(cl.allowWhenWeb, values) : []).filter((r) => !OPEN_RULES.has(r))
+  const allow = union(fillRules(cl.allow, values), web ? fillRules(cl.allowWhenWeb, values) : [])
   const deny = union(ALWAYS, fillRules(cl.deny, values))
   // A filled rule is still one rule: a value can never close the brackets and add a rule of its own.
   const bad = [...allow, ...deny].find((r) => !RULE.test(r))
   if (bad) throw new Error(`The rule "${bad.slice(0, 80)}" is not one permission rule once it is filled in.`)
+  const open = allow.find(openRule)
+  if (open) throw new Error(`The rule "${open.slice(0, 80)}" would let the class run any command: a Bash rule must start with the name of a program, such as Bash(npm test *).`)
+  const not = [...allow, ...deny].find((r) => NOT_RULE.test(r))
+  if (not) throw new Error(`The rule "${not.slice(0, 80)}" starts its pattern with "!", which Claude Code does not read as an exception.`)
   return { allow, deny }
 }
 /**
- * The flags that start a class in Claude Code, in the order the design checked. They always end with
- * --permission-mode <mode>, an option that takes one value, so the first prompt that follows can never be
- * read as one more item of --allowedTools or --disallowedTools, which take a list.
+ * The flags that start a class in Claude Code, in the order the design checked. They start with
+ * --setting-sources "" (an empty value), so that no settings file of the person or the project loads: the
+ * class's own rules are the only allow rules, and the person's hooks and settings do not apply inside a class
+ * session, on purpose. They always end with --permission-mode <mode>, an option that takes one value, so the
+ * first prompt that follows can never be read as one more item of --allowedTools or --disallowedTools, which
+ * take a list.
  */
 export function classArgs(c, { sessionId, name, model, effort, runFile, values = {}, web = values.web !== false }) {
   const { allow, deny } = rulesOf(c, values, { web })
-  const args = ['--session-id', sessionId, '-n', name, '--model', model]
+  const args = ['--setting-sources', '', '--session-id', sessionId, '-n', name, '--model', model]
   const e = effortFor(model, effort)
   if (e) args.push('--effort', e)
   args.push('--append-system-prompt-file', runFile)
@@ -389,30 +561,38 @@ export function plainRules(c, rules) {
   const cl = c.agents.claude
   const may = [], mayNot = []
   const add = (list, text) => { if (!list.includes(text)) list.push(text) }
-  const editsAll = !rules.deny.includes('Edit') && !rules.deny.includes('Edit(**)')
-  const carve = rules.deny.filter((r) => /^Edit\(!/.test(r)).map((r) => r.slice(6, -1))
-  if (editsAll) add(may, cl.permissionMode === 'acceptEdits' ? 'edit any file in the folder without asking' : 'edit files when you allow it')
-  else if (carve.length) add(may, `edit only ${carve.join(', ')}`)
+  // The class loads no settings file, so its own Edit and Write rules are all the paths it may change.
+  const noEdits = rules.deny.includes('Edit') || rules.deny.includes('Edit(**)')
+  const paths = editPaths(rules.allow)
+  if (!noEdits) {
+    if (cl.permissionMode === 'acceptEdits') add(may, 'edit any file in the folder without asking')
+    else if (paths.length && cl.permissionMode === 'dontAsk') add(may, `edit and create only ${paths.join(', ')}`)
+    else if (paths.length) add(may, `edit and create ${paths.join(', ')} without asking, and other files when you allow it`)
+    else if (cl.permissionMode !== 'dontAsk') add(may, 'edit files when you allow it')
+  }
   for (const r of rules.allow) {
     const hit = SETS.find(([re]) => re.test(r))
     if (hit) add(may, hit[1])
-    else if (/^Bash\(/.test(r)) add(may, ruleWords(r))
+    else if (!/^(Edit|Write)\(/.test(r)) add(may, ruleWords(r))
   }
   for (const r of rules.deny) { const hit = NOT.find(([re]) => re.test(r)); if (hit) add(mayNot, hit[1]) }
-  if (!editsAll && !carve.length) add(mayNot, 'edit or write any file')
+  if (noEdits || (cl.permissionMode === 'dontAsk' && !paths.length)) add(mayNot, 'edit or write any file')
   if (cl.permissionMode === 'dontAsk') add(may, 'read the files in the folder; anything outside its rules is refused without asking you')
   if (cl.permissionMode === 'acceptEdits') add(may, 'ask you before a command outside its rules')
   return { may, mayNot }
 }
+/** The paths of the Edit and Write rules of an allow list, such as docs/** for Edit(docs/**). */
+const editPaths = (allow) => union((allow || []).map((r) => String(r).match(/^(?:Edit|Write)\((.+)\)$/)?.[1]))
 /** One short line for the class picker, such as "Reads only" or "Edits test files only". */
 export function shortMay(c) {
-  const deny = c.agents.claude.deny || []
-  const carve = deny.filter((r) => /^Edit\(!/.test(r)).map((r) => r.slice(6, -1))
-  if (deny.includes('Edit') || deny.includes('Write')) return 'Reads only'
-  if (carve.some((p) => /test/.test(p))) return 'Edits test files only'
-  if (carve.some((p) => /\.md|docs/.test(p))) return 'Edits Markdown and docs only'
-  if (carve.some((p) => /spec/.test(p))) return 'Edits the spec only'
-  if (c.agents.claude.permissionMode === 'acceptEdits') return 'Edits files in the folder, commits, never pushes'
+  const cl = c.agents.claude
+  const deny = cl.deny || []
+  const paths = editPaths(cl.allow)
+  if (deny.includes('Edit') || deny.includes('Write') || (cl.permissionMode === 'dontAsk' && !paths.length)) return 'Reads only'
+  if (cl.permissionMode === 'acceptEdits') return 'Edits files in the folder, commits, never pushes'
+  if (paths.some((p) => /test/.test(p))) return 'Edits test files only'
+  if (paths.some((p) => /\.md|docs/.test(p))) return 'Edits Markdown and docs only'
+  if (paths.some((p) => /spec/.test(p))) return 'Edits the spec only'
   return 'Edits files when you allow it'
 }
 

@@ -21,7 +21,7 @@ import { ROOT } from './app.mjs'
 import { claudeDir, codexDir, home, shortPath } from './paths.mjs'
 import { hubView } from './hub.mjs'
 import { LibrarySync } from './library-sync.mjs'
-import { CLASS_ID, classArgs, classRecords, cleanRunFiles, effortFor, fillTemplate, loadClasses, pickModel, plainRules, realDir, rulesOf, runFileOf, saveRecord, sessionName, shortMay, slugOf, trustTeam, writeRunFile } from './classes.mjs'
+import { CLASS_ID, classArgs, classRecords, cleanRunFiles, effortFor, fillTemplate, isCheckRule, loadClasses, pickModel, plainRules, realDir, rulesOf, runFileOf, saveRecord, sessionName, shortMay, slugOf, trusted, trustTeam, writeRunFile } from './classes.mjs'
 import { keysIn } from './check-log.mjs'
 import { encodeIco, encodePng } from './png.mjs'
 
@@ -296,7 +296,8 @@ export function isPrintRun(command) {
     if (w === '-p' || w === '--print' || /^-[a-zA-Z]*p[a-zA-Z]*$/.test(w) && !w.startsWith('--')) return true
     const name = w.split('=')[0]
     if (w.includes('=')) continue
-    if (TAKES_VALUE.has(name)) { i++; continue }
+    // A value never starts with "-": an empty value (--setting-sources "") leaves no word in the process list.
+    if (TAKES_VALUE.has(name)) { if (words[i + 1] !== undefined && !words[i + 1].startsWith('-')) i++; continue }
     if (TAKES_LIST.has(name)) { while (words[i + 1] && !words[i + 1].startsWith('-')) i++; continue }
     // --resume and -r take a session id when one follows; alone they open the list of sessions.
     if ((name === '--resume' || name === '-r') && /^[0-9a-f][0-9a-f-]{7,}$/.test(words[i + 1] || '')) i++
@@ -1016,12 +1017,14 @@ async function resume(id) {
 /**
  * The flags a session the board started as a class gets again when it is resumed: its model, effort, rules and
  * permission mode, and its system prompt while the file is kept. Claude Code reuses the recorded system prompt
- * after --resume only until the conversation is compacted; after that the flags of the new start apply.
+ * after --resume only until the conversation is compacted; after that the flags of the new start apply. It
+ * always starts with --setting-sources "", also for a record written before the board passed it, so that a
+ * resumed class loads no settings file either.
  */
 export function resumeFlags(id) {
   const r = classRecords()[id]
   if (!r || !Array.isArray(r.args)) return []
-  const out = []
+  const out = r.args.map(String).includes('--setting-sources') ? [] : ['--setting-sources', '']
   for (let i = 0; i < r.args.length; i++) {
     const a = String(r.args[i])
     if (a === '--session-id' || a === '-n' || a === '--name') { i++; continue }
@@ -1076,7 +1079,6 @@ const CODEX_SESSION = /^codex-\d+$/
 const REL_PATH = /^(?![/-])(?!.*(^|\/)\.\.(\/|$))[A-Za-z0-9._/-]{1,160}$/
 const GIT_REF = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,120}$/
 const PR_REF = /^(\d{1,7}|https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d{1,7})$/
-const CHECK_RULE = /^Bash\((?!\*?\)$)[^()\n\r\u0000]{1,200}\)$/
 const ORDER = ['scout', 'enricher', 'builder', 'tester', 'judge', 'warden', 'scribe']
 const filled = (v) => (Array.isArray(v) ? v.length > 0 : v != null && String(v).trim() !== '')
 const cleanText = (v, n, what) => {
@@ -1109,23 +1111,36 @@ export async function classesView(dir = null) {
     inputs: c.inputs.map((i) => ({ name: i.name, label: String(i.label || i.name), hint: String(i.hint || ''), required: !!i.required, type: i.type || null, default: i.default ?? null })),
     look: c.look ? { ...c.look, id: c.id } : null,
   }))
-  return { classes: list, folder: real ? shortPath(real) : null, team: { repo: facts.top ? shortPath(facts.top) : null, pending: team.pending.map((p) => ({ id: p.id, name: p.name, changes: p.changes })) }, errors: errors.map((e) => ({ file: e.file ? shortPath(e.file) : e.id, error: e.error })) }
+  return { classes: list, folder: real ? shortPath(real) : null, team: { repo: facts.top ? shortPath(facts.top) : null, pending: pendingView(team) }, errors: errors.map((e) => ({ file: e.file ? shortPath(e.file) : e.id, error: e.error })) }
 }
-/** Trusts every class file of the repo of a folder, as it is now. */
-export async function trustClasses(dir) {
+/** A repo's class files that wait for trust, as the page shows them: what each changes, its prompts, and the hash a trust must name. */
+const pendingView = (team) => team.pending.map((p) => ({ id: p.id, name: p.name, hash: p.hash, changes: p.changes, texts: p.texts || [] }))
+const TEAM_FILE = /^[a-z][a-z0-9-]{0,30}\.json$/
+/**
+ * Trusts the class files of the repo of a folder that the page showed, each by the hash the page showed:
+ * `files` is [{ name, hash }]. When a file on disk no longer has that hash (it changed after the notice was
+ * shown, or is gone), nothing is trusted and the person is asked to look again. A file the notice did not
+ * show stays untrusted.
+ */
+export async function trustClasses(dir, files) {
   const real = realDir(String(dir || ''))
   if (!real) throw new Error('That folder is not there.')
   const facts = await repoFacts(real)
   if (!facts.top) throw new Error('That folder is not in a git repository, so it has no classes of its own.')
+  const shown = Array.isArray(files) ? files : []
+  if (!shown.length || shown.length > 100 || !shown.every((f) => f && TEAM_FILE.test(String(f.name)) && /^[0-9a-f]{64}$/.test(String(f.hash)))) {
+    throw new Error('The board cannot tell which class files you saw. Look at what this repo\'s classes change again, then trust them.')
+  }
   const { team } = loadClasses({ repo: facts.top })
-  trustTeam(facts.top, team.pending)
+  const now = new Map(team.pending.map((p) => [p.name, p]))
+  const changed = shown.filter((f) => now.get(f.name)?.hash !== f.hash && !trusted(facts.top, f)).map((f) => f.name)
+  if (changed.length) {
+    const one = changed.length === 1
+    throw new Error(`The class ${one ? 'file' : 'files'} ${changed.join(', ')} in this repo changed after the board showed ${one ? 'it' : 'them'}. Nothing was trusted. Look at what ${one ? 'it changes' : 'they change'} again, then trust ${one ? 'it' : 'them'}.`)
+  }
+  trustTeam(facts.top, shown.filter((f) => now.has(f.name)).map((f) => ({ name: f.name, hash: f.hash })))
   known.at = 0
   return classesView(real)
-}
-// The person's own settings that allow any shell command: no deny list of a class can fence that.
-function openShellIn(dir) {
-  const files = [join(claudeDir(), 'settings.json'), join(dir, '.claude', 'settings.json'), join(dir, '.claude', 'settings.local.json')]
-  return files.filter((f) => (readJson(f)?.permissions?.allow || []).some((r) => ['Bash', 'Bash(*)', 'Bash(**)', '*'].includes(r))).map(shortPath)
 }
 /**
  * Checks what the page sends to start a class and works out everything the launch needs: the folder, the
@@ -1174,7 +1189,7 @@ export async function summonPlan(body = {}, { sessions = null } = {}) {
     if (n === 'checks' || input.type === 'list') {
       const list = (Array.isArray(v) ? v : String(v ?? '').split('\n')).map((x) => String(x).trim()).filter(Boolean)
       if (list.length > 12) throw new Error('At most 12 commands may run without asking.')
-      for (const r of list) if (!CHECK_RULE.test(r)) throw new Error(`"${r.slice(0, 80)}" is not a command rule such as Bash(npm run check *).`)
+      for (const r of list) if (!isCheckRule(r)) throw new Error(`"${r.slice(0, 80)}" is not a command rule such as Bash(npm run check *): it starts with the name of the program it runs.`)
       values[n] = list
       continue
     }
@@ -1240,10 +1255,10 @@ export async function summonPlan(body = {}, { sessions = null } = {}) {
   const web = values.web !== false
   const args = classArgs(c, { sessionId, name, model: pick.model, effort, runFile, values, web })
   const rules = rulesOf(c, values, { web })
+  // No warning about the person's own allow rules: a class starts with --setting-sources "", so no settings
+  // file of the person or the project loads in its session, and only the class's own rules count.
   const warnings = []
   if (pick.ask) warnings.push(pick.reason)
-  const open = openShellIn(dir)
-  if (open.length) warnings.push(`Your settings allow any shell command (${open.join(', ')}), so the class's rules cannot fence the shell. Its deny rules still hold for the commands they name.`)
   return {
     c, dir, facts, target, values, round, head, sessionId, name, runFile, args, systemPrompt, firstPrompt: first, effort, pick, rules, web, warnings, team,
     view: {
@@ -1253,7 +1268,7 @@ export async function summonPlan(body = {}, { sessions = null } = {}) {
       model: pick.model, modelReason: pick.reason, modelAsk: pick.ask, effort, mode: c.agents.claude.permissionMode, round, maxRounds: c.maxRounds || null,
       ...plainRules(c, rules), warnings, name,
       command: `cd ${sh(dir)} && claude ${endOptions(args).map(word).join(' ')} "$p"`,
-      firstPrompt: first, systemPrompt, team: { pending: team.pending.map((p) => ({ id: p.id, name: p.name, changes: p.changes })) },
+      firstPrompt: first, systemPrompt, team: { pending: pendingView(team) },
     },
   }
 }
@@ -1608,7 +1623,7 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
         return send(res, 200, await summarize(s, summaryKey(s)))
       }
       if (req.method === 'POST' && url.pathname === '/api/summon') return send(res, 200, await summon(await body(req)))
-      if (req.method === 'POST' && url.pathname === '/api/classes/trust') return send(res, 200, await trustClasses((await body(req)).dir))
+      if (req.method === 'POST' && url.pathname === '/api/classes/trust') { const b = await body(req); return send(res, 200, await trustClasses(b.dir, b.files)) }
       if (req.method === 'POST' && url.pathname === '/api/resume') return send(res, 200, await resume((await body(req)).id))
       if (req.method === 'POST' && url.pathname === '/api/close') return send(res, 200, await closeSession((await body(req)).pid))
       if (req.method === 'POST' && url.pathname === '/api/ask') return send(res, 200, await ask((await body(req)).question))
