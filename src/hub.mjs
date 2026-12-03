@@ -4,10 +4,10 @@
 // person only; hub.json always holds the hub's address. The token is sent to that hub and nowhere else. The
 // hub answers only for the person's own sessions (GET /api/app/my/sessions), so the board never sees anyone
 // else's. Nothing here writes to the hub.
-import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { envSetting, home } from './paths.mjs'
+import { keychainDelete, keychainRead, keychainWrite, useKeychain } from './keychain.mjs'
+import { home } from './paths.mjs'
 
 /** How often the board reads the hub, in seconds, while its page is open. */
 export const HUB_SECONDS = 30
@@ -25,20 +25,9 @@ export function hubAddress(raw) {
   return u.origin
 }
 
-// The keychain on macOS: `security` reads its commands from standard input in its interactive mode, so the token
-// never appears in a list of processes. ARETUZA_HUB_FILE_STORE=1 (or WIDAL_HUB_FILE_STORE=1, for one release) keeps it in the file instead (the tests use it).
+// The keychain on macOS (keychain.mjs), under the service below, with the hub's address as the account.
+// ARETUZA_HUB_FILE_STORE=1 (or WIDAL_HUB_FILE_STORE=1, for one release) keeps it in the file instead (the tests use it).
 const SERVICE = 'widal-code-hub'
-const useKeychain = () => process.platform === 'darwin' && envSetting('HUB_FILE_STORE') !== '1'
-function keychainRead(account) {
-  try { return execFileSync('security', ['find-generic-password', '-s', SERVICE, '-a', account, '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).trim() || null } catch { return null }
-}
-function keychainWrite(account, token) {
-  const r = spawnSync('security', ['-i'], { input: `add-generic-password -U -s ${SERVICE} -a ${account} -w ${token}\n`, encoding: 'utf8', timeout: 5000 })
-  if (r.status !== 0 || /error/i.test(r.stderr || '')) throw new Error('The token could not be saved in the keychain.')
-}
-function keychainDelete(account) {
-  try { execFileSync('security', ['delete-generic-password', '-s', SERVICE, '-a', account], { stdio: 'ignore', timeout: 5000 }) } catch {}
-}
 
 // The connection, read again only when hub.json changes, so that the board asks the keychain once.
 let cached = null
@@ -50,7 +39,7 @@ export function readHub() {
   let h
   try { h = JSON.parse(readFileSync(file(), 'utf8')) } catch { return null }
   if (!h || typeof h.url !== 'string') return null
-  const token = typeof h.token === 'string' ? h.token : h.store === 'keychain' ? keychainRead(h.url) : null
+  const token = typeof h.token === 'string' ? h.token : h.store === 'keychain' ? keychainRead(SERVICE, h.url) : null
   const hub = token ? { url: h.url, token, savedAt: h.savedAt } : null
   cached = { mtime: st.mtimeMs, hub }
   return hub
@@ -58,14 +47,14 @@ export function readHub() {
 export function saveHub(url, token) {
   mkdirSync(home(), { recursive: true })
   let record = { url, token, savedAt: Date.now() }
-  if (useKeychain()) { keychainWrite(url, token); record = { url, store: 'keychain', savedAt: record.savedAt } }
+  if (useKeychain()) { keychainWrite(SERVICE, url, token); record = { url, store: 'keychain', savedAt: record.savedAt } }
   writeFileSync(file(), `${JSON.stringify(record)}\n`, { mode: 0o600 })
   chmodSync(file(), 0o600)
   cached = null
 }
 export function forgetHub() {
   const h = (() => { try { return JSON.parse(readFileSync(file(), 'utf8')) } catch { return null } })()
-  if (h?.store === 'keychain' && typeof h.url === 'string') keychainDelete(h.url)
+  if (h?.store === 'keychain' && typeof h.url === 'string') keychainDelete(SERVICE, h.url)
   rmSync(file(), { force: true })
   cached = null
 }
