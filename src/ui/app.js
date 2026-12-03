@@ -1,7 +1,7 @@
 // The board: polls /api/board every 3 seconds and draws the tower. Everything a session wrote is
 // treated as text, never as markup. The board has two views: the tower, and the Library in its dialog.
 import { paintBoardMark } from './logo.js'
-import { mountTower, paintDoor, paintSpire, setClassLooks } from './tower.js'
+import { CALM_MS, MOTIONS, mountTower, paintDoor, paintSpire, setClassLooks } from './tower.js'
 import { ago, esc, keep, mdToHtml } from './dom.js'
 import { cacheEnds, cacheNote, CACHE_SOON, counts, decisionBoard, decisionLogSheet, decisionMessage, decisionsSheet, floorsOf, itemList, label, lastSentences, logButton, needsYou, onBoard, openItems, questionsOf, recentLog } from './decisions.js'
 import { currentRank, initLibrary, libraryFloor, noteDecision, openLessonPage, openLibrary, paintLibraryRooms } from './library.js'
@@ -9,8 +9,11 @@ import { initSummon, openSummon } from './summon.js'
 const $ = (s) => document.querySelector(s)
 
 const ui = {
-  board: null, selected: null, nudgeOpen: null, search: '', tab: 'requests', detail: null, towerHtml: null, motion: localGet('motion') !== 'off',
-  notify: localGet('notify') === '1', prev: new Map(), arrived: new Set(), order: [], sent: new Map(),
+  board: null, selected: null, nudgeOpen: null, search: '', tab: 'requests', detail: null, towerHtml: null,
+  // The motion of the rooms: 'needs' (the default), 'all' or 'off'. An old stored "on" becomes the calm default.
+  motion: MOTIONS.includes(localGet('motion')) ? localGet('motion') : 'needs',
+  // When each session started to need the person, by id: its room moves for 10 seconds from then.
+  notify: localGet('notify') === '1', prev: new Map(), arrived: new Map(), order: [], sent: new Map(),
   needs: null, needsHtml: null, needsFrom: null, decisionsHtml: null, decisionsFrom: null, level: 0,
   // The answer form that is open, { sid, key, mode: 'decide' or 'dismiss', where }, and what is typed in it.
   ask: null, askDraft: '', log: null, logHtml: null, logFrom: null,
@@ -198,7 +201,7 @@ function room(s) {
   const meta = [s.cls?.name, `${WAIT_WORD[s.state] || s.state} ${ago(s.since || s.lastAt)}`, s.costToday > 0 && `${money(s)} today`].filter(Boolean).join(' · ')
   return `<article class="room st-${esc(s.state)}${need ? ' wants' : ''}${s.cls ? ` cls-${esc(s.cls.id)}` : ''}${ui.selected === s.id ? ' sel' : ''}${ui.arrived.has(s.id) ? ' arrived' : ''}" data-id="${esc(s.id)}" data-agent="${esc(s.agent)}" tabindex="-1" aria-label="${esc(`${label(s)}: ${word}. ${roomWhat(s)}`)}">
     ${need && !pinned ? `<p class="bubble"><span>${esc(bubbleOf(s))}</span><span class="bubble-more">Read it all</span></p>` : ''}
-    <canvas data-room data-state="${esc(s.state)}" data-agent="${esc(s.agent)}" data-seed="${esc(s.id)}" data-cache="${cacheMinutes(s)}" data-level="${ui.level}"${s.cls?.look ? ` data-class="${esc(s.cls.id)}"` : ''} width="48" height="36" aria-hidden="true"></canvas>
+    <canvas data-room data-state="${esc(s.state)}" data-agent="${esc(s.agent)}" data-seed="${esc(s.id)}" data-cache="${cacheMinutes(s)}"${s.state === 'working' ? ` data-step="${esc(s.lastStep?.kind || 'none')}"` : ''}${ui.arrived.has(s.id) ? ` data-arrived="${ui.arrived.get(s.id)}"` : ''} data-level="${ui.level}"${s.cls?.look ? ` data-class="${esc(s.cls.id)}"` : ''} width="48" height="36" aria-hidden="true"></canvas>
     <div class="plate">
       <b class="plate-title">${esc(cleanTitle(s.title) || label(s))}</b>
       ${pinned ? `<button type="button" class="board-link" data-act="board-jump" data-id="${esc(s.id)}" title="Answer on the decision board">${pinned} on the decision board</button>` : `<span class="what">${esc(roomWhat(s))}</span>`}
@@ -220,7 +223,7 @@ function fitHints() {
 function jumpToNote(id) {
   const note = document.querySelector(`.f-decide .note[data-id="${CSS.escape(id)}"]`)
   if (!note) { openNeeds(id); return }
-  const calm = !ui.motion || matchMedia('(prefers-reduced-motion: reduce)').matches
+  const calm = ui.motion === 'off' || matchMedia('(prefers-reduced-motion: reduce)').matches
   note.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' })
   note.classList.add('flash')
   note.querySelector('.note-name')?.focus({ preventScroll: true })
@@ -258,7 +261,6 @@ function towerView() {
   ui.level = currentRank().level
   if (!sessions.length) return `<p class="lane-empty">No agent session runs on this Mac. Start Claude Code or Codex in a terminal and it appears here within a few seconds, or <button type="button" class="ghost link" data-summon>summon an agent</button> with a fixed role.</p>`
   return `<div class="scene">
-    <button class="motion ghost" data-motion-toggle aria-pressed="${!ui.motion}">${ui.motion ? 'Pause motion' : 'Play motion'}</button>
     <canvas class="spire" width="120" height="44" aria-hidden="true"></canvas>
     <div class="tower">
       ${searchNote(all.length, sessions.length)}
@@ -595,10 +597,10 @@ function draw() {
     ui.towerHtml = html
     // The looks of the classes of the sessions on the board, for the rooms of the sessions started as a class.
     setClassLooks(Object.fromEntries((ui.board?.sessions || []).filter((s) => s.cls?.look).map((s) => [s.cls.id, s.cls.look])))
-    mountTower(lanes, { paused: !ui.motion }); fitHints(); const sp = $('.spire'); if (sp) paintSpire(sp); paintLibraryRooms(lanes, { paused: !ui.motion })
+    mountTower(lanes, { motion: ui.motion }); fitHints(); const sp = $('.spire'); if (sp) paintSpire(sp); paintLibraryRooms(lanes)
     const door = $('.door-art'); if (door) paintDoor(door)
   }
-  document.body.dataset.motion = ui.motion ? 'on' : 'off'
+  document.body.dataset.motion = ui.motion
   markViews()
   header()
   detailPanel()
@@ -621,8 +623,8 @@ async function refresh() {
       const before = ui.prev.get(s.id)
       const now = needsYou(s)
       if (before === false && now) {
-        ui.arrived.add(s.id)
-        setTimeout(() => ui.arrived.delete(s.id), 6000)
+        ui.arrived.set(s.id, Date.now())
+        setTimeout(() => ui.arrived.delete(s.id), CALM_MS)
         if (ui.notify && 'Notification' in window && Notification.permission === 'granted') {
           new Notification(`${label(s)} ${s.state === 'asks' ? 'asks you' : s.state === 'yourturn' ? 'finished a turn' : 'waits for you'}`, { body: bubbleOf(s).slice(0, 180), tag: s.id })
         }
@@ -701,9 +703,6 @@ async function sendNudge(id, text) {
 }
 
 document.addEventListener('click', (e) => {
-  // The button has its own attribute: the page body carries data-motion for the styles, so a match on
-  // that would catch every click on the page.
-  if (e.target.closest('button[data-motion-toggle]')) { ui.motion = !ui.motion; localSet('motion', ui.motion ? 'on' : 'off'); ui.towerHtml = null; draw(); return }
   // The Library's room at the foot of the tower opens the Library where it was left.
   const lib = e.target.closest('[data-library-open]')
   if (lib) { openLibrary(lib.dataset.libraryOpen || undefined); markViews(); return }
@@ -807,6 +806,12 @@ initLibrary({
 initSummon({ sessions: () => ui.board?.sessions || [], toast, refresh: () => refresh() })
 
 $('#search').addEventListener('input', (e) => { ui.search = e.target.value; draw() })
+// The motion of the rooms: needs you only, all, or off. The page body carries data-motion for the styles,
+// so no click handler may match that attribute. A change of the system's reduced motion setting is followed.
+const setMotion = (m) => { ui.motion = MOTIONS.includes(m) ? m : 'needs'; localSet('motion', ui.motion); ui.towerHtml = null; draw() }
+$('#motion').value = ui.motion
+$('#motion').addEventListener('change', (e) => setMotion(e.target.value))
+try { matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => { ui.towerHtml = null; draw() }) } catch {}
 $('#summaries').addEventListener('click', async () => {
   const on = !(ui.board?.summaries?.on)
   try { await post('/api/summaries', { on }); toast(on ? 'Summaries on: each session gets three lines from Claude Haiku, at most 60 an hour' : 'Summaries off'); refresh() } catch (e) { toast(e.message, true) }

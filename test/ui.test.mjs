@@ -822,6 +822,25 @@ test('one order everywhere: questions first, then the cache that ends soonest wi
   assert.ok(room.includes('${cacheNote(s)}') && room.includes('s.costToday > 0') && !/cache gone|cacheLeft/.test(app), 'idle plates say nothing about a cache that is gone, nor a cost of zero')
 })
 
+test('calm motion: only a room that just started to need you moves, for 10 seconds; working rooms are still pictures of their step', async () => {
+  const { moves, CALM_MS, MOTIONS } = await import('../src/ui/tower.js')
+  const now = Date.now()
+  assert.deepEqual(MOTIONS, ['needs', 'all', 'off'])
+  assert.equal(moves({ state: 'working' }, { now }), false, 'a working room needs nothing, so it does not move')
+  assert.equal(moves({ state: 'yourturn' }, { now }), false, 'a room that waited before the page opened stands still')
+  assert.equal(moves({ state: 'asks' }, { arrived: now - 2000, now }), true, 'a room that just started to wait moves')
+  assert.equal(moves({ state: 'asks' }, { arrived: now - CALM_MS - 1, now }), false, 'and holds still after 10 seconds')
+  assert.equal(CALM_MS, 10000)
+  assert.equal(moves({ state: 'working' }, { motion: 'all', now }), true, 'All moves every room that works or waits')
+  assert.equal(moves({ state: 'parked' }, { motion: 'all', now }), false)
+  assert.equal(moves({ state: 'asks' }, { motion: 'off', arrived: now, now }), false, 'Off moves nothing')
+  assert.equal(moves({ state: 'asks' }, { arrived: now, now, reduced: true }), false, 'nor does a system that asks for less motion')
+  const app = await readUi('app.js'), html = await readUi('index.html')
+  assert.ok(/data-step="\$\{esc\(s\.lastStep\?\.kind \|\| 'none'\)\}"/.test(app), 'the step comes from the last step, not from the words on the plate')
+  assert.ok(app.includes('mountTower(lanes, { motion: ui.motion })') && /prefers-reduced-motion: reduce\)'\)\.addEventListener\('change'/.test(app), 'the page follows a change of the system setting')
+  assert.ok(!app.includes('Pause motion') && /<select id="motion">/.test(html), 'a motion choice instead of a button over the sky')
+})
+
 test('the board says the account on code.widal.com is not connected while this computer is not linked to it', async () => {
   const { account } = await import('../src/ui.mjs')
   assert.deepEqual(account(), { connected: false })

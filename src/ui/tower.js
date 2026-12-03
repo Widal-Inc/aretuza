@@ -925,15 +925,33 @@ export function paintLibrary(canvas, { books = 12, frame = 0 } = {}) {
 }
 
 // ---- the animation loop: one timer for all canvases, a few frames a second, stopped while the page
-// is hidden. Only rooms that move are drawn again: idle and ended rooms stay still. Nothing moves at
-// all when the person paused the motion or asked their system for less motion.
+// is hidden and whenever no room moves. Calm by default: the eye should go to what needs the person,
+// not to busy rooms that need nothing. The person picks the motion:
+//   needs (the default): only a room that just started to need the person moves, for 10 seconds, and then
+//     holds a steady lamp; every other room is a still picture, drawn again when its state or step changes;
+//   all: every room that works or waits moves, as before;
+//   off: nothing moves.
+// Nothing moves either when the person asked their system for less motion.
 let frame = 0
 let timer = null
 const MOVES = new Set(['working', 'background', 'asks', 'yourturn'])
+const WAITS = new Set(['asks', 'yourturn'])
+/** How long a room that just started to need the person moves, in milliseconds. */
+export const CALM_MS = 10000
+/** The motion choices, in the order the settings show them. */
+export const MOTIONS = ['needs', 'all', 'off']
 const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+let mode = 'needs'
+/** Whether a room moves now: by the person's choice, the system setting, its state and when it started to wait. */
+export function moves(room, { motion = 'needs', arrived = 0, now = Date.now(), reduced = false } = {}) {
+  if (reduced || motion === 'off') return false
+  if (motion === 'all') return MOVES.has(room.state)
+  return WAITS.has(room.state) && arrived > 0 && now - arrived < CALM_MS
+}
+const moving = (p) => moves(p.room, { motion: mode, arrived: p.arrived, reduced: still() })
 
-// The kind of step a working session is on. The page may give it as data-step on the canvas; without
-// it, the room reads the first word of what its plate says the session does.
+// The kind of step a working session is on. The page gives it as data-step on the canvas, from the
+// session's last step; without it, the room reads the first word of what its plate says the session does.
 const KINDS = [
   ['command', /^(running|run|build|install|deploy|test|start|execut|compil|lint|check)/],
   ['search', /^(searching|search|find|grep|look(s|ing)? for|hunt|trac|scan)/],
@@ -964,7 +982,7 @@ function roomsIn(root) {
     const cls = c.dataset.class ? looks.get(c.dataset.class) : null
     const room = { state: c.dataset.state, agent: c.dataset.agent, seed: c.dataset.seed, cache: Number(c.dataset.cache) || 0, level: levelOf(c.dataset.level), cls: cls ? { ...cls, id: cls.id || c.dataset.class } : null }
     if (room.state === 'working') room.step = stepOf(c)
-    return { ctx, room, back: null }
+    return { ctx, room, back: null, arrived: Number(c.dataset.arrived) || 0 }
   })
 }
 
@@ -977,28 +995,39 @@ function draw(p) {
 }
 
 let painted = []
-/** Finds the room canvases under `root`, paints them now, and keeps them moving unless `paused`. */
-export function mountTower(root, { paused = false } = {}) {
-  painted = roomsIn(root)
-  const s = paused || still()
+const stop = () => { if (timer) { clearInterval(timer); timer = null } }
+function tick() {
+  if (document.hidden) return
+  frame++
+  let any = false
   for (const p of painted) {
-    p.room.still = s
-    paintRoom(p.ctx, p.room, frame)
-    if (!s && MOVES.has(p.room.state)) {
+    if (!p.ctx.canvas.isConnected) continue
+    if (moving(p)) { any = true; p.room.still = false; draw(p) }
+    else if (!p.room.still) { p.room.still = true; paintRoom(p.ctx, p.room, 0) } // its 10 seconds are over: a steady lamp
+  }
+  if (!any) stop()
+}
+/**
+ * Finds the room canvases under `root` and paints them now. `motion` is the person's choice: 'needs', 'all' or
+ * 'off' (`paused` is the same as 'off'). A canvas names when its session started to need the person with
+ * data-arrived, and the kind of step a working session is on with data-step.
+ */
+export function mountTower(root, { motion = 'needs', paused = false } = {}) {
+  mode = paused ? 'off' : MOTIONS.includes(motion) ? motion : 'needs'
+  painted = roomsIn(root)
+  for (const p of painted) {
+    const go = moving(p)
+    p.room.still = !go
+    paintRoom(p.ctx, p.room, go ? frame : 0)
+    if (go) {
       const copy = document.createElement('canvas')
       copy.width = W; copy.height = H
       const cx = copy.getContext('2d')
       if (cx) { back(cx, p.room); p.back = copy }
     }
   }
-  if (s) { if (timer) { clearInterval(timer); timer = null } return }
-  if (!timer) {
-    timer = setInterval(() => {
-      if (document.hidden) return
-      frame++
-      for (const p of painted) if (MOVES.has(p.room.state) && p.ctx.canvas.isConnected) draw(p)
-    }, 1000 / FPS)
-  }
+  if (!painted.some(moving)) return stop()
+  if (!timer) timer = setInterval(tick, 1000 / FPS)
 }
 
 /** The size of a mage's picture alone, as paintMage draws it. */
