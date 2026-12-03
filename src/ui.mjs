@@ -1,7 +1,10 @@
 // The sessions board: `widal ui` opens a page in the browser that shows every coding agent session on
 // this computer, sorted by what needs the person, and lets them bring a session's terminal tab to the
 // front or type a one-line message into it. The page listens on 127.0.0.1 only and sends nothing
-// anywhere, except the Ask bar, which runs the person's own `claude -p` with a small model.
+// anywhere, except the Ask bar, which runs the person's own `claude -p` with a small model, and the
+// Library's progress: on a computer linked to code.widal.com ("widal board login"), this server sends the
+// ids of the lessons learned there with the computer's token (src/library-sync.mjs). The page itself
+// never calls the network.
 //
 // Sources, all read-only: Claude Code's record of each running session (<Claude folder>/sessions/<pid>.json:
 // session id, folder, name, busy or idle), the session logs in <Claude folder>/projects, the task lists in
@@ -17,6 +20,7 @@ import { promisify } from 'node:util'
 import { ROOT } from './app.mjs'
 import { claudeDir, codexDir, home, shortPath } from './paths.mjs'
 import { hubView } from './hub.mjs'
+import { LibrarySync } from './library-sync.mjs'
 
 const run = promisify(execFile)
 const PUBLIC = join(ROOT, 'src', 'ui')
@@ -900,13 +904,25 @@ export function library() {
 }
 
 // ---- the free account on code.widal.com
+// The Library's progress, and its sync with code.widal.com from this server (never from the page).
+let progress = null
+const librarySync = () => (progress ??= new LibrarySync({ curriculum: libraryCurriculum() }))
+/** For a test: the progress sync that the server uses, or null for a new one at the next call. */
+export function useLibrarySync(sync) {
+  if (progress !== sync) progress?.stop()
+  progress = sync
+}
 /**
- * The person's free account on code.widal.com, as the page reads it. Not built yet: a later step connects
- * the board to that account and then returns { connected: true, name, rank, learned }. Until then the board
- * is never connected, so the Library keeps rewards and streaks off and opens only the Basics track.
+ * The person's account on code.widal.com, as the page reads it: { connected: true, name, rank, learned }
+ * when this computer is linked (to a team or to the free account) and the board answered, else
+ * { connected: false }. From the last known state at once; a refresh runs in the background.
  */
 export function account() {
-  return { connected: false }
+  return librarySync().account()
+}
+/** The lessons the page holds, merged into the tool's folder, and sent to code.widal.com when linked. */
+export function learnedFromPage(b) {
+  return librarySync().learned(b)
 }
 
 // ---- HTTP
@@ -932,6 +948,7 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       if (url.pathname.startsWith('/api/session/')) return send(res, 200, detail(decodeURIComponent(url.pathname.slice(13))))
       if (url.pathname === '/api/library') return send(res, 200, library())
       if (url.pathname === '/api/account') return send(res, 200, account())
+      if (req.method === 'POST' && url.pathname === '/api/library/learned') return send(res, 200, learnedFromPage(await body(req)))
       if (url.pathname.startsWith('/api/library/shelf/')) {
         const item = shelfItem(decodeURIComponent(url.pathname.slice(19)))
         return item ? send(res, 200, item) : send(res, 404, { error: 'That is not an item on your shelf.' })
@@ -963,6 +980,8 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       send(res, 400, { error: e.message })
     }
   })
+  // When the board stops, its Library sync starts nothing more.
+  server.on('close', () => useLibrarySync(null))
   await new Promise((ok, bad) => { server.once('error', bad); server.listen(port, '127.0.0.1', ok) })
   const url = `http://127.0.0.1:${server.address().port}/`
   if (log) console.log(`The sessions board runs at ${url}\nIt shows the agent sessions on this computer and refreshes every 3 seconds. Ctrl-C stops it.`)

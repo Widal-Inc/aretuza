@@ -146,8 +146,17 @@
 .lib-card.is-next .lib-num { background: var(--amber-bg); color: var(--amber); }
 .lib-card.is-next .lib-card-meta { color: var(--amber); font-weight: 600; }
 
-/* Without the free account: one plain line to register, inside the progress box */
-.lib-register { flex: 1 0 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin: 2px 0 0; padding-top: 10px; border-top: 1px dashed var(--rule); color: var(--muted); }
+/* Without the free account: the two steps to it, inside the progress box. Register on code.widal.com, then
+   link this computer with the command. */
+.lib-register { flex: 1 0 100%; margin: 2px 0 0; padding-top: 10px; border-top: 1px dashed var(--rule); color: var(--muted); }
+.lib-register p { margin: 0; }
+.lib-register-lead { margin: 0 0 8px; }
+.lib-register-steps { margin: 0; padding-left: 22px; display: grid; gap: 8px; }
+.lib-register-steps li { padding-left: 2px; }
+.lib-register-steps li > span:first-child { margin-right: 8px; }
+.lib-register-cmd { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; vertical-align: middle; }
+.lib-cmd { display: inline-block; max-width: 100%; padding: 3px 8px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); color: var(--ink); font: 500 12.5px/1.4 ui-monospace, "SF Mono", Menlo, monospace; user-select: all; overflow-wrap: anywhere; }
+.lib-copy { padding: 3px 10px; border: 1px solid var(--rule); font-size: 12.5px; }
 .lib-register-go, .lib-gate .lib-register-go { padding: 5px 12px; border-color: var(--ink); background: var(--ink); color: var(--paper); font-weight: 600; white-space: nowrap; }
 .lib-register-go:hover { opacity: 0.9; }
 .px-icon { display: inline-block; flex: none; vertical-align: -2px; }
@@ -203,6 +212,7 @@
 .lib-card.is-gated .lib-card-title { color: var(--muted); }
 .lib-gate { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 10px 18px; margin: 0 0 8px; padding: 12px 16px; border: 1px dashed var(--amber-edge); border-radius: 8px; background: var(--amber-bg); }
 .lib-gate p { margin: 0; max-width: 60ch; }
+.lib-gate .lib-register { flex: 1 0 100%; margin: 0; padding-top: 8px; border-top-color: var(--amber-edge); }
 
 /* One lesson */
 .lib-doc { max-width: 76ch; }
@@ -210,6 +220,7 @@
 .lib-side { position: sticky; top: 0; padding-top: 52px; }
 .lib-learn { width: 100%; padding: 9px 12px; font-weight: 600; }
 .lib-learn.is-done { background: var(--lib-good-bg); border-color: var(--lib-good); color: var(--lib-good); }
+.lib-learn.is-kept { margin: 0; border: 1px solid var(--lib-good); border-radius: 8px; font-weight: 400; font-size: 13.5px; line-height: 1.4; }
 .lib-side .lib-board { margin-top: 16px; }
 .lib-side h4 { margin: 20px 0 6px; font: 650 13px/1.3 var(--sans); color: var(--muted); }
 .lib-back { margin: 0 0 16px; padding: 4px 11px; font-size: 13px; }
