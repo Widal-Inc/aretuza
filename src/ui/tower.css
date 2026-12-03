@@ -143,18 +143,60 @@
 @media (prefers-reduced-motion: reduce) { .bubble, .room.arrived { animation: none; } }
 @media (max-width: 560px) {
   .scene { --s: 2; padding: 6px 8px 0; margin: 0; }
-  .bar-right #summaries, .bar-right #notify, .bar-right .search { display: none; }
+  .bar-right .search { display: none; }
   .floor { padding: 10px 10px 14px; border-left-width: 6px; border-right-width: 6px; }
   .rooms { justify-content: center; }
 }
 
-/* The header keeps its counts when the view switch is there. */
-@media (max-width: 1560px) { .brand-sub { display: none; } .counts { gap: 14px; } }
+/* ---- The top bar: the counts come first and never hide; the limit next to them turns amber when it warns;
+   Summaries, desktop notices, motion and the experimental board are in one Settings menu. On a desktop the bar
+   stays one row (the details panel sits under it); the limit text shortens first, with its full text as a tip. */
+.bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px 22px; }
+.brand { flex: none; }
+.counts { flex: none; overflow: visible; gap: 14px; }
+.limit { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.limit.warn { color: #8a4f00; font-weight: 650; }
+.bar-right { flex: none; margin-left: auto; gap: 10px; }
+.settings { position: relative; }
+.settings > summary {
+  list-style: none; cursor: pointer; user-select: none; white-space: nowrap;
+  border: 1px solid var(--rule); border-radius: 6px; padding: 5px 11px; color: var(--ink);
+}
+.settings > summary::-webkit-details-marker { display: none; }
+.settings > summary::after { content: " \25BE"; color: var(--muted); font-size: 11px; }
+.settings > summary:hover, .settings[open] > summary { border-color: var(--faint); }
+.settings-menu {
+  position: absolute; z-index: 9; right: 0; top: calc(100% + 6px); width: 300px; max-width: calc(100vw - 32px);
+  display: flex; flex-direction: column; gap: 2px; padding: 6px;
+  background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; box-shadow: 0 10px 30px rgba(8, 10, 30, 0.2);
+}
+.set-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%;
+  padding: 8px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--ink);
+  font: inherit; text-align: left; text-decoration: none; cursor: pointer;
+}
+.set-row:hover { background: var(--desk); }
+.set-row b { font-weight: 600; color: var(--muted); white-space: nowrap; }
+.set-row[aria-pressed="true"] b { color: var(--ink); }
+.set-row select { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: 3px 6px; }
+@media (prefers-color-scheme: dark) { .limit.warn { color: #f0a43a; } }
+@media (max-width: 1560px) { .brand-sub { display: none; } }
+@media (max-width: 1240px) { .bar { gap: 8px 16px; } .search input { width: 130px; } }
+/* Where room is short, the brand shows only its logo: the name stays in the page for screen readers. */
+@media (max-width: 1180px) { .brand { font-size: 0; gap: 0; } }
+/* On a phone: the brand, the views and Settings in the first row, the counts in the second, and the limit
+   under them only while it warns. */
+@media (max-width: 760px) {
+  .bar { flex-wrap: wrap; padding: 10px 16px; }
+  .brand { font-size: 14px; gap: 8px; }
+  .counts { order: 3; flex-basis: 100%; gap: 12px; }
+  .limit { display: none; }
+  .limit.warn { display: block; order: 4; flex-basis: 100%; white-space: normal; }
+}
+@media (max-width: 420px) { .brand { font-size: 0; gap: 0; } }
 
-/* Motion: only a room that just started to need you moves, unless the person picks All or Off. */
+/* Motion: only a room that just started to need you moves, unless the person picks All or Off in Settings. */
 body[data-motion="off"] .bubble, body[data-motion="off"] .room.arrived { animation: none !important; }
-.motion-pick { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); white-space: nowrap; }
-.motion-pick select { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: 4px 6px; }
 
 .button-link { display: inline-block; padding: 6px 12px; border: 1px solid var(--rule); border-radius: 6px; color: var(--ink); text-decoration: none; background: var(--paper); }
 .button-link:hover { border-color: var(--ink); }

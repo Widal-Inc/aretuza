@@ -142,6 +142,34 @@ export function onBoard(sessions, limit = BOARD_SIZE) {
   return new Map(firstItems(decisionGroups(sessions), limit).map((g) => [g.s.id, g.items.length + g.hidden || 1]))
 }
 
+// ---- The plan limit in the top bar
+/** The share of a plan limit from which the top bar shows it in amber. */
+export const LIMIT_WARN = 80
+/**
+ * When a plan limit reaches 100% at the pace of the readings of the last 30 minutes, or null when it does not
+ * rise or there are too few readings. Readings are { at, pct }, oldest first.
+ */
+export function limitForecast(readings, now = Date.now()) {
+  const recent = (readings || []).filter((r) => Number.isFinite(r.pct) && now - r.at <= 30 * 60e3)
+  if (recent.length < 2) return null
+  const first = recent[0], last = recent.at(-1)
+  const dt = last.at - first.at, dp = last.pct - first.pct
+  if (dt < 5 * 60e3 || dp <= 0 || last.pct >= 100) return null
+  return last.at + (100 - last.pct) / (dp / dt)
+}
+/**
+ * The plan limit for the top bar: its words, and whether it warns (in amber): from 80%, or when the forecast
+ * reaches 100% before the limit resets. `clock(ms)` writes a time of day.
+ */
+export function limitLine(lim, readings = [], { now = Date.now(), clock = (ms) => new Date(ms).toISOString().slice(11, 16) } = {}) {
+  if (!lim?.five) return { text: '', warn: false }
+  const pct = lim.five.pct, week = lim.week?.pct
+  const full = limitForecast(readings, now)
+  const soon = full != null && (!lim.five.resetsAt || full < lim.five.resetsAt)
+  const text = `5-hour limit ${pct}%${soon ? `, 100% at ${clock(full)} at this pace` : ''} · week ${week ?? '?'}%`
+  return { text, warn: pct >= LIMIT_WARN || (week ?? 0) >= LIMIT_WARN || soon }
+}
+
 /**
  * The two numbers in the top bar: the things to answer (open items, and a question with no items counts as
  * one), and sessions that need you (the Needs you floor).

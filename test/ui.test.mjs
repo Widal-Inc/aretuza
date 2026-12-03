@@ -859,6 +859,31 @@ test('the details and the Needs you dialog put the ask first, keep rare actions 
   assert.ok(/e\.key === 'ArrowRight' \|\| e\.key === 'ArrowLeft'\) \{ e\.preventDefault\(\); stepNeeds/.test(app) && /left \/ right/.test(html), 'the arrow keys step, and the keys list says so')
 })
 
+test('the top bar keeps its counts, shows the limit in amber when it warns, and keeps the rest in one Settings menu', async () => {
+  const { limitLine, limitForecast, LIMIT_WARN } = await import('../src/ui/decisions.js')
+  const now = Date.now()
+  const lim = (pct, week = 40, resetsAt = now + 3 * 3600e3) => ({ five: { pct, resetsAt }, week: { pct: week } })
+  assert.equal(LIMIT_WARN, 80)
+  assert.deepEqual(limitLine(lim(64), [], { now }), { text: '5-hour limit 64% · week 40%', warn: false })
+  assert.equal(limitLine(lim(93), [], { now }).warn, true, 'from 80% it warns')
+  assert.equal(limitLine(lim(20, 85), [], { now }).warn, true, 'the week limit too')
+  const rising = [{ at: now - 20 * 60e3, pct: 40 }, { at: now - 60e3, pct: 64 }]
+  const full = limitForecast(rising, now)
+  assert.ok(full > now && full < now + 3600e3, 'at this pace it reaches 100% within the hour')
+  const warn = limitLine(lim(64), rising, { now, clock: () => '15:40' })
+  assert.deepEqual(warn, { text: '5-hour limit 64%, 100% at 15:40 at this pace · week 40%', warn: true }, 'the forecast before the reset warns, and says when')
+  assert.equal(limitLine(lim(64, 40, now + 10 * 60e3), rising, { now }).warn, false, 'a reset before 100% does not warn')
+  assert.equal(limitForecast([{ at: now - 60e3, pct: 64 }], now), null, 'one reading is no pace')
+  const html = await readUi('index.html'), css = await readUi('tower.css'), app = await readUi('app.js')
+  const bar = between(html, '<header class="bar">', '</header>')
+  const menu = between(bar, '<details class="settings"', '</details>')
+  for (const id of ['summaries', 'notify', 'motion']) assert.ok(menu.includes(`id="${id}"`), `${id} is in the Settings menu`)
+  assert.ok(menu.includes('href="/v2"') && !between(bar, '<div class="bar-right">', '<details').includes('/v2'), 'the experimental board is an entry in the menu')
+  assert.ok(bar.indexOf('id="counts"') < bar.indexOf('id="limit"') && bar.indexOf('id="limit"') < bar.indexOf('class="bar-right"'), 'the counts first, the limit beside them')
+  assert.ok(/\.counts \{ flex: none; overflow: visible;/.test(css) && /\.limit\.warn \{/.test(css), 'the counts never shrink away; the limit has a warning color')
+  assert.ok(/classList\.toggle\('warn', line\.warn\)/.test(app))
+})
+
 test('the board says the account on code.widal.com is not connected while this computer is not linked to it', async () => {
   const { account } = await import('../src/ui.mjs')
   assert.deepEqual(account(), { connected: false })

@@ -3,7 +3,7 @@
 import { paintBoardMark } from './logo.js'
 import { CALM_MS, MOTIONS, mountTower, paintDoor, paintSpire, setClassLooks } from './tower.js'
 import { ago, esc, keep, mdToHtml } from './dom.js'
-import { cacheEnds, cacheNote, CACHE_SOON, counts, decisionBoard, decisionLogSheet, decisionMessage, decisionsSheet, floorsOf, itemList, label, lastSentences, logButton, needsYou, onBoard, openItems, questionsOf, recentLog } from './decisions.js'
+import { cacheEnds, cacheNote, CACHE_SOON, counts, decisionBoard, decisionLogSheet, limitLine, decisionMessage, decisionsSheet, floorsOf, itemList, label, lastSentences, logButton, needsYou, onBoard, openItems, questionsOf, recentLog } from './decisions.js'
 import { currentRank, initLibrary, libraryFloor, noteDecision, openLessonPage, openLibrary, paintLibraryRooms } from './library.js'
 import { initSummon, openSummon } from './summon.js'
 const $ = (s) => document.querySelector(s)
@@ -25,6 +25,8 @@ const ui = {
   // The Needs you dialog as a queue: the sessions that needed you when it opened (and any that started to
   // since), in the one order, and the ones answered in it, which get a Next button.
   needsList: [], needsAnswered: new Set(),
+  // Readings of the 5-hour limit over the last 30 minutes, kept in this browser, for the forecast in the top bar.
+  readings: (() => { try { return JSON.parse(localGet('limit-readings') || '[]') } catch { return [] } })(),
 }
 function localGet(k) { try { return localStorage.getItem(k) } catch { return null } }
 function localSet(k, v) { try { localStorage.setItem(k, v) } catch {} }
@@ -305,11 +307,19 @@ function header() {
   const f = floorsOf(ss)
   $('#counts').innerHTML = `<span class="needs"><b>${decisions}</b> ${decisions === 1 ? 'decision' : 'decisions'}</span><span class="needs"><b>${needYou}</b> ${needYou === 1 ? 'needs' : 'need'} you</span><span><b>${f.working.length + f.brewing.length}</b> working</span><span><b>${f.parked.length}</b> idle</span>`
   const lim = Object.values(ui.board?.limits || {}).filter((l) => l?.five).sort((a, b) => (b.five.at || 0) - (a.five.at || 0))[0]
-  $('#limit').textContent = lim ? `5-hour limit ${lim.five.pct}% · week ${lim.week?.pct ?? '?'}%` : ''
+  // The limit turns amber from 80%, or when at the pace of the last 30 minutes it reaches 100% before it resets.
+  if (lim && Number.isFinite(lim.five.pct)) {
+    const r = ui.readings
+    if (!r.length || r.at(-1).pct !== lim.five.pct) { r.push({ at: Date.now(), pct: lim.five.pct }); while (r.length && Date.now() - r[0].at > 30 * 60e3) r.shift(); localSet('limit-readings', JSON.stringify(r)) }
+  }
+  const line = limitLine(lim, ui.readings, { clock })
+  $('#limit').textContent = line.text
+  $('#limit').title = line.text
+  $('#limit').classList.toggle('warn', line.warn)
   const hub = ui.board?.hub
   if (hub?.connected && hub.error) $('#limit').textContent += `${lim ? ' · ' : ''}Factory hub: not read (${hub.error})`
   const sm = ui.board?.summaries
-  if (sm) { const b = $('#summaries'); b.setAttribute('aria-pressed', String(sm.on)); b.textContent = sm.on ? `Summaries on${sm.costToday ? `, $${sm.costToday.toFixed(2)} today` : ''}` : 'Summaries off' }
+  if (sm) { const b = $('#summaries'); b.setAttribute('aria-pressed', String(sm.on)); b.querySelector('b').textContent = sm.on ? `On${sm.costToday ? `, $${sm.costToday.toFixed(2)} today` : ''}` : 'Off' }
   document.title = needYou ? `(${needYou}) Sessions · Widal.Code` : 'Sessions · Widal.Code'
 }
 // The two views in the top bar: the tower, and the Library, which opens in its own dialog.
@@ -754,8 +764,8 @@ async function sendNudge(id, text) {
 }
 
 document.addEventListener('click', (e) => {
-  // An open More menu closes on any click outside it, and after a choice in it.
-  for (const m of document.querySelectorAll('details.more[open]')) if (!m.contains(e.target) || e.target.closest('.more-menu button')) m.open = false
+  // An open More or Settings menu closes on any click outside it; a More menu also after a choice in it.
+  for (const m of document.querySelectorAll('details.more[open], details.settings[open]')) if (!m.contains(e.target) || e.target.closest('.more-menu button')) m.open = false
   const step = e.target.closest('[data-needs-step]')
   if (step) { stepNeeds(Number(step.dataset.needsStep)); return }
   // The Library's room at the foot of the tower opens the Library where it was left.
@@ -871,12 +881,13 @@ $('#summaries').addEventListener('click', async () => {
   const on = !(ui.board?.summaries?.on)
   try { await post('/api/summaries', { on }); toast(on ? 'Summaries on: each session gets three lines from Claude Haiku, at most 60 an hour' : 'Summaries off'); refresh() } catch (e) { toast(e.message, true) }
 })
-$('#notify').setAttribute('aria-pressed', String(ui.notify))
+const markNotify = () => { $('#notify').setAttribute('aria-pressed', String(ui.notify)); $('#notify b').textContent = ui.notify ? 'On' : 'Off' }
+markNotify()
 $('#notify').addEventListener('click', async () => {
   if (!ui.notify && 'Notification' in window && Notification.permission !== 'granted') await Notification.requestPermission()
   ui.notify = !ui.notify
   localSet('notify', ui.notify ? '1' : '0')
-  $('#notify').setAttribute('aria-pressed', String(ui.notify))
+  markNotify()
   toast(ui.notify ? 'You get a desktop notice when a session needs you' : 'Desktop notices off')
 })
 
@@ -895,6 +906,8 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     // An answer form closes first, and the dialog it is in stays open; the decision log over it closes as usual.
     if (ui.ask && e.target.closest('form.ask-form')) { e.preventDefault(); ui.ask = null; ui.askDraft = ''; draw(); return }
+    const menu = document.querySelector('details.settings[open], details.more[open]')
+    if (menu) { e.preventDefault(); menu.open = false; menu.querySelector('summary')?.focus(); return }
     if (ui.nudgeOpen) { ui.nudgeOpen = null; draw(); return }
     if (inField) { e.target.blur(); return }
     ui.selected = null; draw(); return
