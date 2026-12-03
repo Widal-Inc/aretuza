@@ -563,7 +563,9 @@ document.addEventListener('click', (e) => {
   // The button has its own attribute: the page body carries data-motion for the styles, so a match on
   // that would catch every click on the page.
   if (e.target.closest('button[data-motion-toggle]')) { ui.motion = !ui.motion; localSet('motion', ui.motion ? 'on' : 'off'); ui.towerHtml = null; draw(); return }
-  if (e.target.closest('[data-library-open]')) { openLibrary(); markViews(); return }
+  // The Library's room opens the Library where it was left; its Try now line opens the practice cards.
+  const lib = e.target.closest('[data-library-open]')
+  if (lib) { openLibrary(lib.dataset.libraryOpen || undefined); markViews(); return }
   if (e.target.closest('[data-decisions-all]')) { openDecisions(); return }
   if (e.target.closest('[data-search-clear]')) { ui.search = ''; $('#search').value = ''; draw(); return }
   // The speech bubble above a room that needs you opens all it needs, in full.
@@ -643,6 +645,7 @@ initLibrary({
   changed: () => draw(),
   openSession: (id) => select(id, true),
   hasSession: (id) => !!byId(id),
+  focusTab: (id) => focusTab(id),
   summariesOn: () => !!ui.board?.summaries?.on,
   toast,
 })

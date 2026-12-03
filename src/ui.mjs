@@ -68,6 +68,21 @@ function noteBackground(state, content, at) {
     for (const hit of text.matchAll(BG_ENDED)) state.bgDone.add(hit[1])
   }
 }
+/**
+ * The commands a session ran since it last changed a file, in its own thread (not its helper agents):
+ * how many, and when the first of them ran. Null when its newest step that counts is an edit.
+ */
+export function commandRun(log) {
+  const steps = log?.steps || []
+  let n = 0, since = null
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const st = steps[i]
+    if (st.sub) continue
+    if (st.kind === 'edit') break
+    if (st.kind === 'command') { n++; if (st.at) since = st.at }
+  }
+  return n ? { n, since } : null
+}
 /** The background work of a session that has started and not ended (in the part of the log read). */
 export function pendingBackground(log) {
   if (!log?.bg) return []
@@ -237,7 +252,7 @@ async function claudeSessions(procs, termMap) {
       task: task?.doing || null, tasksDone: task?.done ?? null, tasksTotal: task?.total ?? null,
       files: [...(log?.files.values() || [])].sort((a, b) => b.last - a.last).slice(0, 40),
       filesCount: log?.files.size || 0, prs: [...(log?.prs.values() || [])].slice(-3), errors: log?.errors || 0,
-      lastStep: log?.steps.at(-1) || null, partial: !!log?.partial, background: pendingBackground(log).map((b) => b.what),
+      lastStep: log?.steps.at(-1) || null, partial: !!log?.partial, background: pendingBackground(log).map((b) => b.what), commandRun: commandRun(log),
       tty: proc && proc.tty !== '??' ? proc.tty : null, terminal: term ? { app: term.app, title: term.title, tab: term.tab } : null, foreground: !!fg,
       resume: `claude --resume ${cc.sessionId}`,
     })
@@ -318,6 +333,9 @@ function endedToday(liveIds) {
   return out
 }
 
+// The newest board, for the Library's practice items: the page asks for the board every 3 seconds, so the
+// Library reads this one instead of asking every process and tab again.
+let lastBoard = null
 /** Every session the board shows, with the plan's limits. */
 export async function board() {
   const procs = await processes()
@@ -340,7 +358,8 @@ export async function board() {
   }
   queueSummaries(sessions)
   if (process.env.WIDAL_UI_CI !== '0') refreshCi(sessions)
-  return { at: Date.now(), sessions, limits, summaries: summaryStatus(), ci: ciView(sessions), hub: { connected: hub.connected, url: hub.url || null, at: hub.at || null, error: hub.error || null } }
+  lastBoard = { at: Date.now(), sessions, limits, summaries: summaryStatus(), ci: ciView(sessions), hub: { connected: hub.connected, url: hub.url || null, at: hub.at || null, error: hub.error || null } }
+  return lastBoard
 }
 
 function detail(id) {
@@ -626,9 +645,14 @@ Reply with one JSON object and nothing else:
  "now": "what it does right now, or what it needs from the person to go on, at most 20 words",
  "asks": ["each concrete thing the person must do, give, confirm or decide for the session to go on, as an instruction of at most 16 words, taken from the session's last message; [] when it needs nothing"],
  "lesson": "one lesson a developer could reuse from this session so far, at most 30 plain words, such as a mistake to avoid or a step that saved time; an empty string when the session has taught nothing yet. Never a secret, a key, a password, an address, or the name of a customer or a person",
+ "practice": {"lesson": "the id of the one lesson from LESSONS below that the person can best practice in this session now", "try": "one concrete thing the person can do in this session now that practices that lesson, in plain words, 1 or 2 sentences, such as what to ask the session or what to check"} or null when no lesson fits,
  "threads": [{"title": "one thing the person asked the session for, at most 10 words", "status": "done, in_progress, waiting_on_you, not_started or dropped", "next": "what is left, at most 16 words, or empty when done", "requests": [the numbers of the requests about it]}]}
 For "threads": group the numbered requests into the separate pieces of work the person asked for (at most 10, the newest work first); merge follow-ups into their thread; "dropped" is work the person asked for that the session never did or answered. Judge each status from the steps, the files and the last message.
+For "practice": use only an id from LESSONS. Base "try" on what this session does now (its request, steps, files or last message), never a general tip, and give null when nothing fits. Never a secret, a key, a password, an address, or the name of a customer or a person.
 Plain words, no markdown, no names of states. In "explain", explain any technical word you cannot avoid. Put a thing in "asks" only when the session asks the person for it; never invent one. Write a "lesson" only when the facts show it, never a general tip.
+
+LESSONS (id: title):
+${lessonIndex().map((l) => `${l.id}: ${short(l.title, 50)}`).join('\n')}
 
 SESSION:
 ${JSON.stringify(data)}`
@@ -683,8 +707,11 @@ async function summarize(s, key) {
   // A lesson stays with the session until a newer summary writes another one: the Library's field notes.
   const prev = summaryCache().items[s.id]
   const lesson = cleanLesson(obj.lesson)
+  // A thing to practice in the session, for the Library: kept until a newer summary gives another one.
+  const practice = cleanPractice(obj.practice)
   const item = { explain: short(obj.explain, 700), goal: short(obj.goal, 160), done: short(obj.done, 240), now: short(obj.now, 200), asks, threads, requests: requests.length, at: Date.now(), cost: r.total_cost_usd || 0, key, state: s.state,
-    lesson: lesson || prev?.lesson || '', lessonAt: lesson ? Date.now() : prev?.lessonAt || null, name: s.name || null, project: s.project || null, title: s.title || null }
+    lesson: lesson || prev?.lesson || '', lessonAt: lesson ? Date.now() : prev?.lessonAt || null, name: s.name || null, project: s.project || null, title: s.title || null,
+    practice: practice || prev?.practice || null, practiceAt: practice ? Date.now() : prev?.practiceAt || null }
   summaryCache().items[s.id] = item
   saveCache()
   return item
@@ -826,10 +853,12 @@ async function ask(question) {
   return { answer: r.result, cost: r.total_cost_usd }
 }
 
-// ---- The Library: lessons on working with AI coding agents, field notes from the sessions' own work, and
-// the person's private shelf.
+// ---- The Library: lessons on working with AI coding agents, things to practice on the sessions that run
+// now, field notes from the sessions' own work, and the person's private shelf.
 //   - The lessons (src/library/curriculum.json) are our own short text. They follow the topics and order of
 //     Mihail Eric's Stanford course CS146S, The Modern Software Developer, and link to public pages only.
+//   - The practice items name a session, a lesson and one thing to try in that session now: from the
+//     summaries (the field "practice") and from rules over what the board knows (practiceSignals).
 //   - The field notes are the lessons that the summaries draw from what each session did (the field "lesson").
 //   - The shelf is the person's own notes: markdown files in <tool folder>/library/shelf, listed in its
 //     index.json, and their notes on talks in <tool folder>/library/talks, listed the same way. They may
@@ -846,6 +875,167 @@ export function cleanLesson(text) {
   const t = short(typeof text === 'string' ? text : '', 300)
   return SECRET.test(t) ? '' : t
 }
+
+// ---- Practice on your work: a lesson to try on a session that runs now, with one concrete thing to do in it.
+// Two sources, merged into one list:
+//   - the summary: Claude Haiku picks a lesson for the session and one thing to try (its field "practice");
+//   - signals: rules over what the board already knows, with no extra model call: failing CI, a full context
+//     window, a cache about to run out on a session that waits, many open asks, two sessions on one folder or
+//     one file, a high cost today, and a long run of commands with no edit.
+// The items of a session that has ended drop out. The page keeps which ones the person marked done.
+/** At most this many practice items. */
+export const PRACTICE_MAX = 12
+/** A summary's practice item counts for this many hours after the summary gave it. */
+export const PRACTICE_HOURS = 12
+const PRACTICE_PER_SESSION = 3
+/** Where each rule starts. */
+export const SIGNAL = Object.freeze({ contextTokens: 150_000, cacheMinutes: 10, asks: 3, costToday: 20, stuckCommands: 15, stuckMinutes: 25, sharedFileHours: 3 })
+/** The lessons by id and title, in order: what the summary picks from. */
+export function lessonIndex() {
+  return (libraryCurriculum().tracks || []).flatMap((t) => (t.lessons || []).map((l) => ({ id: l.id, title: l.title })))
+}
+const lessonById = (id) => lessonIndex().find((l) => l.id === id) || null
+const SECRET_WORDS = /\b(password|passwd|passphrase|secret|token|api[ _-]?key)\b\s*(is\s*)?[:=]\s*\S{4,}|-----BEGIN [A-Z ]*PRIVATE KEY/i
+/** A summary's "practice" as it is kept: a lesson id of the curriculum and one plain line to try; null for anything else, or for a line that looks like it holds a secret. */
+export function cleanPractice(p) {
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return null
+  const lesson = typeof p.lesson === 'string' ? p.lesson.trim() : ''
+  if (!lessonById(lesson)) return null
+  const text = short(typeof p.try === 'string' ? p.try : '', 300)
+  if (!text || SECRET.test(text) || SECRET_WORDS.test(text)) return null
+  return { lesson, try: text }
+}
+const FAILED = new Set(['failure', 'timed_out', 'startup_failure'])
+/** The newest run of each workflow and branch, when it failed. */
+function failingRuns(runs) {
+  const seen = new Set(), out = []
+  for (const r of runs || []) {
+    const k = `${r.workflowName}|${r.headBranch}`
+    if (seen.has(k)) continue
+    seen.add(k)
+    if (r.status === 'completed' && FAILED.has(r.conclusion)) out.push(r)
+  }
+  return out
+}
+const dollars = (n) => `$${n < 10 ? n.toFixed(2) : Math.round(n)}`
+const nameOf = (s) => s.name || s.project || 'This session'
+const WAITS = new Set(['asks', 'yourturn'])
+const runAt = (r) => Date.parse(r?.updatedAt || r?.createdAt || '') || null
+/**
+ * The practice items that rules find in the board's sessions and its CI, with no model call. Each names the
+ * session, the lesson id, one sentence to try, when it began, and a score: the more useful now, the higher.
+ */
+export function practiceSignals(sessions = [], ci = [], now = Date.now()) {
+  const live = (sessions || []).filter((s) => s?.id && !s.hub && s.state !== 'ended')
+  const out = []
+  const add = (s, lesson, text, at, score, signal) => out.push({ s, lesson, try: text, at: at || now, score, signal })
+  const byRepo = new Map((ci || []).map((r) => [r.repo, r]))
+  const ciSeen = new Set()
+  const total = live.reduce((a, s) => a + (s.costToday || 0), 0)
+  for (const s of live) {
+    const who = nameOf(s)
+    // CI fails on its pull request or on its branch: make the agent prove its work.
+    const pr = (s.prs || []).find((p) => p.checks?.fail > 0 && p.state !== 'MERGED' && p.state !== 'CLOSED')
+    const run = s.branch ? failingRuns(byRepo.get(s.repo)?.runs).find((r) => r.headBranch === s.branch) : null
+    if (pr || run) {
+      if (s.repo) ciSeen.add(s.repo)
+      const check = pr ? (pr.checks.failing?.[0] ? `the check "${short(pr.checks.failing[0], 60)}"` : 'its checks') : `the run "${short(run.workflowName, 60)}"`
+      add(s, 'prove-it-works', `${pr ? `Pull request ${pr.number} of ${who}` : `The branch of ${who}`} fails ${check} on CI. Ask it to run that check on this Mac, fix it, and show you the passing output before it pushes again.`, run ? runAt(run) : s.lastAt, 85, 'ci')
+    }
+    // Its context window fills up.
+    if (s.ctx >= SIGNAL.contextTokens) add(s, 'context-window', `${who} carries about ${Math.round(s.ctx / 1000)}k tokens of context, and every turn reads them all again. At the next break, run /compact with a note on what to keep, or ask it to write what it knows to a file and start a new session from that note.`, s.lastAt, 70, 'context')
+    // It waits for the person, and its cache runs out soon.
+    const left = s.cacheUntil ? (s.cacheUntil - now) / 60e3 : 0
+    if (WAITS.has(s.state) && left > 0 && left <= SIGNAL.cacheMinutes) add(s, 'cache-and-cost', `${who} waits for you and its cache ends in ${Math.max(1, Math.round(left))} min. Answer it now, or close it if its job is done, so the next turn does not pay to read everything again.`, s.since, 95, 'cache')
+    // It asks the person for many things.
+    const asks = (s.actions || []).filter((a) => !a.done).length
+    if (asks >= SIGNAL.asks) add(s, 'answer-asks', `${who} asks you ${asks} things. Answer them in one message, one line each with a short reason, so it can go on without asking again.`, s.since, 80, 'asks')
+    // It cost a lot today: over the line, or most of the day's cost of three or more sessions.
+    const cost = s.costToday || 0
+    if (cost >= SIGNAL.costToday || (live.length >= 3 && cost >= SIGNAL.costToday / 2 && cost > total / 2)) add(s, 'cost-per-outcome', `${who} used about ${dollars(cost)} ${s.billing === 'subscription' ? 'of API value ' : ''}today. Write down what it delivered so far, such as a merged change or a fixed bug, and stop or split it if that result is not close.`, s.lastAt, 55, 'cost')
+    // It has run commands for a long time without changing a file: it may be stuck.
+    const cmds = s.commandRun
+    const minutes = cmds?.since ? Math.round((now - cmds.since) / 60e3) : 0
+    const recent = s.state === 'working' || s.state === 'background' || (s.lastAt && now - s.lastAt < 15 * 60e3)
+    if (cmds?.n >= SIGNAL.stuckCommands && minutes >= SIGNAL.stuckMinutes && recent) {
+      const jobs = (s.summary?.threads || []).filter((t) => t.status !== 'done' && t.status !== 'dropped').length
+      if (jobs >= 3) add(s, 'one-session-one-job', `${who} has run ${cmds.n} commands in ${minutes} min without changing a file, and it holds ${jobs} jobs. Split one job off into a new session with Split off in its Requests tab, so each session keeps one job.`, cmds.since, 75, 'stuck')
+      else add(s, 'reppit', `${who} has run ${cmds.n} commands in ${minutes} min without changing a file. If it is stuck, ask it to stop and write a short plan: what it tried, what it found, and the next step you can check.`, cmds.since, 75, 'stuck')
+    }
+  }
+  // CI fails on a repository where no session's branch or pull request is the one that fails: one item, for
+  // the session there that moved last.
+  for (const r of ci || []) {
+    if (!r?.repo || ciSeen.has(r.repo)) continue
+    const run = failingRuns(r.runs)[0]
+    const s = live.filter((x) => x.repo === r.repo).sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0))[0]
+    if (run && s) add(s, 'prove-it-works', `CI fails on ${r.repo}: the run "${short(run.workflowName, 60)}" on ${short(run.headBranch, 40)}. Ask ${nameOf(s)} to run the same check on this Mac and show you the output before it calls a change done.`, runAt(run), 45, 'ci')
+  }
+  // Two sessions in one folder, or two that changed the same file of one repository lately.
+  const rel = (s, f) => (s.cwd && f.startsWith(s.cwd + '/') ? f.slice(s.cwd.length + 1) : f)
+  const recentFiles = (s) => new Set((s.files || []).filter((f) => f?.file && f.last && now - f.last < SIGNAL.sharedFileHours * 3600e3).map((f) => rel(s, f.file)))
+  for (let i = 0; i < live.length; i++) {
+    for (let j = i + 1; j < live.length; j++) {
+      const a = live[i], b = live[j]
+      const sameFolder = !!a.cwd && a.cwd === b.cwd
+      if (!sameFolder && !(a.repo && a.repo === b.repo)) continue
+      const mine = recentFiles(a)
+      const shared = [...recentFiles(b)].filter((f) => mine.has(f))
+      if (!sameFolder && !shared.length) continue
+      const at = Math.max(a.lastAt || 0, b.lastAt || 0) || null
+      for (const [s, other] of [[a, b], [b, a]]) {
+        const pair = nameOf(s) === nameOf(other) ? 'Two sessions' : `${nameOf(s)} and ${nameOf(other)}`
+        const text = sameFolder
+          ? `${pair} work in the same folder, ${s.project || s.cwd}. Give each its own git worktree and branch, so they never change the same files at once.`
+          : `${pair} both changed ${short(shared[0], 80)}${shared.length > 1 ? ` and ${shared.length - 1} more ${shared.length === 2 ? 'file' : 'files'}` : ''}. Let one finish and merge first, and have the other take that in before it goes on.`
+        add(s, 'parallel-sessions', text, at, sameFolder ? 65 : 60, 'parallel')
+      }
+    }
+  }
+  return out
+}
+/**
+ * The practice items the Library shows: from the summaries and the signals of the sessions that still run,
+ * one per session and lesson, the most useful first and then the newest, at most 3 a session and PRACTICE_MAX
+ * in all. When a summary and a signal name the same session and lesson, the more useful one stays, and the
+ * summary's when they are as useful.
+ */
+export function practiceOf(sessions = [], ci = [], now = Date.now()) {
+  const live = (sessions || []).filter((s) => s?.id && !s.hub && s.state !== 'ended')
+  const found = []
+  for (const s of live) {
+    const p = cleanPractice(s.summary?.practice)
+    const at = s.summary?.practiceAt || null
+    if (!p || !at || now - at > PRACTICE_HOURS * 3600e3) continue
+    // A session that waits for its person is the one to practice on now; one idle for hours, less so.
+    found.push({ s, lesson: p.lesson, try: p.try, at, score: 65 + (WAITS.has(s.state) ? 10 : s.state === 'parked' ? -20 : 0), source: 'summary' })
+  }
+  for (const x of practiceSignals(live, ci, now)) found.push({ ...x, source: 'signal' })
+  const best = new Map()
+  for (const x of found) {
+    const k = `${x.s.id}|${x.lesson}`
+    if (!best.has(k) || x.score > best.get(k).score) best.set(k, x)
+  }
+  const perSession = new Map()
+  const out = []
+  for (const x of [...best.values()].sort((a, b) => b.score - a.score || (b.at || 0) - (a.at || 0))) {
+    const n = perSession.get(x.s.id) || 0
+    if (n >= PRACTICE_PER_SESSION || out.length >= PRACTICE_MAX) continue
+    perSession.set(x.s.id, n + 1)
+    const l = lessonById(x.lesson)
+    out.push({
+      id: itemKey(`${x.s.id}|${x.lesson}`), session: { id: x.s.id, name: x.s.name || null, project: x.s.project || null, tab: !!x.s.terminal },
+      lesson: { id: l.id, title: l.title }, try: x.try, source: x.source, signal: x.signal || null, at: x.at || null,
+    })
+  }
+  return out
+}
+/** The practice items now, from the newest board, which is asked for again when it is older than a few seconds. */
+export async function practiceNow() {
+  const b = lastBoard && Date.now() - lastBoard.at < 10e3 ? lastBoard : await board()
+  return practiceOf(b.sessions, b.ci)
+}
+
 /** The field notes: the newest lesson of each session that has one, newest first, at most 50. */
 export function notesOf(items = {}) {
   return Object.entries(items || {}).filter(([, c]) => typeof c?.lesson === 'string' && c.lesson.trim())
@@ -895,8 +1085,8 @@ export const shelfItem = (id) => privateItem(shelfDir(), id)
 /** One talk of the shelf with its text, or null. */
 export const talkItem = (id) => privateItem(talksDir(), id)
 /** The Library as the page reads it. */
-export function library() {
-  return { curriculum: libraryCurriculum(), fieldNotes: notesOf(summaryCache().items), shelf: shelfView() }
+export async function library() {
+  return { curriculum: libraryCurriculum(), practice: await practiceNow(), fieldNotes: notesOf(summaryCache().items), shelf: shelfView() }
 }
 
 // ---- the free account on code.widal.com
@@ -930,7 +1120,9 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
     try {
       if (url.pathname === '/api/board') return send(res, 200, await board())
       if (url.pathname.startsWith('/api/session/')) return send(res, 200, detail(decodeURIComponent(url.pathname.slice(13))))
-      if (url.pathname === '/api/library') return send(res, 200, library())
+      if (url.pathname === '/api/library') return send(res, 200, await library())
+      // The practice items alone, which the page reads again every minute for the tower's Library floor.
+      if (url.pathname === '/api/library/practice') return send(res, 200, { practice: await practiceNow() })
       if (url.pathname === '/api/account') return send(res, 200, account())
       if (url.pathname.startsWith('/api/library/shelf/')) {
         const item = shelfItem(decodeURIComponent(url.pathname.slice(19)))

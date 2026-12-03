@@ -841,3 +841,188 @@ test('the rewards strip shows only with the account, and the board counts answer
   assert.ok(/if \(needsYou\(s\)\) noteDecision\(\)/.test(app) && /if \(box\.checked\) noteDecision\(\)/.test(app))
   for (const f of ['library.js', 'rank.js', 'rewards.js', 'tower.js', 'library.css']) assert.ok(!/[\u2013\u2014]/.test(readFileSync(new URL(`../src/ui/${f}`, import.meta.url), 'utf8')), `no en or em dash in ${f}`)
 })
+
+// ---- Practice on your work (Nils, 3 Dec 2026): the Library's shelf becomes things to try on the sessions
+// that run now, from the summaries and from rules over what the board knows.
+test('the prompt of a summary asks for a thing to practice from the 21 lessons, and an unknown lesson or a secret is dropped', async () => {
+  const { cleanPractice, lessonIndex } = await import('../src/ui.mjs')
+  const { readFileSync } = await import('node:fs')
+  const p = summaryPrompt({ title: 'x', state: 'yourturn', prs: [] }, freshState(), 'goal')
+  assert.ok(p.includes('"practice": {"lesson"') && p.includes('"try"') && p.includes('or null when no lesson fits'))
+  assert.match(p, /use only an id from LESSONS/)
+  const lessons = lessonIndex()
+  assert.equal(lessons.length, 21)
+  for (const l of lessons) assert.ok(p.includes(`\n${l.id}: ${l.title}`), `${l.id} is in the list with its title`)
+  assert.deepEqual(cleanPractice({ lesson: 'prove-it-works', try: '  Ask it to run the tests\n and show you the output. ' }), { lesson: 'prove-it-works', try: 'Ask it to run the tests and show you the output.' })
+  assert.equal(cleanPractice({ lesson: 'a-lesson-we-do-not-have', try: 'Do it.' }), null, 'an unknown lesson id is dropped')
+  assert.equal(cleanPractice({ lesson: 'prove-it-works', try: '' }), null)
+  assert.equal(cleanPractice({ lesson: 'prove-it-works', try: 'Push with ghp_abcdefghijkl1234 now' }), null, 'a key is dropped')
+  assert.equal(cleanPractice({ lesson: 'prove-it-works', try: 'Log in, the password: hunter22 works' }), null, 'a password is dropped')
+  for (const bad of [null, undefined, 'prove-it-works', ['prove-it-works'], { try: 'x' }]) assert.equal(cleanPractice(bad), null)
+  // The summary keeps what it gives, after the same check.
+  const src = readFileSync(new URL('../src/ui.mjs', import.meta.url), 'utf8')
+  const summarize = src.slice(src.indexOf('async function summarize('), src.indexOf('\n}\n', src.indexOf('async function summarize(')))
+  assert.ok(summarize.includes('cleanPractice(obj.practice)') && /practice: practice \|\| prev\?\.practice/.test(summarize))
+})
+
+test('each rule finds its practice item in made-up board data, and none in a calm, an ended or a hub session', async () => {
+  const { practiceSignals, lessonIndex, SIGNAL } = await import('../src/ui.mjs')
+  const t = Date.parse('2026-12-03T18:00:00Z'), min = 60e3
+  const calm = { id: 'calm', name: 'calm', project: 'calm', state: 'working', cwd: '/w/calm', repo: 'o/calm', ctx: 20000, costToday: 1, cacheUntil: t + 3 * min, lastAt: t - min }
+  const sessions = [
+    calm,
+    { id: 'ci-pr', name: 'web', project: 'web', state: 'yourturn', since: t - 5 * min, cwd: '/w/web', repo: 'o/web', branch: 'fix/a', prs: [{ number: 7, url: 'u', state: 'OPEN', checks: { pass: 3, fail: 1, running: 0, failing: ['unit tests'] } }], lastAt: t - 5 * min },
+    { id: 'ci-run', name: 'api', project: 'api', state: 'working', cwd: '/w/api', repo: 'o/api', branch: 'feat/b', lastAt: t - min },
+    { id: 'ctx', name: 'big', project: 'big', state: 'working', ctx: SIGNAL.contextTokens + 30000, lastAt: t },
+    { id: 'cache', name: 'warm', project: 'warm', state: 'asks', since: t - 50 * min, cacheUntil: t + 4 * min },
+    { id: 'asks', name: 'many', project: 'many', state: 'yourturn', since: t - 9 * min, actions: [{ text: 'a' }, { text: 'b' }, { text: 'c' }, { text: 'd', done: true }] },
+    { id: 'p1', name: 'left', project: 'shop', state: 'working', cwd: '/w/shop', lastAt: t },
+    { id: 'p2', name: 'right', project: 'shop', state: 'yourturn', cwd: '/w/shop', since: t - min, lastAt: t - min },
+    { id: 'f1', name: 'one', project: 'app', state: 'working', cwd: '/w/app-one', repo: 'o/app', files: [{ file: '/w/app-one/src/x.ts', last: t - 10 * min }], lastAt: t },
+    { id: 'f2', name: 'two', project: 'app', state: 'working', cwd: '/w/app-two', repo: 'o/app', files: [{ file: '/w/app-two/src/x.ts', last: t - 20 * min }, { file: '/w/app-two/src/y.ts', last: t - 5 * min }], lastAt: t },
+    { id: 'cost', name: 'dear', project: 'dear', state: 'working', costToday: SIGNAL.costToday + 5, billing: 'subscription', lastAt: t },
+    { id: 'stuck', name: 'loop', project: 'loop', state: 'working', commandRun: { n: 20, since: t - 40 * min }, lastAt: t },
+    { id: 'stuck-jobs', name: 'busy', project: 'busy', state: 'working', commandRun: { n: 18, since: t - 30 * min }, summary: { threads: [{ status: 'in_progress' }, { status: 'not_started' }, { status: 'waiting_on_you' }, { status: 'done' }] }, lastAt: t },
+    { id: 'gone', name: 'gone', state: 'ended', ctx: 900000, costToday: 99, cwd: '/w/shop', actions: [{ text: 'a' }, { text: 'b' }, { text: 'c' }] },
+    { id: 'hub', name: 'hub', hub: true, state: 'working', ctx: 900000, costToday: 99 },
+  ]
+  const ci = [{ repo: 'o/api', runs: [{ workflowName: 'Tests', headBranch: 'feat/b', status: 'completed', conclusion: 'failure', updatedAt: '2026-12-03T17:50:00Z' }, { workflowName: 'Tests', headBranch: 'feat/b', status: 'completed', conclusion: 'success' }] }]
+  const got = practiceSignals(sessions, ci, t)
+  const of = (id) => got.filter((x) => x.s.id === id).map((x) => x.lesson)
+  const say = (id) => got.find((x) => x.s.id === id)?.try || ''
+  assert.deepEqual(of('calm'), [], 'a calm session gives nothing; a cache that runs out matters only while it waits for you')
+  assert.deepEqual(of('ci-pr'), ['prove-it-works'])
+  assert.match(say('ci-pr'), /^Pull request 7 of web fails the check "unit tests" on CI\. Ask it to run that check on this Mac/)
+  assert.deepEqual(of('ci-run'), ['prove-it-works'])
+  assert.match(say('ci-run'), /The branch of api fails the run "Tests" on CI/)
+  assert.equal(got.find((x) => x.s.id === 'ci-run').at, Date.parse('2026-12-03T17:50:00Z'))
+  assert.deepEqual(of('ctx'), ['context-window'])
+  assert.match(say('ctx'), /big carries about 180k tokens of context/)
+  assert.deepEqual(of('cache'), ['cache-and-cost'])
+  assert.match(say('cache'), /warm waits for you and its cache ends in 4 min/)
+  assert.deepEqual(of('asks'), ['answer-asks'])
+  assert.match(say('asks'), /many asks you 3 things/)
+  assert.deepEqual([of('p1'), of('p2')], [['parallel-sessions'], ['parallel-sessions']])
+  assert.match(say('p1'), /^left and right work in the same folder, shop\. Give each its own git worktree/)
+  assert.deepEqual([of('f1'), of('f2')], [['parallel-sessions'], ['parallel-sessions']])
+  assert.match(say('f1'), /^one and two both changed src\/x\.ts\. Let one finish and merge first/)
+  assert.deepEqual(of('cost'), ['cost-per-outcome'])
+  assert.match(say('cost'), /dear used about \$25 of API value today/)
+  assert.deepEqual(of('stuck'), ['reppit'])
+  assert.match(say('stuck'), /loop has run 20 commands in 40 min without changing a file\. If it is stuck, ask it to stop and write a short plan/)
+  assert.deepEqual(of('stuck-jobs'), ['one-session-one-job'])
+  assert.match(say('stuck-jobs'), /and it holds 3 jobs\. Split one job off/)
+  assert.deepEqual([of('gone'), of('hub')], [[], []], 'an ended session and a hub session give nothing')
+  const ids = new Set(lessonIndex().map((l) => l.id))
+  for (const x of got) assert.ok(ids.has(x.lesson) && x.try && !/[\u2013\u2014]/.test(x.try) && x.at && x.score > 0, `${x.s.id}: ${x.lesson}`)
+  // Below where the rules start, nothing: a short run of commands, a run that is still young, sessions in two
+  // worktrees of one repository that share no file, and a cache that still has time.
+  const quiet = practiceSignals([
+    { id: 'q1', state: 'working', commandRun: { n: 30, since: t - 10 * min }, lastAt: t },
+    { id: 'q2', state: 'working', commandRun: { n: 5, since: t - 90 * min }, lastAt: t },
+    { id: 'q3', state: 'working', cwd: '/w/a1', repo: 'o/a', files: [{ file: '/w/a1/src/a.ts', last: t }], lastAt: t },
+    { id: 'q4', state: 'working', cwd: '/w/a2', repo: 'o/a', files: [{ file: '/w/a2/src/b.ts', last: t }], lastAt: t },
+    { id: 'q5', state: 'yourturn', since: t, cacheUntil: t + 40 * min },
+  ], [], t)
+  assert.deepEqual(quiet, [])
+  // CI that fails on a repository where no session's branch fails: one item, for the session there that moved last.
+  const other = practiceSignals([calm, { ...calm, id: 'calm2', name: 'calm2', cwd: '/w/calm2', lastAt: t - 30 * min }], [{ repo: 'o/calm', runs: [{ workflowName: 'Deploy', headBranch: 'main', status: 'completed', conclusion: 'failure' }] }], t)
+  assert.deepEqual(other.map((x) => [x.s.id, x.lesson]), [['calm', 'prove-it-works']])
+  assert.match(other[0].try, /^CI fails on o\/calm: the run "Deploy" on main/)
+})
+
+test('the practice items are one per session and lesson, at most 12, none for an ended session, the most useful first', async () => {
+  const { practiceOf, PRACTICE_MAX, PRACTICE_HOURS } = await import('../src/ui.mjs')
+  const t = Date.parse('2026-12-03T18:00:00Z'), min = 60e3
+  const said = (lesson, text, at = t - 2 * min) => ({ practice: { lesson, try: text }, practiceAt: at })
+  const sessions = [
+    // A summary and a rule name the same session and lesson: one item, the more useful one (the cache rule).
+    { id: 'a', name: 'alpha', project: 'shop', state: 'asks', since: t - min, cacheUntil: t + 3 * min, terminal: { app: 'Terminal' }, summary: said('cache-and-cost', 'Answer it within five minutes.') },
+    // A waiting session's summary is more useful than the context rule, so the summary's item stays.
+    { id: 'b', name: 'beta', project: 'docs', state: 'yourturn', since: t - min, ctx: 200000, summary: said('context-window', 'Ask it to write a note on the docs work, then /compact.') },
+    { id: 'c', name: 'gamma', state: 'ended', summary: said('prove-it-works', 'Run the tests.'), ctx: 900000 },
+    { id: 'd', name: 'delta', state: 'working', summary: said('a-lesson-we-do-not-have', 'Do something.') },
+    { id: 'e', name: 'eps', state: 'working', summary: said('prove-it-works', 'Run the tests.', t - (PRACTICE_HOURS + 1) * 3600e3) },
+    { id: 'f', name: 'phi', state: 'working', summary: said('write-a-spec', 'Ask it to write the spec of the export to a file first.', t - 5 * min) },
+  ]
+  const items = practiceOf(sessions, [], t)
+  const pairs = items.map((p) => [p.session.id, p.lesson.id, p.source])
+  assert.deepEqual(pairs, [['a', 'cache-and-cost', 'signal'], ['b', 'context-window', 'summary'], ['f', 'write-a-spec', 'summary']])
+  const first = items[0]
+  assert.match(first.id, /^[0-9a-f]{12}$/)
+  assert.deepEqual(first.session, { id: 'a', name: 'alpha', project: 'shop', tab: true })
+  assert.deepEqual(first.lesson, { id: 'cache-and-cost', title: 'Cache and cost' })
+  assert.equal(items[1].try, 'Ask it to write a note on the docs work, then /compact.')
+  assert.equal(items[1].session.tab, false, 'a session without a terminal tab has no Go to tab')
+  assert.equal(new Set(items.map((p) => p.id)).size, items.length, 'one id for each session and lesson')
+  // Many sessions: at most 12 items. One session with many signals: at most 3 of them.
+  const many = Array.from({ length: 20 }, (_, i) => ({ id: `s${i}`, name: `s${i}`, state: 'working', ctx: 300000, lastAt: t - i * min }))
+  const big = practiceOf(many, [], t)
+  assert.equal(PRACTICE_MAX, 12)
+  assert.equal(big.length, 12)
+  assert.deepEqual(big.slice(0, 2).map((p) => p.session.id), ['s0', 's1'], 'as useful: the newest first')
+  const loud = { id: 'x', name: 'x', state: 'asks', since: t - min, cacheUntil: t + 2 * min, ctx: 300000, costToday: 50, commandRun: { n: 40, since: t - 60 * min }, actions: [{ text: 'a' }, { text: 'b' }, { text: 'c' }], lastAt: t }
+  assert.equal(practiceOf([loud], [], t).length, 3)
+  assert.deepEqual(practiceOf([loud], [], t).map((p) => p.lesson.id), ['cache-and-cost', 'answer-asks', 'reppit'])
+})
+
+test('the Library serves practice items for the sessions that run, at most 12, and none for an ended session', async () => {
+  const cwd = join(dir, 'practice-project')
+  mkdirSync(projectDir(cwd), { recursive: true })
+  mkdirSync(cwd, { recursive: true })
+  const id = '33333333-2222-4333-8444-555555555555'
+  const ended = '44444444-2222-4333-8444-555555555555'
+  const today = new Date().toLocaleDateString('sv-SE')
+  writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions', `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: id, cwd, name: 'practice-1', status: 'busy', statusUpdatedAt: Date.now() - 60e3 }))
+  writeFileSync(join(projectDir(cwd), `${id}.jsonl`), line({ type: 'ai-title', aiTitle: 'A long session' }))
+  writeFileSync(join(process.env.WIDAL_HOME, 'sessions', `${id}.json`), JSON.stringify({ day: today, cost: 3, dayStart: 0, ctx: 400000 }))
+  writeFileSync(join(process.env.WIDAL_HOME, 'sessions', `${ended}.json`), JSON.stringify({ day: today, cost: 90, dayStart: 0, ctx: 500000, at: Date.now() - 600e3 }))
+  await board() // the newest board, which the Library reads
+  const { server, url } = await startUi({ port: 0, open: false, log: false })
+  try {
+    const lib = await (await fetch(url + 'api/library')).json()
+    assert.ok(Array.isArray(lib.practice) && lib.practice.length <= 12)
+    const mine = lib.practice.find((p) => p.session.id === id)
+    assert.ok(mine, 'the running session with a full context window has an item')
+    assert.deepEqual([mine.lesson.id, mine.source, mine.session.name], ['context-window', 'signal', 'practice-1'])
+    assert.ok(!lib.practice.some((p) => p.session.id === ended), 'an ended session has none, although it cost $90 today')
+    const only = await (await fetch(url + 'api/library/practice')).json()
+    assert.deepEqual(only.practice.map((p) => p.id), lib.practice.map((p) => p.id))
+  } finally { server.close() }
+})
+
+test('a practice card names the session, opens its lesson, and Done hides it for 7 days and counts as a decision', async () => {
+  const { practiceCard, visiblePractice, practiceDone, withDone, tryNowLine, lessonsOf, PRACTICE_DONE_DAYS } = await import('../src/ui/library.js')
+  const { readFileSync } = await import('node:fs')
+  const all = lessonsOf(JSON.parse(readFileSync(new URL('../src/library/curriculum.json', import.meta.url), 'utf8')))
+  const t = Date.parse('2026-12-03T18:00:00Z')
+  const item = (id, sid, lesson, title = lesson) => ({ id, session: { id: sid, name: sid, project: 'shop', tab: true }, lesson: { id: lesson, title }, try: `Try ${id}`, source: 'signal', at: t })
+  const card = practiceCard({ ...item('aaaaaaaaaaaa', 'shop-api', 'parallel-sessions', 'Run several sessions at once'), try: 'Give each <b>its</b> own worktree.' }, all, { connected: false })
+  assert.ok(card.includes('<b>shop-api</b>') && card.includes('shop · seen on the board'))
+  assert.ok(card.includes('data-lesson="parallel-sessions" data-from="practice"') && card.includes('Run several sessions at once'))
+  assert.ok(card.includes('Free with an account on code.widal.com'), 'a lesson of a locked track says so')
+  assert.ok(card.includes('Give each &lt;b&gt;its&lt;/b&gt; own worktree.'), 'the text is escaped')
+  assert.ok(card.includes('data-lib="focus" data-sid="shop-api">Go to tab'))
+  assert.ok(card.includes('data-lib="done" data-practice-id="aaaaaaaaaaaa"'))
+  assert.ok(/data-lib="focus" data-sid="s1" disabled/.test(practiceCard({ ...item('bbbbbbbbbbbb', 's1', 'answer-asks'), session: { id: 's1', name: 's1', tab: false } }, all)), 'no tab, no Go to tab')
+  assert.ok(!practiceCard(item('bbbbbbbbbbbb', 's1', 'answer-asks', 'Answer what the agent asks'), all, { connected: false }).includes('Free with an account'), 'a Basics lesson is open')
+  // Done: hidden for 7 days for that session and lesson, then back if the item is still there.
+  const items = [item('aaaaaaaaaaaa', 's1', 'cache-and-cost'), item('bbbbbbbbbbbb', 's1', 'context-window'), item('cccccccccccc', 's2', 'cache-and-cost')]
+  assert.equal(PRACTICE_DONE_DAYS, 7)
+  const done = withDone({}, 'aaaaaaaaaaaa', t)
+  assert.deepEqual(visiblePractice(items, done, t + 864e5).map((p) => p.id), ['bbbbbbbbbbbb', 'cccccccccccc'])
+  assert.deepEqual(visiblePractice(items, done, t + 8 * 864e5).map((p) => p.id), ['aaaaaaaaaaaa', 'bbbbbbbbbbbb', 'cccccccccccc'], 'back after 7 days')
+  assert.deepEqual(practiceDone(t, JSON.stringify({ aaaaaaaaaaaa: t - 864e5, bbbbbbbbbbbb: t - 9 * 864e5, '../x': t, cccccccccccc: 'x' })), { aaaaaaaaaaaa: t - 864e5 }, 'old marks and junk are dropped')
+  assert.deepEqual(practiceDone(t, 'not json'), {})
+  assert.deepEqual(visiblePractice([{ id: 'dddddddddddd' }, null], {}, t), [], 'an item without a session or a lesson is not shown')
+  // The tower's one line: the first card that is not done, and nothing when all are done.
+  assert.match(tryNowLine(items, done, t), /data-library-open="shelf"[^>]*><b>Try now<\/b><span>s1: Try bbbbbbbbbbbb<\/span>/)
+  assert.equal(tryNowLine(items, { aaaaaaaaaaaa: t, bbbbbbbbbbbb: t, cccccccccccc: t }, t), '')
+  assert.match(tryNowLine([{ ...items[0], try: 's1 waits for you and its cache ends in 4 min.' }], {}, t), /<span>s1 waits for you/, 'no name twice')
+  const lib = readFileSync(new URL('../src/ui/library.js', import.meta.url), 'utf8')
+  const click = lib.slice(lib.indexOf('function practiceDoneClick('), lib.indexOf('\n}\n', lib.indexOf('function practiceDoneClick(')))
+  assert.ok(click.includes("localSet('library-practice-done'") && click.includes('noteDecision()'), 'Done is kept in the browser and counts as a decision answered')
+  assert.ok(lib.includes("tab('shelf', 'Practice on your work'") && lib.includes('function readingPart()') && lib.includes('${tryNowLine(S.data?.practice)}'))
+  const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8')
+  assert.ok(app.includes('focusTab: (id) => focusTab(id)') && app.includes('openLibrary(lib.dataset.libraryOpen || undefined)'))
+})

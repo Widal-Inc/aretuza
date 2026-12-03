@@ -2,10 +2,14 @@
 //   - Lessons: how to build software with AI coding agents, from the basics to running many at once, in
 //     three tracks. Our own short text on the topics and order of Mihail Eric's Stanford course CS146S, The
 //     Modern Software Developer (src/library/curriculum.json). "Mark as learned" is kept in this browser.
+//   - Practice on your work: cards that each name a session that runs now, a lesson it can practice and one
+//     thing to try in it, from the summaries and from what the board sees (GET /api/library, "practice").
+//     Done hides a card for 7 days and counts as a decision answered. Below the cards, a smaller Reading
+//     part: the person's own notes in the tool's folder, and their notes on talks under a Talks heading,
+//     private to this Mac. The page only shows them.
 //   - Field notes: the lessons that the summaries draw from what the sessions on this Mac did.
-//   - Your shelf: the person's own notes in the tool's folder, and their notes on talks under a Talks
-//     heading, private to this Mac. The page only shows them.
-// A room at the top of the tower opens it, and so do the Library button and the key l.
+// A room at the top of the tower opens it, and so do the Library button and the key l. Under the room, one
+// line names the most useful thing to try now.
 //
 // The Basics track is open to everyone. Practice and Advanced need a free account on code.widal.com: without
 // one their lessons show only the title and a lock. With the account (GET /api/account says connected) the
@@ -17,7 +21,8 @@ import { badgesOf, dayKey, pixelIcon, streakOf } from './rewards.js'
 const COURSE = { course: 'CS146S: The Modern Software Developer', school: 'Stanford University', instructor: 'Mihail Eric', edition: 'Fall 2026', url: 'https://themodernsoftware.dev' }
 const KINDS = { workshop: 'Workshops', resource: 'Resources', newsletter: 'Newsletters', method: 'Methods', prompt: 'Prompts', lesson: 'Lessons', talk: 'Talks' }
 // shelf: the id of the item that is open; from: 'shelf' for a note, 'talks' for a talk.
-const S = { data: null, failed: null, view: 'lessons', lesson: null, shelf: null, from: 'shelf', doc: null, html: null, listScroll: 0, painter: null, portrait: null, hooks: {}, opener: null, account: { connected: false }, badge: null }
+// lessonBack: 'shelf' when the open lesson was opened from a practice card, so Back goes there.
+const S = { data: null, failed: null, view: 'lessons', lesson: null, lessonBack: null, shelf: null, from: 'shelf', doc: null, html: null, listScroll: 0, practiceScroll: 0, painter: null, portrait: null, hooks: {}, opener: null, account: { connected: false }, badge: null }
 const SITE = 'https://code.widal.com'
 // The tracks anyone can read without an account.
 const FREE_TRACKS = new Set(['basics'])
@@ -39,7 +44,6 @@ const safeUrl = (url) => (/^https:\/\//.test(String(url || '')) ? String(url) : 
 export function shelfParts(shelf) {
   return { notes: Array.isArray(shelf?.items) ? shelf.items : [], talks: Array.isArray(shelf?.talks?.items) ? shelf.talks.items : [] }
 }
-const shelfCount = () => { const p = shelfParts(S.data?.shelf); return p.notes.length + p.talks.length }
 // The Library never links a video (Nils, 3 Dec 2026): in a note or a talk, a link to a video site shows as its text.
 const VIDEO_LINK = /<a href="https?:\/\/(?:[\w-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtu\.be|vimeo\.com)[/"?#][^"]*"[^>]*>([\s\S]*?)<\/a>/gi
 /** HTML without any link to a video site; the text of such a link stays. */
@@ -73,6 +77,63 @@ export function noteDecision() {
   noteActiveDay()
   render()
 }
+
+// ---- practice on the person's own work. Which cards are done is kept in this browser.
+/** A practice card marked done stays hidden this many days, for its session and lesson. */
+export const PRACTICE_DONE_DAYS = 7
+const DAY_MS = 864e5
+/** How often the page reads the practice items again, for the tower's Library floor. */
+const PRACTICE_POLL_MS = 60e3
+/** The done marks, card id to when it was marked, without the ones older than PRACTICE_DONE_DAYS. */
+export function practiceDone(now = Date.now(), raw = localGet('library-practice-done')) {
+  let m = null
+  try { m = JSON.parse(raw || '{}') } catch {}
+  const out = {}
+  if (m && typeof m === 'object' && !Array.isArray(m)) {
+    for (const [k, v] of Object.entries(m)) if (/^[0-9a-f]{12}$/.test(k) && Number.isFinite(v) && now - v < PRACTICE_DONE_DAYS * DAY_MS) out[k] = v
+  }
+  return out
+}
+/** The practice items that are not marked done in the last PRACTICE_DONE_DAYS days, in the server's order. */
+export function visiblePractice(items, done = practiceDone(), now = Date.now()) {
+  return (Array.isArray(items) ? items : []).filter((p) => p?.id && p.session?.id && p.lesson?.id && !(done[p.id] && now - done[p.id] < PRACTICE_DONE_DAYS * DAY_MS))
+}
+/** The done marks with one more card in them. */
+export function withDone(done, id, now = Date.now()) {
+  return { ...done, [id]: now }
+}
+const practiceItems = () => visiblePractice(S.data?.practice)
+const SOURCE = { summary: 'from its summary', signal: 'seen on the board' }
+const whoOf = (p) => p.session?.name || p.session?.project || 'A session'
+/**
+ * One practice card: the session, the lesson (a button that opens it, with a lock when it needs the account),
+ * the thing to try, Go to tab and Done. `lessons` is every lesson with its track.
+ */
+export function practiceCard(p, lessons = [], account = S.account) {
+  const l = lessons.find((x) => x.id === p.lesson.id)
+  const gated = !!l && needsAccount(l, account)
+  const who = whoOf(p)
+  const where = p.session.project && p.session.project !== who ? p.session.project : ''
+  return `<li class="lib-try">
+    <p class="lib-try-who"><b>${esc(who)}</b>${esc([where, SOURCE[p.source] || '', p.at ? since(p.at) : ''].filter(Boolean).map((x) => ` · ${x}`).join(''))}</p>
+    <button type="button" class="lib-try-lesson" data-lesson="${esc(p.lesson.id)}" data-from="practice" title="${esc(gated ? `${FREE_NOTE}. Open the lesson` : 'Open the lesson')}">${pixelIcon(gated ? 'lock' : 'book')}<span>${esc(p.lesson.title)}</span></button>
+    <p class="lib-try-text">${esc(p.try)}</p>
+    <div class="lib-try-acts">
+      <button type="button" data-lib="focus" data-sid="${esc(p.session.id)}"${p.session.tab ? '' : ' disabled title="This session has no Terminal or iTerm2 tab"'}>Go to tab</button>
+      <button type="button" class="primary" data-lib="done" data-practice-id="${esc(p.id)}" title="Hides this card for ${PRACTICE_DONE_DAYS} days">Done</button>
+    </div>
+  </li>`
+}
+/** The one line under the Library's room in the tower: the most useful thing to try now, or nothing. */
+export function tryNowLine(items, done = practiceDone(), now = Date.now()) {
+  const p = visiblePractice(items, done, now)[0]
+  if (!p) return ''
+  // A line that starts with the session's name, as the board's own lines do, needs no name in front.
+  const who = whoOf(p)
+  const text = p.try.startsWith(`${who} `) ? p.try : `${who}: ${p.try}`
+  return `<button type="button" class="lib-try-now" data-library-open="shelf" title="${esc(`${text} Lesson: ${p.lesson.title}`)}"><b>Try now</b><span>${esc(text)}</span></button>`
+}
+
 /** True when a lesson needs the free account and `account` is not connected: then only its title shows. */
 export function needsAccount(lesson, account) {
   return account?.connected !== true && !FREE_TRACKS.has(lesson?.track?.id)
@@ -123,6 +184,18 @@ export async function loadLibrary() {
   S.hooks.changed?.()
   render()
 }
+/** Reads the practice items again: they change with the sessions, so the page asks every minute. */
+export async function loadPractice() {
+  if (!S.data) return loadLibrary()
+  try {
+    const r = await fetch('/api/library/practice')
+    const j = r.ok ? await r.json() : null
+    if (!Array.isArray(j?.practice)) return
+    S.data = { ...S.data, practice: j.practice }
+  } catch { return }
+  S.hooks.changed?.()
+  render()
+}
 
 // ---- the room at the top of the tower
 /** The Library's floor at the top of the tower. */
@@ -132,9 +205,9 @@ export function libraryFloor() {
   const n = all.filter((l) => done.has(l.id)).length
   const next = nextLesson(openLessons(all), done)
   const notes = S.data?.fieldNotes?.length || 0
-  const shelf = shelfCount()
+  const tries = practiceItems().length
   const pct = all.length ? Math.round((n / all.length) * 100) : 0
-  const meta = all.length ? [connected() ? rankOf(n).name : '', `${n} of ${all.length} learned`, `${notes} field ${notes === 1 ? 'note' : 'notes'}`, shelf ? `${shelf} on your shelf` : ''].filter(Boolean).join(' · ') : 'Lessons, field notes and your shelf'
+  const meta = all.length ? [connected() ? rankOf(n).name : '', `${n} of ${all.length} learned`, tries ? `${tries} to practice` : '', `${notes} field ${notes === 1 ? 'note' : 'notes'}`].filter(Boolean).join(' · ') : 'Lessons, practice on your work and field notes'
   const art = S.painter ? '<canvas class="lib-art" data-library width="96" height="36" aria-hidden="true"></canvas>' : '<span class="lib-shelves" aria-hidden="true"><i></i><i></i><i></i></span>'
   return `<section class="floor f-library">
     <h2 class="sign">Library${all.length ? ` <b>${n} of ${all.length}</b>` : ''}</h2>
@@ -147,6 +220,7 @@ export function libraryFloor() {
         <span class="lib-plate-meta">${esc(meta)}</span>
       </span>
     </button>
+    ${tryNowLine(S.data?.practice)}
   </section>`
 }
 /** Paints the Library's room with the tower's drawing of it, when tower.js has one. */
@@ -183,7 +257,7 @@ function head() {
     </div>
     <p class="lib-credit">${credit()}</p>
     <div class="lib-nav" role="tablist" aria-label="Parts of the Library">
-      ${tab('lessons', 'Lessons', all.length ? `${n} of ${all.length}` : null)}${tab('notes', 'Field notes', S.data ? S.data.fieldNotes?.length || 0 : null)}${tab('shelf', 'Your shelf', S.data ? shelfCount() : null, ' <span class="lib-private">private</span>')}
+      ${tab('lessons', 'Lessons', all.length ? `${n} of ${all.length}` : null)}${tab('shelf', 'Practice on your work', S.data ? practiceItems().length : null)}${tab('notes', 'Field notes', S.data ? S.data.fieldNotes?.length || 0 : null)}
     </div>
   </header>`
 }
@@ -260,23 +334,25 @@ function lessonView(id) {
   const all = lessonsOf(S.data?.curriculum)
   const l = all.find((x) => x.id === id)
   if (!l) { S.lesson = null; return lessonsList() }
-  return lessonPage(l, all, learned(), S.account)
+  return lessonPage(l, all, learned(), S.account, S.lessonBack === 'shelf' ? 'practice' : 'lessons')
 }
+const backButton = (back) => `<button type="button" class="ghost lib-back" data-lib="back">${back === 'practice' ? 'Back to practice on your work' : 'Back to all lessons'}</button>`
 const lessonFoot = (prev, next) => `<nav class="lib-lesson-foot" aria-label="Other lessons">
       ${prev ? `<button type="button" class="ghost" data-lesson="${esc(prev.id)}">Before: ${esc(prev.title)}</button>` : '<span></span>'}
       ${next ? `<button type="button" class="ghost" data-lesson="${esc(next.id)}">Next: ${esc(next.title)}</button>` : ''}
     </nav>`
 /**
  * One lesson. A lesson that needs the account shows its title, what its track teaches and the lock, and
- * none of its text: no summary, no steps, no links and no Mark as learned.
+ * none of its text: no summary, no steps, no links and no Mark as learned. `back` is 'practice' when the
+ * lesson was opened from a practice card, so its Back button goes there.
  */
-export function lessonPage(l, all, done, account = S.account) {
+export function lessonPage(l, all, done, account = S.account, back = 'lessons') {
   const at = all.findIndex((x) => x.id === l.id)
   const prev = all[at - 1], next = all[at + 1]
   if (needsAccount(l, account)) {
     return `<article class="lib-lesson is-gated">
     <div class="lib-main">
-      <button type="button" class="ghost lib-back" data-lib="back">Back to all lessons</button>
+      ${backButton(back)}
       <p class="lib-crumb">${esc(l.track.title)} · lesson ${l.n} of ${l.of}${l.minutes ? ` · about ${l.minutes} min` : ''}</p>
       <h3 class="lib-lesson-title" tabindex="-1">${esc(l.title)}</h3>
       <div class="lib-gate">
@@ -294,7 +370,7 @@ export function lessonPage(l, all, done, account = S.account) {
   // The reading on the left; on the right what goes with it: the mark, the board, the course topic and the links.
   return `<article class="lib-lesson">
     <div class="lib-main">
-      <button type="button" class="ghost lib-back" data-lib="back">Back to all lessons</button>
+      ${backButton(back)}
       <p class="lib-crumb">${esc(l.track.title)} · lesson ${l.n} of ${l.of}${l.minutes ? ` · about ${l.minutes} min` : ''}${done.has(l.id) ? ' · <b class="lib-ok">learned</b>' : ''}</p>
       <h3 class="lib-lesson-title" tabindex="-1">${esc(l.title)}</h3>
       ${lock.length ? `<p class="lib-locked"><b>Locked</b> until you learn ${esc(words(lock))}. You can still read it now; it makes more sense after those.</p>` : ''}
@@ -331,16 +407,30 @@ function shelfCard(i, attr) {
 }
 const shelfGroup = (title, items, attr) => `<section class="lib-shelf-group"><h3>${esc(title)} <span>${items.length}</span></h3>
       <ul class="lib-shelf">${items.map((i) => shelfCard(i, attr)).join('')}</ul></section>`
-function shelfView() {
+// Practice on your work: a card for each thing to try on a session that runs now, then the Reading part.
+function practiceView() {
+  const on = S.hooks.summariesOn?.()
+  const title = `<h3 class="lib-part-title" id="lib-practice-title" tabindex="-1">Practice on your work${S.data ? ` <span>${practiceItems().length}</span>` : ''}</h3>`
+  const lead = `<p class="lib-lead">Things to try on the sessions that run now, each with the lesson it practices. They come from your sessions' summaries, where Claude Haiku picks a lesson and one thing to try, and from what the board sees, such as a failing check, a full context window or a cache about to run out. Done hides a card for ${PRACTICE_DONE_DAYS} days${connected() ? ' and counts for your streak' : ''}.</p>`
+  if (!S.data) return `<section class="lib-practice" aria-labelledby="lib-practice-title">${title}${lead}<p class="lib-empty">Reading what to practice…</p></section>`
+  const items = practiceItems()
+  const all = lessonsOf(S.data.curriculum)
+  const cards = items.length
+    ? `<ul class="lib-tries">${items.map((p) => practiceCard(p, all)).join('')}</ul>`
+    : `<p class="lib-empty">Nothing to practice right now. ${on ? 'A card comes when a session gives a chance to practice a lesson: with its next summary, or when the board sees something such as a failing check.' : 'Summaries are off, so only what the board sees gives cards. Turn them on with the Summaries button in the top bar for more.'}</p>`
+  return `<section class="lib-practice" aria-labelledby="lib-practice-title">${title}${lead}${cards}</section>${readingPart()}`
+}
+// Reading: the person's own notes and their notes on talks, smaller, under the practice cards.
+function readingPart() {
   const shelf = S.data?.shelf
   const { notes, talks } = shelfParts(shelf)
   const where = [shelf?.dir || '~/.widal/library/shelf', shelf?.talks?.dir || '~/.widal/library/talks']
-  const banner = `<p class="lib-private-box"><b>Private to this Mac.</b> These are your own notes, in ${esc(where[0])}, and your notes on talks, in ${esc(where[1])}. The board reads them only to show them here, and never sends them anywhere: not to a model, not to the Ask bar, not to a Widal.Code board.</p>`
-  if (!S.data) return `${banner}<p class="lib-empty">Reading your shelf…</p>`
-  if (!notes.length && !talks.length) return `${banner}<p class="lib-empty">Your shelf is empty. Put your own notes there as markdown files, with an index.json that lists them, and they show here. Notes on talks go in the talks folder the same way.</p>`
+  const banner = `<p class="lib-private-box"><b>Private to this Mac.</b> Your own notes, in ${esc(where[0])}, and your notes on talks, in ${esc(where[1])}. The board reads them only to show them here, and never sends them anywhere: not to a model, not to the Ask bar, not to a Widal.Code board.</p>`
+  const head = `<h3 class="lib-part-title">Reading <span>${notes.length + talks.length}</span></h3>`
+  if (!notes.length && !talks.length) return `<section class="lib-reading">${head}${banner}<p class="lib-empty">No reading yet. Put your own notes in that folder as markdown files, with an index.json that lists them, and they show here. Notes on talks go in the talks folder the same way.</p></section>`
   const kinds = [...new Set(notes.map((i) => i.kind || 'other'))].sort((a, b) => (Object.keys(KINDS).indexOf(a) + 99) % 99 - (Object.keys(KINDS).indexOf(b) + 99) % 99)
   // The notes by kind, then the talks under their own heading.
-  return `${banner}${kinds.map((k) => shelfGroup(KINDS[k] || (k === 'other' ? 'Other' : k[0].toUpperCase() + k.slice(1)), notes.filter((i) => (i.kind || 'other') === k), 'data-shelf')).join('')}${talks.length ? shelfGroup('Talks', talks, 'data-talk') : ''}`
+  return `<section class="lib-reading">${head}${banner}${kinds.map((k) => shelfGroup(KINDS[k] || (k === 'other' ? 'Other' : k[0].toUpperCase() + k.slice(1)), notes.filter((i) => (i.kind || 'other') === k), 'data-shelf')).join('')}${talks.length ? shelfGroup('Talks', talks, 'data-talk') : ''}</section>`
 }
 function docView() {
   const d = S.doc
@@ -353,7 +443,7 @@ function docView() {
   // The file's own first heading is the title, which stands above it already.
   const text = d?.text ? d.text.replace(/^\s*#\s+[^\n]*\n/, '') : ''
   return `<article class="lib-doc">
-    <button type="button" class="ghost lib-back" data-lib="back-shelf">Back to your shelf</button>
+    <button type="button" class="ghost lib-back" data-lib="back-shelf">Back to practice and reading</button>
     <p class="lib-crumb">${esc([KINDS[kind]?.replace(/s$/, '') || kind, item.date].filter(Boolean).join(' · '))}${kind || item.date ? ' · ' : ''}<b class="lib-private">private to this Mac</b></p>
     <h3 class="lib-lesson-title" tabindex="-1">${esc(title)}</h3>
     ${talk && source ? `<p class="lib-doc-source">${esc(source)}</p>` : ''}
@@ -362,7 +452,7 @@ function docView() {
 }
 function body() {
   if (S.view === 'notes') return notesView()
-  if (S.view === 'shelf') return S.shelf ? docView() : shelfView()
+  if (S.view === 'shelf') return S.shelf ? docView() : practiceView()
   return S.lesson ? lessonView(S.lesson) : lessonsList()
 }
 function render() {
@@ -391,18 +481,43 @@ function go(change, focus) {
   render()
   if (focus) dialog()?.querySelector(focus)?.focus({ preventScroll: true })
 }
-function openLesson(id) {
+// `from` is 'practice' for a lesson opened from a practice card: its Back button then goes to the cards.
+// A lesson opened from another lesson keeps where Back goes.
+function openLesson(id, from) {
   if (!S.lesson && S.view === 'lessons') S.listScroll = bodyEl()?.scrollTop || 0
+  if (from === 'practice') { S.practiceScroll = bodyEl()?.scrollTop || 0; S.lessonBack = 'shelf' }
+  else if (!S.lesson || S.view !== 'lessons') S.lessonBack = null
   go({ view: 'lessons', lesson: id }, '.lib-lesson-title')
   const b = bodyEl()
   if (b) b.scrollTop = 0
 }
 function backToLessons() {
   const was = S.lesson
+  if (S.lessonBack === 'shelf') {
+    S.lessonBack = null
+    go({ view: 'shelf', lesson: null, shelf: null })
+    const b = bodyEl()
+    if (b) b.scrollTop = S.practiceScroll
+    dialog()?.querySelector(`.lib-try-lesson[data-lesson="${CSS.escape(was || '')}"]`)?.focus({ preventScroll: true })
+    return
+  }
   go({ lesson: null })
   const b = bodyEl()
   if (b) b.scrollTop = S.listScroll
   dialog()?.querySelector(`.lib-card[data-lesson="${CSS.escape(was || '')}"]`)?.focus({ preventScroll: true })
+}
+// Done on a practice card: hidden for PRACTICE_DONE_DAYS days, and counted as a decision answered.
+function practiceDoneClick(id) {
+  if (!/^[0-9a-f]{12}$/.test(String(id))) return
+  const items = practiceItems()
+  const at = items.findIndex((p) => p.id === id)
+  localSet('library-practice-done', JSON.stringify(withDone(practiceDone(), id)))
+  noteDecision() // a thing done on the person's own work counts for the streak, as a decision answered does
+  S.hooks.changed?.()
+  S.hooks.toast?.(`Done. This card stays hidden for ${PRACTICE_DONE_DAYS} days.`)
+  // The focus goes to the card that took its place, else to the title of the cards.
+  const dones = dialog()?.querySelectorAll('.lib-try [data-lib="done"]') || []
+  ;(dones[Math.min(at, dones.length - 1)] || dialog()?.querySelector('#lib-practice-title'))?.focus?.({ preventScroll: true })
 }
 async function openDoc(id, from = 'shelf') {
   S.listScroll = bodyEl()?.scrollTop || 0
@@ -428,11 +543,13 @@ export function openLibrary(view) {
   loadAccount()
 }
 
-/** Wires the Library to the page. `hooks`: changed() redraws the tower, openSession(id), hasSession(id), summariesOn(). */
+/** Wires the Library to the page. `hooks`: changed() redraws the tower, openSession(id), hasSession(id), focusTab(id), summariesOn(), toast(text). */
 export function initLibrary(hooks = {}) {
   S.hooks = hooks
   const v = localGet('library-view')
   if (['lessons', 'notes', 'shelf'].includes(v)) S.view = v
+  // The practice items follow the sessions, so they are read again every minute while the page is in view.
+  setInterval(() => { if (document.visibilityState !== 'hidden') loadPractice() }, PRACTICE_POLL_MS)
   // The tower's drawing of the Library, when tower.js has one: an optional export, so the page works without it.
   // The person's own mage in the rewards strip is drawn by tower.js too, when it has paintMage.
   import('./tower.js').then((m) => { if (typeof m.paintMage === 'function') S.portrait = m.paintMage; if (typeof m.paintLibrary === 'function') { S.painter = m.paintLibrary; hooks.changed?.() } }).catch(() => {})
@@ -444,7 +561,7 @@ export function initLibrary(hooks = {}) {
     const tab = t.closest('[data-lib-view]')
     if (tab) { go({ view: tab.dataset.libView, lesson: null, shelf: null }, `[data-lib-view="${tab.dataset.libView}"]`); return }
     const lesson = t.closest('[data-lesson]')
-    if (lesson) { openLesson(lesson.dataset.lesson); return }
+    if (lesson) { openLesson(lesson.dataset.lesson, lesson.dataset.from); return }
     const shelf = t.closest('[data-shelf]')
     if (shelf) { openDoc(shelf.dataset.shelf, 'shelf'); return }
     const talk = t.closest('[data-talk]')
@@ -461,6 +578,8 @@ export function initLibrary(hooks = {}) {
       hooks.changed?.()
       hooks.toast?.(learned().has(id) ? 'Marked as learned' : 'Marked as not learned')
     } else if (act === 'session') { const id = t.closest('[data-lib]').dataset.sid; dlg.close(); hooks.openSession?.(id) }
+    else if (act === 'focus') hooks.focusTab?.(t.closest('[data-lib]').dataset.sid)
+    else if (act === 'done') practiceDoneClick(t.closest('[data-lib]').dataset.practiceId)
   })
   // The tabs move with the arrow keys, as tabs do.
   dlg.addEventListener('keydown', (e) => {
