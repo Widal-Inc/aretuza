@@ -120,6 +120,75 @@ test('the page refuses calls from other sites, actions on processes that are not
   }
 })
 
+test('the experimental board v2 is served at /v2, and no path under it reads outside the page folder', async () => {
+  const { request } = await import('node:http')
+  const { readFileSync } = await import('node:fs')
+  const { server, url } = await startUi({ port: 0, open: false, log: false })
+  try {
+    const port = new URL(url).port
+    // fetch tidies a path before it sends it, so these requests send each path as it is written.
+    const get = (path) => new Promise((ok, bad) => request({ host: '127.0.0.1', port, path, headers: { host: `127.0.0.1:${port}` } }, (res) => {
+      let text = ''
+      res.on('data', (c) => (text += c))
+      res.on('end', () => ok({ status: res.statusCode, type: String(res.headers['content-type']), text }))
+    }).on('error', bad).end())
+    for (const path of ['/v2', '/v2/']) {
+      const page = await get(path)
+      assert.equal(page.status, 200, path)
+      assert.match(page.type, /text\/html/)
+      assert.match(page.text, /Experimental: v2 tries new ideas\. The board you know is at <a href="\/">\/<\/a>\./)
+    }
+    const js = await get('/v2/v2.js')
+    assert.equal(js.status, 200)
+    assert.match(js.type, /javascript/)
+    for (const path of ['/v2/../../package.json', '/v2/%2e%2e/%2e%2e/package.json', '/v2/..%2f..%2fpackage.json', '/v2/....//....//package.json', '/v2/../../src/ui.mjs', '/v2/%2e%2e/%2e%2e/src/ui.mjs']) {
+      const r = await get(path)
+      assert.equal(r.status, 404, path)
+      assert.doesNotMatch(r.text, /"name": "@widal|createServer/, path)
+    }
+    assert.match((await get('/')).text, /href="\/v2"/, 'the board at / links to v2')
+  } finally { server.close() }
+  // v2 offers Close session in the same states as the board at /, and the server checks them again.
+  const { CLOSABLE } = await import('../src/ui.mjs')
+  const v2 = readFileSync(new URL('../src/ui/v2/v2.js', import.meta.url), 'utf8')
+  assert.equal(v2.match(/const CLOSABLE = (\[[^\]]*\])/)[1], JSON.stringify(CLOSABLE).replace(/"/g, "'").replace(/,/g, ', '))
+})
+
+test('board v2 finds the questions at the end of a long message, the order to answer in, overlaps, loops and the limit forecast', async () => {
+  const { questionsOf, queueOrder, overlapsOf, needsYou, stuckOf, forecast } = await import('../src/ui/v2/logic.js')
+  const long = 'Some background. '.repeat(60) + 'The address is https://app.example.com/callback. Which option do you want, and when should I switch?'
+  assert.deepEqual(questionsOf(long), ['Which option do you want, and when should I switch?'])
+  assert.deepEqual(questionsOf('Done. Shall I merge it? Or wait for **review**?'), ['Shall I merge it?', 'Or wait for review?'])
+  // An idle session with open items still needs its person; one with every item done does not.
+  assert.equal(needsYou({ state: 'parked', actions: [{ text: 'a', done: false }] }), true)
+  assert.equal(needsYou({ state: 'parked', actions: [{ text: 'a', done: true }] }), false)
+  const t = Date.parse('2026-12-01T20:00:00Z')
+  const waiting = [
+    { id: 'a', state: 'asks', since: t - 60e3, cacheUntil: t + 40 * 60e3 },
+    { id: 'b', state: 'yourturn', since: t - 30 * 60e3, cacheUntil: t + 5 * 60e3 },
+    { id: 'c', state: 'yourturn', since: t - 90 * 60e3, cacheUntil: t - 60e3 },
+    { id: 'd', state: 'parked', since: t - 9e6, actions: [{ text: 'x', done: false }] },
+    { id: 'e', state: 'working', since: t },
+  ]
+  // The cache that ends first, then the longest wait.
+  assert.deepEqual(queueOrder(waiting, t), ['b', 'a', 'd', 'c'])
+  const files = (...list) => list.map((file) => ({ file, edits: 1, last: t - 10 * 60e3 }))
+  const live = [
+    { id: 'p', state: 'working', cwd: '/r/one', repo: 'o/r', branch: 'feat/x', files: files('/r/one/src/a.ts') },
+    { id: 'q', state: 'yourturn', cwd: '/r/two', repo: 'o/r', branch: 'feat/y', files: files('/r/two/src/a.ts', '/r/two/src/b.ts') },
+    { id: 'r', state: 'working', cwd: '/r/one', repo: 'o/r', branch: 'feat/x', files: [{ file: '/r/one/src/c.ts', edits: 1, last: t - 5 * 3600e3 }] },
+    { id: 's', state: 'ended', cwd: '/r/one', repo: 'o/r', branch: 'feat/x', files: files('/r/one/src/a.ts') },
+  ]
+  // p and q changed src/a.ts in two copies of one repository; p and r share a branch; an ended session counts no more.
+  assert.deepEqual(overlapsOf(live, t).map((o) => [o.a, o.b, o.branch, o.files.map((f) => [f.file, f.copy])]), [['p', 'q', null, [['src/a.ts', true]]], ['p', 'r', 'feat/x', []]])
+  const ran = (m) => ({ at: t - m * 60e3, kind: 'command', what: 'Run the tests', detail: 'npm test' })
+  assert.equal(stuckOf([ran(9), ran(7), ran(5), ran(3)], t).times, 4)
+  assert.equal(stuckOf([ran(9), { at: t - 8 * 60e3, kind: 'edit', what: 'a.ts' }, ran(7), ran(5), ran(3)], t), null, 'a test run after each change is progress')
+  assert.equal(stuckOf([ran(30), ran(28), ran(26), ran(24)], t), null, 'older than 10 minutes')
+  assert.equal(forecast([{ at: t - 20 * 60e3, pct: 40 }, { at: t - 10 * 60e3, pct: 50 }], t), t + 40 * 60e3)
+  assert.equal(forecast([{ at: t - 20 * 60e3, pct: 50 }, { at: t - 10 * 60e3, pct: 50 }], t), null)
+})
+
 test('a summary is written again only when the session changed its state or moved on for five minutes', () => {
   const at = Date.parse('2026-12-01T20:00:00Z')
   assert.equal(summaryKey({ state: 'working', lastAt: at }), summaryKey({ state: 'working', lastAt: at + 60e3 }))
