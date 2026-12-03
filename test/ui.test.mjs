@@ -698,7 +698,8 @@ test('the decision board lists the open items by session, most urgent first, and
     { id: 'e', name: 'busy', state: 'working', since: mins(1), actions: [] },
   ]
   assert.deepEqual(decisionGroups(sessions).map((g) => g.s.id), ['c', 'a', 'b', 'd'])
-  const html = decisionBoard(sessions)
+  // Room for all five open items: each one shows.
+  const html = decisionBoard(sessions, { limit: 5 })
   for (const t of ['Approve the &lt;b&gt;permission&lt;/b&gt; text', 'Pick the example customer', 'Confirm Saturday at 06:00', 'Post the notes']) assert.ok(html.includes(t), t)
   assert.ok(!html.includes('Give the signing key'), 'an answered item is not on the board')
   assert.ok(!html.includes('<b>permission'), 'what a session wrote is text, not markup')
@@ -709,11 +710,17 @@ test('the decision board lists the open items by session, most urgent first, and
   assert.ok(!/data-act="reply" data-id="b"/.test(html) && /class="note-more no-type">The board cannot type here: no Terminal or iTerm2 tab was found for it/.test(html), 'no Write a message without a terminal tab to type into: one line says why')
   assert.ok(!html.includes('data-decisions-all'), 'no "Show all" when every item fits')
   assert.match(html, /Decisions <b>5<\/b>/)
+  // The tower's board shows the 3 most urgent, in every look, and "Show all N" for the rest.
+  assert.equal(BOARD_SIZE, 3)
+  const top = decisionBoard(sessions)
+  assert.equal((top.match(/data-ask="dismiss"/g) || []).length, 3)
+  assert.ok(top.includes('Confirm Saturday at 06:00') && top.includes('Pick the example customer') && !top.includes('Post the notes'), 'the most urgent three, by session')
+  assert.ok(top.includes('The 3 most urgent of 5.') && top.includes('Show all 5'))
   // More than fit: the most urgent ones, and "Show all N" for the rest, in a sheet with every item.
   const many = [...sessions, { id: 'f', name: 'mobile', state: 'yourturn', since: mins(40), actions: [item('One'), item('Two'), item('Three')] }]
   const board = decisionBoard(many)
   assert.equal((board.match(/data-ask="dismiss"/g) || []).length, BOARD_SIZE)
-  assert.ok(board.includes('data-decisions-all') && board.includes('Show all 8'))
+  assert.ok(board.includes('data-decisions-all') && board.includes('Show all 8') && board.includes('The 3 most urgent of 8.'))
   assert.ok(board.includes('and 1 more'), 'a session whose items do not all fit says how many are left out')
   assert.ok(!board.includes('Post the notes'), 'the least urgent item waits in the sheet')
   const sheet = decisionsSheet(many)

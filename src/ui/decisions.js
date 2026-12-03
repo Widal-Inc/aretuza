@@ -12,8 +12,8 @@ import { cleanIcon } from './icons.js'
 
 /** The states in which a session waits for its person: it asks a question, or it finished its turn. */
 export const NEEDS = new Set(['asks', 'yourturn'])
-/** How many decisions the board in the tower shows. "Show all" opens the rest in a sheet. */
-export const BOARD_SIZE = 6
+/** How many decisions the board in the tower shows, in every look: the 3 most urgent. "Show all" opens the rest in a sheet. */
+export const BOARD_SIZE = 3
 
 export const label = (s) => s.name || s.project || String(s.id || '').slice(0, 8)
 const cleanTitle = (t) => String(t || '').replace(/^[^\p{L}\p{N}]+/u, '')
