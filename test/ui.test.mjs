@@ -369,7 +369,7 @@ test('no click on the page is caught by an attribute that the page body carries'
   const { readFileSync } = await import('node:fs')
   const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8')
   const bodyKeys = [...app.matchAll(/document\.body\.dataset\.(\w+)/g)].map((m) => m[1].replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`))
-  assert.ok(bodyKeys.includes('motion') && bodyKeys.includes('view'))
+  assert.ok(bodyKeys.includes('motion'))
   for (const key of bodyKeys) assert.ok(!app.includes(`closest('[data-${key}]')`), `a click handler matches data-${key}, which the body carries, so every click would match it`)
 })
 
@@ -390,7 +390,7 @@ test('the hint above a room shows in full: no line limit on its padded box, and 
   assert.ok(app.includes("setProperty('--hint'") && /mountTower\([^\n]*fitHints\(\)/.test(app), 'the room is measured after every drawing of the tower')
 })
 
-test('the tower view has a place for the message form, and a form that is typed in is never written over', async () => {
+test('the tower has a place for the message form, and a form that is typed in is never written over', async () => {
   const { readFileSync } = await import('node:fs')
   const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8')
   const between = (from, to) => app.slice(app.indexOf(from), app.indexOf(to, app.indexOf(from)))
@@ -398,7 +398,7 @@ test('the tower view has a place for the message form, and a form that is typed 
   const tower = between('function room(s)', '\nfunction header()')
   // A room of the tower holds no form, so "Write a message" needs the form in the details panel.
   assert.ok(!tower.includes('nudgeBox('), 'a room of the tower draws no message form')
-  assert.ok(panel.includes("ui.view === 'tower' ? nudgeBox(s) : ''"), 'the details panel draws it in the tower view')
+  assert.ok(panel.includes('${nudgeBox(s)}'), 'the details panel draws it')
   // The details are read again every few seconds: the panel stays as it is while a form in it is typed in.
   assert.ok(/const typed = typedForm\(\)\s*\n\s*if \(typed && el\.contains\(typed\)[^\n]*\) return/.test(panel))
   assert.ok(panel.indexOf('typedForm()') < panel.indexOf('el.innerHTML ='), 'the check comes before the panel is written')
@@ -643,11 +643,90 @@ test('the page opens what a session needs in full from its bubble and its chip, 
   const html = readFileSync(new URL('../src/ui/index.html', import.meta.url), 'utf8')
   const lib = readFileSync(new URL('../src/ui/library.js', import.meta.url), 'utf8')
   assert.ok(/closest\('\.room \.bubble'\)[^\n]*\n[^\n]*openNeeds/.test(app), 'a click on the bubble opens the Needs you view')
-  assert.ok(app.includes("if (a === 'needs') openNeeds(id)") && /class="todo-chip" data-act="needs"/.test(app), 'the "for you" chip opens it too')
+  assert.ok(app.includes("if (a === 'needs') openNeeds(id)") && /class="todo-chip" data-act="needs"/.test(app), 'the "decisions" chip opens it too')
   const view = app.slice(app.indexOf('function needsHtml('), app.indexOf('\nfunction renderNeeds('))
   for (const want of ['open.map(', 'summary?.explain', 'mdToHtml(full)', 'ago(s.since)', 'data-act="focus"', 'data-act="nudge"', 'closable(s)', 'nudgeBox(s)']) assert.ok(view.includes(want), want)
   assert.ok(html.includes('<dialog id="needs"') && html.includes('<dialog id="library"') && html.includes('id="library-open"'))
   assert.ok(lib.includes("instructor: 'Mihail Eric'") && lib.includes('function credit()'), 'the Library credits the course')
   assert.ok(/import\('\.\/tower\.js'\)[^\n]*paintLibrary/.test(lib), 'the tower drawing of the Library is optional')
   assert.ok(lib.includes("localSet('library-learned'"), 'progress is kept in the browser')
+})
+
+// ---- The tower is the only view of the sessions (Nils, 3 Dec 2026): no list view, and what needs the
+// person stands at the top, on the decision board and the Needs you floor.
+test('no list view remains: no Tower/List switch, no list drawing or styles, and no stored view', async () => {
+  const { readFileSync } = await import('node:fs')
+  const read = (f) => readFileSync(new URL(`../src/ui/${f}`, import.meta.url), 'utf8')
+  const app = read('app.js'), html = read('index.html'), css = read('style.css') + read('tower.css') + read('sheet.css')
+  assert.ok(!/data-view="list"|>List</.test(html), 'no List button')
+  assert.ok(/id="tower-view"[^>]*>Tower</.test(html) && /id="library-open"[^>]*>Library</.test(html), 'the top bar has the two views, Tower and Library')
+  for (const name of ['lanes', 'strip', 'row', 'line', 'forYou', 'requestsLane', 'ciLane', 'metaLine', 'needsChip']) assert.ok(!app.includes(`function ${name}(`), `app.js still has ${name}()`)
+  assert.ok(!/ui\.view\b|localSet\('view'|localGet\('view'\)|dataset\.view/.test(app), 'no view setting is read, stored or used')
+  assert.ok(app.includes("localStorage.removeItem('view')"), 'an old stored view is dropped, so the tower shows')
+  for (const sel of ['.strip', '.row {', '.line {', '.for-you', '.todo-group', '.req-group', 'details.fold', 'body[data-view']) assert.ok(!css.includes(sel), `a style for the list: ${sel}`)
+  const help = html.slice(html.indexOf('<dialog id="help">'), html.indexOf('</dialog>', html.indexOf('<dialog id="help">')))
+  assert.ok(!/\blist\b/i.test(help), 'no key or help text for the list')
+})
+
+const item = (text, done = false) => ({ key: text.toLowerCase().replace(/\W+/g, '').slice(0, 12).padEnd(12, '0'), text, done })
+const mins = (n) => Date.now() - n * 60e3
+
+test('a session idle for hours with open items stands on Needs you, and the top bar counts agree with the floor', async () => {
+  const { floorsOf, needsYou, counts } = await import('../src/ui/decisions.js')
+  const sessions = [
+    { id: 'asks', state: 'asks', since: mins(5), actions: [item('Say whether to merge')] },
+    { id: 'turn', state: 'yourturn', since: mins(30), actions: [] },
+    { id: 'idle-open', state: 'parked', since: mins(400), actions: [item('Confirm the window'), item('Old one', true)] },
+    { id: 'idle-done', state: 'parked', since: mins(500), actions: [item('Done long ago', true)] },
+    { id: 'idle-none', state: 'parked', since: mins(600) },
+    { id: 'hub-idle', state: 'parked', hub: true, since: mins(300), actions: [item('Hub item')] },
+    { id: 'ended', state: 'ended', since: mins(200), actions: [item('Post the notes')] },
+    { id: 'work', state: 'working', since: mins(2), actions: [] },
+  ]
+  const f = floorsOf(sessions)
+  assert.deepEqual(f.needs.map((s) => s.id), ['asks', 'turn', 'idle-open'], 'a question first, then a finished turn, then the idle session with open items')
+  assert.deepEqual(f.parked.map((s) => s.id).sort(), ['hub-idle', 'idle-done', 'idle-none'])
+  assert.deepEqual(f.ended.map((s) => s.id), ['ended'], 'an ended session stays in Ended today')
+  assert.equal(needsYou(sessions[2]), true)
+  assert.equal(needsYou(sessions[3]), false, 'every item ticked: it does not need you')
+  const c = counts(sessions)
+  assert.equal(c.needYou, f.needs.length, 'the top bar counts the sessions on the Needs you floor')
+  assert.equal(c.decisions, 4, 'the open items of every session, ticked ones not counted')
+  // The page uses the same rule for its floors and its top bar.
+  const { readFileSync } = await import('node:fs')
+  const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8')
+  assert.ok(/const f = floorsOf\(all\)/.test(app) && /counts\(ss\)/.test(app) && !/NEEDS\.has/.test(app))
+})
+
+test('the decision board lists the open items by session, most urgent first, and never a ticked one', async () => {
+  const { decisionBoard, decisionsSheet, decisionGroups, BOARD_SIZE } = await import('../src/ui/decisions.js')
+  const sessions = [
+    { id: 'a', name: 'shop-api', state: 'yourturn', since: mins(20), terminal: { app: 'Terminal' }, foreground: true, actions: [item('Approve the <b>permission</b> text'), item('Give the signing key', true)] },
+    { id: 'b', name: 'docs-site', state: 'parked', since: mins(400), actions: [item('Pick the example customer'), item('Say whether refunds go in')] },
+    { id: 'c', name: 'infra', state: 'asks', since: mins(3), actions: [item('Confirm Saturday at 06:00')] },
+    { id: 'd', name: 'notes', state: 'ended', since: mins(100), resumable: true, actions: [item('Post the notes')] },
+    { id: 'e', name: 'busy', state: 'working', since: mins(1), actions: [] },
+  ]
+  assert.deepEqual(decisionGroups(sessions).map((g) => g.s.id), ['c', 'a', 'b', 'd'])
+  const html = decisionBoard(sessions)
+  for (const t of ['Approve the &lt;b&gt;permission&lt;/b&gt; text', 'Pick the example customer', 'Confirm Saturday at 06:00', 'Post the notes']) assert.ok(html.includes(t), t)
+  assert.ok(!html.includes('Give the signing key'), 'a ticked item is not on the board')
+  assert.ok(!html.includes('<b>permission'), 'what a session wrote is text, not markup')
+  assert.equal((html.match(/type="checkbox" data-done=/g) || []).length, 5, 'a tick box for each open item')
+  assert.ok(/data-act="needs" data-id="c"/.test(html) && /data-act="reply" data-id="a"/.test(html) && /data-act="resume" data-id="d"/.test(html), 'Read it all, Reply, and Resume for one that ended')
+  assert.ok(/data-act="reply" data-id="b" disabled/.test(html), 'Reply is off without a terminal tab to type into')
+  assert.ok(!html.includes('data-decisions-all'), 'no "Show all" when every item fits')
+  assert.match(html, /Decisions <b>5<\/b>/)
+  // More than fit: the most urgent ones, and "Show all N" for the rest, in a sheet with every item.
+  const many = [...sessions, { id: 'f', name: 'mobile', state: 'yourturn', since: mins(40), actions: [item('One'), item('Two'), item('Three')] }]
+  const board = decisionBoard(many)
+  assert.equal((board.match(/type="checkbox"/g) || []).length, BOARD_SIZE)
+  assert.ok(board.includes('data-decisions-all') && board.includes('Show all 8'))
+  assert.ok(board.includes('and 1 more'), 'a session whose items do not all fit says how many are left out')
+  assert.ok(!board.includes('Post the notes'), 'the least urgent item waits in the sheet')
+  const sheet = decisionsSheet(many)
+  assert.equal((sheet.match(/type="checkbox"/g) || []).length, 8)
+  assert.ok(sheet.includes('Post the notes') && !sheet.includes('Give the signing key'))
+  // Nothing open: the board says so.
+  assert.match(decisionBoard([{ id: 'x', state: 'parked', actions: [item('Done', true)] }]), /Nothing to decide/)
 })

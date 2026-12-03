@@ -4,6 +4,17 @@
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
+/** How long ago a time was, in short words: "just now", "12 min", "3 h 5 min", "2 d 4 h". */
+export function ago(ms) {
+  if (!ms) return ''
+  const m = Math.max(0, Math.round((Date.now() - ms) / 60e3))
+  if (m < 1) return 'just now'
+  if (m < 60) return `${m} min`
+  const h = Math.floor(m / 60)
+  if (h < 24) return `${h} h ${m % 60} min`
+  return `${Math.floor(h / 24)} d ${h % 24} h`
+}
+
 // The attributes that name a button or a field again after a rewrite, so the focus can go back to it.
 const NAMES = ['data-act', 'data-id', 'data-tab', 'data-done', 'data-sid', 'data-key', 'data-chip', 'data-lib', 'data-lib-view', 'data-lesson', 'data-shelf', 'data-close']
 function focusName(root) {

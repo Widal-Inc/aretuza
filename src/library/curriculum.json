@@ -148,7 +148,7 @@
             "For one day, note the permission prompts you approve without thinking; add allow rules for those commands and keep asking for the risky ones.",
             "Write down every answer you give twice; a later lesson moves them into the repo."
           ],
-          "onTheBoard": "Sessions that ask you something stand on the Needs you floor with a pulsing lantern and a speech bubble, the longest wait first. Click the bubble, or press o, to read in full what a session asks; the details panel lists each thing it needs from you as an item to tick off.",
+          "onTheBoard": "Sessions that ask you something stand on the Needs you floor with a pulsing lantern and a speech bubble, and the decision board above them pins each thing they need as an item to tick off, the most urgent first.",
           "courseTopic": "Fall 2025, Week 4: Coding Agent Patterns (autonomy levels and how people and agents work together)",
           "links": [
             {
@@ -268,7 +268,7 @@
             "At the end, have the agent check each acceptance criterion and show the evidence.",
             "Write the pull request description as a short spec of what changed, and update the spec when the plan changes."
           ],
-          "onTheBoard": "When the Needs you floor fills with questions about what you meant, the spec is missing an answer: add it to the spec, not only to your reply.",
+          "onTheBoard": "When the decision board fills with questions about what you meant, the spec is missing an answer: add it to the spec, not only to your reply.",
           "courseTopic": "Fall 2026, Week 2: Advanced Context Engineering (spec-driven development); Fall 2025, Week 3: The AI IDE (PRDs for agents)",
           "links": [
             {
@@ -296,7 +296,7 @@
             "Cut every line that makes no difference to how the agent works, and point to docs for the rest.",
             "Start a new session and check that it follows the new rules without being told."
           ],
-          "onTheBoard": "Watch the questions on the Needs you floor over a week: a question that comes back across sessions belongs in the repo's instruction file.",
+          "onTheBoard": "Watch the decision board over a week: a question that comes back across sessions belongs in the repo's instruction file.",
           "courseTopic": "Fall 2026, Week 4: Customizing Your Agent and Repository",
           "links": [
             {
@@ -421,7 +421,7 @@
             "Turn the style rules you care about into linter rules, so a tool tells the agent when it is wrong.",
             "Fix one gap a week and repeat the fresh session test."
           ],
-          "onTheBoard": "The same setup question coming back on the Needs you floor, and sessions that sit in Waits for its own work on a slow build or test run, point to the gaps that keep your repo from being agent ready.",
+          "onTheBoard": "The same setup question coming back on the Needs you floor, and red runs on the CI and deploys floor, point to the gaps that keep your repo from being agent ready.",
           "courseTopic": "Fall 2026, Week 5: Agent-Ready Codebases",
           "links": [
             {
@@ -593,7 +593,7 @@
             "When it goes wrong, put the fix into the repo as a doc, a rule or a test, not only into your reply.",
             "Count how many of these pull requests merge without changes."
           ],
-          "onTheBoard": "Sessions you run on a Widal.Factory hub show in the same tower in their own robe color next to your local ones, and Open on the hub in the details panel takes you to their work there.",
+          "onTheBoard": "Sessions you run on a Widal.Factory hub show in the same tower in their own robe color next to your local ones, and the CI and deploys floor shows whether their changes pass and ship.",
           "courseTopic": "Fall 2026, Week 9: The Software Factory",
           "links": [
             {

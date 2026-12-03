@@ -27,9 +27,9 @@
   border-bottom: 1px solid var(--amber-edge);
   background: var(--amber-bg);
 }
-.sheet-head:not(.st-asks):not(.st-yourturn) { background: var(--desk); }
+.sheet-head:not(.st-asks):not(.st-yourturn):not(.wants) { background: var(--desk); }
 .sheet-kicker { margin: 0 0 2px; font: 650 12.5px/1.3 var(--sans); color: var(--amber); }
-.sheet-head:not(.st-asks):not(.st-yourturn) .sheet-kicker { color: var(--muted); }
+.sheet-head:not(.st-asks):not(.st-yourturn):not(.wants) .sheet-kicker { color: var(--muted); }
 .sheet-head h2 { margin: 0; font-size: 19px; line-height: 1.25; letter-spacing: -0.01em; }
 .sheet-head h2:focus { outline: none; }
 .sheet-sub { margin: 3px 0 0; color: var(--muted); font-size: 13.5px; overflow-wrap: anywhere; }
@@ -74,7 +74,6 @@
 /* What a session needs from you, as a chip that opens it in full. */
 button.todo-chip { border: 0; border-radius: 0; padding: 0 5px; font: 700 11.5px/1.6 var(--sans); color: #6b3a00; background: #ffd98a; cursor: pointer; }
 button.todo-chip:hover { background: #ffc85a; }
-.strip-top .todo-chip { align-self: center; border-radius: 999px; padding: 1px 9px; white-space: nowrap; }
 .room .bubble { cursor: pointer; }
 .room .bubble:hover { box-shadow: 0 0 0 2px #8a4f12, 3px 3px 0 2px rgba(0, 0, 0, 0.35); }
 .bubble > span.bubble-more { display: block; margin-top: 4px; font: 600 11.5px/1.2 var(--sans); color: #8a4f12; text-decoration: underline; text-underline-offset: 2px; }
