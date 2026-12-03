@@ -44,13 +44,13 @@ Rules for anyone who changes this repo, people and coding agents alike.
 ## The looks of the board
 
 - The sessions board has five looks. The default, for a new install and for one that never chose a look, is the
-  Drawn tower (`quiet-b`): a flat drawing of a tower with each session as a card set in it like a window. The
-  others are Clean, with calm sections, session cards and small line icons; Pixel art, the tower of mages; the
-  Quiet pixel tower (`quiet-a`); and the Tower of cards (`quiet-c`). The default is `DEFAULT_LOOK` in
-  `src/ui/look.js`, and the Look menus list it first and mark it. The person picks a look under Settings, Board,
-  Look (or Look in the Settings menu); the board's server keeps it in `ui.json`, a look the person chose stays when
-  the default changes, and the server writes it on the html element of each page (`data-look="quiet-b"`,
-  `"clean"`, `"pixel"` and so on).
+  Quiet pixel tower (`quiet-a`): the pixel tower kept still, with each session as a card with a small portrait. The
+  others are the Drawn tower (`quiet-b`), a flat drawing of a tower with each session as a card set in it like a
+  window; Clean, with calm sections, session cards and small line icons; Pixel art, the tower of mages; and the
+  Tower of cards (`quiet-c`). The default is `DEFAULT_LOOK` in `src/ui/look.js`, and the Look menus list it first
+  and mark it. The person picks a look under Settings, Board, Look (or Look in the Settings menu); the board's
+  server keeps it in `ui.json`, a look the person chose stays when the default changes, and the server writes it on
+  the html element of each page (`data-look="quiet-a"`, `"quiet-b"`, `"clean"` and so on).
 - All looks keep the same features. A new floor, card, line, button or dialog works and shows in each, from
   the same markup. The clean look's styles are in `src/ui/clean.css`, under the looks of the clean family (the
   clean look and the quiet towers B and C), and its icons come from `cleanIcon()`, which draws nothing in the

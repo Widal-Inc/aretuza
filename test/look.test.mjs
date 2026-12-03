@@ -1,6 +1,6 @@
-// Tests for the board's looks (December 2026): the Drawn tower, the default since 0.7.0, Clean, with session cards and
-// the board's own line icons, Pixel art, the tower as it was, and the other quiet towers (the three quiet towers are
-// tested on their own in quiet.test.mjs). The look is kept in ui.json in the tool's folder and written on
+// Tests for the board's looks (December 2026): the Quiet pixel tower, the default since 0.7.0, the Drawn tower, Clean,
+// with session cards and the board's own line icons, Pixel art, the tower as it was, and the Tower of cards (the three
+// quiet towers are tested on their own in quiet.test.mjs). The look is kept in ui.json in the tool's folder and written on
 // the html element of every page the server serves. Each icon has a label, no page holds an emoji, and the pixel
 // look draws exactly what it drew before. Every folder is a made-up one; no real board is asked. Run: node --test
 import assert from 'node:assert/strict'
@@ -35,7 +35,7 @@ function onPage(look, fn) {
 }
 
 // ---- The setting, and the html element of each page
-test('the look is the Drawn tower by default, kept in ui.json when chosen, and written on the html element of /, /library, /prs and /settings', async () => {
+test('the look is the Quiet pixel tower by default, kept in ui.json when chosen, and written on the html element of /, /library, /prs and /settings', async () => {
   const { startUi, pageHtml } = await import('../src/ui.mjs')
   const { server, url } = await startUi({ port: 0, open: false, log: false })
   const page = async (p) => { const r = await fetch(url + p); return { type: r.headers.get('content-type'), cache: r.headers.get('cache-control'), text: await r.text() } }
@@ -45,12 +45,12 @@ test('the look is the Drawn tower by default, kept in ui.json when chosen, and w
     for (const p of Object.keys(PAGES)) {
       const r = await page(p)
       assert.match(r.type, /text\/html/, `/${p}`)
-      assert.match(r.text, /^<!doctype html>\n<html lang="en" data-look="quiet-b">/, `/${p} shows the drawn tower first`)
+      assert.match(r.text, /^<!doctype html>\n<html lang="en" data-look="quiet-a">/, `/${p} shows the quiet pixel tower first`)
       assert.equal(r.cache, 'no-store', `/${p} is never kept by the browser, so a new look shows at once`)
       assert.match(r.text, /<link rel="stylesheet" href="\/clean\.css">/, `/${p} has the clean look's styles`)
     }
-    assert.equal((await (await fetch(url + 'api/settings')).json()).look, 'quiet-b')
-    assert.equal((await (await fetch(url + 'api/board')).json()).look, 'quiet-b', 'the board tells an open page the look, so another page follows a change')
+    assert.equal((await (await fetch(url + 'api/settings')).json()).look, 'quiet-a')
+    assert.equal((await (await fetch(url + 'api/board')).json()).look, 'quiet-a', 'the board tells an open page the look, so another page follows a change')
 
     // Chosen: kept in ui.json next to the other board settings, and served on every page.
     assert.deepEqual(await look('pixel'), { status: 200, body: { look: 'pixel' } })
@@ -62,12 +62,12 @@ test('the look is the Drawn tower by default, kept in ui.json when chosen, and w
     // Anything else is refused, and the look stays as it was.
     const bad = await look('neon')
     assert.equal(bad.status, 400)
-    assert.match(bad.body.error, /"quiet-b", "clean", "pixel", "quiet-a" or "quiet-c"/)
+    assert.match(bad.body.error, /"quiet-a", "quiet-b", "clean", "pixel" or "quiet-c"/)
     assert.match((await page('')).text, /data-look="pixel"/)
 
-    // An existing install that never chose a look, with its other settings, shows the drawn tower too.
+    // An existing install that never chose a look, with its other settings, shows the quiet pixel tower too.
     writeFileSync(join(process.env.ARETUZA_HOME, 'ui.json'), JSON.stringify({ summaries: false, prs: { staleDays: 7 } }))
-    for (const p of Object.keys(PAGES)) assert.match((await page(p)).text, /<html lang="en" data-look="quiet-b">/, `/${p} of an older install`)
+    for (const p of Object.keys(PAGES)) assert.match((await page(p)).text, /<html lang="en" data-look="quiet-a">/, `/${p} of an older install`)
     assert.deepEqual(await look('clean'), { status: 200, body: { look: 'clean' } })
     const kept = JSON.parse(readFileSync(join(process.env.ARETUZA_HOME, 'ui.json'), 'utf8'))
     assert.deepEqual(kept, { summaries: false, prs: { staleDays: 7 }, look: 'clean' }, 'the other settings stay as they were')
@@ -75,17 +75,17 @@ test('the look is the Drawn tower by default, kept in ui.json when chosen, and w
     for (const p of Object.keys(PAGES)) assert.match((await page(p)).text, /<html lang="en" data-look="clean">/, `/${p} keeps the chosen clean look`)
     // A look in a broken file is not trusted.
     writeFileSync(join(process.env.ARETUZA_HOME, 'ui.json'), JSON.stringify({ look: '"><script>' }))
-    assert.match((await page('')).text, /<html lang="en" data-look="quiet-b">/)
+    assert.match((await page('')).text, /<html lang="en" data-look="quiet-a">/)
   } finally { server.close() }
   assert.equal(pageHtml('<!doctype html>\n<html lang="en" data-look="pixel">\n<head>', 'clean'), '<!doctype html>\n<html lang="en" data-look="clean">\n<head>', 'one look on the element, never two')
-  assert.equal(pageHtml('<html>', 'nonsense'), '<html data-look="quiet-b">')
+  assert.equal(pageHtml('<html>', 'nonsense'), '<html data-look="quiet-a">')
 })
 
 test('the Look choice is in the Settings menu of the tower and the Library, and on the Settings page under The board', () => {
   for (const f of ['index.html', 'library.html']) {
     const html = ui(f)
     const menu = html.slice(html.indexOf('<details class="settings"'), html.indexOf('</details>'))
-    assert.match(menu, /<label class="set-row look-pick"[^>]*><span>Look<\/span><select id="look"><option value="quiet-b">Drawn tower \(default\)<\/option><option value="clean">Clean<\/option><option value="pixel">Pixel art<\/option><option value="quiet-a">Quiet pixel tower<\/option><option value="quiet-c">Tower of cards<\/option><\/select><\/label>/, `${f}: a quick choice in the menu, the default first`)
+    assert.match(menu, /<label class="set-row look-pick"[^>]*><span>Look<\/span><select id="look"><option value="quiet-a">Quiet pixel tower \(default\)<\/option><option value="quiet-b">Drawn tower<\/option><option value="clean">Clean<\/option><option value="pixel">Pixel art<\/option><option value="quiet-c">Tower of cards<\/option><\/select><\/label>/, `${f}: a quick choice in the menu, the default first`)
   }
   for (const f of ['app.js', 'library-page.js']) {
     assert.match(ui(f), /chooseLook\(e\.target\.value\)/, `${f} saves the choice with the server`)
@@ -99,13 +99,13 @@ test('the Look choice is in the Settings menu of the tower and the Library, and 
   assert.ok(board.indexOf('set-look') < board.indexOf('summaries-on') && board.indexOf('summaries-on') < board.indexOf('set-motion'), 'Look, then Summaries, then Motion')
   assert.match(js, /e\.target\.id === 'set-look'\) \{\s*chooseLook\(/)
   const { lookOptions, LOOKS, DEFAULT_LOOK, cleanLook } = awaitLook
-  assert.deepEqual(LOOKS, ['quiet-b', 'clean', 'pixel', 'quiet-a', 'quiet-c'], 'the default first')
-  assert.equal(DEFAULT_LOOK, 'quiet-b')
+  assert.deepEqual(LOOKS, ['quiet-a', 'quiet-b', 'clean', 'pixel', 'quiet-c'], 'the default first')
+  assert.equal(DEFAULT_LOOK, 'quiet-a')
   assert.equal(cleanLook('pixel'), 'pixel')
   assert.equal(cleanLook('clean'), 'clean', 'a chosen look stays')
-  assert.equal(cleanLook(undefined), 'quiet-b')
-  assert.equal(lookOptions('pixel'), '<option value="quiet-b">Drawn tower (default)</option><option value="clean">Clean</option><option value="pixel" selected>Pixel art</option><option value="quiet-a">Quiet pixel tower</option><option value="quiet-c">Tower of cards</option>')
-  assert.equal(lookOptions('quiet-b').split('</option>')[0], '<option value="quiet-b" selected>Drawn tower (default)')
+  assert.equal(cleanLook(undefined), 'quiet-a')
+  assert.equal(lookOptions('pixel'), '<option value="quiet-a">Quiet pixel tower (default)</option><option value="quiet-b">Drawn tower</option><option value="clean">Clean</option><option value="pixel" selected>Pixel art</option><option value="quiet-c">Tower of cards</option>')
+  assert.equal(lookOptions('quiet-a').split('</option>')[0], '<option value="quiet-a" selected>Quiet pixel tower (default)')
 })
 
 test('no page links the experimental board v2 any more, and the Settings page has six tabs, each with its address', () => {
