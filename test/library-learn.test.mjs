@@ -194,7 +194,7 @@ test('the tutor keeps only the last result of each question, never the answer, c
   let open
   const slow = new LibraryTutor({ file: join(dir, 'tutor-b.json'), run: () => new Promise((ok) => { open = ok }), perHour: 5 })
   const first = slow.grade(input('one-turn'))
-  await assert.rejects(slow.grade(input('harness')), (e) => e.status === 429 && /being checked already/.test(e.message))
+  await assert.rejects(slow.grade(input('harness')), (e) => e.status === 429 && /still on the last answer or question/.test(e.message))
   open(JSON.stringify({ result: '{"score": 2}', total_cost_usd: 0 }))
   assert.equal((await first).score, 2)
   // Turned off, and Claude Code not found.

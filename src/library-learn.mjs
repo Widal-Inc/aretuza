@@ -297,7 +297,7 @@ export class LibraryTutor {
   /** One call to the model under the limit, with its cost counted. `parse` reads its stdout. */
   async call(prompt, parse) {
     if (this.perHour <= 0) throw said('The Library\'s AI is turned off on this computer (ARETUZA_UI_LIBRARY_PER_HOUR is 0).', 403)
-    if (this.busy) throw said('One answer is being checked already. Wait for it, then try again.', 429)
+    if (this.busy) throw said('Claude Code is still on the last answer or question. Wait for it, then try again.', 429)
     if (!this.left()) {
       const wait = Math.max(1, Math.ceil((this.times[0] + 3600e3 - this.now()) / 60e3))
       throw said(`The Library has used its ${this.perHour} AI calls for this hour. Try again in ${wait} min.`, 429)

@@ -46,9 +46,10 @@ const KINDS = { workshop: 'Workshops', resource: 'Resources', newsletter: 'Newsl
 // answers: the last result of each question (GET /api/library/answers), with today's calls and cost.
 // drafts: what is typed in each answer box, by lesson and question, in this page only. grading: the box whose
 // answer is being graded. checks and checking: the answers of Did I do it?, by card. ask: Ask the Library.
-// cheer: the lesson just learned by its questions, shown with a short celebration.
-const S = { data: null, failed: null, view: 'lessons', lesson: null, lessonBack: null, shelf: null, from: 'shelf', doc: null, html: null, listScroll: 0, practiceScroll: 0, painter: null, portrait: null, hooks: {}, opener: null, account: { connected: false }, badge: null, courses: null, connect: { state: 'idle' }, unlink: false,
-  page: false, part: null, answers: null, drafts: {}, grading: null, checks: {}, checking: null, ask: { busy: false, r: null, error: null }, cheer: null }
+// cheer: the lesson just learned by its questions, shown with a short celebration, and the rank before it.
+// scrollTo: the heading an address named, scrolled to once it is drawn.
+const S = { data: null, failed: null, view: 'lessons', lesson: null, lessonBack: null, shelf: null, from: 'shelf', doc: null, html: null, listScroll: 0, practiceScroll: 0, painter: null, portrait: null, hooks: {}, account: { connected: false }, badge: null, courses: null, connect: { state: 'idle' }, unlink: false,
+  page: false, part: null, scrollTo: null, answers: null, drafts: {}, grading: null, checks: {}, checking: null, ask: { busy: false, r: null, error: null }, cheer: null, cheerRank: null, cheerTimer: null }
 /** The views of the Library, in the order of its tabs. */
 const VIEWS = ['lessons', 'shelf', 'reading', 'notes']
 /** The parts of the Library with an address of their own, /library/<part>, and the view each one opens. */
