@@ -91,7 +91,7 @@ if (mark) paintBoardMark(mark)
 document.body.dataset.motion = page.motion
 $('#motion').value = page.motion
 $('#motion').addEventListener('change', (e) => { page.motion = MOTIONS.includes(e.target.value) ? e.target.value : 'needs'; localSet('motion', page.motion); document.body.dataset.motion = page.motion })
-// The look: Clean or Pixel art, kept by the board's server for every browser (look.js). The Library is drawn again.
+// The look, one of those in look.js (the Drawn tower by default), kept by the board's server for every browser. The Library is drawn again.
 function relook() { $('#look').value = pageLook(); redrawLibrary() }
 $('#look').value = pageLook()
 $('#look').addEventListener('change', async (e) => {

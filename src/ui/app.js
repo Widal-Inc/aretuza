@@ -1086,7 +1086,7 @@ const setMotion = (m) => { ui.motion = MOTIONS.includes(m) ? m : 'needs'; localS
 $('#motion').value = ui.motion
 $('#motion').addEventListener('change', (e) => setMotion(e.target.value))
 try { matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => { ui.towerHtml = null; draw() }) } catch {}
-// The look: Clean or Pixel art, kept by the board's server for every browser (look.js). The tower is drawn again.
+// The look, one of those in look.js (the Drawn tower by default), kept by the board's server for every browser. The tower is drawn again.
 function relook() { $('#look').value = pageLook(); ui.towerHtml = null; draw() }
 $('#look').value = pageLook()
 $('#look').addEventListener('change', async (e) => {

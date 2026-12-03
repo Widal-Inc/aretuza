@@ -987,9 +987,10 @@ function saveCache() {
   try { mkdirSync(home(), { recursive: true }); writeFileSync(join(home(), 'ui-summaries.json'), JSON.stringify(cache)) } catch {}
 }
 const uiSettings = () => ({ summaries: true, ...(readJson(join(home(), 'ui.json')) || {}) })
-// ---- The look of the board: Clean (the default, also for an install that never chose one), Pixel art or one of the
-// three quiet towers (look.js). Kept in ui.json in the tool's folder, so it holds across browsers and restarts. The
-// server writes it on the html element of each page it serves (pageHtml), so a page never shows another look first.
+// ---- The look of the board: the Drawn tower (quiet-b, the default, also for an install that never chose one), Clean,
+// Pixel art, the Quiet pixel tower or the Tower of cards (look.js). Kept in ui.json in the tool's folder, so it holds
+// across browsers and restarts; a look the person chose stays. The server writes it on the html element of each page
+// it serves (pageHtml), so a page never shows another look first.
 /** The look the board shows: one of LOOKS in look.js. */
 export const boardLook = () => cleanLook(uiSettings().look)
 /** Keeps the look the person chose. Anything but a known look is refused. */
@@ -999,7 +1000,7 @@ export function setLook(look) {
   writeFileSync(join(home(), 'ui.json'), JSON.stringify({ ...uiSettings(), look }))
   return { look }
 }
-/** A page of the board with the look on its html element: <html lang="en" data-look="clean">. */
+/** A page of the board with the look on its html element: <html lang="en" data-look="quiet-b">. */
 export function pageHtml(html, look = boardLook()) {
   return String(html).replace(/<html(\s[^>]*)?>/i, (tag, attrs = '') => `<html${attrs.replace(/\sdata-look="[^"]*"/g, '')} data-look="${cleanLook(look)}">`)
 }

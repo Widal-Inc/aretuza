@@ -48,7 +48,8 @@ test('each quiet tower is a Look of its own, kept in ui.json and served on the h
     assert.ok(LOOK_NAMES[v] && !/[\u2013\u2014]/.test(LOOK_NAMES[v]), `${v} has a plain name`)
     assert.equal(cleanLook(v), v)
   }
-  assert.equal(DEFAULT_LOOK, 'clean', 'the default does not change yet')
+  assert.equal(DEFAULT_LOOK, 'quiet-b', 'the drawn tower is the default since 0.7.0')
+  assert.equal(LOOKS[0], 'quiet-b', 'the menus list the default first')
   assert.deepEqual(QUIET.map((v) => LOOK_FAMILY[v]), ['pixel', 'clean', 'clean'], 'A takes the pixel styles for the other pages, B and C the clean ones')
 
   const { startUi } = await import('../src/ui.mjs')
@@ -74,8 +75,9 @@ test('the Look menus and the Settings page offer the three quiet towers, and the
   const { lookOptions } = await import('../src/ui/look.js')
   for (const f of ['index.html', 'library.html']) {
     for (const [v, name] of [['quiet-a', 'Quiet pixel tower'], ['quiet-b', 'Drawn tower'], ['quiet-c', 'Tower of cards']]) {
-      assert.ok(ui(f).includes(`<option value="${v}">${name}</option>`), `${f} offers ${name}`)
-      assert.ok(lookOptions('clean').includes(`<option value="${v}">${name}</option>`), `Settings offers ${name}`)
+      const label = v === 'quiet-b' ? `${name} (default)` : name
+      assert.ok(ui(f).includes(`<option value="${v}">${label}</option>`), `${f} offers ${label}`)
+      assert.ok(lookOptions('clean').includes(`<option value="${v}">${label}</option>`), `Settings offers ${label}`)
     }
   }
   const links = [...ui('index.html').matchAll(/<link rel="stylesheet" href="\/([\w.-]+)">/g)].map((m) => m[1])

@@ -1,13 +1,14 @@
-// The board's looks: Clean (the default), with calm sections, session cards and small line icons; Pixel art, the
-// tower of mages in rooms; and three quiet towers to choose from, between the two (December 2026): the pixel tower
-// kept still (quiet-a), a drawn tower with cards set in it like windows (quiet-b), and a column of cards shaped as a
-// tower (quiet-c). Every look has the same features. The choice is kept by the board's server in ui.json in the
-// tool's folder, so it holds across browsers and restarts, and the server writes it on the html element of every
-// page it serves (data-look="clean", "pixel", "quiet-a" and so on), so a page never shows another look first.
-// Plain functions, so the pages and the tests use the same code.
+// The board's looks: the Drawn tower (quiet-b), the default since 0.7.0, a flat drawing of a tower with each session
+// as a card set in it like a window; Clean, with calm sections, session cards and small line icons; Pixel art, the
+// tower of mages in rooms; the Quiet pixel tower (quiet-a), the pixel tower kept still; and the Tower of cards
+// (quiet-c), a column of cards shaped as a tower. Nothing on the three quiet towers moves on its own. Every look has
+// the same features. The choice is kept by the board's server in ui.json in the tool's folder, so it holds across
+// browsers and restarts, and the server writes it on the html element of every page it serves (data-look="quiet-b",
+// "clean", "pixel" and so on), so a page never shows another look first. An install that never chose a look shows
+// the default. Plain functions, so the pages and the tests use the same code.
 
-/** The looks, in the order the menus show them, with their names. */
-export const LOOKS = Object.freeze(['clean', 'pixel', 'quiet-a', 'quiet-b', 'quiet-c'])
+/** The looks, in the order the menus show them (the default first), with their names. */
+export const LOOKS = Object.freeze(['quiet-b', 'clean', 'pixel', 'quiet-a', 'quiet-c'])
 export const LOOK_NAMES = Object.freeze({ clean: 'Clean', pixel: 'Pixel art', 'quiet-a': 'Quiet pixel tower', 'quiet-b': 'Drawn tower', 'quiet-c': 'Tower of cards' })
 /**
  * The family of each look: the pages away from the tower (the Library, the pull requests, Settings, the dialogs)
@@ -15,8 +16,8 @@ export const LOOK_NAMES = Object.freeze({ clean: 'Clean', pixel: 'Pixel art', 'q
  * pixel art and no line icons.
  */
 export const LOOK_FAMILY = Object.freeze({ clean: 'clean', pixel: 'pixel', 'quiet-a': 'pixel', 'quiet-b': 'clean', 'quiet-c': 'clean' })
-/** The look of a new install, and of an install that never chose one. */
-export const DEFAULT_LOOK = 'clean'
+/** The look of a new install, and of an install that never chose one. A look the person chose stays. */
+export const DEFAULT_LOOK = 'quiet-b'
 /** A look as the board keeps it: one of LOOKS, else the default. */
 export const cleanLook = (v) => (LOOKS.includes(v) ? v : DEFAULT_LOOK)
 
@@ -30,9 +31,11 @@ export const isClean = () => LOOK_FAMILY[pageLook()] === 'clean'
 /** Whether this page shows one of the quiet towers: nothing on the tower moves on its own. */
 export const isQuiet = () => pageLook().startsWith('quiet-')
 
-/** The options of a Look menu, with the page's own look chosen. */
+/** The name of a look in a Look menu: the default says so. */
+export const lookLabel = (v) => `${LOOK_NAMES[v]}${v === DEFAULT_LOOK ? ' (default)' : ''}`
+/** The options of a Look menu, the default first, with the page's own look chosen. */
 export function lookOptions(look = pageLook()) {
-  return LOOKS.map((v) => `<option value="${v}"${v === look ? ' selected' : ''}>${LOOK_NAMES[v]}</option>`).join('')
+  return LOOKS.map((v) => `<option value="${v}"${v === look ? ' selected' : ''}>${lookLabel(v)}</option>`).join('')
 }
 
 /**
