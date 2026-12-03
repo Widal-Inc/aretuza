@@ -37,10 +37,47 @@ const alive = (pid) => { try { process.kill(pid, 0); return true } catch { retur
 export const projectDir = (cwd) => join(claudeDir(), 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'))
 const short = (s, n) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s }
 
+// ---- a session's last message on /api/board. A long message usually ends with its question, so the board
+// keeps its start and its end, and the page loads the whole text from /api/session/<id> when it shows it.
+/** The longest last message that /api/board carries whole. */
+export const LAST_TEXT_MAX = 1200
+/** At most this many characters of the start of a longer message: its first whole sentences. */
+export const LAST_TEXT_HEAD = 300
+/** The mark between the start and the end of a message that was cut. */
+export const CUT_MARK = '…'
+/**
+ * A last message as the board carries it, on one line: whole when it has at most `max` characters, else its
+ * first whole sentences (at most LAST_TEXT_HEAD characters, none when the first sentence is longer), the mark
+ * " … ", and its end from the start of a sentence, so the result has at most `max` characters. A code block
+ * cut in two is closed and opened again, so a page that leaves out code blocks leaves out only code.
+ * Returns { text, cut }.
+ */
+export function keepEnds(text, max = LAST_TEXT_MAX) {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim()
+  if (t.length <= max) return { text: t, cut: false }
+  let headEnd = 0
+  for (const m of t.slice(0, LAST_TEXT_HEAD + 1).matchAll(/[.!?]["')\]]*(?= )/g)) headEnd = m.index + m[0].length
+  let head = t.slice(0, headEnd)
+  const room = max - head.length - CUT_MARK.length - 10
+  let from = t.length - room
+  // The end starts with a whole sentence when one starts in its first 300 characters, else with a whole word.
+  const next = t.slice(from, from + 300).match(/[.!?]["')\]]* (?=\S)/)
+  if (next) from += next.index + next[0].length
+  else { const sp = t.indexOf(' ', from); if (sp >= 0 && sp < from + 80) from = sp + 1 }
+  let tail = t.slice(from)
+  const fences = (x) => (x.match(/```/g) || []).length
+  if (fences(head) % 2) head += ' ```'
+  if (fences(t.slice(0, from)) % 2) tail = '``` ' + tail
+  return { text: head ? `${head} ${CUT_MARK} ${tail}` : `${CUT_MARK} ${tail}`, cut: true }
+}
+// The things each session's last message asks for on its "Waiting on you: ..." line, read from the whole
+// message: the line can be anywhere in it, and /api/board carries a long message cut and on one line.
+const askLines = new Map() // session id -> [text]
+
 // ---- reading a session log incrementally (they reach 100+ MB, so only the tail first, then new bytes)
 const logs = new Map() // file -> { offset, state }
 export function freshState() {
-  return { title: null, lastPrompt: null, lastText: null, lastTextAt: null, steps: [], files: new Map(), prs: new Map(), branch: null, lastAt: null, model: null, errors: 0, partial: false, calls: new Map(), bg: new Map(), bgDone: new Set() }
+  return { title: null, lastPrompt: null, lastText: null, lastTextAt: null, steps: [], files: new Map(), prs: new Map(), branch: null, lastAt: null, model: null, errors: 0, partial: false, calls: new Map(), bg: new Map(), bgDone: new Set(), unanswered: new Map() }
 }
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
 function stepOf(name, input = {}) {
@@ -76,19 +113,102 @@ function noteBackground(state, content, at) {
   }
 }
 /**
- * The commands a session ran since it last changed a file, in its own thread (not its helper agents):
- * how many, and when the first of them ran. Null when its newest step that counts is an edit.
+ * Where each rule about a session starts: the board's own signals (a session that seems stuck, two sessions
+ * that may change the same files) and the Library's practice items use these same numbers.
+ *   - contextTokens, cacheMinutes, asks, costToday: the practice items about a full context window, a cache
+ *     about to end on a session that waits, many open asks, and a high cost today;
+ *   - stuckRepeat, stuckRepeatFailed, stuckRepeatMinutes: the same command run again and again (stuckOf);
+ *   - stuckCommands, stuckMinutes: a long run of commands without a change to a file (stuckOf);
+ *   - sharedFileHours: how long a change to a file counts when two sessions changed it (overlapsOf).
  */
-export function commandRun(log) {
-  const steps = log?.steps || []
-  let n = 0, since = null
-  for (let i = steps.length - 1; i >= 0; i--) {
-    const st = steps[i]
-    if (st.sub) continue
-    if (st.kind === 'edit') break
-    if (st.kind === 'command') { n++; if (st.at) since = st.at }
+export const SIGNAL = Object.freeze({ contextTokens: 150_000, cacheMinutes: 10, asks: 3, costToday: 20, stuckRepeat: 4, stuckRepeatFailed: 6, stuckRepeatMinutes: 10, stuckCommands: 15, stuckMinutes: 25, sharedFileHours: 2 })
+/** The states in which the board looks for a session that seems stuck: it runs now. */
+export const STUCK_STATES = new Set(['working', 'background'])
+/**
+ * Whether a session seems stuck, from the steps of its own thread (not its helper agents), or null:
+ *   - repeat: it ran the same command at least SIGNAL.stuckRepeat times in the last SIGNAL.stuckRepeatMinutes
+ *     minutes without changing a file in between, or at least SIGNAL.stuckRepeatFailed times in that time with
+ *     SIGNAL.stuckRepeat or more of them failing, changes or not (a fix that keeps failing);
+ *   - run: it ran at least SIGNAL.stuckCommands commands since it last changed a file, the first of them at
+ *     least SIGNAL.stuckMinutes minutes ago. Only for a session that changes files: one that only reads, such
+ *     as a review, runs commands by design.
+ * Returns { kind: 'repeat' or 'run', n: how many runs, minutes: since the first of them, since: when that was,
+ * what: the repeated command's description (null for a run), failed: how many of the n failed }.
+ */
+export function stuckOf(log, now = Date.now()) {
+  const own = (log?.steps || []).filter((x) => !x.sub)
+  let cut = own.length
+  while (cut > 0 && own[cut - 1].kind !== 'edit') cut--
+  const sinceEdit = own.slice(cut)
+  const from = now - SIGNAL.stuckRepeatMinutes * 60e3
+  const tally = (steps) => {
+    const m = new Map()
+    for (const x of steps) {
+      if (x.kind !== 'command' || !x.at || x.at < from || x.at > now) continue
+      const k = x.detail || x.what
+      const e = m.get(k) || { what: x.what || k, n: 0, failed: 0, since: x.at }
+      e.n++
+      if (x.err) e.failed++
+      e.since = Math.min(e.since, x.at)
+      m.set(k, e)
+    }
+    return [...m.values()].sort((a, b) => b.n - a.n || a.since - b.since)
   }
-  return n ? { n, since } : null
+  const again = tally(sinceEdit).find((e) => e.n >= SIGNAL.stuckRepeat) || tally(own).find((e) => e.n >= SIGNAL.stuckRepeatFailed && e.failed >= SIGNAL.stuckRepeat)
+  if (again) return { kind: 'repeat', n: again.n, minutes: Math.max(1, Math.round((now - again.since) / 60e3)), since: again.since, what: again.what, failed: again.failed }
+  const cmds = sinceEdit.filter((x) => x.kind === 'command')
+  const first = cmds.find((x) => x.at)?.at
+  if (log?.files?.size && cmds.length >= SIGNAL.stuckCommands && first && now - first >= SIGNAL.stuckMinutes * 60e3) {
+    return { kind: 'run', n: cmds.length, minutes: Math.round((now - first) / 60e3), since: first, what: null, failed: cmds.filter((x) => x.err).length }
+  }
+  return null
+}
+/**
+ * Which sessions may change the same files: for each session that runs, the others that changed one of the
+ * same files in the last SIGNAL.sharedFileHours hours (the same path, or the same path in another copy of one
+ * repository), that work in the same folder, or that work on the same branch of one repository. A session idle
+ * for hours, an ended one and one on a hub are left out: they change nothing on this computer now.
+ * Returns a Map from each session id that runs to a list, those with shared files first and then the newest:
+ * { id, name, files: the shared files as paths in this session's folder, newest first, at most 5, filesCount,
+ * copy: true when a file is in another copy of the repository, sameFolder, branch: the shared branch or null,
+ * at: the newest change to a shared file, or null }.
+ */
+export function overlapsOf(sessions = [], now = Date.now()) {
+  const live = (sessions || []).filter((s) => s?.id && !s.hub && s.state !== 'ended' && s.state !== 'parked')
+  const rel = (s, f) => (s.cwd && String(f).startsWith(s.cwd + '/') ? String(f).slice(s.cwd.length + 1) : null)
+  const recent = new Map(live.map((s) => [s.id, (s.files || []).filter((f) => f?.file && f.last && now - f.last <= SIGNAL.sharedFileHours * 3600e3)]))
+  const out = new Map(live.map((s) => [s.id, []]))
+  for (let i = 0; i < live.length; i++) {
+    for (let j = i + 1; j < live.length; j++) {
+      const a = live[i], b = live[j]
+      const sameFolder = !!a.cwd && a.cwd === b.cwd
+      const where = (s) => s.repo || s.cwd
+      const branch = a.branch && a.branch === b.branch && where(a) && where(a) === where(b) ? a.branch : null
+      const sameRepo = !!a.repo && a.repo === b.repo
+      const theirs = new Map()
+      for (const f of recent.get(b.id)) {
+        theirs.set(f.file, f)
+        const r = sameRepo && rel(b, f.file)
+        if (r) theirs.set(`rel:${r}`, f)
+      }
+      const shared = []
+      for (const f of recent.get(a.id)) {
+        const r = sameRepo && rel(a, f.file)
+        const g = theirs.get(f.file) || (r && theirs.get(`rel:${r}`))
+        if (g) shared.push({ mine: f.file, theirs: g.file, last: Math.max(f.last, g.last) })
+      }
+      if (!sameFolder && !branch && !shared.length) continue
+      shared.sort((x, y) => y.last - x.last)
+      const entry = (me, other, side) => ({
+        id: other.id, name: nameOf(other), files: shared.slice(0, 5).map((f) => rel(me, f[side]) || f[side]), filesCount: shared.length,
+        copy: shared.some((f) => f.mine !== f.theirs), sameFolder, branch, at: shared[0]?.last || null,
+      })
+      out.get(a.id).push(entry(a, b, 'mine'))
+      out.get(b.id).push(entry(b, a, 'theirs'))
+    }
+  }
+  for (const list of out.values()) list.sort((x, y) => (y.filesCount ? 1 : 0) - (x.filesCount ? 1 : 0) || (y.at || 0) - (x.at || 0))
+  return out
 }
 /** The background work of a session that has started and not ended (in the part of the log read). */
 export function pendingBackground(log) {
@@ -116,6 +236,8 @@ export function eat(state, line) {
     for (const b of m.content) {
       if (b?.type === 'text' && !o.isSidechain && b.text && !b.text.startsWith('<')) state.lastPrompt = b.text
       if (b?.type === 'tool_result' && b.is_error) state.errors++
+      // The step of a call that failed is marked, so a command that fails again and again shows as such.
+      if (b?.type === 'tool_result' && state.unanswered.has(b.tool_use_id)) { if (b.is_error) state.unanswered.get(b.tool_use_id).err = true; state.unanswered.delete(b.tool_use_id) }
     }
   }
   if (o.type === 'assistant' && Array.isArray(m.content)) {
@@ -128,6 +250,7 @@ export function eat(state, line) {
         const s = { at, sub: !!o.isSidechain, ...stepOf(b.name, b.input || {}) }
         state.steps.push(s)
         if (state.steps.length > 400) state.steps.splice(0, state.steps.length - 400)
+        if (b.id) { state.unanswered.set(b.id, s); if (state.unanswered.size > 100) state.unanswered.delete(state.unanswered.keys().next().value) }
         if (s.file) {
           const f = state.files.get(s.file) || { file: s.file, edits: 0, last: 0 }
           f.edits++; f.last = at || f.last
@@ -325,6 +448,8 @@ async function claudeSessions(procs, termMap) {
     const fg = proc && /\+/.test(proc.stat)
     const task = currentTask(cc.sessionId)
     const logFile = join(projectDir(cc.cwd), `${cc.sessionId}.jsonl`)
+    const said = keepEnds(log?.lastText)
+    askLines.set(cc.sessionId, asksFromText(log?.lastText))
     out.push({
       cls: classOf(cc.sessionId, { name: cc.name, nameSource: cc.nameSource, logFile }),
       id: cc.sessionId, agent: 'Claude Code', pid: Number(cc.pid), name: cc.name || null, cwd: cc.cwd,
@@ -333,11 +458,11 @@ async function claudeSessions(procs, termMap) {
       branch: w?.branch || log?.branch || null, ticket: w?.ticket || null,
       model: w?.model || log?.model || null, costToday: costToday(w), costTotal: w?.cost ?? null,
       billing: w?.billing || null, ctx: w?.ctx ?? null, cacheUntil: w?.cacheUntil ?? null,
-      lastPrompt: short(log?.lastPrompt, 300), lastText: short(log?.lastText, 600), lastTextAt: log?.lastTextAt || null,
+      lastPrompt: short(log?.lastPrompt, 300), lastText: said.text, lastTextCut: said.cut, lastTextAt: log?.lastTextAt || null,
       task: task?.doing || null, tasksDone: task?.done ?? null, tasksTotal: task?.total ?? null,
       files: [...(log?.files.values() || [])].sort((a, b) => b.last - a.last).slice(0, 40),
       filesCount: log?.files.size || 0, prs: [...(log?.prs.values() || [])].slice(-3), errors: log?.errors || 0,
-      lastStep: log?.steps.at(-1) || null, partial: !!log?.partial, background: pendingBackground(log).map((b) => b.what), commandRun: commandRun(log),
+      lastStep: log?.steps.at(-1) || null, partial: !!log?.partial, background: pendingBackground(log).map((b) => b.what), stuck: STUCK_STATES.has(st.state) ? stuckOf(log, now) : null,
       tty: proc && proc.tty !== '??' ? proc.tty : null, terminal: term ? { app: term.app, title: term.title, tab: term.tab } : null, foreground: !!fg,
       resume: `claude --resume ${cc.sessionId}`,
     })
@@ -413,7 +538,9 @@ function endedToday(liveIds) {
     const file = logOf(id)
     const log = file ? readLog(file) : null
     const cwd = cwdOf(file)
-    out.push({ cls: classOf(id, { logFile: file }), id, agent: 'Claude Code', state: 'ended', since: w.callAt || w.at, lastAt: w.callAt || w.at, cwd, project: cwd ? cwd.split('/').slice(-1)[0] : w.project?.split('/').slice(-1)[0], title: log?.title || null, branch: w.branch, ticket: w.ticket, model: w.model, costToday: costToday(w), billing: w.billing, lastPrompt: short(log?.lastPrompt, 300), lastText: short(log?.lastText, 600), files: [...(log?.files.values() || [])].sort((a, b) => b.last - a.last).slice(0, 40), filesCount: log?.files.size || 0, prs: [...(log?.prs.values() || [])].slice(-3), resume: `claude --resume ${id}`, resumable: process.platform === 'darwin' && !!cwd && existsSync(cwd) })
+    const said = keepEnds(log?.lastText)
+    askLines.set(id, asksFromText(log?.lastText))
+    out.push({ cls: classOf(id, { logFile: file }), id, agent: 'Claude Code', state: 'ended', since: w.callAt || w.at, lastAt: w.callAt || w.at, cwd, project: cwd ? cwd.split('/').slice(-1)[0] : w.project?.split('/').slice(-1)[0], title: log?.title || null, branch: w.branch, ticket: w.ticket, model: w.model, costToday: costToday(w), billing: w.billing, lastPrompt: short(log?.lastPrompt, 300), lastText: said.text, lastTextCut: said.cut, files: [...(log?.files.values() || [])].sort((a, b) => b.last - a.last).slice(0, 40), filesCount: log?.files.size || 0, prs: [...(log?.prs.values() || [])].slice(-3), resume: `claude --resume ${id}`, resumable: process.platform === 'darwin' && !!cwd && existsSync(cwd) })
   }
   return out
 }
@@ -437,7 +564,11 @@ export async function board() {
     s.repo = await repoOf(s.cwd)
     for (const p of s.prs || []) { const st = prs.get(p.url); if (st && !st.error) Object.assign(p, { state: st.state, draft: st.draft, review: st.review, checks: st.checks }) }
   }
+  // Sessions that may change the same files, and the ones that seem stuck (only those that run have steps).
+  const overlaps = overlapsOf(sessions)
   for (const s of sessions) {
+    s.overlaps = overlaps.get(s.id) || []
+    s.stuck = s.stuck || null
     s.actions = s.state === 'working' ? [] : actionsOf(s)
     s.threads = (s.summary?.threads || []).map((t) => { const key = threadKey(t); return { ...t, key, split: splitMarks()[s.id]?.[key] || null } })
   }
@@ -846,7 +977,7 @@ function markAction(id, key, done) {
 /** The action items of one session: from its summary, or from its last message. */
 function actionsOf(s) {
   // A summary written before the action items has no list: the line of the message stands in until it is written again.
-  const texts = Array.isArray(s.asks) ? s.asks : s.summary?.asks?.length ? s.summary.asks : Array.isArray(s.summary?.asks) ? [] : asksFromText(s.lastText)
+  const texts = Array.isArray(s.asks) ? s.asks : s.summary?.asks?.length ? s.summary.asks : Array.isArray(s.summary?.asks) ? [] : askLines.get(s.id) ?? asksFromText(s.lastText)
   const m = actionMarks()[s.id] || {}
   return texts.map((text) => { const key = itemKey(text); return { key, text, done: !!m[key]?.done } })
 }
@@ -1304,8 +1435,9 @@ async function ask(question) {
 // now, field notes from the sessions' own work, and the person's private shelf.
 //   - The lessons (src/library/curriculum.json) are our own short text. They follow the topics and order of
 //     Mihail Eric's Stanford course CS146S, The Modern Software Developer, and link to public pages only.
-//   - The practice items name a session, a lesson and one thing to try in that session now: from the
-//     summaries (the field "practice") and from rules over what the board knows (practiceSignals).
+//   - The practice cards name a lesson, the sessions that run now that can practice it, and one thing to try
+//     in them: from the summaries (the field "practice") and from rules over what the board knows
+//     (practiceSignals), one card for each lesson (practiceOf).
 //   - The field notes are the lessons that the summaries draw from what each session did (the field "lesson").
 //   - The shelf is the person's own notes: markdown files in <tool folder>/library/shelf, listed in its
 //     index.json, and their notes on talks in <tool folder>/library/talks, listed the same way. They may
@@ -1327,16 +1459,16 @@ export function cleanLesson(text) {
 // Two sources, merged into one list:
 //   - the summary: Claude Haiku picks a lesson for the session and one thing to try (its field "practice");
 //   - signals: rules over what the board already knows, with no extra model call: failing CI, a full context
-//     window, a cache about to run out on a session that waits, many open asks, two sessions on one folder or
-//     one file, a high cost today, and a long run of commands with no edit.
-// The items of a session that has ended drop out. The page keeps which ones the person marked done.
+//     window, a cache about to run out on a session that waits, many open asks, two sessions on one folder,
+//     one file or one branch (overlapsOf), a high cost today, and a session that seems stuck (stuckOf). The
+//     numbers are the board's own (SIGNAL), so a card and the board's signals agree.
+// One card for each lesson, with every session it applies to. A session that has ended, or has been idle for
+// hours, drops out. The page keeps which ones the person marked done.
 /** At most this many practice items. */
 export const PRACTICE_MAX = 12
 /** A summary's practice item counts for this many hours after the summary gave it. */
 export const PRACTICE_HOURS = 12
 const PRACTICE_PER_SESSION = 3
-/** Where each rule starts. */
-export const SIGNAL = Object.freeze({ contextTokens: 150_000, cacheMinutes: 10, asks: 3, costToday: 20, stuckCommands: 15, stuckMinutes: 25, sharedFileHours: 3 })
 /** The lessons by id and title, in order: what the summary picks from. */
 export function lessonIndex() {
   return (libraryCurriculum().tracks || []).flatMap((t) => (t.lessons || []).map((l) => ({ id: l.id, title: l.title })))
@@ -1366,16 +1498,32 @@ function failingRuns(runs) {
 }
 const dollars = (n) => `$${n < 10 ? n.toFixed(2) : Math.round(n)}`
 const nameOf = (s) => s.name || s.project || 'This session'
+/** Names in one line: "a and b", "a, b and c", or "3 sessions" when some share a name. */
+export function namesOf(list) {
+  const names = list.filter(Boolean).map(nameOf)
+  if (new Set(names).size < names.length) return `${names.length} sessions`
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] || 'A session'
+}
+/** What a session that seems stuck did, as the start of a sentence. */
+function stuckWords(who, k) {
+  if (k.kind === 'repeat') return `${who} ran the same command ${k.n} times in ${k.minutes} min${k.what ? ` (${short(k.what, 60)})` : ''}${k.failed ? `, and it failed ${k.failed >= k.n ? 'each time' : `${k.failed} times`}` : ''}`
+  return `${who} has run ${k.n} commands in ${k.minutes} min without changing a file`
+}
 const WAITS = new Set(['asks', 'yourturn'])
 const runAt = (r) => Date.parse(r?.updatedAt || r?.createdAt || '') || null
+/** Whether a session counts for practice now: it runs on this computer and has not been idle for hours. */
+const practiceLive = (sessions) => (sessions || []).filter((s) => s?.id && !s.hub && s.state !== 'ended' && s.state !== 'parked')
 /**
  * The practice items that rules find in the board's sessions and its CI, with no model call. Each names the
  * session, the lesson id, one sentence to try, when it began, and a score: the more useful now, the higher.
+ * For a card about several sessions, an item also carries the parts that practiceOf joins: `brief` (the
+ * session and its number, such as "big (180k tokens)") with `many` (the rest of the sentence for all of
+ * them), or, for sessions that work side by side, `fact` and `advice`.
  */
 export function practiceSignals(sessions = [], ci = [], now = Date.now()) {
-  const live = (sessions || []).filter((s) => s?.id && !s.hub && s.state !== 'ended')
+  const live = practiceLive(sessions)
   const out = []
-  const add = (s, lesson, text, at, score, signal) => out.push({ s, lesson, try: text, at: at || now, score, signal })
+  const add = (s, lesson, text, at, score, signal, parts = {}) => out.push({ s, lesson, try: text, at: at || now, score, signal, ...parts })
   const byRepo = new Map((ci || []).map((r) => [r.repo, r]))
   const ciSeen = new Set()
   const total = live.reduce((a, s) => a + (s.costToday || 0), 0)
@@ -1387,27 +1535,33 @@ export function practiceSignals(sessions = [], ci = [], now = Date.now()) {
     if (pr || run) {
       if (s.repo) ciSeen.add(s.repo)
       const check = pr ? (pr.checks.failing?.[0] ? `the check "${short(pr.checks.failing[0], 60)}"` : 'its checks') : `the run "${short(run.workflowName, 60)}"`
-      add(s, 'prove-it-works', `${pr ? `Pull request ${pr.number} of ${who}` : `The branch of ${who}`} fails ${check} on CI. Ask it to run that check on this Mac, fix it, and show you the passing output before it pushes again.`, run ? runAt(run) : s.lastAt, 85, 'ci')
+      add(s, 'prove-it-works', `${pr ? `Pull request ${pr.number} of ${who}` : `The branch of ${who}`} fails ${check} on CI. Ask it to run that check on this Mac, fix it, and show you the passing output before it pushes again.`, run ? runAt(run) : s.lastAt, 85, 'ci',
+        { brief: `${who} (${pr ? `pull request ${pr.number}` : `branch ${short(s.branch, 40)}`})`, many: MANY.ci })
     }
     // Its context window fills up.
-    if (s.ctx >= SIGNAL.contextTokens) add(s, 'context-window', `${who} carries about ${Math.round(s.ctx / 1000)}k tokens of context, and every turn reads them all again. At the next break, run /compact with a note on what to keep, or ask it to write what it knows to a file and start a new session from that note.`, s.lastAt, 70, 'context')
+    if (s.ctx >= SIGNAL.contextTokens) add(s, 'context-window', `${who} carries about ${Math.round(s.ctx / 1000)}k tokens of context, and every turn reads them all again. At the next break, run /compact with a note on what to keep, or ask it to write what it knows to a file and start a new session from that note.`, s.lastAt, 70, 'context',
+      { brief: `${who} (${Math.round(s.ctx / 1000)}k tokens)`, many: MANY.context })
     // It waits for the person, and its cache runs out soon.
     const left = s.cacheUntil ? (s.cacheUntil - now) / 60e3 : 0
-    if (WAITS.has(s.state) && left > 0 && left <= SIGNAL.cacheMinutes) add(s, 'cache-and-cost', `${who} waits for you and its cache ends in ${Math.max(1, Math.round(left))} min. Answer it now, or close it if its job is done, so the next turn does not pay to read everything again.`, s.since, 95, 'cache')
+    if (WAITS.has(s.state) && left > 0 && left <= SIGNAL.cacheMinutes) add(s, 'cache-and-cost', `${who} waits for you and its cache ends in ${Math.max(1, Math.round(left))} min. Answer it now, or close it if its job is done, so the next turn does not pay to read everything again.`, s.since, 95, 'cache',
+      { brief: `${who} (${Math.max(1, Math.round(left))} min)`, many: MANY.cache })
     // It asks the person for many things.
     const asks = (s.actions || []).filter((a) => !a.done).length
-    if (asks >= SIGNAL.asks) add(s, 'answer-asks', `${who} asks you ${asks} things. Answer them in one message, one line each with a short reason, so it can go on without asking again.`, s.since, 80, 'asks')
+    if (asks >= SIGNAL.asks) add(s, 'answer-asks', `${who} asks you ${asks} things. Answer them in one message, one line each with a short reason, so it can go on without asking again.`, s.since, 80, 'asks',
+      { brief: `${who} (${asks} things)`, many: MANY.asks })
     // It cost a lot today: over the line, or most of the day's cost of three or more sessions.
     const cost = s.costToday || 0
-    if (cost >= SIGNAL.costToday || (live.length >= 3 && cost >= SIGNAL.costToday / 2 && cost > total / 2)) add(s, 'cost-per-outcome', `${who} used about ${dollars(cost)} ${s.billing === 'subscription' ? 'of API value ' : ''}today. Write down what it delivered so far, such as a merged change or a fixed bug, and stop or split it if that result is not close.`, s.lastAt, 55, 'cost')
-    // It has run commands for a long time without changing a file: it may be stuck.
-    const cmds = s.commandRun
-    const minutes = cmds?.since ? Math.round((now - cmds.since) / 60e3) : 0
-    const recent = s.state === 'working' || s.state === 'background' || (s.lastAt && now - s.lastAt < 15 * 60e3)
-    if (cmds?.n >= SIGNAL.stuckCommands && minutes >= SIGNAL.stuckMinutes && recent) {
+    if (cost >= SIGNAL.costToday || (live.length >= 3 && cost >= SIGNAL.costToday / 2 && cost > total / 2)) add(s, 'cost-per-outcome', `${who} used about ${dollars(cost)} ${s.billing === 'subscription' ? 'of API value ' : ''}today. Write down what it delivered so far, such as a merged change or a fixed bug, and stop or split it if that result is not close.`, s.lastAt, 55, 'cost',
+      { brief: `${who} (${dollars(cost)})`, many: MANY.cost })
+    // It seems stuck (the board's own signal, stuckOf): the same command again and again, or a long run of
+    // commands without a change to a file.
+    const k = s.stuck
+    if (k?.n) {
+      const did = stuckWords(who, k)
       const jobs = (s.summary?.threads || []).filter((t) => t.status !== 'done' && t.status !== 'dropped').length
-      if (jobs >= 3) add(s, 'one-session-one-job', `${who} has run ${cmds.n} commands in ${minutes} min without changing a file, and it holds ${jobs} jobs. Split one job off into a new session with Split off in its Requests tab, so each session keeps one job.`, cmds.since, 75, 'stuck')
-      else add(s, 'reppit', `${who} has run ${cmds.n} commands in ${minutes} min without changing a file. If it is stuck, ask it to stop and write a short plan: what it tried, what it found, and the next step you can check.`, cmds.since, 75, 'stuck')
+      const brief = `${who} (${k.kind === 'repeat' ? `the same command ${k.n} times in ${k.minutes} min` : `${k.n} commands in ${k.minutes} min`})`
+      if (jobs >= 3) add(s, 'one-session-one-job', `${did}, and it holds ${jobs} jobs. Split one job off into a new session with Split off in its Requests tab, so each session keeps one job.`, k.since, 75, 'stuck', { brief, many: MANY.jobs })
+      else add(s, 'reppit', `${did}. If it is stuck, ask it to stop and write a short plan: what it tried, what it found, and the next step you can check.`, k.since, 75, 'stuck', { brief, many: MANY.stuck })
     }
   }
   // CI fails on a repository where no session's branch or pull request is the one that fails: one item, for
@@ -1416,46 +1570,81 @@ export function practiceSignals(sessions = [], ci = [], now = Date.now()) {
     if (!r?.repo || ciSeen.has(r.repo)) continue
     const run = failingRuns(r.runs)[0]
     const s = live.filter((x) => x.repo === r.repo).sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0))[0]
-    if (run && s) add(s, 'prove-it-works', `CI fails on ${r.repo}: the run "${short(run.workflowName, 60)}" on ${short(run.headBranch, 40)}. Ask ${nameOf(s)} to run the same check on this Mac and show you the output before it calls a change done.`, runAt(run), 45, 'ci')
+    if (run && s) add(s, 'prove-it-works', `CI fails on ${r.repo}: the run "${short(run.workflowName, 60)}" on ${short(run.headBranch, 40)}. Ask ${nameOf(s)} to run the same check on this Mac and show you the output before it calls a change done.`, runAt(run), 45, 'ci',
+      { brief: `${nameOf(s)} (${short(r.repo, 60)})`, many: MANY.ci })
   }
-  // Two sessions in one folder, or two that changed the same file of one repository lately.
-  const rel = (s, f) => (s.cwd && f.startsWith(s.cwd + '/') ? f.slice(s.cwd.length + 1) : f)
-  const recentFiles = (s) => new Set((s.files || []).filter((f) => f?.file && f.last && now - f.last < SIGNAL.sharedFileHours * 3600e3).map((f) => rel(s, f.file)))
-  for (let i = 0; i < live.length; i++) {
-    for (let j = i + 1; j < live.length; j++) {
-      const a = live[i], b = live[j]
-      const sameFolder = !!a.cwd && a.cwd === b.cwd
-      if (!sameFolder && !(a.repo && a.repo === b.repo)) continue
-      const mine = recentFiles(a)
-      const shared = [...recentFiles(b)].filter((f) => mine.has(f))
-      if (!sameFolder && !shared.length) continue
-      const at = Math.max(a.lastAt || 0, b.lastAt || 0) || null
-      for (const [s, other] of [[a, b], [b, a]]) {
-        const pair = nameOf(s) === nameOf(other) ? 'Two sessions' : `${nameOf(s)} and ${nameOf(other)}`
-        const text = sameFolder
-          ? `${pair} work in the same folder, ${s.project || s.cwd}. Give each its own git worktree and branch, so they never change the same files at once.`
-          : `${pair} both changed ${short(shared[0], 80)}${shared.length > 1 ? ` and ${shared.length - 1} more ${shared.length === 2 ? 'file' : 'files'}` : ''}. Let one finish and merge first, and have the other take that in before it goes on.`
-        add(s, 'parallel-sessions', text, at, sameFolder ? 65 : 60, 'parallel')
-      }
+  // Two sessions in one folder, or two that changed the same file or work on the same branch of one repository
+  // lately (the board's own signal, overlapsOf). The names come in the board's order, so each session of a
+  // folder or a pair gets the same sentence, and a card about all of them says it once.
+  const overlaps = overlapsOf(live, now)
+  const byId = new Map(live.map((s) => [s.id, s]))
+  const inOrder = (ids) => live.filter((x) => ids.has(x.id))
+  for (const s of live) {
+    const list = overlaps.get(s.id) || []
+    if (!list.length) continue
+    const folder = list.filter((o) => o.sameFolder)
+    const at = Math.max(s.lastAt || 0, ...list.map((o) => byId.get(o.id)?.lastAt || 0)) || null
+    const say = (fact, advice, score) => add(s, 'parallel-sessions', `${fact} ${advice}`, at, score, 'parallel', { fact, advice })
+    if (folder.length) {
+      say(`${namesOf(inOrder(new Set([s.id, ...folder.map((o) => o.id)])))} work in the same folder, ${s.project || basename(s.cwd)}.`, 'Give each its own git worktree and branch, so they never change the same files at once.', 65)
+      continue
     }
+    const o = list[0], pair = namesOf(inOrder(new Set([s.id, o.id])))
+    if (o.filesCount) say(`${pair} both changed ${short(o.files[0], 80)}${o.filesCount > 1 ? ` and ${o.filesCount - 1} more ${o.filesCount === 2 ? 'file' : 'files'}` : ''}.`, 'Let one finish and merge first, and have the other take that in before it goes on.', 60)
+    else say(`${pair} work on the same branch, ${short(o.branch, 60)}, in two copies of the repository.`, 'Give each its own branch, so one never undoes what the other did.', 55)
   }
   return out
 }
+// The rest of a card's sentence after the sessions, for a card about several sessions with the same signal.
+const MANY = Object.freeze({
+  ci: 'fail checks on CI. Ask each to run its failing check on this Mac, fix it, and show you the passing output before it pushes again.',
+  context: 'carry a lot of context, and every turn reads all of it again. At the next break, run /compact in each with a note on what to keep, or have one write what it knows to a file and start a new session from that note.',
+  cache: 'wait for you, and their caches end soon. Answer the one that ends first now, or close the ones whose job is done, so the next turn does not pay to read everything again.',
+  asks: 'ask you several things each. Answer each session in one message, one line per thing with a short reason, so it can go on without asking again.',
+  cost: 'used a lot today. Write down what each delivered so far, such as a merged change or a fixed bug, and stop or split the ones whose result is not close.',
+  stuck: 'may be stuck: they run commands without getting further. Ask each to stop and write a short plan: what it tried, what it found, and the next step you can check.',
+  jobs: 'may be stuck, and each holds several jobs. Split one job off each into a new session with Split off in its Requests tab, so each session keeps one job.',
+})
+/** A list of parts in one line: "a and b", "a, b and c", or "a, b, c, d and 2 more" after four. */
+const listOf = (parts) => (parts.length > 4 ? `${parts.slice(0, 4).join(', ')} and ${parts.length - 4} more` : parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0] || '')
 /**
- * The practice items the Library shows: from the summaries and the signals of the sessions that still run,
- * one per session and lesson, the most useful first and then the newest, at most 3 a session and PRACTICE_MAX
- * in all. When a summary and a signal name the same session and lesson, the more useful one stays, and the
- * summary's when they are as useful.
+ * The sentence of a card, from its items, the most useful first. One item: its own sentence. Several items
+ * with the lead's signal: one sentence that names them all. Other items keep their own sentence on the card's
+ * list of sessions.
+ */
+function cardText(items) {
+  const lead = items[0]
+  const same = items.filter((x) => x.source === 'signal' && x.signal === lead.signal)
+  if (lead.source !== 'signal' || same.length < 2) return lead.try
+  if (lead.fact) {
+    const facts = [...new Set(same.map((x) => x.fact))]
+    return [...facts.slice(0, 3), ...new Set(same.map((x) => x.advice))].join(' ')
+  }
+  if (lead.many && same.every((x) => x.brief && x.many === lead.many)) return `${listOf(same.map((x) => x.brief))} ${lead.many}`
+  return lead.try
+}
+/**
+ * The practice cards the Library shows: one for each lesson that the summaries or the signals give for the
+ * sessions that run and were not idle for hours. A card names every session it applies to, the most useful
+ * first; that one leads the card, and the card's sentence names all sessions with the same signal. The most
+ * useful card first and then the newest, at most 3 cards led by one session, and PRACTICE_MAX in all. When a
+ * summary and a signal name the same session and lesson, the more useful one stays, and the summary's when
+ * they are as useful.
+ *
+ * Each card: { id, lesson, try, source, signal, at, session: the lead { id, name, project, tab }, sessions:
+ * every session, the lead first, each with its own `try`, source, signal, at and `key` }. A card's id is its
+ * lead's key, and a key is the id one session and lesson had when each card named one session, so the done
+ * marks that a browser keeps still match.
  */
 export function practiceOf(sessions = [], ci = [], now = Date.now()) {
-  const live = (sessions || []).filter((s) => s?.id && !s.hub && s.state !== 'ended')
+  const live = practiceLive(sessions)
   const found = []
   for (const s of live) {
     const p = cleanPractice(s.summary?.practice)
     const at = s.summary?.practiceAt || null
     if (!p || !at || now - at > PRACTICE_HOURS * 3600e3) continue
-    // A session that waits for its person is the one to practice on now; one idle for hours, less so.
-    found.push({ s, lesson: p.lesson, try: p.try, at, score: 65 + (WAITS.has(s.state) ? 10 : s.state === 'parked' ? -20 : 0), source: 'summary' })
+    // A session that waits for its person is the one to practice on now.
+    found.push({ s, lesson: p.lesson, try: p.try, at, score: 65 + (WAITS.has(s.state) ? 10 : 0), source: 'summary' })
   }
   for (const x of practiceSignals(live, ci, now)) found.push({ ...x, source: 'signal' })
   const best = new Map()
@@ -1463,16 +1652,25 @@ export function practiceOf(sessions = [], ci = [], now = Date.now()) {
     const k = `${x.s.id}|${x.lesson}`
     if (!best.has(k) || x.score > best.get(k).score) best.set(k, x)
   }
-  const perSession = new Map()
+  const order = (a, b) => b.score - a.score || (b.at || 0) - (a.at || 0)
+  const byLesson = new Map()
+  for (const x of [...best.values()].sort(order)) byLesson.set(x.lesson, [...(byLesson.get(x.lesson) || []), x])
+  const led = new Map()
   const out = []
-  for (const x of [...best.values()].sort((a, b) => b.score - a.score || (b.at || 0) - (a.at || 0))) {
-    const n = perSession.get(x.s.id) || 0
-    if (n >= PRACTICE_PER_SESSION || out.length >= PRACTICE_MAX) continue
-    perSession.set(x.s.id, n + 1)
-    const l = lessonById(x.lesson)
+  for (const items of [...byLesson.values()].sort((a, b) => order(a[0], b[0]))) {
+    if (out.length >= PRACTICE_MAX) break
+    // A session that leads 3 cards already hands this one to the next session on it, if there is one.
+    const i = items.findIndex((x) => (led.get(x.s.id) || 0) < PRACTICE_PER_SESSION)
+    if (i < 0) continue
+    const list = [items[i], ...items.filter((_, j) => j !== i)]
+    const lead = list[0]
+    led.set(lead.s.id, (led.get(lead.s.id) || 0) + 1)
+    const l = lessonById(lead.lesson)
+    const who = (x) => ({ id: x.s.id, name: x.s.name || null, project: x.s.project || null, tab: !!x.s.terminal })
     out.push({
-      id: itemKey(`${x.s.id}|${x.lesson}`), session: { id: x.s.id, name: x.s.name || null, project: x.s.project || null, tab: !!x.s.terminal },
-      lesson: { id: l.id, title: l.title }, try: x.try, source: x.source, signal: x.signal || null, at: x.at || null,
+      id: itemKey(`${lead.s.id}|${lead.lesson}`), session: who(lead), lesson: { id: l.id, title: l.title }, try: cardText(list),
+      source: lead.source, signal: lead.signal || null, at: lead.at || null,
+      sessions: list.map((x) => ({ ...who(x), key: itemKey(`${x.s.id}|${x.lesson}`), try: x.try, source: x.source, signal: x.signal || null, at: x.at || null })),
     })
   }
   return out
