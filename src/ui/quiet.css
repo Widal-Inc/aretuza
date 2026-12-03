@@ -9,13 +9,14 @@
 
    quiet-a  the pixel tower kept as the frame, still: muted stone, plain plaques, each mage a small still portrait.
             Dusk stone in a light system theme, night stone in a dark one.
-   quiet-b  a flat line drawing of a tower: a spire and a cornice, walls, floor lines and a door at the foot, with each
-            session a card set in the wall like a window, its emblem in an arched niche. Floor names in the serif.
+   quiet-b  a line drawing of a tower with each session a card set in the wall like a window. Its own styles, all it
+            needs from the clean look, and its one sign of life (a dot on a working card) are in drawn.css, loaded
+            after this file.
    quiet-c  a narrow column of cards shaped as a tower: a solid spire and cap above, a plinth with the door below,
             floor names as quiet labels beside the column, much space around it.
 
-   quiet-b and quiet-c take the clean look's styles too (clean.css), for the dialogs, the lists and the other pages;
-   quiet-a takes the pixel look's (tower.css). Every rule here is under :root[data-look^="quiet-"], so the other
+   quiet-c takes the clean look's styles too (clean.css), for the dialogs, the lists and the other pages; quiet-a
+   takes the pixel look's (tower.css). Every rule here is under :root[data-look^="quiet-"], so the other
    looks stay exactly as they were. Loaded last on the tower's page. */
 
 /* ---- Shared by the three: the card of two lines, the decision list, the Library line, the one fade */
@@ -225,92 +226,6 @@
     .rooms { grid-template-columns: minmax(0, 1fr); }
     .ground { border-left-width: 5px; border-right-width: 5px; }
     .ground::after { left: -8px; right: -8px; }
-  }
-}
-
-/* ---- B: the drawn tower */
-:root[data-look="quiet-b"] {
-  --qb-line: color-mix(in srgb, var(--brass) 68%, var(--desk));
-  --qb-inside: color-mix(in srgb, var(--brass) 4%, var(--paper));
-  --qb-niche: color-mix(in srgb, var(--brass) 12%, var(--paper));
-  --qb-sill: color-mix(in srgb, var(--brass) 30%, var(--rule));
-  @media (prefers-color-scheme: dark) {
-    --qb-line: color-mix(in srgb, var(--brass) 45%, var(--desk));
-    --qb-inside: color-mix(in srgb, var(--brass) 3%, var(--desk));
-    --qb-niche: color-mix(in srgb, var(--brass) 14%, var(--paper));
-    --qb-sill: color-mix(in srgb, var(--brass) 28%, var(--paper));
-  }
-
-  .scene { padding: 18px 28px 0; }
-  .tower, .q-roof { max-width: 780px; margin-left: auto; margin-right: auto; }
-  /* The top: a spire rising behind the battlements, drawn with the same line as the walls. */
-  .q-roof { display: flex; flex-direction: column; align-items: center; }
-  .q-spire {
-    position: relative; display: block; width: 96px; height: 96px; margin-bottom: -16px;
-    fill: var(--qb-inside); stroke: var(--qb-line); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round;
-  }
-  .q-spire-window { fill: var(--qb-niche); }
-  /* The wall's top line shows only between the merlons, as in a drawing of battlements. */
-  .q-merlons {
-    position: relative; align-self: stretch; display: flex; justify-content: space-between; height: 16px;
-    background: linear-gradient(var(--qb-line), var(--qb-line)) bottom / 100% 1.5px no-repeat;
-  }
-  .q-merlons span { width: 24px; border: 1.5px solid var(--qb-line); border-bottom: 0; background: var(--qb-inside); }
-  .tower { background: var(--qb-inside); border: 1.5px solid var(--qb-line); border-top: 0; border-bottom: 0; }
-  .floor { margin: 0; padding: 16px 22px 20px; }
-  .floor + .floor, .floor + .ci-board, .tower > .f-library { border-top: 1.5px solid var(--qb-line); }
-  .sign { margin: 0 0 12px; color: var(--ink); font: 600 17px/1.3 ui-serif, "New York", Georgia, serif; letter-spacing: 0; }
-  .sign svg.icon { display: none; }
-  .sign b { min-width: 0; padding: 0; border: 0; background: none; color: var(--muted); font: 500 13px/1.3 var(--sans); }
-  .f-decide .sign b, .f-needs .sign b { color: var(--amber); border: 0; }
-  .floor-empty { background: none; border: 0; padding: 0; }
-
-  /* Each session a card set in the wall like a window: a sill under it, its emblem in an arched niche. */
-  .rooms { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px 14px; }
-  .room.q-card {
-    padding: 9px 12px 8px 9px; background: var(--paper); color: var(--ink);
-    border: 1px solid var(--rule); border-bottom: 3px solid var(--qb-sill); border-radius: 4px 4px 0 0;
-  }
-  .room.q-card:hover { border-color: var(--faint); border-bottom-color: var(--qb-sill); }
-  .room.q-card.sel { border-color: var(--link); box-shadow: 0 0 0 1px var(--link); }
-  .room.q-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-  .q-emblem { width: 30px; height: 38px; border-radius: 15px 15px 3px 3px; background: var(--qb-niche); color: var(--link); }
-  .wants .q-emblem { background: var(--amber-bg); color: var(--amber); }
-  .st-ended .q-emblem, .st-parked:not(.wants) .q-emblem { color: var(--faint); }
-  .q-line, .q-when { color: var(--muted); }
-  .wants .q-line { color: var(--ink); }
-  .q-more, .q-flag { color: var(--amber); }
-  .q-flag.f-soon { color: var(--red); }
-  .q-flag.f-shared { color: var(--muted); }
-  .f-lower .wing { grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 20px 14px; }
-  .wing > .part .rooms { grid-template-columns: minmax(0, 1fr); }
-
-  .shared-line { display: block; box-shadow: none; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); color: var(--ink); font-weight: 400; color-scheme: light dark; }
-  .shared-line button.link { color: var(--link); }
-
-  /* The foot: the Library line, then the door in an arch on the ground line, which reaches past the walls. */
-  .tower > .f-library { margin: 0; padding: 16px 22px 8px; }
-  .ground {
-    position: relative; display: flex; justify-content: center; padding: 6px 0 0; margin: 0 -1.5px;
-  }
-  .ground::after { content: ""; position: absolute; left: -28px; right: -28px; bottom: 0; border-bottom: 1.5px solid var(--qb-line); }
-  .summon-door {
-    position: relative; display: inline-flex; flex-direction: column; align-items: center; gap: 4px;
-    min-width: 120px; padding: 20px 18px 12px; margin: 0;
-    background: var(--paper); color: var(--ink); border: 1.5px solid var(--qb-line); border-bottom: 0; border-radius: 60px 60px 0 0;
-  }
-  .summon-door svg.icon { color: var(--link); }
-  .summon-door .door-sign, .summon-door:hover .door-sign, .summon-door:focus-visible .door-sign { font: 600 13px/1.3 var(--sans); }
-  .summon-door:hover { border-color: var(--link); }
-  .scene + * { margin-top: 0; }
-  .lanes { padding-bottom: 28px; }
-
-  @media (max-width: 640px) {
-    .scene { padding: 12px 14px 0; }
-    .floor { padding: 14px 12px 16px; }
-    .rooms { grid-template-columns: minmax(0, 1fr); }
-    .q-merlons span:nth-child(even) { display: none; }
-    .ground::after { left: -12px; right: -12px; }
   }
 }
 

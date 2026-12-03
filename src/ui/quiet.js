@@ -7,7 +7,9 @@
 // wrong, and the first thing it needs from the person (or what it does now) with how long it has waited or worked.
 // Everything else is in the details panel, a click away. Nothing here starts a timer or an animation: a quiet tower
 // is drawn again only when something on it changed, and the portraits of quiet-a are painted once (paintPortraits
-// in tower.js). Plain functions, so the page and the tests use the same code; every word a session wrote is escaped.
+// in tower.js). The Drawn tower's one sign of life, a dot on the card of a session that works, is a CSS animation
+// in drawn.css; this file only marks the page while it is hidden, so the dot stops then (markHidden). Plain
+// functions, so the page and the tests use the same code; every word a session wrote is escaped.
 import { esc } from './dom.js'
 import { cacheEnds, needsYou } from './decisions.js'
 import { classIcon, icon, sessionIcon } from './icons.js'
@@ -62,16 +64,34 @@ export function quietCard(s, o = {}) {
   </article>`
 }
 
-/** How many merlons stand on the walls of the drawn tower and the tower of cards: on a phone every other one shows. */
+/**
+ * How many merlons stand on the walls of the drawn tower and the tower of cards. The Drawn tower shows twelve of
+ * them (drawn.css); the tower of cards shows every other one on a phone.
+ */
 export const MERLONS = 16
 /**
- * The top of the drawn tower (quiet-b) and of the tower of cards (quiet-c): a spire with a round window, rising
- * behind a row of battlements. quiet.css draws it with lines in quiet-b and as one solid shape in quiet-c. Nothing
- * in it moves.
+ * The top of the drawn tower (quiet-b) and of the tower of cards (quiet-c): a spire rising behind a row of
+ * battlements. drawn.css draws it with the tower's one line, a slender spire without its round window; quiet.css
+ * draws it as one solid shape in quiet-c. The cone is open at its foot, so in the drawing its foot is the wall's
+ * own line. Nothing in it moves.
  */
 export function quietRoof() {
   return `<div class="q-roof" aria-hidden="true">
-    <svg class="q-spire" viewBox="0 0 120 120" width="120" height="120" focusable="false"><path class="q-spire-cone" d="M60 14 L104 120 H16 Z"/><path class="q-spire-pole" d="M60 2v12"/><circle class="q-spire-window" cx="60" cy="78" r="9"/></svg>
+    <svg class="q-spire" viewBox="0 0 120 120" width="120" height="120" preserveAspectRatio="none" focusable="false"><path class="q-spire-cone" d="M16 120 L60 14 L104 120"/><path class="q-spire-pole" d="M60 2v12"/><circle class="q-spire-window" cx="60" cy="78" r="9"/></svg>
     <div class="q-merlons">${'<span></span>'.repeat(MERLONS)}</div>
   </div>`
 }
+
+/**
+ * Marks the page with data-hidden on its html element while it is hidden (another tab in front, a closed window),
+ * and takes the mark away when it shows again, so the Drawn tower's sign of life stops while nobody can see it
+ * (drawn.css). Called once when a page loads this file; it starts no timer. Gives false where there is no page.
+ */
+export function markHidden(doc = globalThis.document) {
+  if (!doc?.documentElement || typeof doc.addEventListener !== 'function') return false
+  const mark = () => doc.documentElement.toggleAttribute('data-hidden', doc.hidden === true)
+  doc.addEventListener('visibilitychange', mark)
+  mark()
+  return true
+}
+markHidden()
