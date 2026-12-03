@@ -1420,8 +1420,9 @@ async function ask(question) {
 // now, field notes from the sessions' own work, and the person's private shelf.
 //   - The lessons (src/library/curriculum.json) are our own short text. They follow the topics and order of
 //     Mihail Eric's Stanford course CS146S, The Modern Software Developer, and link to public pages only.
-//   - The practice items name a session, a lesson and one thing to try in that session now: from the
-//     summaries (the field "practice") and from rules over what the board knows (practiceSignals).
+//   - The practice cards name a lesson, the sessions that run now that can practice it, and one thing to try
+//     in them: from the summaries (the field "practice") and from rules over what the board knows
+//     (practiceSignals), one card for each lesson (practiceOf).
 //   - The field notes are the lessons that the summaries draw from what each session did (the field "lesson").
 //   - The shelf is the person's own notes: markdown files in <tool folder>/library/shelf, listed in its
 //     index.json, and their notes on talks in <tool folder>/library/talks, listed the same way. They may
@@ -1446,7 +1447,8 @@ export function cleanLesson(text) {
 //     window, a cache about to run out on a session that waits, many open asks, two sessions on one folder,
 //     one file or one branch (overlapsOf), a high cost today, and a session that seems stuck (stuckOf). The
 //     numbers are the board's own (SIGNAL), so a card and the board's signals agree.
-// The items of a session that has ended drop out. The page keeps which ones the person marked done.
+// One card for each lesson, with every session it applies to. A session that has ended, or has been idle for
+// hours, drops out. The page keeps which ones the person marked done.
 /** At most this many practice items. */
 export const PRACTICE_MAX = 12
 /** A summary's practice item counts for this many hours after the summary gave it. */
@@ -1494,14 +1496,19 @@ function stuckWords(who, k) {
 }
 const WAITS = new Set(['asks', 'yourturn'])
 const runAt = (r) => Date.parse(r?.updatedAt || r?.createdAt || '') || null
+/** Whether a session counts for practice now: it runs on this computer and has not been idle for hours. */
+const practiceLive = (sessions) => (sessions || []).filter((s) => s?.id && !s.hub && s.state !== 'ended' && s.state !== 'parked')
 /**
  * The practice items that rules find in the board's sessions and its CI, with no model call. Each names the
  * session, the lesson id, one sentence to try, when it began, and a score: the more useful now, the higher.
+ * For a card about several sessions, an item also carries the parts that practiceOf joins: `brief` (the
+ * session and its number, such as "big (180k tokens)") with `many` (the rest of the sentence for all of
+ * them), or, for sessions that work side by side, `fact` and `advice`.
  */
 export function practiceSignals(sessions = [], ci = [], now = Date.now()) {
-  const live = (sessions || []).filter((s) => s?.id && !s.hub && s.state !== 'ended')
+  const live = practiceLive(sessions)
   const out = []
-  const add = (s, lesson, text, at, score, signal) => out.push({ s, lesson, try: text, at: at || now, score, signal })
+  const add = (s, lesson, text, at, score, signal, parts = {}) => out.push({ s, lesson, try: text, at: at || now, score, signal, ...parts })
   const byRepo = new Map((ci || []).map((r) => [r.repo, r]))
   const ciSeen = new Set()
   const total = live.reduce((a, s) => a + (s.costToday || 0), 0)
@@ -1513,27 +1520,33 @@ export function practiceSignals(sessions = [], ci = [], now = Date.now()) {
     if (pr || run) {
       if (s.repo) ciSeen.add(s.repo)
       const check = pr ? (pr.checks.failing?.[0] ? `the check "${short(pr.checks.failing[0], 60)}"` : 'its checks') : `the run "${short(run.workflowName, 60)}"`
-      add(s, 'prove-it-works', `${pr ? `Pull request ${pr.number} of ${who}` : `The branch of ${who}`} fails ${check} on CI. Ask it to run that check on this Mac, fix it, and show you the passing output before it pushes again.`, run ? runAt(run) : s.lastAt, 85, 'ci')
+      add(s, 'prove-it-works', `${pr ? `Pull request ${pr.number} of ${who}` : `The branch of ${who}`} fails ${check} on CI. Ask it to run that check on this Mac, fix it, and show you the passing output before it pushes again.`, run ? runAt(run) : s.lastAt, 85, 'ci',
+        { brief: `${who} (${pr ? `pull request ${pr.number}` : `branch ${short(s.branch, 40)}`})`, many: MANY.ci })
     }
     // Its context window fills up.
-    if (s.ctx >= SIGNAL.contextTokens) add(s, 'context-window', `${who} carries about ${Math.round(s.ctx / 1000)}k tokens of context, and every turn reads them all again. At the next break, run /compact with a note on what to keep, or ask it to write what it knows to a file and start a new session from that note.`, s.lastAt, 70, 'context')
+    if (s.ctx >= SIGNAL.contextTokens) add(s, 'context-window', `${who} carries about ${Math.round(s.ctx / 1000)}k tokens of context, and every turn reads them all again. At the next break, run /compact with a note on what to keep, or ask it to write what it knows to a file and start a new session from that note.`, s.lastAt, 70, 'context',
+      { brief: `${who} (${Math.round(s.ctx / 1000)}k tokens)`, many: MANY.context })
     // It waits for the person, and its cache runs out soon.
     const left = s.cacheUntil ? (s.cacheUntil - now) / 60e3 : 0
-    if (WAITS.has(s.state) && left > 0 && left <= SIGNAL.cacheMinutes) add(s, 'cache-and-cost', `${who} waits for you and its cache ends in ${Math.max(1, Math.round(left))} min. Answer it now, or close it if its job is done, so the next turn does not pay to read everything again.`, s.since, 95, 'cache')
+    if (WAITS.has(s.state) && left > 0 && left <= SIGNAL.cacheMinutes) add(s, 'cache-and-cost', `${who} waits for you and its cache ends in ${Math.max(1, Math.round(left))} min. Answer it now, or close it if its job is done, so the next turn does not pay to read everything again.`, s.since, 95, 'cache',
+      { brief: `${who} (${Math.max(1, Math.round(left))} min)`, many: MANY.cache })
     // It asks the person for many things.
     const asks = (s.actions || []).filter((a) => !a.done).length
-    if (asks >= SIGNAL.asks) add(s, 'answer-asks', `${who} asks you ${asks} things. Answer them in one message, one line each with a short reason, so it can go on without asking again.`, s.since, 80, 'asks')
+    if (asks >= SIGNAL.asks) add(s, 'answer-asks', `${who} asks you ${asks} things. Answer them in one message, one line each with a short reason, so it can go on without asking again.`, s.since, 80, 'asks',
+      { brief: `${who} (${asks} things)`, many: MANY.asks })
     // It cost a lot today: over the line, or most of the day's cost of three or more sessions.
     const cost = s.costToday || 0
-    if (cost >= SIGNAL.costToday || (live.length >= 3 && cost >= SIGNAL.costToday / 2 && cost > total / 2)) add(s, 'cost-per-outcome', `${who} used about ${dollars(cost)} ${s.billing === 'subscription' ? 'of API value ' : ''}today. Write down what it delivered so far, such as a merged change or a fixed bug, and stop or split it if that result is not close.`, s.lastAt, 55, 'cost')
+    if (cost >= SIGNAL.costToday || (live.length >= 3 && cost >= SIGNAL.costToday / 2 && cost > total / 2)) add(s, 'cost-per-outcome', `${who} used about ${dollars(cost)} ${s.billing === 'subscription' ? 'of API value ' : ''}today. Write down what it delivered so far, such as a merged change or a fixed bug, and stop or split it if that result is not close.`, s.lastAt, 55, 'cost',
+      { brief: `${who} (${dollars(cost)})`, many: MANY.cost })
     // It seems stuck (the board's own signal, stuckOf): the same command again and again, or a long run of
     // commands without a change to a file.
     const k = s.stuck
     if (k?.n) {
       const did = stuckWords(who, k)
       const jobs = (s.summary?.threads || []).filter((t) => t.status !== 'done' && t.status !== 'dropped').length
-      if (jobs >= 3) add(s, 'one-session-one-job', `${did}, and it holds ${jobs} jobs. Split one job off into a new session with Split off in its Requests tab, so each session keeps one job.`, k.since, 75, 'stuck')
-      else add(s, 'reppit', `${did}. If it is stuck, ask it to stop and write a short plan: what it tried, what it found, and the next step you can check.`, k.since, 75, 'stuck')
+      const brief = `${who} (${k.kind === 'repeat' ? `the same command ${k.n} times in ${k.minutes} min` : `${k.n} commands in ${k.minutes} min`})`
+      if (jobs >= 3) add(s, 'one-session-one-job', `${did}, and it holds ${jobs} jobs. Split one job off into a new session with Split off in its Requests tab, so each session keeps one job.`, k.since, 75, 'stuck', { brief, many: MANY.jobs })
+      else add(s, 'reppit', `${did}. If it is stuck, ask it to stop and write a short plan: what it tried, what it found, and the next step you can check.`, k.since, 75, 'stuck', { brief, many: MANY.stuck })
     }
   }
   // CI fails on a repository where no session's branch or pull request is the one that fails: one item, for
@@ -1542,42 +1555,81 @@ export function practiceSignals(sessions = [], ci = [], now = Date.now()) {
     if (!r?.repo || ciSeen.has(r.repo)) continue
     const run = failingRuns(r.runs)[0]
     const s = live.filter((x) => x.repo === r.repo).sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0))[0]
-    if (run && s) add(s, 'prove-it-works', `CI fails on ${r.repo}: the run "${short(run.workflowName, 60)}" on ${short(run.headBranch, 40)}. Ask ${nameOf(s)} to run the same check on this Mac and show you the output before it calls a change done.`, runAt(run), 45, 'ci')
+    if (run && s) add(s, 'prove-it-works', `CI fails on ${r.repo}: the run "${short(run.workflowName, 60)}" on ${short(run.headBranch, 40)}. Ask ${nameOf(s)} to run the same check on this Mac and show you the output before it calls a change done.`, runAt(run), 45, 'ci',
+      { brief: `${nameOf(s)} (${short(r.repo, 60)})`, many: MANY.ci })
   }
   // Two sessions in one folder, or two that changed the same file or work on the same branch of one repository
-  // lately (the board's own signal, overlapsOf).
+  // lately (the board's own signal, overlapsOf). The names come in the board's order, so each session of a
+  // folder or a pair gets the same sentence, and a card about all of them says it once.
   const overlaps = overlapsOf(live, now)
   const byId = new Map(live.map((s) => [s.id, s]))
+  const inOrder = (ids) => live.filter((x) => ids.has(x.id))
   for (const s of live) {
     const list = overlaps.get(s.id) || []
     if (!list.length) continue
     const folder = list.filter((o) => o.sameFolder)
     const at = Math.max(s.lastAt || 0, ...list.map((o) => byId.get(o.id)?.lastAt || 0)) || null
+    const say = (fact, advice, score) => add(s, 'parallel-sessions', `${fact} ${advice}`, at, score, 'parallel', { fact, advice })
     if (folder.length) {
-      add(s, 'parallel-sessions', `${namesOf([s, ...folder.map((o) => byId.get(o.id))])} work in the same folder, ${s.project || s.cwd}. Give each its own git worktree and branch, so they never change the same files at once.`, at, 65, 'parallel')
+      say(`${namesOf(inOrder(new Set([s.id, ...folder.map((o) => o.id)])))} work in the same folder, ${s.project || basename(s.cwd)}.`, 'Give each its own git worktree and branch, so they never change the same files at once.', 65)
       continue
     }
-    const o = list[0], other = byId.get(o.id)
-    if (o.filesCount) add(s, 'parallel-sessions', `${namesOf([s, other])} both changed ${short(o.files[0], 80)}${o.filesCount > 1 ? ` and ${o.filesCount - 1} more ${o.filesCount === 2 ? 'file' : 'files'}` : ''}. Let one finish and merge first, and have the other take that in before it goes on.`, at, 60, 'parallel')
-    else add(s, 'parallel-sessions', `${namesOf([s, other])} work on the same branch, ${short(o.branch, 60)}, in two copies of the repository. Give each its own branch, so one never undoes what the other did.`, at, 55, 'parallel')
+    const o = list[0], pair = namesOf(inOrder(new Set([s.id, o.id])))
+    if (o.filesCount) say(`${pair} both changed ${short(o.files[0], 80)}${o.filesCount > 1 ? ` and ${o.filesCount - 1} more ${o.filesCount === 2 ? 'file' : 'files'}` : ''}.`, 'Let one finish and merge first, and have the other take that in before it goes on.', 60)
+    else say(`${pair} work on the same branch, ${short(o.branch, 60)}, in two copies of the repository.`, 'Give each its own branch, so one never undoes what the other did.', 55)
   }
   return out
 }
+// The rest of a card's sentence after the sessions, for a card about several sessions with the same signal.
+const MANY = Object.freeze({
+  ci: 'fail checks on CI. Ask each to run its failing check on this Mac, fix it, and show you the passing output before it pushes again.',
+  context: 'carry a lot of context, and every turn reads all of it again. At the next break, run /compact in each with a note on what to keep, or have one write what it knows to a file and start a new session from that note.',
+  cache: 'wait for you, and their caches end soon. Answer the one that ends first now, or close the ones whose job is done, so the next turn does not pay to read everything again.',
+  asks: 'ask you several things each. Answer each session in one message, one line per thing with a short reason, so it can go on without asking again.',
+  cost: 'used a lot today. Write down what each delivered so far, such as a merged change or a fixed bug, and stop or split the ones whose result is not close.',
+  stuck: 'may be stuck: they run commands without getting further. Ask each to stop and write a short plan: what it tried, what it found, and the next step you can check.',
+  jobs: 'may be stuck, and each holds several jobs. Split one job off each into a new session with Split off in its Requests tab, so each session keeps one job.',
+})
+/** A list of parts in one line: "a and b", "a, b and c", or "a, b, c, d and 2 more" after four. */
+const listOf = (parts) => (parts.length > 4 ? `${parts.slice(0, 4).join(', ')} and ${parts.length - 4} more` : parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0] || '')
 /**
- * The practice items the Library shows: from the summaries and the signals of the sessions that still run,
- * one per session and lesson, the most useful first and then the newest, at most 3 a session and PRACTICE_MAX
- * in all. When a summary and a signal name the same session and lesson, the more useful one stays, and the
- * summary's when they are as useful.
+ * The sentence of a card, from its items, the most useful first. One item: its own sentence. Several items
+ * with the lead's signal: one sentence that names them all. Other items keep their own sentence on the card's
+ * list of sessions.
+ */
+function cardText(items) {
+  const lead = items[0]
+  const same = items.filter((x) => x.source === 'signal' && x.signal === lead.signal)
+  if (lead.source !== 'signal' || same.length < 2) return lead.try
+  if (lead.fact) {
+    const facts = [...new Set(same.map((x) => x.fact))]
+    return [...facts.slice(0, 3), ...new Set(same.map((x) => x.advice))].join(' ')
+  }
+  if (lead.many && same.every((x) => x.brief && x.many === lead.many)) return `${listOf(same.map((x) => x.brief))} ${lead.many}`
+  return lead.try
+}
+/**
+ * The practice cards the Library shows: one for each lesson that the summaries or the signals give for the
+ * sessions that run and were not idle for hours. A card names every session it applies to, the most useful
+ * first; that one leads the card, and the card's sentence names all sessions with the same signal. The most
+ * useful card first and then the newest, at most 3 cards led by one session, and PRACTICE_MAX in all. When a
+ * summary and a signal name the same session and lesson, the more useful one stays, and the summary's when
+ * they are as useful.
+ *
+ * Each card: { id, lesson, try, source, signal, at, session: the lead { id, name, project, tab }, sessions:
+ * every session, the lead first, each with its own `try`, source, signal, at and `key` }. A card's id is its
+ * lead's key, and a key is the id one session and lesson had when each card named one session, so the done
+ * marks that a browser keeps still match.
  */
 export function practiceOf(sessions = [], ci = [], now = Date.now()) {
-  const live = (sessions || []).filter((s) => s?.id && !s.hub && s.state !== 'ended')
+  const live = practiceLive(sessions)
   const found = []
   for (const s of live) {
     const p = cleanPractice(s.summary?.practice)
     const at = s.summary?.practiceAt || null
     if (!p || !at || now - at > PRACTICE_HOURS * 3600e3) continue
-    // A session that waits for its person is the one to practice on now; one idle for hours, less so.
-    found.push({ s, lesson: p.lesson, try: p.try, at, score: 65 + (WAITS.has(s.state) ? 10 : s.state === 'parked' ? -20 : 0), source: 'summary' })
+    // A session that waits for its person is the one to practice on now.
+    found.push({ s, lesson: p.lesson, try: p.try, at, score: 65 + (WAITS.has(s.state) ? 10 : 0), source: 'summary' })
   }
   for (const x of practiceSignals(live, ci, now)) found.push({ ...x, source: 'signal' })
   const best = new Map()
@@ -1585,16 +1637,25 @@ export function practiceOf(sessions = [], ci = [], now = Date.now()) {
     const k = `${x.s.id}|${x.lesson}`
     if (!best.has(k) || x.score > best.get(k).score) best.set(k, x)
   }
-  const perSession = new Map()
+  const order = (a, b) => b.score - a.score || (b.at || 0) - (a.at || 0)
+  const byLesson = new Map()
+  for (const x of [...best.values()].sort(order)) byLesson.set(x.lesson, [...(byLesson.get(x.lesson) || []), x])
+  const led = new Map()
   const out = []
-  for (const x of [...best.values()].sort((a, b) => b.score - a.score || (b.at || 0) - (a.at || 0))) {
-    const n = perSession.get(x.s.id) || 0
-    if (n >= PRACTICE_PER_SESSION || out.length >= PRACTICE_MAX) continue
-    perSession.set(x.s.id, n + 1)
-    const l = lessonById(x.lesson)
+  for (const items of [...byLesson.values()].sort((a, b) => order(a[0], b[0]))) {
+    if (out.length >= PRACTICE_MAX) break
+    // A session that leads 3 cards already hands this one to the next session on it, if there is one.
+    const i = items.findIndex((x) => (led.get(x.s.id) || 0) < PRACTICE_PER_SESSION)
+    if (i < 0) continue
+    const list = [items[i], ...items.filter((_, j) => j !== i)]
+    const lead = list[0]
+    led.set(lead.s.id, (led.get(lead.s.id) || 0) + 1)
+    const l = lessonById(lead.lesson)
+    const who = (x) => ({ id: x.s.id, name: x.s.name || null, project: x.s.project || null, tab: !!x.s.terminal })
     out.push({
-      id: itemKey(`${x.s.id}|${x.lesson}`), session: { id: x.s.id, name: x.s.name || null, project: x.s.project || null, tab: !!x.s.terminal },
-      lesson: { id: l.id, title: l.title }, try: x.try, source: x.source, signal: x.signal || null, at: x.at || null,
+      id: itemKey(`${lead.s.id}|${lead.lesson}`), session: who(lead), lesson: { id: l.id, title: l.title }, try: cardText(list),
+      source: lead.source, signal: lead.signal || null, at: lead.at || null,
+      sessions: list.map((x) => ({ ...who(x), key: itemKey(`${x.s.id}|${x.lesson}`), try: x.try, source: x.source, signal: x.signal || null, at: x.at || null })),
     })
   }
   return out

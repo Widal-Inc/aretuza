@@ -1089,39 +1089,75 @@ test('/api/board says which sessions seem stuck and which may change the same fi
   }
 })
 
-test('the practice items are one per session and lesson, at most 12, none for an ended session, the most useful first', async () => {
-  const { practiceOf, PRACTICE_MAX, PRACTICE_HOURS } = await import('../src/ui.mjs')
+test('the practice cards are one per lesson and name every session it applies to, none for an ended or long idle session', async () => {
+  const { practiceOf, PRACTICE_MAX, PRACTICE_HOURS, YOUR_TURN_HOURS } = await import('../src/ui.mjs')
+  const { createHash } = await import('node:crypto')
   const t = Date.parse('2026-12-03T18:00:00Z'), min = 60e3
+  const keyOf = (sid, lesson) => createHash('sha1').update(`${sid}|${lesson}`.toLowerCase().replace(/\W+/g, ' ').trim()).digest('hex').slice(0, 12)
   const said = (lesson, text, at = t - 2 * min) => ({ practice: { lesson, try: text }, practiceAt: at })
   const sessions = [
     // A summary and a rule name the same session and lesson: one item, the more useful one (the cache rule).
     { id: 'a', name: 'alpha', project: 'shop', state: 'asks', since: t - min, cacheUntil: t + 3 * min, terminal: { app: 'Terminal' }, summary: said('cache-and-cost', 'Answer it within five minutes.') },
-    // A waiting session's summary is more useful than the context rule, so the summary's item stays.
+    // A waiting session's summary is more useful than the context rule, so the summary leads the card.
     { id: 'b', name: 'beta', project: 'docs', state: 'yourturn', since: t - min, ctx: 200000, summary: said('context-window', 'Ask it to write a note on the docs work, then /compact.') },
     { id: 'c', name: 'gamma', state: 'ended', summary: said('prove-it-works', 'Run the tests.'), ctx: 900000 },
     { id: 'd', name: 'delta', state: 'working', summary: said('a-lesson-we-do-not-have', 'Do something.') },
     { id: 'e', name: 'eps', state: 'working', summary: said('prove-it-works', 'Run the tests.', t - (PRACTICE_HOURS + 1) * 3600e3) },
     { id: 'f', name: 'phi', state: 'working', summary: said('write-a-spec', 'Ask it to write the spec of the export to a file first.', t - 5 * min) },
+    // Two more sessions with a full context window join beta's card.
+    { id: 'g', name: 'big', state: 'working', ctx: 180000, lastAt: t - min },
+    { id: 'h', name: 'bigger', state: 'working', ctx: 240000, lastAt: t - 3 * min },
+    // Idle for hours: no card, though it has a full context window, a summary's item and things open for you.
+    { id: 'i', name: 'idle', state: 'parked', since: t - (YOUR_TURN_HOURS + 5) * 3600e3, ctx: 500000, actions: [{ text: 'x' }, { text: 'y' }, { text: 'z' }], summary: said('write-a-spec', 'Write it down.') },
   ]
-  const items = practiceOf(sessions, [], t)
-  const pairs = items.map((p) => [p.session.id, p.lesson.id, p.source])
-  assert.deepEqual(pairs, [['a', 'cache-and-cost', 'signal'], ['b', 'context-window', 'summary'], ['f', 'write-a-spec', 'summary']])
-  const first = items[0]
-  assert.match(first.id, /^[0-9a-f]{12}$/)
+  const cards = practiceOf(sessions, [], t)
+  assert.deepEqual(cards.map((p) => [p.lesson.id, p.session.id, p.source, p.sessions.map((x) => x.id)]), [
+    ['cache-and-cost', 'a', 'signal', ['a']],
+    ['context-window', 'b', 'summary', ['b', 'g', 'h']],
+    ['write-a-spec', 'f', 'summary', ['f']],
+  ], 'one card for each lesson, with every session it applies to, the most useful first')
+  const ctx = cards[1]
+  assert.equal(ctx.try, 'Ask it to write a note on the docs work, then /compact.', 'a summary that leads keeps its own sentence')
+  assert.deepEqual(ctx.sessions.map((x) => [x.id, x.source, x.key]), [['b', 'summary', keyOf('b', 'context-window')], ['g', 'signal', keyOf('g', 'context-window')], ['h', 'signal', keyOf('h', 'context-window')]])
+  assert.match(ctx.sessions[1].try, /^big carries about 180k tokens of context/, 'each session keeps its own sentence on the list')
+  assert.equal(ctx.id, keyOf('b', 'context-window'), 'a card has the id of its lead, as when a card named one session, so done marks still match')
+  const first = cards[0]
   assert.deepEqual(first.session, { id: 'a', name: 'alpha', project: 'shop', tab: true })
   assert.deepEqual(first.lesson, { id: 'cache-and-cost', title: 'Cache and cost' })
-  assert.equal(items[1].try, 'Ask it to write a note on the docs work, then /compact.')
-  assert.equal(items[1].session.tab, false, 'a session without a terminal tab has no Go to tab')
-  assert.equal(new Set(items.map((p) => p.id)).size, items.length, 'one id for each session and lesson')
-  // Many sessions: at most 12 items. One session with many signals: at most 3 of them.
-  const many = Array.from({ length: 20 }, (_, i) => ({ id: `s${i}`, name: `s${i}`, state: 'working', ctx: 300000, lastAt: t - i * min }))
-  const big = practiceOf(many, [], t)
+  assert.equal(new Set(cards.map((p) => p.lesson.id)).size, cards.length, 'one card for each lesson')
+  assert.ok(!cards.some((p) => p.sessions.some((x) => ['c', 'i'].includes(x.id))), 'no ended session, no session idle for hours')
+  assert.equal(cards[2].session.tab, false, 'a session without a terminal tab has no Go to tab')
+  // Several sessions with the same signal: one sentence that names them all, once.
+  const many = Array.from({ length: 6 }, (_, i) => ({ id: `s${i}`, name: `s${i}`, state: 'working', ctx: 300000 + i * 1000, lastAt: t - i * min }))
+  const one = practiceOf(many, [], t)
+  assert.equal(one.length, 1)
+  assert.equal(one[0].try, 's0 (300k tokens), s1 (301k tokens), s2 (302k tokens), s3 (303k tokens) and 2 more carry a lot of context, and every turn reads all of it again. At the next break, run /compact in each with a note on what to keep, or have one write what it knows to a file and start a new session from that note.')
+  assert.equal(one[0].sessions.length, 6)
+  // Three sessions in one folder: one card, one sentence; two in another repository that changed one file: the same card.
+  const side = practiceOf([
+    { id: 'l', name: 'left', state: 'working', cwd: '/w/shop', lastAt: t },
+    { id: 'm', name: 'mid', state: 'working', cwd: '/w/shop', lastAt: t - min },
+    { id: 'r', name: 'right', state: 'yourturn', since: t - min, cwd: '/w/shop', lastAt: t - 2 * min },
+    { id: 'o', name: 'one', state: 'working', cwd: '/w/app-one', repo: 'o/app', files: [{ file: '/w/app-one/src/x.ts', last: t - 10 * min }], lastAt: t },
+    { id: 'w', name: 'two', state: 'working', cwd: '/w/app-two', repo: 'o/app', files: [{ file: '/w/app-two/src/x.ts', last: t - 20 * min }], lastAt: t },
+  ], [], t)
+  assert.equal(side.length, 1)
+  assert.deepEqual(side[0].sessions.map((x) => x.id).sort(), ['l', 'm', 'o', 'r', 'w'])
+  assert.equal(side[0].try, 'left, mid and right work in the same folder, shop. one and two both changed src/x.ts. Give each its own git worktree and branch, so they never change the same files at once. Let one finish and merge first, and have the other take that in before it goes on.')
+  // At most 12 cards: twenty sessions, each with its own lesson from its summary.
+  const lessons = ['how-agents-work', 'clear-requests', 'context-window', 'cache-and-cost', 'answer-asks', 'one-session-one-job', 'prove-it-works', 'reppit', 'write-a-spec', 'project-instructions', 'skills', 'tools-and-mcp', 'hooks-and-subagents', 'agent-ready-repo', 'parallel-sessions']
+  const lots = lessons.map((l, i) => ({ id: `x${i}`, name: `x${i}`, state: 'working', summary: said(l, `Try ${l}.`, t - i * min) }))
+  const big = practiceOf(lots, [], t)
   assert.equal(PRACTICE_MAX, 12)
   assert.equal(big.length, 12)
-  assert.deepEqual(big.slice(0, 2).map((p) => p.session.id), ['s0', 's1'], 'as useful: the newest first')
+  assert.deepEqual(big.slice(0, 2).map((p) => p.session.id), ['x0', 'x1'], 'as useful: the newest first')
+  // One session with many signals leads at most 3 cards; a card it would lead goes to the next session on it.
   const loud = { id: 'x', name: 'x', state: 'asks', since: t - min, cacheUntil: t + 2 * min, ctx: 300000, costToday: 50, stuck: { kind: 'run', n: 40, minutes: 60, since: t - 60 * min, what: null, failed: 0 }, actions: [{ text: 'a' }, { text: 'b' }, { text: 'c' }], lastAt: t }
-  assert.equal(practiceOf([loud], [], t).length, 3)
   assert.deepEqual(practiceOf([loud], [], t).map((p) => p.lesson.id), ['cache-and-cost', 'answer-asks', 'reppit'])
+  const quiet = { id: 'q', name: 'q', state: 'working', ctx: 160000, lastAt: t - 30 * min }
+  const shared = practiceOf([loud, quiet], [], t)
+  assert.deepEqual(shared.map((p) => [p.lesson.id, p.session.id]), [['cache-and-cost', 'x'], ['answer-asks', 'x'], ['reppit', 'x'], ['context-window', 'q']])
+  assert.deepEqual(shared[3].sessions.map((x) => x.id), ['q', 'x'])
 })
 
 test('the Library serves practice items for the sessions that run, at most 12, and none for an ended session', async () => {
