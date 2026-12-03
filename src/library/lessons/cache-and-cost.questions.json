@@ -1,0 +1,39 @@
+[
+  {
+    "id": "prefix-order",
+    "ask": "In what order does Claude Code put the parts of each request, and why does that order matter for the cache?",
+    "rubric": [
+      "First the system prompt and tool definitions, then the project context such as CLAUDE.md, then the conversation",
+      "The cache matches the start of the request exactly, so a change anywhere means everything after it is processed again",
+      "Putting the parts that rarely change first keeps them cached while new messages are added at the end"
+    ]
+  },
+  {
+    "id": "cold-turn-math",
+    "ask": "A conversation holds 150,000 tokens. How does the input cost of the next turn differ when the cache is warm and when it is cold?",
+    "rubric": [
+      "Warm, the tokens are read from the cache at about a tenth of the normal input price on most models",
+      "Cold, they are processed again and written to the cache at 1.25 or 2 times the normal price",
+      "So the cold turn's input costs roughly 12 to 20 times as much, while the output costs the same"
+    ]
+  },
+  {
+    "id": "compact-timing",
+    "ask": "Why should you compact a long session before a break rather than after it?",
+    "rubric": [
+      "Compacting sends one request that contains the whole conversation, to write the summary",
+      "While the cache is warm that request reads the history cheaply; after the cache expires it reads it at the full price",
+      "After the break, the first turn then only rebuilds the cache for the short summary"
+    ]
+  },
+  {
+    "id": "scenario-lunch-break",
+    "ask": "You leave for an hour in ten minutes. One session with a large conversation waits for a one-line answer, one session is finished, and in a third you planned to switch to a cheaper model for the rest of the task. What do you do?",
+    "rubric": [
+      "Answer the large waiting session now, while its cache is warm, using the board's cache signs to see how much time is left",
+      "Close the finished session",
+      "Do not switch the model in the middle of the task; finish or compact first, or start a new session on the cheaper model from a short note",
+      "Compact the sessions you will come back to before you leave"
+    ]
+  }
+]

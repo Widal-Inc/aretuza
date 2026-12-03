@@ -1,0 +1,38 @@
+[
+  {
+    "id": "good-proposals",
+    "ask": "What makes a good set of proposals in the Propose step, and what is your part in it?",
+    "rubric": [
+      "Two or three options that differ in a real way, such as where the data lives or what depends on an outside service",
+      "Each option gives its key changes, trade offs, how it would be tested and open questions",
+      "You choose, not the agent, and write the reason into the document"
+    ]
+  },
+  {
+    "id": "plan-steps",
+    "ask": "What should each step of a plan contain, and why does the plan need an Out of scope section?",
+    "rubric": [
+      "Each step is a small slice that works from end to end, not one layer of the system",
+      "Each step names the files it changes and ends with a check a person can run by hand",
+      "Out of scope keeps the agent from adding what nobody asked for and keeps the review small"
+    ]
+  },
+  {
+    "id": "plan-wrong",
+    "ask": "While building, a step shows that the plan was wrong, for example a field it named does not exist. What do you do?",
+    "rubric": [
+      "Stop building that step",
+      "Fix the plan first (or the research, if a fact was wrong)",
+      "Then continue from the corrected plan, so the code never drifts from the plan without anyone noticing"
+    ]
+  },
+  {
+    "id": "scenario-big-diff",
+    "ask": "Your session for partial refunds wrote about 600 lines across eight files in one go, and now the checkout tests fail. What do you do?",
+    "rubric": [
+      "Stop adding fixes on top; roll the change back, for example with /rewind",
+      "Research the area in a fresh session that does not know the feature, then get two or three proposals and choose one",
+      "Write a plan in small steps that each have a check and an Out of scope section, then build and check one step at a time"
+    ]
+  }
+]

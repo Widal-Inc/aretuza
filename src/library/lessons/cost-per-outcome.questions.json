@@ -1,0 +1,39 @@
+[
+  {
+    "id": "per-outcome-math",
+    "ask": "Ana spends $40 in a week and merges five pull requests, none reverted. Ben spends $12 and merges one, which is reverted. Who got more for the money, and which two numbers do you report?",
+    "rubric": [
+      "Ana pays $8 per merged pull request and Ben $12",
+      "Ben's one change was reverted, so his work did not stay",
+      "Report the cost per outcome next to a quality signal, such as reverts"
+    ]
+  },
+  {
+    "id": "cache-miss-causes",
+    "ask": "What makes the next request miss the prompt cache, and why does that cost more?",
+    "rubric": [
+      "The cache matches the start of the request exactly, so a model switch, a new tool server or compaction change it",
+      "The cache expires after a gap with no requests",
+      "Then the whole context is processed again at the full input price instead of the cached price"
+    ]
+  },
+  {
+    "id": "plan-then-build",
+    "ask": "How do you plan with a strong model and build with a cheaper one in Claude Code, and what do you watch for?",
+    "rubric": [
+      "Use the opusplan setting, or give a subagent a smaller model in its definition",
+      "Switch at the boundary between plan and build, because each switch starts a fresh cache",
+      "Compare quality as well as cost, such as whether the pull request merged without changes"
+    ]
+  },
+  {
+    "id": "scenario-expensive-session",
+    "ask": "Your most expensive session cost $41 today. /context shows about 290,000 tokens and /usage shows many cache misses. What do you do?",
+    "rubric": [
+      "First look at what the session produced, so you do not cut useful work",
+      "Name the reason: long context across unrelated tasks, and breaks longer than the cache lifetime",
+      "Fix the habit: clear between tasks, compact at breaks, and match the model and effort to the work",
+      "Fix the waste before thinking about limits, and check the result in /usage"
+    ]
+  }
+]

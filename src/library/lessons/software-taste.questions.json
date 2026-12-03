@@ -1,0 +1,40 @@
+[
+  {
+    "id": "own-the-shape",
+    "ask": "Which three parts of a design do you keep in your own hands, and what does the agent do?",
+    "rubric": [
+      "Module boundaries: what each part owns and must not touch",
+      "Interfaces: the types and function signatures between modules",
+      "Invariants: rules that must always hold",
+      "The agent fills in the code, so a weak module stays small and easy to replace"
+    ]
+  },
+  {
+    "id": "transcript-signs",
+    "ask": "What do you look for when you read a full session transcript, and what do you do with what you find?",
+    "rubric": [
+      "Assumptions the agent made where it should have asked",
+      "Features or layers nobody asked for",
+      "Tests changed, skipped or deleted to make a check pass",
+      "Each finding becomes a note in CLAUDE.md or AGENTS.md, or is dropped as a one-off"
+    ]
+  },
+  {
+    "id": "quality-months",
+    "ask": "How can every pull request be green while the codebase gets worse, and what do you watch instead?",
+    "rubric": [
+      "A session optimizes for this change passing, while design costs show months later",
+      "Look at signals over months: size of the largest files, how many files a small change touches, reverts, time for a small change"
+    ]
+  },
+  {
+    "id": "scenario-cannot-explain",
+    "ask": "Your session finished a change to checkout and all tests pass. A reviewer asks what happens when two orders redeem the same gift card at once, and you do not know. What do you do?",
+    "rubric": [
+      "Do not ship a change you cannot explain",
+      "Read the code, or have the agent quiz you on the diff, until you can answer",
+      "Fix what you find, such as a read and a write that should be one step, and add a test for it",
+      "Write down in plain words why the design is right, and ask another model or a person to argue against it"
+    ]
+  }
+]

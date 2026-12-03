@@ -1,0 +1,38 @@
+[
+  {
+    "id": "cannot-find",
+    "ask": "Name kinds of information an agent cannot find by reading your repository, and say why they belong in your request.",
+    "rubric": [
+      "Decisions made outside the code, such as in a meeting, or the reason a strange piece of code exists",
+      "Which of two reasonable approaches you prefer, what must not change because something else depends on it, and how much you want",
+      "Without them the agent has to guess, so you say them in the request"
+    ]
+  },
+  {
+    "id": "paste-evidence",
+    "ask": "Something fails. Why paste the full error text instead of describing the error in your own words?",
+    "rubric": [
+      "A description such as \"it crashes on checkout\" makes the agent search for the problem",
+      "The full error, stack trace or failing test output shows exactly where to look",
+      "So the agent starts at the right line and spends fewer steps and tokens"
+    ]
+  },
+  {
+    "id": "plan-when",
+    "ask": "When do you ask for a plan before any code, and how do you do that in Claude Code?",
+    "rubric": [
+      "When the change touches many files, has more than one reasonable design, or you are not sure of the approach",
+      "Use plan mode, with Shift+Tab or /plan, where the agent reads and proposes but does not edit source files",
+      "Read and correct the plan before you let it build, or let it interview you until it could write the spec"
+    ]
+  },
+  {
+    "id": "scenario-vague-cleanup",
+    "ask": "You asked a session to \"clean up the discount code\". It renamed functions, removed a helper another repository imports, and says all tests pass, but the bug you meant is still there. What do you do?",
+    "rubric": [
+      "Do not pile corrections onto this conversation: rewind to before the request or start a fresh session, so the wrong try is gone",
+      "Send one message with the goal as a behavior with an example, where to look, a failing test that proves it, what must not change (the helper and the signatures) and why",
+      "Check that the session's goal, for example its summary goal on the board, now matches what you meant"
+    ]
+  }
+]

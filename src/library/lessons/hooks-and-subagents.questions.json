@@ -1,0 +1,47 @@
+[
+  {
+    "id": "pre-or-post",
+    "ask": "What is the difference between a hook that runs before a tool call and one that runs after it, and what does exit code 2 do in each?",
+    "rubric": [
+      "A hook before a tool call (PreToolUse) can block the call",
+      "A hook after a tool call (PostToolUse) cannot undo it, because the call already ran, but it can send a message back to the model",
+      "Exit code 2 blocks the call before it runs; after it, exit code 2 hands the hook's error text to the model so it can react"
+    ]
+  },
+  {
+    "id": "keep-hook-short",
+    "ask": "Why should a hook print as little as possible, and where do the slow checks belong?",
+    "rubric": [
+      "What a hook sends back goes into the context and is sent and paid for again on later turns",
+      "Print only on failure, and only the first lines",
+      "Run fast checks per file after edits, and the full test suite once at the end, for example in a Stop hook or in CI"
+    ]
+  },
+  {
+    "id": "when-not-delegate",
+    "ask": "When is a subagent the wrong choice, even for a big job, and what do you do instead?",
+    "rubric": [
+      "When you will need the details it read, for example to ask follow-up questions about them",
+      "When it returns, the files it read are not in the main context, so a follow-up means reading them again",
+      "Do the exploring in the main session, or have the helper write its findings with file paths to a file"
+    ]
+  },
+  {
+    "id": "reviewer-tools",
+    "ask": "How do you set up a reviewer subagent that cannot change files, and why does its fresh context help?",
+    "rubric": [
+      "Give it only read tools, such as Read, Grep and Glob, so it has no way to edit through Edit or Write",
+      "It did not see how the code was written, so it is not swayed by the reasoning that produced it"
+    ]
+  },
+  {
+    "id": "slipped-past",
+    "ask": "Your hook blocks every command that contains rm -rf. In a throwaway clone you ask the agent to clear the dist folder, and it does so with find dist -delete. What do you do?",
+    "rubric": [
+      "See that a list of patterns cannot catch every way to reach the same result, so the hook is not a wall",
+      "Keep the hook for quick feedback on common mistakes",
+      "Put hard limits outside the agent's reach: the sandbox, and risky work in a separate place such as a container or a throwaway machine (a deny rule also reads the command text, so it is not a wall either)",
+      "Do not just keep adding patterns to the list"
+    ]
+  }
+]

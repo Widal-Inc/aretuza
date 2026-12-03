@@ -1,0 +1,39 @@
+[
+  {
+    "id": "chore-card",
+    "ask": "What goes into a chore card, and why is it the most important part of a factory?",
+    "rubric": [
+      "Where the chore starts, what done means and which checks must pass",
+      "What the agent may change, what it must not touch, and what it hands back",
+      "It turns the team's habits into instructions every run follows"
+    ]
+  },
+  {
+    "id": "same-gate",
+    "ask": "Why must agent pull requests meet the same checks and review rules as human ones, and how do you make sure they do?",
+    "rubric": [
+      "A softer gate lets agent mistakes reach production and breaks trust in the factory",
+      "Branch protection requires the same checks and an approving review for every change",
+      "Owners of risky folders are required reviewers, for example through a CODEOWNERS file"
+    ]
+  },
+  {
+    "id": "first-chore",
+    "ask": "How do you pick the first chore to automate, and what do you do before giving it a trigger?",
+    "rubric": [
+      "A chore that happens often, with a clear start, a clear check and a small blast radius",
+      "Write its card and run it once by hand in a separate place, such as a worktree",
+      "Add the trigger only when the hand run ended in a good pull request"
+    ]
+  },
+  {
+    "id": "scenario-timeout-pr",
+    "ask": "Your factory's agent opens a green pull request for a flaky test. The diff raises the test's timeout from 2 to 30 seconds. What do you do?",
+    "rubric": [
+      "Request changes: a longer timeout hides the cause instead of fixing it",
+      "Ask for the real cause, such as a missing await or shared state",
+      "Put the lesson into the repository: a line in the chore card or CLAUDE.md, and a check that fails on such timeouts",
+      "The same gate then catches the shortcut for agents and people alike"
+    ]
+  }
+]

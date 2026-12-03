@@ -1,0 +1,48 @@
+[
+  {
+    "id": "fresh-test",
+    "ask": "What is the fresh session test, and what do you do with what it finds?",
+    "rubric": [
+      "Clone the repo into a new folder and start a new session there, with no help from your own setup or from you",
+      "Ask it to set up the repo and run the tests, and to list every place it got stuck",
+      "Use the list as the work plan: fix a gap, then run the test again and compare"
+    ]
+  },
+  {
+    "id": "fast-or-full",
+    "ask": "Which checks should run after every change, and which ones before a pull request?",
+    "rubric": [
+      "After every change: one fast check that runs format, lint, types and the fast unit tests in seconds",
+      "Before a pull request: the full test suite, including slow tests that need a database or a browser",
+      "CI runs the full check again on a clean machine"
+    ]
+  },
+  {
+    "id": "rule-to-tool",
+    "ask": "Why turn a style rule into a linter rule, and why keep the rule in the instruction file too?",
+    "rubric": [
+      "Agents are much better at fixing what a tool says is wrong than at following a style guide",
+      "A good lint message says how to fix the problem, not only that there is one",
+      "With the rule in the instruction file, the agent can write the code right the first time instead of failing the check and fixing it"
+    ]
+  },
+  {
+    "id": "false-pass",
+    "ask": "What is a check that passes when the code is wrong, and how do you guard against it?",
+    "rubric": [
+      "A check that says all is well while the code is broken, for example tests without real asserts, a linter that skips folders or a loose type checker",
+      "It lets the agent do the wrong thing faster",
+      "Break something on purpose and confirm that the check fails"
+    ]
+  },
+  {
+    "id": "repeated-setup-question",
+    "ask": "This week three different sessions asked you which environment variables the app needs, and CI is red on two agent branches for lint errors that nothing caught locally. What do you do?",
+    "rubric": [
+      "Treat the repeated question and the red runs as gaps in the repo, not in the model",
+      "List every variable in an example environment file with safe local values, and make setup one command",
+      "Add a fast local check that runs the linter, so errors show up in seconds instead of in CI",
+      "Put the commands in the instruction file, then run the fresh session test again"
+    ]
+  }
+]
