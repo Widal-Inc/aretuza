@@ -358,3 +358,139 @@ test('the board refuses to close a process that is not a session on it', async (
     assert.match(body.error, /not a running agent session/)
   } finally { server.close() }
 })
+
+// ---- The Library: the lessons that ship with the tool, the field notes, and the private shelf.
+test('the Library serves the lessons with the credit to the course, the field notes and the shelf marked private', async () => {
+  const { server, url } = await startUi({ port: 0, open: false, log: false })
+  try {
+    const r = await fetch(url + 'api/library')
+    assert.equal(r.status, 200)
+    const lib = await r.json()
+    assert.deepEqual(lib.curriculum.tracks.map((t) => t.id), ['basics', 'practice', 'advanced'])
+    assert.equal(lib.curriculum.tracks.flatMap((t) => t.lessons).length, 21)
+    assert.equal(lib.curriculum.source.instructor, 'Mihail Eric')
+    assert.match(lib.curriculum.source.course, /CS146S/)
+    assert.equal(lib.curriculum.source.url, 'https://themodernsoftware.dev')
+    assert.ok(Array.isArray(lib.fieldNotes))
+    assert.equal(lib.shelf.private, true)
+  } finally { server.close() }
+})
+
+test('the lessons have no em or en dash, only https links, and each waits only for lessons before it', async () => {
+  const { readFileSync } = await import('node:fs')
+  const raw = readFileSync(new URL('../src/library/curriculum.json', import.meta.url), 'utf8')
+  assert.ok(!/[\u2013\u2014]/.test(raw), 'no en or em dash')
+  const c = JSON.parse(raw)
+  const urls = [c.source.url, ...c.tracks.flatMap((t) => t.lessons.flatMap((l) => l.links.map((k) => k.url)))]
+  assert.ok(urls.length > 21)
+  for (const u of urls) assert.match(u, /^https:\/\/[^\s"<>]+$/, u)
+  const seen = new Set()
+  for (const l of c.tracks.flatMap((t) => t.lessons)) {
+    for (const k of ['id', 'title', 'summary', 'onTheBoard', 'courseTopic']) assert.ok(typeof l[k] === 'string' && l[k], `${l.id}: ${k}`)
+    assert.ok(l.steps.length >= 3, `${l.id}: steps`)
+    for (const before of l.unlockAfter) assert.ok(seen.has(before), `${l.id} waits for ${before}, which comes before it`)
+    assert.ok(!seen.has(l.id), `${l.id} once`)
+    seen.add(l.id)
+  }
+})
+
+test('the prompt of a summary asks for a lesson, never one with a secret, and a lesson that looks like a key is dropped', async () => {
+  const { cleanLesson } = await import('../src/ui.mjs')
+  const p = summaryPrompt({ title: 'x', state: 'yourturn', prs: [] }, freshState(), 'goal')
+  assert.ok(p.includes('"lesson"'))
+  assert.match(p, /Never a secret, a key, a password/)
+  assert.equal(cleanLesson('  Run the tests before you push;\n it saved a retry. '), 'Run the tests before you push; it saved a retry.')
+  assert.equal(cleanLesson('Use the key sk-ant-api03-abcdefghijkl to call it'), '')
+  assert.equal(cleanLesson(undefined), '')
+})
+
+test('the field notes are the newest lesson of each session, newest first, at most 50, with its name and project', async () => {
+  const { notesOf } = await import('../src/ui.mjs')
+  const items = { a: { lesson: 'Old lesson', at: 1, name: 'one', project: 'p1' }, b: { lesson: '', at: 9 }, c: { lesson: 'New lesson', at: 2, lessonAt: 5, name: 'two', project: 'p2', title: 'T' }, d: { at: 3 } }
+  assert.deepEqual(notesOf(items), [
+    { id: 'c', lesson: 'New lesson', name: 'two', project: 'p2', title: 'T', at: 5 },
+    { id: 'a', lesson: 'Old lesson', name: 'one', project: 'p1', title: null, at: 1 },
+  ])
+  const many = Object.fromEntries(Array.from({ length: 70 }, (_, i) => [`s${i}`, { lesson: `L${i}`, at: i }]))
+  assert.equal(notesOf(many).length, 50)
+  assert.equal(notesOf(many)[0].lesson, 'L69')
+})
+
+test('the shelf serves only the items its index.json lists, from its own folder, and refuses any other id', async () => {
+  const { symlinkSync } = await import('node:fs')
+  const shelf = join(process.env.WIDAL_HOME, 'library', 'shelf')
+  mkdirSync(shelf, { recursive: true })
+  writeFileSync(join(shelf, 'notes-one.md'), '# Notes one\n\nMy own notes.\n')
+  writeFileSync(join(process.env.WIDAL_HOME, 'library', 'outside.md'), 'not on the shelf')
+  writeFileSync(join(dir, 'secret.md'), 'a secret')
+  symlinkSync(join(dir, 'secret.md'), join(shelf, 'linked.md'))
+  writeFileSync(join(shelf, 'stray.md'), 'a file on disk that the index does not list')
+  writeFileSync(join(shelf, 'index.json'), JSON.stringify({ items: [
+    { id: 'notes-one', title: 'Notes one', kind: 'lesson', file: 'notes-one.md', summary: 'Mine.' },
+    { id: 'escape', title: 'Up a folder', file: '../outside.md' },
+    { id: 'linked', title: 'A link out', file: 'linked.md' },
+    { id: '../x', title: 'Bad id', file: 'notes-one.md' },
+  ] }))
+  const { server, url } = await startUi({ port: 0, open: false, log: false })
+  try {
+    const view = (await (await fetch(url + 'api/library')).json()).shelf
+    assert.equal(view.private, true)
+    assert.deepEqual(view.items.map((i) => i.id), ['notes-one', 'linked'], 'an item with a path in its file name or a bad id is not listed')
+    const ok = await fetch(url + 'api/library/shelf/notes-one')
+    assert.equal(ok.status, 200)
+    const item = await ok.json()
+    assert.equal(item.private, true)
+    assert.match(item.text, /My own notes/)
+    for (const id of ['stray', 'not-listed', 'escape', 'linked', '..%2F..%2Fsecret', '..%2Foutside', '%2E%2E%2Fsecret.md']) {
+      const r = await fetch(url + `api/library/shelf/${id}`)
+      assert.equal(r.status, 404, id)
+      assert.match((await r.json()).error, /not an item on your shelf/, id)
+    }
+  } finally { server.close() }
+})
+
+test('the shelf is read only to show it: nothing in the Ask bar or a summary reads it', async () => {
+  const { readFileSync } = await import('node:fs')
+  const src = readFileSync(new URL('../src/ui.mjs', import.meta.url), 'utf8')
+  const fn = (name) => src.slice(src.indexOf(`async function ${name}(`), src.indexOf('\n}\n', src.indexOf(`async function ${name}(`)))
+  for (const name of ['ask', 'summarize']) assert.ok(fn(name).length > 100 && !/shelf|library\(\)/i.test(fn(name)), `${name} does not read the shelf`)
+})
+
+test('markdown of a message or a shelf item is shown as text: no tag of its own, and links only to http and https', async () => {
+  const { mdToHtml } = await import('../src/ui/dom.js')
+  const html = mdToHtml('# Title\n\n<img src=x onerror=alert(1)> and **bold**\n\n- one\n  - two\n\n[ok](https://example.com/a?b=1&c=2) [bad](javascript:alert(1))\n\n```\n<script>x</script>\n```\n\n| a | b |\n|---|---|\n| <b> | 2 |')
+  assert.ok(!/<img|<script/.test(html), 'no tag from the text')
+  assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;') && html.includes('<b>bold</b>'))
+  assert.ok(html.includes('<a href="https://example.com/a?b=1&amp;c=2" target="_blank" rel="noopener noreferrer">ok</a>'))
+  assert.ok(!html.includes('href="javascript'))
+  assert.ok(html.includes('<ul><li>one<ul><li>two</li></ul></li></ul>'))
+  assert.ok(html.includes('<pre class="md-code"><code>&lt;script&gt;x&lt;/script&gt;</code></pre>'))
+  assert.ok(html.includes('<td>&lt;b&gt;</td>'))
+})
+
+test('a lesson is locked until the lessons it waits for are learned, and the next one is the first open one', async () => {
+  const { lessonsOf, lockedBy, nextLesson } = await import('../src/ui/library.js')
+  const { readFileSync } = await import('node:fs')
+  const all = lessonsOf(JSON.parse(readFileSync(new URL('../src/library/curriculum.json', import.meta.url), 'utf8')))
+  const second = all.find((l) => l.id === 'clear-requests')
+  assert.deepEqual(lockedBy(second, new Set(), all), ['How a coding agent works'])
+  assert.deepEqual(lockedBy(second, new Set(['how-agents-work']), all), [])
+  assert.equal(nextLesson(all, new Set()).id, 'how-agents-work')
+  assert.equal(nextLesson(all, new Set(['how-agents-work'])).id, 'clear-requests')
+  assert.equal(nextLesson(all, new Set(all.map((l) => l.id))), null)
+})
+
+test('the page opens what a session needs in full from its bubble and its chip, and has a Library with the credit', async () => {
+  const { readFileSync } = await import('node:fs')
+  const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8')
+  const html = readFileSync(new URL('../src/ui/index.html', import.meta.url), 'utf8')
+  const lib = readFileSync(new URL('../src/ui/library.js', import.meta.url), 'utf8')
+  assert.ok(/closest\('\.room \.bubble'\)[^\n]*\n[^\n]*openNeeds/.test(app), 'a click on the bubble opens the Needs you view')
+  assert.ok(app.includes("if (a === 'needs') openNeeds(id)") && /class="todo-chip" data-act="needs"/.test(app), 'the "for you" chip opens it too')
+  const view = app.slice(app.indexOf('function needsHtml('), app.indexOf('\nfunction renderNeeds('))
+  for (const want of ['open.map(', 'summary?.explain', 'mdToHtml(full)', 'ago(s.since)', 'data-act="focus"', 'data-act="nudge"', 'closable(s)', 'nudgeBox(s)']) assert.ok(view.includes(want), want)
+  assert.ok(html.includes('<dialog id="needs"') && html.includes('<dialog id="library"') && html.includes('id="library-open"'))
+  assert.ok(lib.includes("instructor: 'Mihail Eric'") && lib.includes('function credit()'), 'the Library credits the course')
+  assert.ok(/import\('\.\/tower\.js'\)[^\n]*paintLibrary/.test(lib), 'the tower drawing of the Library is optional')
+  assert.ok(lib.includes("localSet('library-learned'"), 'progress is kept in the browser')
+})

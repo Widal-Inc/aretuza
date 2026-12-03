@@ -10,12 +10,12 @@
 import { createServer } from 'node:http'
 import { execFile } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { extname, join } from 'node:path'
+import { extname, join, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { ROOT } from './app.mjs'
-import { claudeDir, codexDir, home } from './paths.mjs'
+import { claudeDir, codexDir, home, shortPath } from './paths.mjs'
 import { hubView } from './hub.mjs'
 
 const run = promisify(execFile)
@@ -625,9 +625,10 @@ Reply with one JSON object and nothing else:
  "done": "what the session has done so far that matters, at most 24 words",
  "now": "what it does right now, or what it needs from the person to go on, at most 20 words",
  "asks": ["each concrete thing the person must do, give, confirm or decide for the session to go on, as an instruction of at most 16 words, taken from the session's last message; [] when it needs nothing"],
+ "lesson": "one lesson a developer could reuse from this session so far, at most 30 plain words, such as a mistake to avoid or a step that saved time; an empty string when the session has taught nothing yet. Never a secret, a key, a password, an address, or the name of a customer or a person",
  "threads": [{"title": "one thing the person asked the session for, at most 10 words", "status": "done, in_progress, waiting_on_you, not_started or dropped", "next": "what is left, at most 16 words, or empty when done", "requests": [the numbers of the requests about it]}]}
 For "threads": group the numbered requests into the separate pieces of work the person asked for (at most 10, the newest work first); merge follow-ups into their thread; "dropped" is work the person asked for that the session never did or answered. Judge each status from the steps, the files and the last message.
-Plain words, no markdown, no names of states. In "explain", explain any technical word you cannot avoid. Put a thing in "asks" only when the session asks the person for it; never invent one.
+Plain words, no markdown, no names of states. In "explain", explain any technical word you cannot avoid. Put a thing in "asks" only when the session asks the person for it; never invent one. Write a "lesson" only when the facts show it, never a general tip.
 
 SESSION:
 ${JSON.stringify(data)}`
@@ -679,7 +680,11 @@ async function summarize(s, key) {
     title: short(t.title, 120), status: STATES.includes(t.status) ? t.status : 'in_progress', next: short(t.next, 160),
     requests: (Array.isArray(t.requests) ? t.requests : []).map(Number).filter((n) => n >= 1 && n <= shown.length).sort((x, y) => x - y).map((n) => shown[n - 1].text).slice(0, 6),
   })).filter((t) => t.title)
-  const item = { explain: short(obj.explain, 700), goal: short(obj.goal, 160), done: short(obj.done, 240), now: short(obj.now, 200), asks, threads, requests: requests.length, at: Date.now(), cost: r.total_cost_usd || 0, key, state: s.state }
+  // A lesson stays with the session until a newer summary writes another one: the Library's field notes.
+  const prev = summaryCache().items[s.id]
+  const lesson = cleanLesson(obj.lesson)
+  const item = { explain: short(obj.explain, 700), goal: short(obj.goal, 160), done: short(obj.done, 240), now: short(obj.now, 200), asks, threads, requests: requests.length, at: Date.now(), cost: r.total_cost_usd || 0, key, state: s.state,
+    lesson: lesson || prev?.lesson || '', lessonAt: lesson ? Date.now() : prev?.lessonAt || null, name: s.name || null, project: s.project || null, title: s.title || null }
   summaryCache().items[s.id] = item
   saveCache()
   return item
@@ -821,6 +826,68 @@ async function ask(question) {
   return { answer: r.result, cost: r.total_cost_usd }
 }
 
+// ---- The Library: lessons on working with AI coding agents, field notes from the sessions' own work, and
+// the person's private shelf.
+//   - The lessons (src/library/curriculum.json) are our own short text. They follow the topics and order of
+//     Mihail Eric's Stanford course CS146S, The Modern Software Developer, and link to public pages only.
+//   - The field notes are the lessons that the summaries draw from what each session did (the field "lesson").
+//   - The shelf is the person's own notes: markdown files in <tool folder>/library/shelf, listed in its
+//     index.json. They may hold private material, so the board reads them only to show them on this page.
+//     Nothing from the shelf goes to a model, to the Ask bar, to a Widal.Code board or anywhere else.
+let curriculum = null
+/** The lessons that ship with the tool, read once. */
+export function libraryCurriculum() {
+  return (curriculum ??= JSON.parse(readFileSync(join(ROOT, 'src', 'library', 'curriculum.json'), 'utf8')))
+}
+const SECRET = /\b(sk-[\w-]{8,}|ghp_\w{8,}|gho_\w{8,}|github_pat_\w{8,}|AKIA[0-9A-Z]{8,}|kbm_\w{8,}|xox[abprs]-[\w-]{8,})/
+/** A lesson as the field notes keep it: one plain line, never one that holds what looks like a key. */
+export function cleanLesson(text) {
+  const t = short(typeof text === 'string' ? text : '', 300)
+  return SECRET.test(t) ? '' : t
+}
+/** The field notes: the newest lesson of each session that has one, newest first, at most 50. */
+export function notesOf(items = {}) {
+  return Object.entries(items || {}).filter(([, c]) => typeof c?.lesson === 'string' && c.lesson.trim())
+    .map(([id, c]) => ({ id, lesson: c.lesson, name: c.name || null, project: c.project || null, title: c.title || null, at: c.lessonAt || c.at || null }))
+    .sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 50)
+}
+/** The folder of the person's private shelf. */
+export const shelfDir = () => join(home(), 'library', 'shelf')
+const SHELF_ID = /^[a-z0-9][a-z0-9-]{0,120}$/
+const SHELF_FILE = /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*\.md$/
+/** The items that index.json lists with a plain id and a plain file name in the shelf's own folder; no other. */
+function shelfItems(index) {
+  return (Array.isArray(index?.items) ? index.items : []).filter((i) => i && SHELF_ID.test(String(i.id)) && SHELF_FILE.test(String(i.file)) && String(i.file).length <= 160)
+}
+const shelfText = (v, n) => short(typeof v === 'string' ? v : '', n)
+/** What the page shows of the shelf: the list from index.json, always marked private. */
+export function shelfView() {
+  const dir = shelfDir()
+  const index = readJson(join(dir, 'index.json'))
+  if (!index) return { private: true, found: false, dir: shortPath(dir), items: [] }
+  return {
+    private: true, found: true, dir: shortPath(dir), updated: shelfText(index.updated, 40) || null,
+    items: shelfItems(index).map((i) => ({ id: i.id, title: shelfText(i.title, 200) || i.id, kind: shelfText(i.kind, 40), date: shelfText(i.date, 40), source: shelfText(i.source, 400), summary: shelfText(i.summary, 1500) })),
+  }
+}
+/** One item of the shelf with its text, or null for an id that index.json does not list or a file outside the shelf. */
+export function shelfItem(id) {
+  id = String(id ?? '')
+  if (!SHELF_ID.test(id)) return null
+  const dir = shelfDir()
+  const item = shelfItems(readJson(join(dir, 'index.json'))).find((i) => i.id === id)
+  if (!item) return null
+  try {
+    const file = realpathSync(join(dir, item.file))
+    if (!file.startsWith(realpathSync(dir) + sep) || statSync(file).size > 2e6) return null
+    return { id, title: shelfText(item.title, 200) || id, kind: shelfText(item.kind, 40), date: shelfText(item.date, 40), source: shelfText(item.source, 400), private: true, text: readFileSync(file, 'utf8') }
+  } catch { return null }
+}
+/** The Library as the page reads it. */
+export function library() {
+  return { curriculum: libraryCurriculum(), fieldNotes: notesOf(summaryCache().items), shelf: shelfView() }
+}
+
 // ---- HTTP
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' }
 const send = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) }
@@ -842,6 +909,11 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
     try {
       if (url.pathname === '/api/board') return send(res, 200, await board())
       if (url.pathname.startsWith('/api/session/')) return send(res, 200, detail(decodeURIComponent(url.pathname.slice(13))))
+      if (url.pathname === '/api/library') return send(res, 200, library())
+      if (url.pathname.startsWith('/api/library/shelf/')) {
+        const item = shelfItem(decodeURIComponent(url.pathname.slice(19)))
+        return item ? send(res, 200, item) : send(res, 404, { error: 'That is not an item on your shelf.' })
+      }
       if (req.method === 'POST' && url.pathname === '/api/focus') return send(res, 200, await focus((await body(req)).pid))
       if (req.method === 'POST' && url.pathname === '/api/nudge') { const b = await body(req); return send(res, 200, await nudge(b.pid, b.text)) }
       if (req.method === 'POST' && url.pathname === '/api/split') { const b = await body(req); return send(res, 200, await split(b.id, b.key, { model: b.model || null, effort: b.effort || null })) }

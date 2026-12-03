@@ -1,6 +1,8 @@
 // The board: polls /api/board every 3 seconds and draws the lanes. Everything a session wrote is
 // treated as text, never as markup.
 import { mountTower, paintSpire } from './tower.js'
+import { keep, mdToHtml } from './dom.js'
+import { initLibrary, libraryFloor, openLibrary, paintLibraryRooms } from './library.js'
 const $ = (s) => document.querySelector(s)
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 const NEEDS = new Set(['asks', 'yourturn'])
@@ -8,6 +10,7 @@ const NEEDS = new Set(['asks', 'yourturn'])
 const ui = {
   board: null, selected: null, nudgeOpen: null, search: '', tab: 'requests', detail: null, view: localGet('view') === 'list' ? 'list' : 'tower', towerHtml: null, motion: localGet('motion') !== 'off',
   notify: localGet('notify') === '1', prev: new Map(), arrived: new Set(), order: [], sent: new Map(),
+  needs: null, needsHtml: null, needsFrom: null,
 }
 function localGet(k) { try { return localStorage.getItem(k) } catch { return null } }
 function localSet(k, v) { try { localStorage.setItem(k, v) } catch {} }
@@ -21,6 +24,7 @@ function ago(ms) {
   if (h < 24) return `${h} h ${m % 60} min`
   return `${Math.floor(h / 24)} d ${h % 24} h`
 }
+const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
 const money = (s) => (s.costToday == null ? '' : `$${s.costToday < 10 ? s.costToday.toFixed(2) : Math.round(s.costToday)}`)
 const unit = (s) => (s.billing === 'subscription' ? 'API value' : s.billing ? 'billed' : '')
 const label = (s) => s.name || s.project || s.id.slice(0, 8)
@@ -129,7 +133,7 @@ function forYou() {
   return `<section class="lane for-you"><div class="lane-head"><h2>For you</h2><span class="n">${total}</span><span class="hint">what your sessions need from you, by session</span></div>
     ${groups.map(({ s, items }) => `<div class="todo-group" data-id="${esc(s.id)}">
       <div class="todo-head"><button class="ghost todo-name" data-act="open" data-id="${esc(s.id)}">${esc(label(s))}</button><span class="hint">${esc(s.title || '')}</span><span class="hint">${esc(when(s))}</span>
-        <span class="todo-acts">${s.state === 'ended' ? `<button data-act="resume" data-id="${esc(s.id)}" ${s.resumable ? '' : 'disabled'}>Resume</button>` : `<button data-act="focus" data-id="${esc(s.id)}" ${s.terminal ? '' : 'disabled'}>Go to tab</button><button data-act="reply" data-id="${esc(s.id)}" data-text="" ${s.terminal && s.foreground ? '' : 'disabled'}>Reply</button>`}</span></div>
+        <span class="todo-acts">${NEEDS.has(s.state) ? `<button data-act="needs" data-id="${esc(s.id)}" class="ghost">Read it all</button>` : ''}${s.state === 'ended' ? `<button data-act="resume" data-id="${esc(s.id)}" ${s.resumable ? '' : 'disabled'}>Resume</button>` : `<button data-act="focus" data-id="${esc(s.id)}" ${s.terminal ? '' : 'disabled'}>Go to tab</button><button data-act="reply" data-id="${esc(s.id)}" data-text="" ${s.terminal && s.foreground ? '' : 'disabled'}>Reply</button>`}</span></div>
       <ul class="todo">${items.map((a) => `<li><label><input type="checkbox" data-done="${esc(a.key)}" data-sid="${esc(s.id)}"> <span class="todo-text">${esc(a.text)}</span></label></li>`).join('')}</ul>
       ${ui.nudgeOpen === s.id ? nudgeBox(s) : ''}
     </div>`).join('')}
@@ -174,11 +178,16 @@ function summaryBlock(s, big = true) {
     <dt>${NEEDS.has(s.state) ? 'Needs' : 'Now'}</dt><dd class="sum-now">${esc(m.now)}</dd>
   </dl>`
 }
+// The chip of a session that needs you: how many things it asks of you. A click opens all of it in full.
+function needsChip(s) {
+  const open = (s.actions || []).filter((a) => !a.done).length
+  return `<button type="button" class="todo-chip" data-act="needs" data-id="${esc(s.id)}" title="Read in full what it needs from you">${open ? `${open} for you` : s.state === 'asks' ? 'What it asks' : 'Read it all'}</button>`
+}
 function strip(s) {
   const need = NEEDS.has(s.state)
   const said = summaryBlock(s)
   return `<article class="strip ${need ? 'need' : ''} ${ui.selected === s.id ? 'selected' : ''} ${ui.arrived.has(s.id) ? 'arrived' : ''}" data-id="${esc(s.id)}" data-agent="${esc(s.agent)}" tabindex="-1">
-    <div class="strip-top"><span class="name">${esc(label(s))}</span><span class="title">${esc(s.title || '')}</span><span class="wait">waiting ${esc(ago(s.since))}</span></div>
+    <div class="strip-top"><span class="name">${esc(label(s))}</span>${needsChip(s)}<span class="title">${esc(s.title || '')}</span><span class="wait">waiting ${esc(ago(s.since))}</span></div>
     ${said}
     ${metaLine(s)}
     ${ui.sent.get(s.id) ? `<p class="sent">Sent “${esc(ui.sent.get(s.id).text)}” ${esc(ago(ui.sent.get(s.id).at))} ago</p>` : ''}
@@ -265,12 +274,12 @@ function room(s) {
   const open = (s.actions || []).filter((a) => !a.done).length
   const meta = [`${WAIT_WORD[s.state] || s.state} ${ago(s.since || s.lastAt)}`, money(s) && `${money(s)} today`, s.state !== 'ended' && cacheLeft(s)].filter(Boolean).join(' · ')
   return `<article class="room st-${esc(s.state)}${ui.selected === s.id ? ' sel' : ''}${ui.arrived.has(s.id) ? ' arrived' : ''}" data-id="${esc(s.id)}" data-agent="${esc(s.agent)}" tabindex="-1" aria-label="${esc(`${label(s)}: ${WAIT_WORD[s.state] || s.state}. ${roomWhat(s)}`)}">
-    ${need ? `<p class="bubble"><span>${esc(bubbleOf(s))}</span></p>` : ''}
+    ${need ? `<p class="bubble"><span>${esc(bubbleOf(s))}</span><span class="bubble-more">Read it all</span></p>` : ''}
     <canvas data-room data-state="${esc(s.state)}" data-agent="${esc(s.agent)}" data-seed="${esc(s.id)}" data-cache="${cacheMinutes(s)}" width="48" height="36" aria-hidden="true"></canvas>
     <div class="plate">
       <b class="plate-title">${esc(cleanTitle(s.title) || label(s))}</b>
       <span class="what">${esc(roomWhat(s))}</span>
-      <span class="meta">${open ? `<span class="todo-chip">${open} for you</span> ` : ''}${esc([s.title ? label(s) : '', meta].filter(Boolean).join(' · '))}</span>
+      <span class="meta">${open ? `<button type="button" class="todo-chip" data-act="needs" data-id="${esc(s.id)}">${open} for you</button> ` : ''}${esc([s.title ? label(s) : '', meta].filter(Boolean).join(' · '))}</span>
     </div>
   </article>`
 }
@@ -310,6 +319,7 @@ function towerView() {
     <canvas class="spire" width="120" height="44" aria-hidden="true"></canvas>
     <div class="tower">
       <div class="parapet" aria-hidden="true"></div>
+      ${libraryFloor()}
       ${floor('f-needs', 'Needs you', needs, ui.search ? 'No session that needs you matches the search.' : 'Nothing waits for you.')}
       ${floor('f-working', 'Working', working, ui.search ? '' : 'No session works right now.')}
       ${brewing.length || parked.length || ended.length ? `<section class="floor f-lower"><div class="wing">
@@ -379,18 +389,21 @@ function detailPanel() {
     body = (s.threads || []).length ? `<ul class="threads">${s.threads.map((t) => threadRow(s, t)).join('')}</ul><p class="partial">From ${s.summary?.requests || 0} requests in the whole log, grouped by the summary.</p>` : '<p class="partial">The threads come with the next summary.</p>'
   } else if (ui.tab === 'timeline') {
     const steps = (d?.steps || []).slice().reverse()
-    body = steps.length ? steps.map((st) => { const isFile = st.kind === 'edit' || st.kind === 'read'; const sp = isFile ? shortPath(st.what) : null; const what = isFile ? `${esc(sp.name)}<span class="dir">${esc(sp.dir)}</span>` : esc(st.kind === 'tool' ? toolName(st.what) : st.what); return `<div class="step ${st.sub ? 'sub' : ''} ${esc(st.kind)}"><span class="t">${st.at ? new Date(st.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : ''}</span><span class="k">${esc(KIND[st.kind] || st.kind)}${st.sub ? ' (sub)' : ''}</span><span class="w" title="${esc(st.detail || st.what || '')}">${what}</span></div>` }).join('') : '<p class="partial">No steps in the part of the log read so far.</p>'
+    // A command whose description stands in its place opens to show the whole command, instead of a tooltip.
+    body = steps.length ? steps.map((st) => { const isFile = st.kind === 'edit' || st.kind === 'read'; const sp = isFile ? shortPath(st.what) : null; const what = isFile ? `${esc(sp.name)}<span class="dir">${esc(sp.dir)}</span>` : esc(st.kind === 'tool' ? toolName(st.what) : st.what); const more = st.detail && st.detail !== st.what ? st.detail : ''; return `<div class="step ${st.sub ? 'sub' : ''} ${esc(st.kind)}"><span class="t">${st.at ? clock(st.at) : ''}</span><span class="k">${esc(KIND[st.kind] || st.kind)}${st.sub ? ' (sub)' : ''}</span>${more ? `<details class="w step-more" data-open-key="step-${esc(String(st.at))}-${more.length}"><summary>${what}</summary><code>${esc(more)}</code></details>` : `<span class="w" title="${esc(st.what || '')}">${what}</span>`}</div>` }).join('') : '<p class="partial">No steps in the part of the log read so far.</p>'
   } else if (ui.tab === 'files') {
     const files = d?.files || s.files || []
     body = files.length ? files.map((f) => { const sp = shortPath(f.file); return `<div class="file" title="${esc(f.file)}"><span class="p">${esc(sp.name)}<span class="dir">${esc(sp.dir)}</span></span><span class="c">${f.edits} ${f.edits === 1 ? 'edit' : 'edits'}, ${esc(ago(f.last))} ago</span></div>` }).join('') : '<p class="partial">No file changed in the part of the log read so far.</p>'
   } else {
-    body = `<p class="msg-label">You asked last</p><div class="msg">${esc(d?.lastPrompt || s.lastPrompt || '')}</div><p class="msg-label">It said last</p><div class="msg">${esc(d?.lastText || s.lastText || '')}</div>`
+    // A long message scrolls in its own box, so both stay in reach; the box keeps its place when the panel is read again.
+    body = `<p class="msg-label">You asked last</p><div class="msg msg-box" data-scroll="asked-${esc(s.id)}" tabindex="0">${esc(d?.lastPrompt || s.lastPrompt || '')}</div><p class="msg-label">It said last</p><div class="msg msg-box" data-scroll="said-${esc(s.id)}" tabindex="0">${esc(d?.lastText || s.lastText || '')}</div>`
   }
+  const needLink = NEEDS.has(s.state) ? ` <button class="ghost link" data-act="needs" data-id="${esc(s.id)}">Read it all</button>` : ''
   // The list shows the message form in the session's card. A room of the tower has no place for it, so
   // there the form is in this panel. The panel is written again at every tab change, and a message
   // that is being written keeps its text.
   const written = el.querySelector(`form[data-nudge="${CSS.escape(s.id)}"] input`)?.value || ''
-  el.innerHTML = `
+  const html = `
     <button data-act="close" class="ghost close" aria-label="Close details" title="Close (Esc)">×</button>
     <h3>${esc(label(s))}</h3><p class="sub">${esc(s.title || '')}</p>
     <div class="row-actions">
@@ -405,11 +418,16 @@ function detailPanel() {
     ${ui.sent.get(s.id) ? `<p class="sent">Sent “${esc(ui.sent.get(s.id).text)}” ${esc(ago(ui.sent.get(s.id).at))} ago</p>` : ''}
     ${explainBlock(s)}
     ${s.summary ? `${summaryBlock(s)}<p class="sum-meta">Summary ${esc(ago(s.summary.at))} ago, $${(s.summary.cost || 0).toFixed(4)} <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it again</button></p>` : (s.agent === 'Claude Code' && ui.board?.summaries?.on ? `<p class="sum-meta">The summary comes within a minute. <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it now</button></p>` : '')}
-    ${(s.actions || []).length ? `<p class="msg-label">For you</p>${cardTodos(s)}` : ''}
+    ${(s.actions || []).length ? `<p class="msg-label">For you${needLink}</p>${cardTodos(s)}` : needLink ? `<p class="msg-label">Waits for you${needLink}</p>` : ''}
     <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
     <div class="tabs" role="tablist">${[['requests', 'Requests'], ['timeline', 'Steps'], ['files', 'Files'], ['messages', 'Messages']].map(([k, v]) => `<button role="tab" data-tab="${k}" aria-selected="${ui.tab === k}">${v}</button>`).join('')}</div>
     ${d?.partial || s.partial ? '<p class="partial">Long log: only its newest part is read, so older steps and files are not shown.</p>' : ''}
     ${body}`
+  // The board is read every 3 seconds; the panel is written again only when it changed, and then it keeps
+  // its open steps, the place in each box that scrolls, and the focus.
+  if (html === el._html) return
+  el._html = html
+  keep(el, () => { el.innerHTML = html })
   const input = written && el.querySelector('form.nudge input')
   if (input) input.value = written
 }
@@ -420,13 +438,93 @@ function typedForm() {
   if (!f) return null
   return (f.matches('form.split') ? ui.splitOpen === `${f.dataset.split}|${f.dataset.key}` : ui.nudgeOpen === f.dataset.nudge) ? f : null
 }
+// ---- Needs you, in full: a click on the speech bubble of a room, or on the "for you" chip of a session,
+// opens everything the session needs from the person in one dialog that scrolls: all it asks, the plain
+// explanation, its whole last message, how long it has waited, and Go to tab, Write a message and Close.
+/** The questions in a message, each once; for a session that has no list of what it asks. */
+function questionsIn(text) {
+  return [...new Set((plain(text).match(/[^.!?]*\?/g) || []).map((q) => q.trim()).filter((q) => q.length > 3))]
+}
+function needsHtml(s) {
+  const d = ui.detail?.id === s.id ? ui.detail : null
+  const still = NEEDS.has(s.state)
+  const open = (s.actions || []).filter((a) => !a.done), done = (s.actions || []).filter((a) => a.done)
+  const full = d?.lastText || s.lastText || ''
+  const asked = d?.lastPrompt || s.lastPrompt || ''
+  const qs = open.length ? [] : questionsIn(full)
+  const kicker = still ? (s.state === 'asks' ? 'Asks you a question' : 'Finished its turn and waits for you') : `Does not wait for you any more: ${WAIT_WORD[s.state] || s.state}`
+  const facts = [s.since && `${still ? 'Waiting' : 'In this state for'} ${ago(s.since)}, since ${clock(s.since)}`, s.state !== 'ended' && cacheLeft(s), money(s) && `${money(s)} today${unit(s) ? `, ${unit(s)}` : ''}`, s.terminal && `in ${s.terminal.app}`].filter(Boolean)
+  const acts = s.hub ? `<a class="button-link" href="${esc(s.hubUrl)}" target="_blank" rel="noopener noreferrer">Open on the hub</a>`
+    : s.state === 'ended' ? `<button data-act="resume" data-id="${esc(s.id)}" ${s.resumable ? '' : 'disabled'}>Resume in a new tab</button>`
+    : `<button data-act="focus" data-id="${esc(s.id)}" ${s.terminal ? '' : 'disabled title="This session has no Terminal or iTerm2 tab"'}>Go to tab<span class="key">g</span></button>
+      <button data-act="nudge" data-id="${esc(s.id)}" aria-expanded="${ui.nudgeOpen === s.id}" ${s.terminal && s.foreground ? '' : 'disabled title="The board types only into a tab where the agent is the program in front"'}>Write a message<span class="key">m</span></button>
+      ${closable(s) ? `<button data-act="end" data-id="${esc(s.id)}" class="ghost" title="Ends this session in its tab; Resume starts it again">Close session</button>` : ''}`
+  return `<header class="sheet-head st-${esc(s.state)}">
+      <p class="sheet-kicker">${esc(kicker)}</p>
+      <h2 id="needs-title" tabindex="-1">${esc(label(s))}</h2>
+      <p class="sheet-sub">${esc([cleanTitle(s.title), s.project !== label(s) ? s.project : '', s.branch].filter(Boolean).join(' · '))}</p>
+      <button type="button" class="ghost sheet-close" data-close="needs" aria-label="Close" title="Close (Esc)">×</button>
+    </header>
+    <div class="sheet-body" data-scroll="needs-${esc(s.id)}">
+      <p class="sheet-facts">${facts.map((f, i) => (i ? `<span>${esc(f)}</span>` : `<b>${esc(f)}</b>`)).join('')}</p>
+      <section class="needs-asks">
+        <h3>What it needs from you${open.length > 1 ? ` <span class="n">${open.length} things</span>` : ''}</h3>
+        ${open.length ? `<ul class="todo">${open.map((a) => `<li><label><input type="checkbox" data-done="${esc(a.key)}" data-sid="${esc(s.id)}"> <span class="todo-text">${esc(a.text)}</span></label></li>`).join('')}</ul><p class="sheet-note">Tick a thing when you have done it.</p>`
+          : qs.length ? `<ul class="needs-qs">${qs.map((q) => `<li>${esc(q)}</li>`).join('')}</ul><p class="sheet-note">The questions in its last message.</p>`
+          : done.length ? '<p class="sheet-note">You marked all it asked for as done. If it still waits, tell it so with Write a message.</p>'
+          : `<p class="sheet-note">Nothing in particular: it finished its turn and waits for what you want next. Its last message is below.</p>`}
+        ${done.length ? `<p class="sheet-note">Done already: ${done.map((a) => esc(a.text)).join('; ')}</p>` : ''}
+      </section>
+      ${s.summary?.explain ? `<section class="explain"><h4>What is going on</h4><p>${esc(s.summary.explain)}</p></section>` : ''}
+      <section class="needs-last">
+        <h3>Its last message${s.lastTextAt ? ` <span class="n">${esc(since(s.lastTextAt))}</span>` : ''}</h3>
+        ${full ? `<div class="md msg-box" data-scroll="needs-last-${esc(s.id)}" tabindex="0" aria-label="Its last message">${mdToHtml(full)}</div>` : '<p class="sheet-note">No message in the part of its log read so far.</p>'}
+        ${!d && !s.hub && full ? '<p class="sheet-note">Reading the whole message…</p>' : ''}
+      </section>
+      ${asked ? `<details class="needs-asked" data-open-key="needs-asked"><summary>What you asked it last</summary><div class="msg msg-box" data-scroll="needs-asked-${esc(s.id)}" tabindex="0">${esc(asked)}</div></details>` : ''}
+    </div>
+    <footer class="sheet-foot">
+      ${ui.sent.get(s.id) ? `<p class="sent">Sent “${esc(ui.sent.get(s.id).text)}” ${esc(ago(ui.sent.get(s.id).at))} ago</p>` : ''}
+      ${nudgeBox(s)}
+      <div class="sheet-acts">${acts}</div>
+    </footer>`
+}
+function renderNeeds() {
+  const dlg = $('#needs')
+  if (!dlg.open || !ui.needs) return
+  const s = byId(ui.needs)
+  if (!s) { dlg.close(); return }
+  // Never written over while the person types a message in it.
+  const typed = typedForm()
+  if (typed && dlg.contains(typed)) return
+  const html = needsHtml(s)
+  if (html === ui.needsHtml) return
+  ui.needsHtml = html
+  const inner = $('#needs-in')
+  keep(inner, () => { inner.innerHTML = html })
+}
+function openNeeds(id) {
+  const s = byId(id)
+  if (!s) return
+  const dlg = $('#needs')
+  if (!dlg.open) ui.needsFrom = document.activeElement
+  // The details behind show the same session, and their read of its log brings its whole last message.
+  if (ui.selected !== id) select(id, true)
+  else loadDetail()
+  ui.needs = id
+  ui.needsHtml = null
+  if (!dlg.open) dlg.showModal()
+  renderNeeds()
+  dlg.querySelector('#needs-title')?.focus({ preventScroll: true })
+}
+
 function draw() {
   // Never redraw the lanes under a message being typed; the header and the details still update.
-  if (typedForm()) { header(); detailPanel(); return }
+  if (typedForm()) { header(); detailPanel(); renderNeeds(); return }
   if (ui.view === 'tower') {
     const html = towerView()
     // The rooms keep their animation between polls: they are redrawn only when something changed.
-    if (html !== ui.towerHtml) { $('#lanes').innerHTML = html; ui.towerHtml = html; mountTower($('#lanes'), { paused: !ui.motion }); fitHints(); const sp = $('.spire'); if (sp) paintSpire(sp) }
+    if (html !== ui.towerHtml) { $('#lanes').innerHTML = html; ui.towerHtml = html; mountTower($('#lanes'), { paused: !ui.motion }); fitHints(); const sp = $('.spire'); if (sp) paintSpire(sp); paintLibraryRooms($('#lanes'), { paused: !ui.motion }) }
   } else {
     ui.towerHtml = null
     $('#lanes').innerHTML = lanes()
@@ -436,8 +534,10 @@ function draw() {
   for (const b of document.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', String(b.dataset.view === ui.view))
   header()
   detailPanel()
+  renderNeeds()
   if (ui.nudgeOpen) {
-    const input = document.querySelector(`form[data-nudge="${CSS.escape(ui.nudgeOpen)}"] input`)
+    // While the Needs you dialog is open, its form is the one to type in: the page behind it takes no focus.
+    const input = ($('#needs').open ? $('#needs') : document).querySelector(`form[data-nudge="${CSS.escape(ui.nudgeOpen)}"] input`)
     if (input && ui.prefill) { input.value = ui.prefill; ui.prefill = null }
     input?.focus()
   }
@@ -468,7 +568,7 @@ async function loadDetail() {
   const id = ui.selected
   try {
     const d = await (await fetch(`/api/session/${encodeURIComponent(id)}`)).json()
-    if (ui.selected === id) { ui.detail = d; detailPanel() }
+    if (ui.selected === id) { ui.detail = d; detailPanel(); renderNeeds() }
   } catch {}
 }
 async function post(path, data) {
@@ -479,6 +579,9 @@ async function post(path, data) {
 }
 function toast(text, bad = false) {
   const t = $('#toast')
+  // An open dialog covers the page, so the notice shows inside it.
+  const host = document.querySelector('dialog[open]') || document.body
+  if (t.parentElement !== host) host.append(t)
   t.textContent = text
   t.className = `toast${bad ? ' bad' : ''}`
   t.hidden = false
@@ -525,6 +628,10 @@ document.addEventListener('click', (e) => {
   // The button has its own attribute: the page body carries data-motion for the styles, so a match on
   // that would catch every click on the page.
   if (e.target.closest('button[data-motion-toggle]')) { ui.motion = !ui.motion; localSet('motion', ui.motion ? 'on' : 'off'); ui.towerHtml = null; draw(); return }
+  if (e.target.closest('[data-library-open]')) { openLibrary(); return }
+  // The speech bubble above a room that needs you opens all it needs, in full.
+  const bubble = e.target.closest('.room .bubble')
+  if (bubble) { e.stopPropagation(); openNeeds(bubble.closest('[data-id]').dataset.id); return }
   const chip = e.target.closest('[data-chip]')
   if (chip) { const f = chip.closest('form'); sendNudge(f.dataset.nudge, chip.dataset.chip); return }
   const tab = e.target.closest('[data-tab]')
@@ -543,6 +650,7 @@ document.addEventListener('click', (e) => {
     if (a === 'summarize') { toast('Writing the summary…'); post('/api/summarize', { id }).then(() => refresh()).catch((err) => toast(err.message, true)) }
     if (a === 'nudge') { ui.selected = id; ui.nudgeOpen = ui.nudgeOpen === id ? null : id; draw() }
     if (a === 'open') select(id, true)
+    if (a === 'needs') openNeeds(id)
     if (a === 'close') { ui.selected = null; if (ui.view === 'tower') ui.nudgeOpen = null; draw() }
     if (a === 'copy') { navigator.clipboard?.writeText(byId(id)?.resume || ''); toast('Resume command copied') }
     return
@@ -564,6 +672,27 @@ document.addEventListener('submit', async (e) => {
   if (f.matches('form.nudge')) { e.preventDefault(); const t = f.elements.text.value; if (t.trim()) sendNudge(f.dataset.nudge, t) }
 })
 document.addEventListener('toggle', (e) => { const d = e.target; if (d.dataset?.fold) localSet(`fold-${d.dataset.fold}`, d.open ? '1' : '0') }, true)
+
+$('#needs').addEventListener('click', (e) => {
+  if (e.target === e.currentTarget || e.target.closest('[data-close="needs"]')) e.currentTarget.close() // the backdrop, or the close button
+})
+$('#needs').addEventListener('close', () => {
+  const id = ui.needs
+  ui.needs = null
+  ui.needsHtml = null
+  if (ui.nudgeOpen === id) ui.nudgeOpen = null
+  draw()
+  const back = ui.needsFrom?.isConnected ? ui.needsFrom : id && document.querySelector(`#lanes [data-id="${CSS.escape(id)}"]`)
+  back?.focus?.({ preventScroll: true })
+})
+$('#library-open').addEventListener('click', () => openLibrary())
+initLibrary({
+  changed: () => draw(),
+  openSession: (id) => select(id, true),
+  hasSession: (id) => !!byId(id),
+  summariesOn: () => !!ui.board?.summaries?.on,
+  toast,
+})
 
 $('#search').addEventListener('input', (e) => { ui.search = e.target.value; draw() })
 for (const b of document.querySelectorAll('[data-view]')) b.addEventListener('click', () => { ui.view = b.dataset.view; localSet('view', ui.view); draw() })
@@ -597,6 +726,12 @@ document.addEventListener('keydown', (e) => {
     if (inField) { e.target.blur(); return }
     ui.selected = null; draw(); return
   }
+  // In the Needs you view, g goes to the session's tab and m opens the message form, as on the board.
+  const needs = $('#needs').open && byId(ui.needs)
+  if (needs && !e.target.closest('input, textarea') && !e.metaKey && !e.ctrlKey) {
+    if (e.key === 'g') { e.preventDefault(); focusTab(needs.id); return }
+    if (e.key === 'm' && needs.terminal && needs.foreground && !needs.hub) { e.preventDefault(); ui.nudgeOpen = needs.id; draw(); return }
+  }
   if (inField) return
   const i = ui.order.indexOf(ui.selected)
   if (e.key === 'j' || e.key === 'ArrowDown') { e.preventDefault(); select(ui.order[Math.min(ui.order.length - 1, i + 1)] ?? ui.order[0], !!ui.selected) }
@@ -607,6 +742,8 @@ document.addEventListener('keydown', (e) => {
     else toast('Nothing waits for you')
   }
   else if (e.key === 'Enter' && ui.selected) select(ui.selected, true)
+  else if (e.key === 'o' && ui.selected) { if (NEEDS.has(byId(ui.selected)?.state)) openNeeds(ui.selected); else toast('This session does not wait for you') }
+  else if (e.key === 'l') { e.preventDefault(); openLibrary() }
   else if (e.key === 'g' && ui.selected) focusTab(ui.selected)
   else if (e.key === 'm' && ui.selected) { e.preventDefault(); ui.nudgeOpen = ui.selected; draw() }
   else if (e.key === '/') { e.preventDefault(); $('#search').focus() }
