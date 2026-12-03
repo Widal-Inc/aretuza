@@ -1739,7 +1739,7 @@ export async function summonPlan(body = {}, { sessions = null } = {}) {
   if (agent !== 'claude' && c.agents[agent].note && !readsOnly(c)) warnings.push(c.agents[agent].note)
   const st = statuses.get(agent)
   if (st && !st.installed) warnings.push(`${AGENTS[agent].name} is not on this computer, so the ${c.name} cannot start on it. Pick another agent.`)
-  else if (st?.signedIn === false) warnings.push(`${AGENTS[agent].name} is not signed in (${st.how}). Sign in first, or save a key in Settings, Keys.`)
+  else if (st?.signedIn === false) warnings.push(`${AGENTS[agent].name} is not signed in. Sign in first, or save a key in Settings, Keys.`)
   else if (st && st.signedIn == null && agent === 'gemini') warnings.push(`The board cannot see whether Antigravity CLI is signed in with Google. If it is not, it asks you in the new tab.`)
   const yourSettings = agent === 'claude'
     ? `Not loaded: only the rules below count, and your hooks do not run in this session.${signIn ? ` Only your sign-in comes along: ${[...Object.keys(signIn).filter((k) => k !== 'env'), ...Object.keys(signIn.env || {})].join(', ')}.` : ''}`

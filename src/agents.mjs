@@ -183,7 +183,7 @@ export function readyOrThrow(st) {
   if (!st.installed) throw new Error(`${a.name} is not on this computer: there is no "${a.program}" on your PATH or in ~/.local/bin. Install it first.`)
   if (st.signedIn === false) {
     const fix = { claude: 'Start claude in a terminal and sign in, or save a key with: aretuza keys add claude', codex: 'Run codex login in a terminal, or save an OpenAI key with: aretuza keys add openai', gemini: 'Save a Gemini key with: aretuza keys add gemini, or set GEMINI_API_KEY' }[st.id]
-    throw new Error(`${a.name} is not signed in (${st.how}). ${fix}.`)
+    throw new Error(`${a.name} is not signed in${st.how && st.how !== 'not signed in' ? ` (${st.how})` : ''}. ${fix}.`)
   }
   return st
 }
