@@ -110,6 +110,10 @@
 @keyframes bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -3px; } }
 .room.arrived { animation: arrive 0.6s steps(3, end) 2; }
 @keyframes arrive { 50% { border-color: var(--needs); } }
+/* The Library room stands at the foot of the tower, just above the Summon door. Its "Try now" line does not
+   show in the tower: the same advice is the first card of Practice on your work, inside the Library. */
+.tower .f-library { border-bottom-width: 0; }
+.tower .lib-try-now { display: none; }
 .ground { height: 22px; background: linear-gradient(#2f5a3a 0 6px, #24452d 6px); margin: 0 -18px; }
 /* On a phone the tower already spans the screen: the ground stays inside it, so the page never scrolls sideways. */
 @media (max-width: 640px) { .ground { margin: 0; } }

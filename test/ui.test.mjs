@@ -733,6 +733,20 @@ test('the decision board lists the open items by session, most urgent first, and
   assert.match(decisionBoard([{ id: 'x', state: 'parked', actions: [item('Done', true)] }]), /Nothing to decide[^]*data-decision-log/)
 })
 
+// ---- The second UX review (3 Dec 2026): what needs the person comes first, and is said once.
+const readUi = async (f) => (await import('node:fs')).readFileSync(new URL(`../src/ui/${f}`, import.meta.url), 'utf8')
+const between = (text, from, to) => text.slice(text.indexOf(from), text.indexOf(to, text.indexOf(from) + from.length))
+
+test('the tower starts with the decision board, keeps the Library at its foot above the Summon door, and never scrolls when it opens', async () => {
+  const app = await readUi('app.js'), css = await readUi('tower.css')
+  const tower = between(app, 'function towerView()', '\nfunction summonDoor()')
+  const at = (x) => tower.indexOf(x)
+  assert.ok(at('decisionBoard(') > 0 && at('decisionBoard(') < at("floor('f-needs'"), 'the decision board is the first floor')
+  assert.ok(at('ciFloor()') < at('libraryFloor()') && at('libraryFloor()') < at('summonDoor()'), 'the Library is at the foot, above the Summon door')
+  assert.ok(/select\(first, true, false\)/.test(between(app, 'async function boot()', '\nboot()')), 'the first session is selected without a scroll')
+  assert.ok(/\.tower \.lib-try-now \{ display: none; \}/.test(css), 'the Try now line does not show in the tower')
+})
+
 test('the board says the account on code.widal.com is not connected while this computer is not linked to it', async () => {
   const { account } = await import('../src/ui.mjs')
   assert.deepEqual(account(), { connected: false })

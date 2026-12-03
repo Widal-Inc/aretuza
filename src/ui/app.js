@@ -206,8 +206,9 @@ function searchNote(shown, total) {
   if (!ui.search) return ''
   return `<p class="search-note" role="status">Search “${esc(ui.search)}”: ${shown} of ${total} ${total === 1 ? 'session matches' : 'sessions match'}. <button type="button" class="ghost" data-search-clear>Clear the search</button></p>`
 }
-// From the top: the Library, the decision board, the sessions that need you, the working ones, the
-// quieter ones side by side, and CI and deploys at the foot.
+// From the top: the decision board, the sessions that need you, the working ones, the quieter ones side
+// by side, CI and deploys, and at the foot the Library room above the Summon door. The most urgent work
+// has the top of the page; learning waits at the foot until the person goes there.
 function towerView() {
   const sessions = ui.board?.sessions || []
   const all = sessions.filter(matches)
@@ -222,7 +223,6 @@ function towerView() {
     <div class="tower">
       ${searchNote(all.length, sessions.length)}
       <div class="parapet" aria-hidden="true"></div>
-      ${libraryFloor()}
       ${decisionBoard(all, { searching: !!ui.search, ask: askState() })}
       ${floor('f-needs', 'Needs you', f.needs, ui.search ? 'No session that needs you matches the search.' : 'Nothing waits for you.')}
       ${floor('f-working', 'Working', f.working, ui.search ? '' : 'No session works right now.')}
@@ -230,6 +230,7 @@ function towerView() {
         ${part('Waits for its own work', f.brewing)}${part('Idle for hours', f.parked)}${part('Ended today', f.ended)}
       </div></section>` : ''}
       ${ciFloor()}
+      ${libraryFloor()}
       <div class="ground">${summonDoor()}</div>
     </div>
   </div>`
@@ -640,13 +641,13 @@ async function focusTab(id) {
   if (!s?.pid) return
   try { const r = await post('/api/focus', { pid: s.pid }); toast(`Opened in ${r.app}: ${label(s)}`) } catch (e) { toast(e.message, true) }
 }
-function select(id, open = false) {
+function select(id, open = false, scroll = true) {
   // The message form is in the details panel, so it closes when the panel shows another session.
   if (ui.nudgeOpen && ui.nudgeOpen !== id) ui.nudgeOpen = null
   ui.selected = id
   if (open) { ui.tab = ui.tab || 'timeline'; loadDetail() }
   draw()
-  document.querySelector(`.room[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' })
+  if (scroll) document.querySelector(`.room[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' })
 }
 async function sendNudge(id, text) {
   const s = byId(id)
@@ -662,7 +663,7 @@ document.addEventListener('click', (e) => {
   // The button has its own attribute: the page body carries data-motion for the styles, so a match on
   // that would catch every click on the page.
   if (e.target.closest('button[data-motion-toggle]')) { ui.motion = !ui.motion; localSet('motion', ui.motion ? 'on' : 'off'); ui.towerHtml = null; draw(); return }
-  // The Library's room opens the Library where it was left; its Try now line opens the practice cards.
+  // The Library's room at the foot of the tower opens the Library where it was left.
   const lib = e.target.closest('[data-library-open]')
   if (lib) { openLibrary(lib.dataset.libraryOpen || undefined); markViews(); return }
   if (e.target.closest('[data-summon]')) { openSummon(); return }
@@ -833,9 +834,11 @@ const brandMark = $('.brand .mark')
 if (brandMark) paintBoardMark(brandMark)
 async function boot() {
   await _refresh()
+  // On a wide screen the details show the first session that needs you, but the page stays at its top,
+  // where the decision board is: opening the board never scrolls it.
   if (firstDraw && !ui.selected && window.innerWidth >= 1280) {
     const first = ui.order.find((id) => needsYou(byId(id))) || ui.order[0]
-    if (first) select(first, true)
+    if (first) select(first, true, false)
   }
   if (ui.selected) loadDetail()
   firstDraw = false
