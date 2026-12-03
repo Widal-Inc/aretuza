@@ -16,6 +16,7 @@ import { browserNoticesOn, setBrowserNotices, testNotice } from './notices.js'
 import { markPrCount } from './dom.js'
 import { classIcon, cleanIcon, icon } from './icons.js'
 import { chooseLook, isClean, lookOptions, watchLook } from './look.js'
+import { ANSWER_KEYS, keysList } from './board-keys.js'
 
 const $ = (s) => document.querySelector(s)
 const S = { data: null, classes: null, agents: null, connect: null, test: null, hubUrl: '', busy: new Set() }
@@ -295,7 +296,7 @@ async function savePrs(change) {
   render(force(['prs']))
 }
 
-// ---- The board: the look, summaries and motion.
+// ---- The board: the look, summaries, motion, and the keys that answer decisions (board-keys.js).
 function boardCard() {
   const sm = S.data?.summaries || {}
   const motion = MOTIONS.includes(localGet('motion')) ? localGet('motion') : 'needs'
@@ -304,7 +305,8 @@ function boardCard() {
       <select id="set-look">${lookOptions()}</select></div>
     <div class="set-row"><span><b>Summaries</b><span class="set-note">Three lines per session from Claude Haiku, through your own Claude Code, about a tenth of a cent each, at most ${esc(sm.perHour ?? 60)} an hour.${sm.costToday ? ` $${esc(sm.costToday.toFixed(2))} today.` : ''}</span></span>${onOff('summaries-on', !!sm.on, 'Summaries')}</div>
     <div class="set-row"><label for="set-motion"><b>Motion</b><span class="set-note">What moves on the board: in pixel art the rooms of the tower, in the clean look a card that just started to need you. Your system's reduced motion setting stops all of it.</span></label>
-      <select id="set-motion"><option value="needs" ${motion === 'needs' ? 'selected' : ''}>Needs you only</option><option value="all" ${motion === 'all' ? 'selected' : ''}>All</option><option value="off" ${motion === 'off' ? 'selected' : ''}>Off</option></select></div>`
+      <select id="set-motion"><option value="needs" ${motion === 'needs' ? 'selected' : ''}>Needs you only</option><option value="all" ${motion === 'all' ? 'selected' : ''}>All</option><option value="off" ${motion === 'off' ? 'selected' : ''}>Off</option></select></div>
+    <div class="set-row set-keys-row"><span><b>Keys</b><span class="set-note">Answer decisions from the keyboard on the tower, on the selected session. A key only opens a form or goes to a button: nothing is logged or typed by a key alone, and the board shows you the exact text before it types into a tab.</span>${keysList(ANSWER_KEYS)}</span><a class="button-link" href="/#keys">All keys</a></div>`
 }
 
 // ---- Library

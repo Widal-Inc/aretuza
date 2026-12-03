@@ -217,6 +217,7 @@
     background: var(--paper); border: 1px solid var(--rule); border-radius: var(--btn-r); box-shadow: none;
   }
   .since-line .since-hide:hover { border-color: var(--faint); }
+  .ask-item.picked { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: 4px; }
 
   /* ---- The search note above the tower */
   .search-note {

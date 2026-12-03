@@ -326,3 +326,13 @@ form.split select { font: inherit; padding: 3px 6px; border: 1px solid var(--rul
 .explain .explain-now b { color: var(--ink); font-weight: 600; margin-right: 4px; }
 .tabs button b { margin-left: 3px; font-weight: 650; color: var(--amber); }
 .detail .facts .prs { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+
+/* The help (?): every key of the tower, in groups (board-keys.js). */
+#help { max-width: min(640px, calc(100vw - 32px)); }
+#help h2 { margin: 0 0 4px; }
+.keys-head { margin: 14px 0 6px; font-size: 13px; font-weight: 650; color: var(--muted); text-transform: none; }
+.keys-list { margin: 0; display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: 6px 14px; align-items: baseline; }
+.keys-list dt { color: var(--muted); }
+.keys-list dd { margin: 0; }
+.keys-list kbd { font: 600 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 6px; border: 1px solid var(--rule); border-radius: 4px; background: var(--desk); color: var(--ink); white-space: nowrap; }
+.keys-note { margin: 14px 0 12px; color: var(--muted); font-size: 12.5px; line-height: 1.45; }

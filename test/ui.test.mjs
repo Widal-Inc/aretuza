@@ -919,7 +919,7 @@ test('the details and the Needs you dialog put the ask first, keep rare actions 
   assert.ok(view.includes('that need you') && view.includes('data-needs-step="-1"') && view.includes('data-needs-step="1"'), '"2 of 6 that need you" with Previous and Next')
   assert.ok(/Next: \$\{esc\(label\(next\)\)\}/.test(view) && /ui\.needsAnswered\.has\(s\.id\) && !open\.length/.test(view), 'a Next button once its items are answered')
   assert.ok(/logged\.get\(a\.key\)/.test(view) && view.includes('Answered already'), 'each answer from the decision log, not only the question')
-  assert.ok(/e\.key === 'ArrowRight' \|\| e\.key === 'ArrowLeft'\) \{ e\.preventDefault\(\); stepNeeds/.test(app) && /left \/ right/.test(html), 'the arrow keys step, and the keys list says so')
+  assert.ok(/e\.key === 'ArrowRight' \|\| e\.key === 'ArrowLeft'\) \{ e\.preventDefault\(\); stepNeeds/.test(app) && /\['left \/ right', /.test(await readUi('board-keys.js')), 'the arrow keys step, and the keys list says so')
 })
 
 test('the top bar keeps its counts, shows the limit in amber when it warns, and keeps the rest in one Settings menu', async () => {
@@ -2142,7 +2142,7 @@ test('the tower has a Summon door, the details name the class with its lesson, a
   const summon = readFileSync(new URL('../src/ui/summon.js', import.meta.url), 'utf8')
   const html = readFileSync(new URL('../src/ui/index.html', import.meta.url), 'utf8')
   assert.ok(app.includes('<div class="ground">${summonDoor()}</div>'), 'the door stands at the foot of the tower')
-  assert.ok(app.includes("e.key === 's'") && html.includes('<dt>s</dt>'), 's opens Summon, and the keys say so')
+  assert.ok(app.includes("e.key === 's'") && readFileSync(new URL('../src/ui/board-keys.js', import.meta.url), 'utf8').includes("['s', 'Summon an agent"), 's opens Summon, and the keys say so')
   assert.ok(app.includes("data-act=\"summon\"") && app.includes('Summon for this session'))
   assert.ok(app.includes("['Class', classLine(s)]") && app.includes('data-act="lesson"'))
   assert.ok(app.includes('data-class="${esc(s.cls.id)}"') && app.includes('setClassLooks('))

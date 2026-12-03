@@ -18,6 +18,7 @@ import { prFloor } from './prs-view.js'
 import { notifyPrEvents, prAction } from './prs-actions.js'
 import { cleanIcon, icon, sessionIcon } from './icons.js'
 import { SAVE_EVERY, awayLongEnough, sinceLine, sinceOf, snapshotOf } from './since.js'
+import { ANSWER_KEY_SET, answerKey, keysHelp, nextToAnswer } from './board-keys.js'
 import { chooseLook, isClean, pageLook, showLook, watchLook } from './look.js'
 const $ = (s) => document.querySelector(s)
 
@@ -48,6 +49,8 @@ const ui = {
   // Since you looked: the look at the board that the line compares with (since.js), while the line shows, and when
   // this page last kept a look.
   since: null, seenAt: 0,
+  // The open thing that the keys 1 to 4 picked, { sid, key }: e, x and c act on it (board-keys.js).
+  keyItem: null,
 }
 function localGet(k) { try { return localStorage.getItem(k) } catch { return null } }
 function localSet(k, v) { try { localStorage.setItem(k, v) } catch {} }
@@ -162,7 +165,7 @@ function threadRow(s, t) {
   </li>`
 }
 // What a session asks, with Decide and Dismiss (Done for a plain thing to do), in each place that lists it.
-const askState = () => ({ open: ui.ask, draft: ui.askDraft })
+const askState = () => ({ open: ui.ask, draft: ui.askDraft, picked: ui.keyItem })
 function cardAsks(s) {
   const open = openItems(s)
   return open.length ? itemList(s, open, 'detail', askState(), 'ask-list small') : ''
@@ -683,6 +686,7 @@ async function answer({ sid, key, action, text = '', send = false, where = ui.as
     if (item) item.done = true // it leaves the board now; the next read of the board agrees
     noteDecision() // a decision answered, dismissed or done: it counts for the streak
     hideSince() // the first answer takes the Since you looked line away
+    ui.keyItem = null
     if (action === 'decide' && !r.sent && s) {
       // Logged only: the session still waits for this answer. Say so, and offer to send the same text now.
       ui.unsent.set(sid, { key, ask: item?.text || r.ask || '', text, at: Date.now(), lastAt: s.lastAt || 0, state: s.state })
@@ -691,8 +695,18 @@ async function answer({ sid, key, action, text = '', send = false, where = ui.as
     } else toast(action === 'dismiss' ? 'Dismissed, and written in the decision log' : action === 'done' ? 'Marked done, and written in the decision log' : r.sent ? `Logged, and sent to ${label(s || r)}` : 'Logged in the decision log')
     if ($('#decision-log').open) loadLog()
     draw()
+    selectNext(sid, where)
     refresh()
   } catch (err) { toast(err.message, true) }
+}
+// After an answer to the selected session, the next session to answer is selected (board-keys.js): the same one while
+// it still has open things, else the most urgent other one. The Needs you view has its own Next button.
+function selectNext(sid, where) {
+  if (where === 'needs' || ui.selected !== sid) return
+  const next = nextToAnswer((ui.board?.sessions || []).filter(matches), sid)
+  if (!next || next === sid) return
+  select(next, true, where !== 'board')
+  if (where === 'board') document.querySelector(`.f-decide .note[data-id="${CSS.escape(next)}"]`)?.scrollIntoView({ block: 'nearest' })
 }
 // Tell it now: the decision that was logged but not sent is typed into the session's tab, after the same
 // confirm as Log and tell the session. The decision log keeps its line as it was written.
@@ -886,6 +900,7 @@ async function focusTab(id) {
 function select(id, open = false, scroll = true) {
   // The message form is in the details panel, so it closes when the panel shows another session.
   if (ui.nudgeOpen && ui.nudgeOpen !== id) ui.nudgeOpen = null
+  if (ui.keyItem && ui.keyItem.sid !== id) ui.keyItem = null
   ui.selected = id
   if (open) { ui.tab = ui.tab || 'timeline'; loadDetail() }
   draw()
@@ -1098,8 +1113,57 @@ function openMessage(s) {
   if (canType(s)) { ui.nudgeOpen = s.id; draw(); return }
   toast(whyNoTyping(s) || (s.hub ? 'This session runs on the hub: answer it there.' : 'This session has ended: press g to resume it first.'), true)
 }
+// ---- Answering from the keyboard (board-keys.js): e, x, 1 to 4 and c only open a form or put the focus on a button.
+// The item's buttons are where its note is: in the Needs you view when it is open, else on the decision board, else
+// in the session's details. When neither shows it, the Needs you view opens.
+const itemButtons = (s, item, where) => (where === 'needs' ? $('#needs') : where === 'board' ? $('.f-decide') : $('#detail'))
+  ?.querySelectorAll(`button[data-ask][data-sid="${CSS.escape(s.id)}"][data-key="${CSS.escape(item.key)}"][data-where="${where}"]`) || []
+function placeOf(s, item, where) {
+  if (where) return where
+  for (const w of ['board', 'detail']) if ([...itemButtons(s, item, w)].some((b) => b.offsetParent !== null)) return w
+  openNeeds(s.id)
+  return 'needs'
+}
+function answerKeys(e, s, where = null) {
+  if (!ANSWER_KEY_SET.includes(e.key) || e.metaKey || e.ctrlKey || e.altKey) return false
+  e.preventDefault()
+  const step = answerKey(e.key, s, { picked: ui.keyItem?.sid === s?.id ? ui.keyItem.key : null })
+  if (!step) return true
+  if (step.say) { toast(step.say); return true }
+  if (step.pick != null) ui.keyItem = { sid: s.id, key: step.item.key }
+  const at = placeOf(s, step.item, where)
+  if (step.open) {
+    ui.ask = { sid: s.id, key: step.item.key, mode: step.open, where: at }
+    ui.askDraft = ''
+    ui.nudgeOpen = null
+    draw()
+    focusAsk()
+    return true
+  }
+  draw()
+  // A pick puts the focus on the item's first button; Done waits for Enter on its button.
+  const buttons = [...itemButtons(s, step.item, at)]
+  const b = step.focus === 'done' ? buttons.find((x) => x.dataset.ask === 'done') : buttons[0]
+  b?.focus({ preventScroll: true })
+  b?.scrollIntoView({ block: 'nearest' })
+  return true
+}
+// Shift Enter in the Decide form is Log and tell the session: the same button, so the board's own confirm shows the
+// exact text before anything is typed. Where the board cannot type into the session's tab, a notice says why. In the
+// message form and the Dismiss form it is Enter.
+function shiftEnter(f) {
+  if (!f.matches('form.ask-form') || f.dataset.mode !== 'decide') { f.requestSubmit(); return }
+  const send = f.querySelector('button[value="send"]')
+  if (send) { f.requestSubmit(send); return }
+  toast(`${whyNoTyping(byId(f.dataset.sid)) || 'The board cannot type into its tab.'} Enter logs it only.`, true)
+}
 document.addEventListener('keydown', (e) => {
   const inField = e.target.closest('input, textarea, dialog')
+  if (e.key === 'Enter' && e.shiftKey && !e.repeat && !e.isComposing && e.target.matches?.('form.ask-form input[name="text"], form.nudge input[name="text"]')) {
+    e.preventDefault()
+    shiftEnter(e.target.form)
+    return
+  }
   if (e.key === 'Escape') {
     // An answer form closes first, and the dialog it is in stays open; the decision log over it closes as usual.
     if (ui.ask && e.target.closest('form.ask-form')) { e.preventDefault(); ui.ask = null; ui.askDraft = ''; draw(); return }
@@ -1107,16 +1171,18 @@ document.addEventListener('keydown', (e) => {
     if (menu) { e.preventDefault(); menu.open = false; menu.querySelector('summary')?.focus(); return }
     if (ui.nudgeOpen) { ui.nudgeOpen = null; draw(); return }
     if (inField) { e.target.blur(); return }
-    ui.selected = null; draw(); return
+    ui.selected = null; ui.keyItem = null; draw(); return
   }
-  // In the Needs you view, g goes to the session's tab and m opens the message form, as on the board.
+  // In the Needs you view, g goes to the session's tab and m opens the message form, as on the board, and the keys
+  // that answer act on its session.
   const needs = $('#needs').open && byId(ui.needs)
   if (needs && !e.target.closest('input, textarea') && !e.metaKey && !e.ctrlKey) {
     if (e.key === 'g') { e.preventDefault(); focusTab(needs.id); return }
     if (e.key === 'm') { e.preventDefault(); openMessage(needs); return }
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); stepNeeds(e.key === 'ArrowRight' ? 1 : -1); return }
+    if (answerKeys(e, needs, 'needs')) return
   }
-  if (inField) return
+  if (inField || e.metaKey || e.ctrlKey || e.altKey) return
   const i = ui.order.indexOf(ui.selected)
   if (e.key === 'j' || e.key === 'ArrowDown') { e.preventDefault(); select(ui.order[Math.min(ui.order.length - 1, i + 1)] ?? ui.order[0], !!ui.selected) }
   else if (e.key === 'k' || e.key === 'ArrowUp') { e.preventDefault(); select(ui.order[Math.max(0, i - 1)] ?? ui.order[0], !!ui.selected) }
@@ -1125,8 +1191,10 @@ document.addEventListener('keydown', (e) => {
     if (needs.length) select(needs[(needs.indexOf(ui.selected) + 1) % needs.length], true)
     else toast('Nothing waits for you')
   }
-  else if (e.key === 'Enter' && ui.selected) select(ui.selected, true)
+  // Enter on a button, a link or a menu keeps its own meaning (Enter on Done marks it done).
+  else if (e.key === 'Enter' && ui.selected && !e.target.closest('button, a, summary, select')) select(ui.selected, true)
   else if (e.key === 'o' && ui.selected) { const s = byId(ui.selected); if (needsYou(s) || openItems(s).length) openNeeds(ui.selected); else toast('This session does not wait for you') }
+  else if (answerKeys(e, byId(ui.selected))) return
   else if (e.key === 'd') { e.preventDefault(); openDecisions() }
   else if (e.key === 'l') { e.preventDefault(); openLibrary() }
   else if (e.key === 's') { e.preventDefault(); openSummon() }
@@ -1137,6 +1205,8 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'a') { e.preventDefault(); $('#ask-input').focus() }
   else if (e.key === '?') $('#help').showModal()
 })
+// The keys in the help come from the one list (board-keys.js).
+$('#keys-help').innerHTML = keysHelp()
 
 // A link from the Settings page or another page of the board: #summon opens the Summon dialog, and #summon=<class>
 // the dialog at that class. The address loses the part, so a reload does not open it again. An old #library link
@@ -1146,6 +1216,8 @@ function openFromHash() {
   const m = h.match(/^summon(?:=([a-z][a-z0-9-]{0,30}))?$/)
   if (m) { history.replaceState(null, '', location.pathname); openSummon({ cls: m[1] || null }); return true }
   if (h === 'library') { location.replace('/library'); return true }
+  // #keys, from the Settings page's Board tab: the help with every key.
+  if (h === 'keys') { history.replaceState(null, '', location.pathname); if (!$('#help').open) $('#help').showModal(); return true }
   return false
 }
 // The board opens at one session with #s=<id> (link.js): the menu bar app opens that address from a notification,

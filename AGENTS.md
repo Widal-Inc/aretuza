@@ -59,7 +59,9 @@ Rules for anyone who changes this repo, people and coding agents alike.
   reply, a decision, Let it choose, Tell it now. A quick reply only fills the message box. Resume asks first
   too. It types only into the tab of a session on the board, only while the agent is the program in front in
   that tab, never into a shell, and one line of at most 2,000 characters. Where it cannot type, one plain
-  line says why, never a button that does nothing.
+  line says why, never a button that does nothing. The keys that answer decisions (`src/ui/board-keys.js`) only
+  open a form or go to a button: a key alone never answers, logs or types, Shift Enter goes through the same
+  confirm, and the confirm takes a fresh Enter, never a held one.
 - **No windows of the browser.** No `alert`, `confirm` or `prompt`: every question before an action is the
   board's own dialog (`src/ui/confirm.js`). A test fails when one is left in `src/ui`.
 - **Class sessions load no settings files.** Summon starts a class with `--setting-sources ""`, so neither

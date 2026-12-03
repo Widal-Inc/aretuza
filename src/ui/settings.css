@@ -113,3 +113,7 @@ body.settings-page { padding-bottom: 48px; }
 .set-key .set-form.set-inline { display: flex; max-width: none; }
 .set-key .set-form.set-inline label { flex-basis: 100%; margin-top: 2px; }
 .set-key .set-form.set-inline input { flex: 1 1 220px; width: auto; }
+/* The Keys row of the Board tab: the keys that answer decisions, and a link to every key on the tower. */
+.set-keys-row { align-items: flex-start; }
+.set-keys-row .keys-list { margin-top: 8px; font-size: 13px; }
+.set-keys-row .button-link { flex: none; }

@@ -4,8 +4,8 @@
 //
 // The dialog says what will happen and, when the board is about to type into a session's tab, shows the
 // exact text that will be typed. The focus stays inside it (Tab and Shift-Tab go round its buttons), Esc
-// and a click outside it cancel, Enter confirms, and the focus goes back to where it was. Only one is open
-// at a time: a new question answers the open one with "no" first.
+// and a click outside it cancel, Enter confirms (a fresh press, never a held key), and the focus goes back
+// to where it was. Only one is open at a time: a new question answers the open one with "no" first.
 import { esc } from './dom.js'
 
 let current = null
@@ -76,8 +76,10 @@ export function askToConfirm(options = {}) {
       e.stopPropagation()
       if (e.key === 'Escape') { e.preventDefault(); return finish(false) }
       if (e.key === 'Enter' && !e.isComposing) {
-        // Enter on the Cancel button cancels; anywhere else it confirms.
+        // Enter on the Cancel button cancels; anywhere else it confirms. A held key never confirms: the Enter (or
+        // Shift Enter) that sent a form may still repeat when this dialog opens.
         e.preventDefault()
+        if (e.repeat) return
         return finish(e.target.closest?.('[data-confirm="no"]') ? false : true)
       }
       if (e.key === 'Tab') {

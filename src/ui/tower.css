@@ -414,3 +414,8 @@ body[data-motion="off"] .bubble, body[data-motion="off"] .room.arrived { animati
 .since-line b { font-weight: 650; }
 .since-line button.link { padding: 0; font: inherit; font-weight: 650; color: var(--ink-dark); text-decoration: underline; text-underline-offset: 2px; }
 .since-line .since-hide { padding: 2px 10px; font-size: 12.5px; color: var(--ink-dark); border-color: #8a6a3a; border-radius: 0; }
+
+/* The item that the keys 1 to 4 picked: e, x and c act on it (board-keys.js). On the parchment of a note the
+   outline is in ink; in the details and the dialogs it is the page's focus color. */
+.ask-item.picked { outline: 2px solid var(--focus); outline-offset: 2px; }
+.note .ask-item.picked { outline-color: var(--ink-dark); }
