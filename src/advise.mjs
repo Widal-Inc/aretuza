@@ -75,7 +75,7 @@ export function unusedTools({ calls, blocks }) {
 const toolTokens = (names, searched) => sum(names, (n) => (searched && START_TOOLS[n].deferred ? NAME_TOKENS : START_TOOLS[n].tokens))
 
 /**
- * The arguments of "widal apply tools-unused --all-unused": every tool of START_TOOLS that no call
+ * The arguments of "aretuza apply tools-unused --all-unused": every tool of START_TOOLS that no call
  * of these records used, proven or not yet proven, by the rule of the proposals (20 main sessions or
  * more). For the benchmark, which applies the whole set in one command. Fails when the records do
  * not show enough sessions or every tool was called.
@@ -205,7 +205,7 @@ export function proposals(records, { ownFile = agentFile, analyzed } = {}) {
       how: file
         ? `One line in the file of that subagent (${file}): "model: ${CHEAPER}". The other subagents keep their model.`
         : `${kind ? `"${kind}" has no file of its own, so it cannot be changed alone` : 'A subagent without a logged kind cannot be changed alone'}. The setting for all subagents does it: "CLAUDE_CODE_SUBAGENT_MODEL": "${CHEAPER}" in the "env" of Claude Code's settings.`,
-      risk: `${modelRisk} Compare before and after with: widal measure subagent-model`,
+      risk: `${modelRisk} Compare before and after with: aretuza measure subagent-model`,
       apply: !byHand,
       byHand: byHand ? 'The name of this kind has other characters than letters, digits, ".", "_" and "-", so no command is printed for it.' : undefined,
       action: 'subagent-model',
@@ -267,7 +267,7 @@ export function proposals(records, { ownFile = agentFile, analyzed } = {}) {
       })
     } else if (outputCost > 0 && outputCost >= 0.01 * t.total) {
       // No amount can be given. The proposal is still shown when the output it is about is 1% of the total or more.
-      list.push({ ...proposal, saving: null, evidence: `${found} No data of your own at a lower effort yet. Try it for a week, then run: widal measure effort-default` })
+      list.push({ ...proposal, saving: null, evidence: `${found} No data of your own at a lower effort yet. Try it for a week, then run: aretuza measure effort-default` })
     }
   }
 
@@ -313,10 +313,10 @@ export function proposals(records, { ownFile = agentFile, analyzed } = {}) {
     saving: atPoint,
     evidence: `${count(long.length)} calls of Claude Code carried more than ${tok(COMPACT_POINT)} tokens. The part above that cost ${money(atPoint)}: ${money(above(carrying.filter((e) => e.r.agent), COMPACT_POINT))} in subagents and ${money(above(carrying.filter((e) => !e.r.agent), COMPACT_POINT))} in main sessions. The same count for three points: ${COMPACT_POINTS.map((point) => `${money(above(carrying, point))} less at ${tok(point)} tokens`).join(', ')}.`,
     how: `One setting in Claude Code: "autoCompactWindow": ${COMPACT_POINT}. Claude Code then compacts a context on its own when it reaches that many tokens. Without the setting it does so only at the limit of the model.`,
-    risk: 'The amount assumes that the work goes on the same with a smaller context. Nobody has measured that. A summary loses detail, and work that misses the detail can take more calls. So measure the change after it is applied: widal measure autocompact-window',
+    risk: 'The amount assumes that the work goes on the same with a smaller context. Nobody has measured that. A summary loses detail, and work that misses the detail can take more calls. So measure the change after it is applied: aretuza measure autocompact-window',
     apply: true,
     args: `--tokens ${COMPACT_POINT}`,
-    // The same count for each of the three points, for "widal findings".
+    // The same count for each of the three points, for "aretuza findings".
     points: COMPACT_POINTS.map((point) => ({ tokens: point, saving: above(carrying, point) })),
   })
 
@@ -380,7 +380,7 @@ export function proposals(records, { ownFile = agentFile, analyzed } = {}) {
       tools: names,
       evidence: `In ${count(sessions)} main sessions of Claude Code, no call used ${names.join(', ')}. With their whole definitions they are about ${tok(cut)} tokens of a start of about ${startMedian()}.${deferred.length && searchedSessions ? ` ${count(searchedSessions)} of the sessions ran with tool search on: there Claude Code sends only the names of ${deferred.join(', ')}, and the replay counts only those names.` : ''} Entering and carried on the later calls, the starts cost ${money(startCost)}, and the replay keeps the tools' share of that.`,
       how: `Deny those tools in Claude Code's settings: "permissions": { "deny": [${names.map((n) => `"${n}"`).join(', ')}] }. New sessions then start without their definitions.${names.includes('Skill') ? ' Skill is left out only together with Workflow: without the skill tool, Claude Code puts its guide for writing workflows into the definition of Workflow, and the start gets larger.' : ''} The sizes of the first eight tools were measured on Claude Code 2.1.331, the others are estimates from the requests of 2.1.333, and other versions can differ.`,
-      risk: `A session that needs one of these tools can no longer call it${lost.length ? `: ${lost.join('; ')}` : ''}. Undo it when that happens. Compare before and after with: widal measure tools-unused`,
+      risk: `A session that needs one of these tools can no longer call it${lost.length ? `: ${lost.join('; ')}` : ''}. Undo it when that happens. Compare before and after with: aretuza measure tools-unused`,
       apply: true,
       args: `--tools ${names.join(',')}`,
     })
@@ -402,7 +402,7 @@ export function proposals(records, { ownFile = agentFile, analyzed } = {}) {
       tools: names,
       evidence: `In ${count(sessions)} main sessions of Claude Code, no call used ${names.join(', ')}. With their whole definitions they are about ${tok(full)} tokens of a start of about ${startMedian()}.${deferred.length && searchedSessions ? ` ${count(searchedSessions)} of the sessions ran with tool search on: there Claude Code sends only the names of ${deferred.join(', ')}, and the replay counts only those names.` : ''} Entering and carried on the later calls, the starts cost ${money(startCost)}, and the replay keeps the tools' share of that.`,
       how: `Deny those tools in Claude Code's settings: "permissions": { "deny": [${[...names, ...companions].map((n) => `"${n}"`).join(', ')}] }. New sessions then start without their definitions.${companions.length ? ` Skill is left out only together with Workflow: without the skill tool, Claude Code puts its guide for writing workflows into the definition of Workflow, and the start gets larger.` : ''} The sizes are estimates from the requests of Claude Code 2.1.333, and other versions can differ.`,
-      risk: `No benchmark stage has proved this change yet, so Widal.Code never applies it on its own. A session that needs one of these tools can no longer call it${names.includes('Skill') ? ': without "Skill" the model no longer picks a skill by itself, and a skill that you type still runs' : ''}. Undo it when that happens. Compare before and after with: widal measure tools-unused`,
+      risk: `No benchmark stage has proved this change yet, so Aretuza.Code never applies it on its own. A session that needs one of these tools can no longer call it${names.includes('Skill') ? ': without "Skill" the model no longer picks a skill by itself, and a skill that you type still runs' : ''}. Undo it when that happens. Compare before and after with: aretuza measure tools-unused`,
       apply: true,
       args: `--tools ${[...names, ...companions].join(',')}`,
     })
@@ -495,8 +495,8 @@ export function adviseReport(records, { days, applied = {}, ownFile }) {
       `   Why:  ${x.evidence}`,
       `   How:  ${x.how}`,
       `   Risk: ${x.risk}`,
-      isApplied(x, applied[action]) ? `   Applied on ${day(applied[action].at)}. See: widal measure ${action}. Take it back: widal undo ${action}`
-        : x.apply ? `   Apply: widal apply ${action}${x.args ? ` ${x.args}` : ''}${x.applyNote ? `. ${x.applyNote}` : ''}` : `   Apply: by hand. ${x.byHand ?? 'This tool does not change it.'}`,
+      isApplied(x, applied[action]) ? `   Applied on ${day(applied[action].at)}. See: aretuza measure ${action}. Take it back: aretuza undo ${action}`
+        : x.apply ? `   Apply: aretuza apply ${action}${x.args ? ` ${x.args}` : ''}${x.applyNote ? `. ${x.applyNote}` : ''}` : `   Apply: by hand. ${x.byHand ?? 'This tool does not change it.'}`,
     ]
     // A proposal names a kind of subagent, a model or a folder. Those names come from a log or a
     // meta file. Each of these is one line, so it is printed without control characters: a name
@@ -507,7 +507,7 @@ export function adviseReport(records, { days, applied = {}, ownFile }) {
 }
 
 /**
- * The proposals as data ("widal advise --json"), for the pane in Claude Code, the largest saving
+ * The proposals as data ("aretuza advise --json"), for the pane in Claude Code, the largest saving
  * first. Each has the change that applies it, with its arguments as a list, or null when it is
  * made by hand, and whether that change is applied. Names that come from a log or a meta file are
  * without control characters. `applied` and `ownFile` are as for `adviseReport`.

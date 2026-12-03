@@ -1,5 +1,5 @@
 // Antigravity CLI (agy), Google's coding agent that replaced Gemini CLI on 18 Jun 2026: what
-// Widal.Code records of its sessions, the gate before a push, and the caps on shell output and on
+// Aretuza.Code records of its sessions, the gate before a push, and the caps on shell output and on
 // file reads.
 //
 // Where the numbers come from. Google documents three places that hold a session's tokens
@@ -12,9 +12,9 @@
 //     mode"), which is printed only, not kept;
 //   - the transcript, brain/<conversation id>/.system_generated/logs/transcript.jsonl, one JSON
 //     step per line. Google does not document its fields, and nothing seen of it holds tokens.
-// So Widal.Code reads the first one. "widal connect" makes this tool agy's status line command
+// So Aretuza.Code reads the first one. "aretuza connect" makes this tool agy's status line command
 // (keeping a command the person had, and agy's own status line). On every run it writes one line
-// to ~/.widal/antigravity/<conversation id>.jsonl when the tokens of the conversation grew. The
+// to ~/.aretuza/antigravity/<conversation id>.jsonl when the tokens of the conversation grew. The
 // reader in parse-antigravity.mjs turns those lines into model calls.
 //
 // What is kept (HER-370: only numbers and ids leave the laptop, and here not even text is kept).
@@ -31,7 +31,7 @@
 // refuses.
 //
 // The cap on shell output. A second PreToolUse hook on "run_command" ("antigravity-output-cap")
-// rewrites the command, through agy's "overwrite", so that Widal.Code's runner (run-capped.mjs) runs
+// rewrites the command, through agy's "overwrite", so that Aretuza.Code's runner (run-capped.mjs) runs
 // it: agy's model then gets at most 10,000 characters of its output as it comes, and for a longer
 // output one line with the place of a file that holds all of it, and its last 2,000 characters.
 // agy has no setting for the size of a tool result, and a PostToolUse hook cannot change what the
@@ -52,7 +52,7 @@
 // (Path, or AbsolutePath as agy's own display of a call also reads it), the hook's input carries has
 // not been seen. So the entry matches both names, and the hook takes both, with either name of the path.
 //
-// Each change that a cap makes is noted in ~/.widal/antigravity/caps.log (noteCap in run-capped.mjs):
+// Each change that a cap makes is noted in ~/.aretuza/antigravity/caps.log (noteCap in run-capped.mjs):
 // the time, the conversation id and the event, nothing of the command or the file.
 import { spawnSync } from 'node:child_process'
 import { appendFileSync, chmodSync, closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -74,7 +74,7 @@ const THEIR_TIME = 3000
 // finished late: it is not written.
 const STALE_WITHIN = 30e3
 
-/** The folder where Widal.Code writes what it records of agy's sessions. */
+/** The folder where Aretuza.Code writes what it records of agy's sessions. */
 export const recordDir = () => join(home(), 'antigravity')
 
 /** The effort levels of agy's models, as its model slugs and its documentation name them. */
@@ -144,7 +144,7 @@ export function paysByToken(env = process.env) {
 }
 
 /**
- * The line that Widal.Code keeps of one status line JSON, or undefined when there is nothing to
+ * The line that Aretuza.Code keeps of one status line JSON, or undefined when there is nothing to
  * keep. Only the fields named at the top of this file, each checked, are in it.
  */
 export function lineOf(input, { now = Date.now(), env = process.env, branch = branchOf } = {}) {
@@ -197,8 +197,8 @@ export function record(input, opts = {}) {
 }
 
 /**
- * The command that agy runs for its status line ("widal antigravity-statusline"). It records the
- * JSON, then runs the status line command the person had before "widal connect", with the same
+ * The command that agy runs for its status line ("aretuza antigravity-statusline"). It records the
+ * JSON, then runs the status line command the person had before "aretuza connect", with the same
  * JSON, and returns what that command printed. Without one it returns nothing, and agy's own
  * status line shows (stack_with_default).
  */
@@ -225,7 +225,7 @@ export function statusLineCommand(raw, { cfg = config(), now = Date.now(), env =
  * background and that keeps running cannot make this wait.
  */
 function runTheirs(command, raw) {
-  const dir = mkdtempSync(join(tmpdir(), 'widal-agy-'))
+  const dir = mkdtempSync(join(tmpdir(), 'aretuza-agy-'))
   const file = join(dir, 'out')
   const fd = openSync(file, 'w')
   try {
@@ -261,16 +261,16 @@ export async function agyGateHook(input, { cfg = config() } = {}) {
 // The cap on shell output: the hook "antigravity-output-cap".
 
 /**
- * The cap on shell output in agy, from Widal.Code's settings ("agyOutputCap" in config.json):
+ * The cap on shell output in agy, from Aretuza.Code's settings ("agyOutputCap" in config.json):
  * `{ on, chars }`. It is on, at 10,000 characters, until the person changes it with
- * "widal output-cap" or "widal settings".
+ * "aretuza output-cap" or "aretuza settings".
  */
 export function outputCapConfig(cfg = config()) {
   const c = cfg?.agyOutputCap && typeof cfg.agyOutputCap === 'object' ? cfg.agyOutputCap : {}
   return { on: c.on !== false, chars: capChars(c.chars) }
 }
 
-// A command that the hook wrote: two words (node and widal, each bare or in single quotes), then
+// A command that the hook wrote: two words (node and aretuza, each bare or in single quotes), then
 // run-capped, the size and the command in base64url. Nothing else may be around it.
 const WRAPPED = /^(?:'[^']*'|[^\s']+) (?:'[^']*'|[^\s']+) run-capped --chars \d+ -- ([A-Za-z0-9_-]+)$/
 // A command longer than this, in base64url, is left as it is: one word on a command line has a
@@ -303,7 +303,7 @@ function shellWord(path) {
  * any error leaves the call as it is.
  *
  * `node` and `bin` are the programs that run the command: the Node that runs this hook, and the
- * command agy called it by (the link ~/.widal/bin/widal), so that the rewritten command needs no
+ * command agy called it by (the link ~/.aretuza/bin/aretuza), so that the rewritten command needs no
  * PATH.
  */
 export function agyOutputCapHook(input, { cfg = config(), node = process.execPath, bin = process.argv[1], platform = process.platform } = {}) {
@@ -340,9 +340,9 @@ export const MAX_LINES = 2000
 const COUNT_BYTES = 32 * 1024 * 1024
 
 /**
- * The cap on file reads in agy, from Widal.Code's settings ("agyReadCap" in config.json):
- * `{ on, lines }`. It is on, at 200 lines, until the person changes it with "widal read-cap" or
- * "widal settings".
+ * The cap on file reads in agy, from Aretuza.Code's settings ("agyReadCap" in config.json):
+ * `{ on, lines }`. It is on, at 200 lines, until the person changes it with "aretuza read-cap" or
+ * "aretuza settings".
  */
 export function readCapConfig(cfg = config()) {
   const c = cfg?.agyReadCap && typeof cfg.agyReadCap === 'object' ? cfg.agyReadCap : {}
@@ -448,7 +448,7 @@ export function agyReadCapHook(input, { cfg = config() } = {}) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// The setup in agy: "widal connect" and "widal disconnect".
+// The setup in agy: "aretuza connect" and "aretuza disconnect".
 
 /** The names of this tool's entries in agy's hooks.json: the gate before a push, the cap on shell output, and the cap on file reads. */
 export const HOOK_NAME = 'widal-push-gate'
@@ -468,7 +468,7 @@ const hooksFile = (env) => join(agyConfigDir(env), 'hooks.json')
 const backupFile = (env) => join(agyDir(env), 'settings.widal-backup.json')
 const quoted = (bin) => (/^[A-Za-z0-9_./~-]+$/.test(bin) ? bin : `"${bin.replace(/(["\\$`])/g, '\\$1')}"`)
 /** Is a status line command this tool's? Also from an install that has moved since. */
-const ours = (command) => typeof command === 'string' && /(^|\/)(widal|kestrel|widal\.mjs)"? antigravity-statusline$/.test(command)
+const ours = (command) => typeof command === 'string' && /(^|\/)(aretuza|widal|kestrel|aretuza\.mjs|widal\.mjs)"? antigravity-statusline$/.test(command)
 
 /**
  * Writes a JSON file of agy's in place of the one there: through a link to the file it points at,
@@ -518,7 +518,7 @@ export function connectAgy(bin, { env = process.env } = {}) {
     const want = `${quoted(bin)} antigravity-statusline`
     if (!ours(s.statusLine?.command)) {
       const before = s.statusLine && typeof s.statusLine === 'object' && typeof s.statusLine.command === 'string' ? s.statusLine : undefined
-      // The status line as it was, in Widal.Code's settings and in a copy next to agy's settings.
+      // The status line as it was, in Aretuza.Code's settings and in a copy next to agy's settings.
       const c = config()
       saveConfig({ ...c, antigravity: { ...c.antigravity, statusLineBefore: s.statusLine ?? null } })
       writeKeep(backupFile(env), { statusLine: s.statusLine ?? null })
@@ -558,7 +558,7 @@ export function disconnectAgy({ env = process.env } = {}) {
   let changed = false
   const s = objectFile(settingsFile(env))
   if (s && ours(s.statusLine?.command)) {
-    // What was there before: from Widal.Code's settings, else from the copy next to agy's settings.
+    // What was there before: from Aretuza.Code's settings, else from the copy next to agy's settings.
     // With neither, nothing says what to put back, and the line is this tool's own: it goes, so
     // that agy does not keep running a command that is gone.
     const c = config()

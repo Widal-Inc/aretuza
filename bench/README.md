@@ -5,6 +5,9 @@ numbers? It runs real Claude Code sessions on a set of tasks, checks each result
 the agent never sees, and compares the same tasks with different models, efforts, and with
 Widal.Code on.
 
+Aretuza.Code was called Widal.Code until 3 Dec 2026. The stages below ran under that name, so this
+page, the records and the setup named `widal` keep it.
+
 It starts real sessions with your own sign-in. A full run with the commands below is 78 sessions.
 The first full run, with Sonnet and Haiku three times each (`--reps 3`), was 130 sessions and $64
 at list prices (on a subscription that is API value: it counts against the plan's limits). With

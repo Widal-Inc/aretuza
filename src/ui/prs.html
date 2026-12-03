@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pull requests · Aretuza.Code</title>
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/tower.css">
+<link rel="stylesheet" href="/sheet.css">
+<link rel="stylesheet" href="/summon.css">
+<link rel="stylesheet" href="/confirm.css">
+<link rel="stylesheet" href="/prs.css">
+<link rel="stylesheet" href="/pages.css">
+<link rel="stylesheet" href="/quiet-pixel.css">
+<link rel="stylesheet" href="/drawn.css">
+</head>
+<body class="prs-page">
+<header class="bar prs-bar">
+  <a class="brand" href="/" title="Back to the tower"><canvas class="mark" width="32" height="32" aria-hidden="true"></canvas>Aretuza.Code <span class="brand-sub">pull requests</span></a>
+  <div class="counts" id="pr-counts" aria-live="polite"></div>
+  <div class="bar-right">
+    <nav class="views" aria-label="View"><a id="tower-view" href="/" title="Your sessions as a tower, what needs you at the top (t)">Tower</a><a id="library-open" href="/library" title="Lessons on working with coding agents with questions to answer, things to practice on your sessions, courses and reading, and field notes">Library</a><a class="view-link" id="prs-open" href="/prs" aria-current="page" title="Your pull requests on GitHub, grouped by your job">Pull requests <b hidden></b></a></nav>
+    <button type="button" class="ghost summon-open" id="summon-open" data-summon title="Start a session with a fixed role, such as a Judge or a Tester, in a new terminal tab or on your hub (s)"><span class="summon-long">Summon an agent</span><span class="summon-short">Summon</span></button>
+    <a class="bar-link" href="/settings" title="The Team dashboard, the hub, Linear, the default agents, notifications, pull requests and the Library">Settings</a>
+  </div>
+</header>
+
+<main class="prs-main" id="main">
+  <div class="prs-head">
+    <h1 id="prs-title" tabindex="-1">Pull requests</h1>
+    <p class="prs-lead">The open pull requests in the repositories your sessions work in, and every open pull request on GitHub that involves you: yours, those you are asked to review, assigned to or named in. Each has one job for you. GitHub is read with your own <code>gh</code> sign-in, in the background, every 90 seconds.</p>
+    <p class="prs-status" id="pr-status" role="status">Reading…</p>
+  </div>
+  <form class="prs-filters" id="pr-filters" role="search" aria-label="Filter the pull requests">
+    <label><span>Repository</span><select id="pr-repo"><option value="">All repositories</option></select></label>
+    <label class="prs-search"><span>Search</span><input id="pr-q" type="search" placeholder="Title, number, author, branch  /" autocomplete="off"></label>
+    <button type="button" class="ghost" id="pr-refresh" title="Ask GitHub again now">Read again</button>
+  </form>
+  <div id="pr-list" aria-live="polite"></div>
+  <p class="prs-settings-link">Whether the board tells a session on its own about a failing check or new review comments on its pull request, and when a pull request counts as stale: <a href="/settings#prs">Settings, Pull requests</a>.</p>
+</main>
+
+<div class="toast" id="toast" role="status" hidden></div>
+<dialog id="summon" class="sheet summon-sheet" aria-labelledby="summon-title"><div class="sheet-in" id="summon-in"></div></dialog>
+
+<script src="/prs.js" type="module"></script>
+</body>
+</html>

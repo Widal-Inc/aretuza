@@ -1,6 +1,6 @@
-// Tests for Widal.Code's change in Codex: the cap on tool output ("codex-output-cap"), which sets
+// Tests for Aretuza.Code's change in Codex: the cap on tool output ("codex-output-cap"), which sets
 // tool_output_token_limit at the top of Codex's config.toml. The edit of one line of a TOML file,
-// the change with its backup and its undo, and what "widal connect" and "widal disconnect" do in
+// the change with its backup and its undo, and what "aretuza connect" and "aretuza disconnect" do in
 // Codex. Every folder is a made-up one. No Codex runs. Run: node --test
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -10,12 +10,12 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-const dir = realpathSync(mkdtempSync(join(tmpdir(), 'widal-code-codex-test-')))
+const dir = realpathSync(mkdtempSync(join(tmpdir(), 'aretuza-code-codex-test-')))
 process.env.HOME = join(dir, 'person')
-process.env.WIDAL_HOME = join(dir, 'widal')
+process.env.ARETUZA_HOME = join(dir, 'aretuza')
 process.env.CLAUDE_CONFIG_DIR = join(dir, 'claude')
 process.env.CODEX_HOME = join(dir, 'codex')
-process.env.WIDAL_COWORK_DIR = join(dir, 'cowork')
+process.env.ARETUZA_COWORK_DIR = join(dir, 'cowork')
 mkdirSync(process.env.HOME, { recursive: true })
 mkdirSync(process.env.CLAUDE_CONFIG_DIR, { recursive: true })
 
@@ -24,21 +24,21 @@ const { ACTIONS, CODEX_CAP_TOKENS, apply, applied, codexKeeps, undo } = await im
 const { connectCodex, disconnectCodex } = await import('../src/codex.mjs')
 const { config } = await import('../src/config.mjs')
 
-const BIN = fileURLToPath(new URL('../cli/widal.mjs', import.meta.url))
-const OWN = join(process.env.HOME, '.widal', 'bin', 'widal')
+const BIN = fileURLToPath(new URL('../cli/aretuza.mjs', import.meta.url))
+const OWN = join(process.env.HOME, '.aretuza', 'bin', 'aretuza')
 const KEY = 'tool_output_token_limit'
-const NOTE = 'Set by Widal.Code. Take it back with: widal undo codex-output-cap'
+const NOTE = 'Set by Aretuza.Code. Take it back with: aretuza undo codex-output-cap'
 const FILE = join(process.env.CODEX_HOME, 'config.toml')
 const read = () => readFileSync(FILE, 'utf8')
-const backups = () => (existsSync(join(process.env.WIDAL_HOME, 'backup')) ? readdirSync(join(process.env.WIDAL_HOME, 'backup')).filter((f) => f.startsWith('codex-config.')) : [])
+const backups = () => (existsSync(join(process.env.ARETUZA_HOME, 'backup')) ? readdirSync(join(process.env.ARETUZA_HOME, 'backup')).filter((f) => f.startsWith('codex-config.')) : [])
 
 /** A fresh Codex folder with this config.toml (none when `text` is undefined), and no change applied. */
 function codex(text) {
   rmSync(process.env.CODEX_HOME, { recursive: true, force: true })
   mkdirSync(process.env.CODEX_HOME, { recursive: true })
   if (text !== undefined) writeFileSync(FILE, text)
-  rmSync(join(process.env.WIDAL_HOME, 'actions.json'), { force: true })
-  rmSync(join(process.env.WIDAL_HOME, 'config.json'), { force: true })
+  rmSync(join(process.env.ARETUZA_HOME, 'actions.json'), { force: true })
+  rmSync(join(process.env.ARETUZA_HOME, 'config.json'), { force: true })
 }
 
 // Python 3.11 and later reads TOML (tomllib). Where it is there, every text that the edit makes is
@@ -119,7 +119,7 @@ test('the TOML edit: a value that is there changes in place, keeps its spaces an
   assert.deepEqual(topValue(`a.${KEY} = 3000\n[profiles.x]\n${KEY} = 5\n`, KEY), { found: false })
   // A value that is not a whole number is shown as it is written.
   assert.deepEqual(topValue(`${KEY} = "lots"\n`, KEY), { found: true, value: undefined, text: '"lots"' })
-  // Written twice: Codex does not read the file, and Widal.Code does not change it.
+  // Written twice: Codex does not read the file, and Aretuza.Code does not change it.
   assert.throws(() => setTop(`${KEY} = 1\n${KEY} = 2\n`, KEY, 2500), /is written 2 times at the top of the file/)
 })
 
@@ -138,7 +138,7 @@ test('"apply codex-output-cap" sets the cap with a note and a backup, takes --to
   const said = apply('codex-output-cap', OWN, Date.now())
   assert.equal(said[0], 'Set "tool_output_token_limit" to 1000 in Codex\'s config.toml. Codex keeps at most about 1,200 tokens (about 4,800 characters) of each tool\'s output in the context: the start and the end.')
   assert.match(said[1], /^New Codex sessions use it\. Codex reads files with shell commands too/)
-  assert.equal(said.at(-1), 'Take it back with: widal undo codex-output-cap')
+  assert.equal(said.at(-1), 'Take it back with: aretuza undo codex-output-cap')
   assert.equal(read(), `# my Codex\nmodel = "gpt-6.2-sol"\n${KEY} = 1000  # ${NOTE}\n\n[mcp_servers.docs]\ncommand = "docs"\n`)
   assert.equal(applied()['codex-output-cap'].before.chosen, false, 'the default size, not one the person named')
   assert.equal(backups().length, had + 1, 'the file as it was is in the backup folder')
@@ -148,7 +148,7 @@ test('"apply codex-output-cap" sets the cap with a note and a backup, takes --to
   assert.equal(topValue(read(), KEY).value, 4000)
   assert.equal(applied()['codex-output-cap'].before.chosen, true, 'a size named with --tokens is the person\'s choice')
   for (const bad of ['999', '32001', 'abc', '2.5e3']) assert.throws(() => apply('codex-output-cap', OWN, Date.now(), ['--tokens', bad]), /--tokens is a whole number from 1000 to 32000\./, bad)
-  assert.equal(undo('codex-output-cap', OWN)[0], 'codex-output-cap is taken back. Codex\'s config.toml is as it was before it. widal connect leaves the cap off until you apply it again.')
+  assert.equal(undo('codex-output-cap', OWN)[0], 'codex-output-cap is taken back. Codex\'s config.toml is as it was before it. aretuza connect leaves the cap off until you apply it again.')
   assert.equal(read(), before)
   assert.equal(applied()['codex-output-cap'], undefined)
 })
@@ -157,7 +157,7 @@ test('"apply codex-output-cap" says what value it replaced, undo puts it back, a
   codex(`${KEY} = 8000\n`)
   assert.deepEqual(apply('codex-output-cap', OWN)[0].split('\n'), [
     'Set "tool_output_token_limit" to 1000 in Codex\'s config.toml. Codex keeps at most about 1,200 tokens (about 4,800 characters) of each tool\'s output in the context: the start and the end.',
-    'It was 8000 before. widal undo codex-output-cap puts that back.',
+    'It was 8000 before. aretuza undo codex-output-cap puts that back.',
   ])
   undo('codex-output-cap', OWN)
   assert.equal(read(), `${KEY} = 8000\n`)
@@ -173,7 +173,7 @@ test('"apply codex-output-cap" says what value it replaced, undo puts it back, a
   assert.equal(read(), `${KEY} = 7000\n`)
   // A value that is not a whole number, or a key written twice: nothing is changed, and the reason is one sentence.
   codex(`${KEY} = "lots"\n`)
-  assert.throws(() => apply('codex-output-cap', OWN), /"tool_output_token_limit" in .*config\.toml is "lots", which is not a whole number, so Widal\.Code does not change it\./)
+  assert.throws(() => apply('codex-output-cap', OWN), /"tool_output_token_limit" in .*config\.toml is "lots", which is not a whole number, so Aretuza\.Code does not change it\./)
   assert.equal(read(), `${KEY} = "lots"\n`)
   assert.equal(applied()['codex-output-cap'], undefined)
 })
@@ -189,23 +189,23 @@ test('"apply codex-output-cap" makes the file, and Codex\'s folder, when they ar
 test('connect sets the cap in Codex, keeps a value of the person\'s, and leaves it off after an undo; disconnect takes it out and forgets the undo', () => {
   // Not on this computer: one sentence, and nothing is made.
   rmSync(process.env.CODEX_HOME, { recursive: true, force: true })
-  assert.deepEqual(connectCodex(OWN), ['Codex is not on this computer. Its session logs are read once it is. Run widal connect again after its first start, to cap its tool output.'])
+  assert.deepEqual(connectCodex(OWN), ['Codex is not on this computer. Its session logs are read once it is. Run aretuza connect again after its first start, to cap its tool output.'])
   assert.equal(existsSync(process.env.CODEX_HOME), false)
 
   codex('model = "x"\n')
   const said = connectCodex(OWN)
   assert.equal(said[0], 'Codex: its session logs are read as they are.')
-  assert.match(said[1], /^Codex: set tool_output_token_limit to 1000 in .*config\.toml\. Codex keeps at most about 4,800 characters of each tool's output in the context, the start and the end\. Take it back with: widal undo codex-output-cap$/)
+  assert.match(said[1], /^Codex: set tool_output_token_limit to 1000 in .*config\.toml\. Codex keeps at most about 4,800 characters of each tool's output in the context, the start and the end\. Take it back with: aretuza undo codex-output-cap$/)
   assert.equal(read(), `model = "x"\n${KEY} = 1000  # ${NOTE}\n`)
   assert.match(connectCodex(OWN)[1], /^Codex: the cap on tool output was already set \(tool_output_token_limit = 1000 in .*\)\.$/)
   // Changed by hand: connect keeps it.
   writeFileSync(FILE, `${KEY} = 6000\n`)
-  assert.match(connectCodex(OWN)[1], /^Codex: tool_output_token_limit is 6000 in .* now, not the 1000 that Widal\.Code set\. That was kept\.$/)
+  assert.match(connectCodex(OWN)[1], /^Codex: tool_output_token_limit is 6000 in .* now, not the 1000 that Aretuza\.Code set\. That was kept\.$/)
   assert.equal(read(), `${KEY} = 6000\n`)
 
   // The person's own value from before: kept.
   codex(`${KEY} = 6000\n`)
-  assert.match(connectCodex(OWN)[1], /sets tool_output_token_limit to 6000 already\. Your value was kept\. Set Widal\.Code's cap of 1000 with: widal apply codex-output-cap$/)
+  assert.match(connectCodex(OWN)[1], /sets tool_output_token_limit to 6000 already\. Your value was kept\. Set Aretuza\.Code's cap of 1000 with: aretuza apply codex-output-cap$/)
   assert.equal(applied()['codex-output-cap'], undefined)
 
   // Taken back by the person: connect leaves it off, and apply turns it on again.
@@ -213,7 +213,7 @@ test('connect sets the cap in Codex, keeps a value of the person\'s, and leaves 
   connectCodex(OWN)
   undo('codex-output-cap', OWN)
   assert.deepEqual(config().codexOutputCap, { on: false })
-  assert.equal(connectCodex(OWN)[1], 'Codex: the cap on tool output stays off, because you took it back. Turn it on again with: widal apply codex-output-cap')
+  assert.equal(connectCodex(OWN)[1], 'Codex: the cap on tool output stays off, because you took it back. Turn it on again with: aretuza apply codex-output-cap')
   assert.equal(read(), '')
   apply('codex-output-cap', OWN)
   assert.equal(config().codexOutputCap, undefined)
@@ -227,7 +227,7 @@ test('connect sets the cap in Codex, keeps a value of the person\'s, and leaves 
   assert.equal(topValue(read(), KEY).value, 1000)
   disconnectCodex(OWN)
 
-  // A file that Widal.Code does not change: connect says why in one sentence, and goes on.
+  // A file that Aretuza.Code does not change: connect says why in one sentence, and goes on.
   codex(`${KEY} = 1\n${KEY} = 2\n`)
   assert.match(connectCodex(OWN)[1], /^Codex: the cap on tool output was not set\. "tool_output_token_limit" is written 2 times at the top of the file/)
 })
@@ -247,14 +247,14 @@ test('connect moves the 2500 that an earlier version set by default to 1000, kee
   // The state that an earlier version left: the cap at its default of 2500, with no word of a choice.
   const earlier = (tokens, value, more = {}) => {
     codex(value === undefined ? `model = "x"\n${KEY} = ${tokens}  # ${NOTE}\n` : `model = "x"\n${KEY} = ${tokens}\n`)
-    writeFileSync(join(process.env.WIDAL_HOME, 'actions.json'), JSON.stringify({ 'codex-output-cap': { at: Date.parse('2026-11-29T12:00:00Z'), before: { value, tokens, ...more } } }))
+    writeFileSync(join(process.env.ARETUZA_HOME, 'actions.json'), JSON.stringify({ 'codex-output-cap': { at: Date.parse('2026-11-29T12:00:00Z'), before: { value, tokens, ...more } } }))
   }
-  mkdirSync(process.env.WIDAL_HOME, { recursive: true })
+  mkdirSync(process.env.ARETUZA_HOME, { recursive: true })
 
   // Nothing of the person's before: connect sets 1000, says what it replaced, and disconnect takes the line out.
   earlier(2500, undefined)
   const said = connectCodex(OWN)
-  assert.match(said[1], /^Codex: set tool_output_token_limit to 1000 in .*config\.toml, in place of the 2500 that an earlier version of Widal\.Code set\. Codex keeps at most about 4,800 characters of each tool's output in the context, the start and the end\. Take it back with: widal undo codex-output-cap$/)
+  assert.match(said[1], /^Codex: set tool_output_token_limit to 1000 in .*config\.toml, in place of the 2500 that an earlier version of Aretuza\.Code set\. Codex keeps at most about 4,800 characters of each tool's output in the context, the start and the end\. Take it back with: aretuza undo codex-output-cap$/)
   assert.equal(read(), `model = "x"\n${KEY} = 1000  # ${NOTE}\n`)
   assert.deepEqual(applied()['codex-output-cap'].before, { tokens: 1000, chosen: false }, 'nothing was set before, as the earlier version kept it')
   assert.match(connectCodex(OWN)[1], /^Codex: the cap on tool output was already set \(tool_output_token_limit = 1000 in /, 'a second connect changes nothing')
@@ -263,7 +263,7 @@ test('connect moves the 2500 that an earlier version set by default to 1000, kee
 
   // The person's own 8000 from before the earlier apply: connect sets 1000, and disconnect puts 8000 back.
   earlier(2500, 8000)
-  assert.match(connectCodex(OWN)[1], /in place of the 2500 that an earlier version of Widal\.Code set/)
+  assert.match(connectCodex(OWN)[1], /in place of the 2500 that an earlier version of Aretuza\.Code set/)
   assert.equal(topValue(read(), KEY).value, 1000)
   assert.deepEqual(disconnectCodex(OWN), ['codex-output-cap is taken back. Codex\'s config.toml is as it was before it.'])
   assert.equal(read(), `model = "x"\n${KEY} = 8000\n`)
@@ -282,18 +282,18 @@ test('connect moves the 2500 that an earlier version set by default to 1000, kee
   // The earlier default, changed by hand since: the person's value stays.
   earlier(2500, undefined)
   writeFileSync(FILE, `${KEY} = 3000\n`)
-  assert.match(connectCodex(OWN)[1], /^Codex: tool_output_token_limit is 3000 in .* now, not the 2500 that Widal\.Code set\. That was kept\.$/)
+  assert.match(connectCodex(OWN)[1], /^Codex: tool_output_token_limit is 3000 in .* now, not the 2500 that Aretuza\.Code set\. That was kept\.$/)
   assert.equal(read(), `${KEY} = 3000\n`)
   // Taken back by the person: it stays off, whatever an earlier version set.
   earlier(2500, undefined)
   undo('codex-output-cap', OWN)
-  assert.equal(connectCodex(OWN)[1], 'Codex: the cap on tool output stays off, because you took it back. Turn it on again with: widal apply codex-output-cap')
+  assert.equal(connectCodex(OWN)[1], 'Codex: the cap on tool output stays off, because you took it back. Turn it on again with: aretuza apply codex-output-cap')
   assert.equal(read(), 'model = "x"\n')
 })
 
-test('"widal connect" and "widal disconnect" set the cap in Codex and take it out, from the command line', () => {
-  const own = realpathSync(mkdtempSync(join(tmpdir(), 'widal-code-codex-cli-')))
-  const env = { PATH: process.env.PATH, HOME: join(own, 'person'), WIDAL_HOME: join(own, 'widal'), CLAUDE_CONFIG_DIR: join(own, 'claude'), CODEX_HOME: join(own, 'codex'), WIDAL_COWORK_DIR: join(own, 'cowork') }
+test('"aretuza connect" and "aretuza disconnect" set the cap in Codex and take it out, from the command line', () => {
+  const own = realpathSync(mkdtempSync(join(tmpdir(), 'aretuza-code-codex-cli-')))
+  const env = { PATH: process.env.PATH, HOME: join(own, 'person'), ARETUZA_HOME: join(own, 'aretuza'), CLAUDE_CONFIG_DIR: join(own, 'claude'), CODEX_HOME: join(own, 'codex'), ARETUZA_COWORK_DIR: join(own, 'cowork') }
   for (const d of [env.HOME, env.CLAUDE_CONFIG_DIR, env.CODEX_HOME]) mkdirSync(d, { recursive: true })
   const file = join(env.CODEX_HOME, 'config.toml')
   writeFileSync(file, 'model = "gpt-6.2-sol"\n')
@@ -310,10 +310,10 @@ test('"widal connect" and "widal disconnect" set the cap in Codex and take it ou
   assert.equal(readFileSync(file, 'utf8'), 'model = "gpt-6.2-sol"\n')
 })
 
-test('"widal connect" on a computer with Codex and no Claude Code sets the cap in Codex', () => {
+test('"aretuza connect" on a computer with Codex and no Claude Code sets the cap in Codex', () => {
   // A container of the benchmark's Codex stages has Codex's folder and no folder of Claude Code
   // (bench/harbor/v1-codex-widal). Connect makes the folder for Claude Code's settings, and goes on to Codex.
-  const own = realpathSync(mkdtempSync(join(tmpdir(), 'widal-code-codex-alone-')))
+  const own = realpathSync(mkdtempSync(join(tmpdir(), 'aretuza-code-codex-alone-')))
   const env = { PATH: process.env.PATH, HOME: join(own, 'person'), CODEX_HOME: join(own, 'codex') }
   for (const d of [env.HOME, env.CODEX_HOME]) mkdirSync(d, { recursive: true })
   const file = join(env.CODEX_HOME, 'config.toml')

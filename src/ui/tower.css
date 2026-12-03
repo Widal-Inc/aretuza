@@ -1,25 +1,17 @@
-/* The tower view: a night scene in pixel art. Labels stay in the page's normal font on parchment
-   plates, so they read at a glance; only the drawings are pixel art. */
-.tw-hidden { display: none; }
-body[data-view="tower"] .lanes { padding: 0 0 24px; max-width: none; }
+/* The base of the tower's page: the frame of the tower, the decision board, CI and deploys, the lines above the
+   floors, the top bar and the details panel's parts. Each look draws the tower its own way on top of this
+   (quiet.css, quiet-pixel.css, drawn.css); the details panel and the dialogs look as pages.css says. */
 .lanes { box-sizing: border-box; }
-.views { display: inline-flex; gap: 0; }
-.views button { border-radius: 0; }
-.views button:first-child { border-radius: 6px 0 0 6px; }
-.views button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
-.views button[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+/* The top bar's views and Summon an agent are in style.css: every page of the board shares them. */
 
 .scene {
   position: relative;
-  --s: 4; /* one pixel of the drawings is 4 screen pixels */
   --stone: #5b6075; --stone-dark: #474b5c; --stone-light: #6c7288; --mortar: #3c3f4c;
   --parchment: #f3e6c4; --parchment-edge: #c9b37e; --ink-dark: #2b2118; --ink-soft: #6b5a44;
-  --needs: #ffb347; --work: #59d0ff; --brew: #7be07b; --idle: #9aa3c7; --gone: #8a8f99;
   background: linear-gradient(#11163a 0, #1d2150 220px, #2a2552 520px, #2a2552);
   padding: 8px 18px 0;
   min-height: 60vh;
 }
-.spire { display: block; margin: 0 auto -2px; width: 360px; height: 132px; image-rendering: pixelated; }
 .tower { max-width: 760px; margin: 0 auto; position: relative; }
 .parapet {
   height: 18px;
@@ -49,82 +41,300 @@ body[data-view="tower"] .lanes { padding: 0 0 24px; max-width: none; }
 .f-needs .sign { background: #8a4f12; }
 .floor-empty { margin: 0 0 4px; color: #e9e3cf; font: 14px/1.4 var(--sans); }
 
-.wing { display: flex; flex-wrap: wrap; gap: 18px 28px; }
-.wing > .part { flex: 0 1 calc(var(--n) * (48px * var(--s) + 8px) + (var(--n) - 1) * 16px); min-width: calc(48px * var(--s) + 8px); }
-.rooms { display: grid; grid-template-columns: repeat(auto-fill, calc(48px * var(--s) + 8px)); gap: 18px 16px; }
-/* Each room of this floor has a hint above it. app.js measures the tallest hint and sets --hint, and
-   the floor keeps that much room above every row. 44px is a hint of two lines, until it is measured. */
-.f-needs .rooms { padding-top: calc(var(--hint, 44px) + 10px); row-gap: calc(var(--hint, 44px) + 26px); }
-.room {
-  position: relative; cursor: pointer;
-  display: flex; flex-direction: column;
-  width: calc(48px * var(--s) + 8px);
-  background: #241b17;
-  border: 4px solid #1f1c24;
-  box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.35);
-  outline: none;
-}
-.room canvas { display: block; width: calc(48px * var(--s)); height: calc(36px * var(--s)); image-rendering: pixelated; }
-.room:hover { border-color: #3a3546; }
-.room.sel { border-color: #ffcf6b; box-shadow: 0 0 0 3px rgba(255, 207, 107, 0.35), 4px 4px 0 rgba(0, 0, 0, 0.35); }
-.room:focus-visible { border-color: var(--focus); }
-.plate {
-  flex: 1; min-width: 0;
-  display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; align-content: start;
-  padding: 7px 9px 8px;
-  background: var(--parchment); color: var(--ink-dark);
-  border-top: 3px solid var(--parchment-edge);
-  font: 13px/1.35 var(--sans);
-}
-.st-asks .plate, .st-yourturn .plate { border-top-color: var(--needs); }
-.st-working .plate { border-top-color: var(--work); }
-.st-background .plate { border-top-color: var(--brew); }
-.st-parked .plate { border-top-color: var(--idle); }
-.st-ended .plate { border-top-color: var(--gone); }
-.plate-title { font-size: 14px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.todo-chip { font-size: 11.5px; font-weight: 700; color: #6b3a00; background: #ffd98a; padding: 0 5px; }
-.what { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.7em; }
-.meta { font-size: 12px; color: var(--ink-soft); overflow-wrap: anywhere; }
-.st-ended .plate, .st-parked .plate { background: #e7dfcc; }
+/* The quieter states side by side, and the cards of each floor in a grid: each look sets its columns. */
+.wing { display: grid; gap: 18px 28px; }
+.rooms { display: grid; gap: 18px 16px; }
+/* How long the prompt cache still lasts, on the note of a session that needs you: only within the hour, and stronger
+   under 10 minutes. */
+.note-cache .cache { font-size: 12px; font-weight: 600; color: #7a4a10; }
+.note-cache .cache.soon { font-weight: 700; color: #a8321e; }
+.note-cache .cache.soon::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 5px; vertical-align: 1px; background: #c0392b; }
+.note-cache { margin: 1px 0 0; }
+.sheet-cache { margin: -8px 0 16px; color: var(--muted); font-size: 13px; }
+.sheet-cache.soon { color: var(--red); font-weight: 600; }
+.unsent-note { color: var(--ink); }
+.toast.with-act { display: flex; align-items: center; gap: 12px; }
+.toast-act { flex: none; padding: 3px 10px; border: 1px solid currentColor; border-radius: 6px; background: transparent; color: inherit; font: 600 12.5px/1.3 var(--sans); }
+.toast-act:hover { background: rgba(127, 127, 127, 0.2); }
+/* In a dialog the notice stands at the top, so it never covers the dialog's own buttons. */
+dialog .toast { bottom: auto; top: 12px; }
+/* Goal, done and needs fold under the plain explanation in the details: they repeat what it says and asks. */
+.sum-fold { margin: 0 0 8px; }
+.sum-fold > summary { cursor: pointer; width: max-content; color: var(--muted); font-size: 12.5px; }
+.sum-fold > summary:hover { color: var(--ink); }
+.sum-fold .sum { margin-top: 6px; }
 
-.bubble {
-  position: absolute; left: -2px; right: -2px; bottom: calc(100% + 10px);
-  margin: 0; padding: 6px 8px;
-  background: #fff8e6; color: var(--ink-dark);
-  font: 600 12.5px/1.3 var(--sans);
-  box-shadow: 0 0 0 2px #2b2118, 3px 3px 0 2px rgba(0, 0, 0, 0.35);
-  overflow-wrap: anywhere;
-}
-/* The hint says what the person has to do, so it shows in full. Only a very long one ends after eight
-   lines. That limit is on the text inside the padding: on the padded box, a part of the next line
-   shows in the padding, and the tail below the box is cut off. */
-.bubble > span { display: -webkit-box; -webkit-line-clamp: 8; -webkit-box-orient: vertical; overflow: hidden; }
-/* The bubble bobs for a few seconds when a session starts to need the person, then holds still. */
-.room.arrived .bubble { animation: bob 1.2s steps(2, end) 5; }
-.bubble::after {
-  content: ""; position: absolute; left: 50%; top: 100%; width: 8px; height: 8px;
-  background: #fff8e6; box-shadow: 2px 2px 0 #2b2118; transform: translate(-4px, -3px) rotate(45deg);
-}
-@keyframes bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -3px; } }
-.room.arrived { animation: arrive 0.6s steps(3, end) 2; }
-@keyframes arrive { 50% { border-color: var(--needs); } }
+/* The Library line stands at the foot of the tower, just above the Summon door. */
+.tower .f-library { border-bottom-width: 0; }
 .ground { height: 22px; background: linear-gradient(#2f5a3a 0 6px, #24452d 6px); margin: 0 -18px; }
+/* On a phone the tower already spans the screen: the ground stays inside it, so the page never scrolls sideways. */
+@media (max-width: 640px) { .ground { margin: 0; } }
 
-@media (prefers-reduced-motion: reduce) { .bubble, .room.arrived { animation: none; } }
 @media (max-width: 560px) {
-  .scene { --s: 4; padding: 6px 8px 0; margin: 0; }
-  .bar-right #summaries, .bar-right #notify, .bar-right .search { display: none; }
+  .scene { padding: 6px 8px 0; margin: 0; }
+  .bar-right .search { display: none; }
   .floor { padding: 10px 10px 14px; border-left-width: 6px; border-right-width: 6px; }
   .rooms { justify-content: center; }
-  .spire { width: 240px; height: 88px; }
 }
 
-/* The header keeps its counts when the view switch is there. */
-@media (max-width: 1560px) { .brand-sub { display: none; } .counts { gap: 14px; } }
+/* ---- The top bar: the counts come first and never hide; the limit next to them turns amber when it warns;
+   Summaries, browser notices, motion and the experimental board are in one Settings menu. On a desktop the bar
+   stays one row (the details panel sits under it); the limit text shortens first, with its full text as a tip. */
+.bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px 22px; }
+.brand { flex: none; }
+.counts { flex: none; overflow: visible; gap: 14px; }
+.limit { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.limit.warn { color: #8a4f00; font-weight: 650; }
+.bar-right { flex: none; margin-left: auto; gap: 10px; }
+.settings { position: relative; }
+.settings > summary {
+  list-style: none; cursor: pointer; user-select: none; white-space: nowrap;
+  border: 1px solid var(--rule); border-radius: 6px; padding: 5px 11px; color: var(--ink);
+}
+.settings > summary::-webkit-details-marker { display: none; }
+.settings > summary::after { content: " \25BE"; color: var(--muted); font-size: 11px; }
+.settings > summary:hover, .settings[open] > summary { border-color: var(--faint); }
+.settings-menu {
+  position: absolute; z-index: 9; right: 0; top: calc(100% + 6px); width: 300px; max-width: calc(100vw - 32px);
+  display: flex; flex-direction: column; gap: 2px; padding: 6px;
+  background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; box-shadow: 0 10px 30px rgba(8, 10, 30, 0.2);
+}
+.set-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%;
+  padding: 8px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--ink);
+  font: inherit; text-align: left; text-decoration: none; cursor: pointer;
+}
+.set-row:hover { background: var(--desk); }
+.set-row b { font-weight: 600; color: var(--muted); white-space: nowrap; }
+.set-row[aria-pressed="true"] b { color: var(--ink); }
+.set-row select { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: 3px 6px; }
+@media (prefers-color-scheme: dark) { .limit.warn { color: #f0a43a; } }
+@media (max-width: 1560px) { .brand-sub { display: none; } }
+@media (max-width: 1240px) { .bar { gap: 8px 16px; } .search input { width: 130px; } }
+/* Where room is short, the brand shows only its logo: the name stays in the page for screen readers. */
+@media (max-width: 1180px) { .brand { font-size: 0; gap: 0; } }
+/* On a phone: the brand, the views and Settings in the first row, the counts in the second, and the limit
+   under them only while it warns. */
+@media (max-width: 760px) {
+  .bar { flex-wrap: wrap; padding: 10px 16px; }
+  .brand { font-size: 14px; gap: 8px; }
+  .counts { order: 3; flex-basis: 100%; gap: 12px; }
+  .limit { display: none; }
+  .limit.warn { display: block; order: 4; flex-basis: 100%; white-space: normal; }
+}
+@media (max-width: 420px) { .brand { font-size: 0; gap: 0; } }
 
-.motion { position: absolute; top: 10px; left: 12px; z-index: 2; color: #e9e3cf; border-color: rgba(233, 227, 207, 0.35); background: rgba(17, 22, 58, 0.6); font-size: 12.5px; }
-.motion:hover { border-color: #e9e3cf; }
-body[data-motion="off"] .bubble { animation: none !important; }
 
 .button-link { display: inline-block; padding: 6px 12px; border: 1px solid var(--rule); border-radius: 6px; color: var(--ink); text-decoration: none; background: var(--paper); }
 .button-link:hover { border-color: var(--ink); }
+
+/* ---- The decision board: what the sessions ask of you, pinned as parchment notes on a wooden board,
+   between the Library and the Needs you floor. The sheet of all decisions (#decisions) uses the same notes. */
+.decisions-sheet { --parchment: #f3e6c4; --ink-dark: #2b2118; --ink-soft: #6b5a44; width: min(880px, calc(100vw - 32px)); }
+/* Parchment is light in dark mode too, so its fields and buttons are drawn light. */
+.note, .search-note, .f-ci .repo { color-scheme: light; }
+.f-decide .sign { background: #8a4f12; }
+.board, .board-sheet {
+  background-color: #6b4a2e;
+  background-image:
+    repeating-linear-gradient(0deg, #5a3a22 0 2px, transparent 2px 22px),
+    repeating-linear-gradient(90deg, transparent 0 61px, rgba(0, 0, 0, 0.1) 61px 63px, transparent 63px 140px);
+}
+.board { padding: 18px 14px 12px; box-shadow: inset 0 0 0 4px #3a2616, inset 0 0 0 6px #956640, 4px 4px 0 rgba(0, 0, 0, 0.35); }
+.notes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 18px 12px; align-items: start; }
+.note {
+  position: relative; cursor: pointer;
+  padding: 12px 10px 9px;
+  background: var(--parchment); color: var(--ink-dark);
+  box-shadow: 0 0 0 2px #2b2118, 3px 3px 0 2px rgba(0, 0, 0, 0.4);
+  font: 13px/1.35 var(--sans);
+}
+.note:hover { box-shadow: 0 0 0 2px #8a4f12, 3px 3px 0 2px rgba(0, 0, 0, 0.4); }
+/* The pin: red for a question, amber for a finished turn, blue for a session idle for hours, grey when it ended. */
+.note::before {
+  content: ""; position: absolute; top: -6px; left: calc(50% - 4px); width: 8px; height: 8px;
+  background: #c0392b; box-shadow: 0 0 0 2px #2b2118, inset 2px 2px 0 #ff8a6a;
+}
+.note.st-yourturn::before { background: #d98a1a; box-shadow: 0 0 0 2px #2b2118, inset 2px 2px 0 #ffd27a; }
+.note.st-parked::before, .note.st-background::before { background: #4f5d9a; box-shadow: 0 0 0 2px #2b2118, inset 2px 2px 0 #9aa3c7; }
+.note.st-ended::before { background: #6a6a72; box-shadow: 0 0 0 2px #2b2118, inset 2px 2px 0 #a8a8b0; }
+.note-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.note-name {
+  min-width: 0; padding: 0; border: 0; border-radius: 0; background: none;
+  color: var(--ink-dark); font: 700 13.5px/1.3 var(--sans); text-align: left;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.note-name:hover { text-decoration: underline; text-underline-offset: 2px; }
+.note-when { margin-left: auto; flex: none; font-size: 11.5px; color: var(--ink-soft); white-space: nowrap; }
+.note.st-asks .note-when { color: #8a2f12; font-weight: 700; }
+/* Each thing a session asks, on a note: its text, then Decide and Dismiss (or Done), and the form under it. */
+.ask-list.note-items { margin: 6px 0 0; }
+.note-items .ask-item { display: block; padding: 6px 0; border-top: 1px dashed rgba(43, 33, 24, 0.3); }
+.note-items .ask-item:first-child { border-top: 0; padding-top: 2px; }
+.note-items .ask-text { display: block; font: 14px/1.35 var(--serif); }
+.note-items .ask-acts { margin-top: 5px; }
+.note .ask-acts button, .note .ask-form button {
+  padding: 1px 8px; font-size: 12px;
+  color: var(--ink-dark); background: #fbf4e2;
+  border: 0; border-radius: 0; box-shadow: 0 0 0 1px #8a6a3a, 2px 2px 0 1px rgba(43, 33, 24, 0.3);
+}
+.note .ask-acts button:hover:not(:disabled), .note .ask-form button:hover:not(:disabled) { background: #ffe9b0; }
+.note .ask-acts button[aria-expanded="true"], .note .ask-form button.primary { background: var(--ink-dark); color: var(--parchment); }
+.note .ask-form { margin-top: 7px; padding: 8px; gap: 6px; background: #fffaf0; border: 0; border-radius: 0; box-shadow: 0 0 0 1px #8a6a3a; cursor: default; }
+.note .ask-label { color: var(--ink-soft); font-size: 12px; }
+.note .ask-form input { padding: 4px 6px; font-size: 13.5px; background: #fff; color: var(--ink-dark); border-color: #8a6a3a; border-radius: 0; }
+.note .ask-form .chip { border-radius: 999px; }
+.note-more { margin: 2px 0 0; font-size: 12px; color: var(--ink-soft); }
+.note-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.note-acts button, .note .nudge button {
+  padding: 2px 9px; font-size: 12.5px;
+  color: var(--ink-dark); background: #fbf4e2;
+  border: 0; border-radius: 0; box-shadow: 0 0 0 1px #8a6a3a, 2px 2px 0 1px rgba(43, 33, 24, 0.3);
+}
+.note-acts button:hover:not(:disabled), .note .nudge button:hover { background: #ffe9b0; }
+.note-acts button:disabled { opacity: 0.5; cursor: not-allowed; }
+.note .nudge { margin-top: 10px; gap: 6px; }
+.note .nudge input { min-width: 0; width: 100%; flex-basis: 100%; background: #fffaf0; color: var(--ink-dark); border-color: #8a6a3a; border-radius: 0; }
+.note .nudge button.primary { background: var(--ink-dark); color: var(--parchment); }
+.note .nudge-note, .note .sent { color: var(--ink-soft); }
+.board-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-top: 14px; color: #f3e6c4; font-size: 12.5px; }
+.board-buttons { display: flex; flex-wrap: wrap; gap: 10px; }
+.board-all.small { margin-left: 8px; padding: 2px 10px; font-size: 12.5px; }
+.board-all {
+  padding: 4px 12px; border: 0; border-radius: 0;
+  background: var(--parchment); color: var(--ink-dark); font-weight: 700;
+  box-shadow: 0 0 0 2px #2b2118, 3px 3px 0 2px rgba(0, 0, 0, 0.35);
+}
+.board-all:hover { background: #ffe9b0; }
+.board-sheet { padding: 20px 20px 24px; }
+.board-sheet .notes { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+.board-sheet .floor-empty { color: #f3e6c4; }
+.decisions-sheet .sheet-head h2 .n { margin-left: 6px; font-weight: 400; font-size: 15px; color: var(--muted); }
+
+/* ---- CI and deploys, at the foot of the tower: folded until the person opens it. */
+.ci-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; list-style: none; cursor: pointer; }
+.ci-summary::-webkit-details-marker { display: none; }
+.ci-summary .sign { margin: 0; background: #3f4a5a; box-shadow: 0 0 0 2px #22282f, 3px 3px 0 2px #181c22; }
+.ci-summary .sign::before { content: "\25B8"; font-size: 11px; }
+.ci-board[open] > .ci-summary .sign::before { content: "\25BE"; }
+.ci-note { color: #e9e3cf; font: 13px/1.3 var(--sans); }
+.ci-note.bad { color: #ffc2b4; font-weight: 700; }
+.f-ci .repo { margin-top: 12px; padding: 10px 12px 8px; background: var(--parchment); color: var(--ink-dark); font: 13px/1.4 var(--sans); box-shadow: 0 0 0 2px #2b2118, 3px 3px 0 2px rgba(0, 0, 0, 0.35); }
+.f-ci .repo-name { color: var(--ink-dark); }
+.f-ci .hint { color: var(--ink-soft); font-size: 12.5px; margin: 2px 0 6px; }
+.f-ci .repo-head .hint { margin: 0; }
+.f-ci .env { color: var(--ink-dark); border-color: rgba(43, 33, 24, 0.35); border-radius: 0; }
+.f-ci .env span { color: var(--ink-soft); }
+.f-ci .env.good b { color: #0c6a56; }
+.f-ci .env.bad { border-color: #a8321e; }
+.f-ci .env.bad b { color: #a8321e; }
+.f-ci .env.run b { color: #8a4f12; }
+.f-ci .runrow { color: var(--ink-dark); border-top-color: rgba(43, 33, 24, 0.18); }
+.f-ci .runrow .st, .f-ci .runrow .br, .f-ci .runrow .ag { color: var(--ink-soft); }
+.f-ci .runrow .st.bad { color: #a8321e; }
+.f-ci .runrow .st.run { color: #8a4f12; }
+
+/* ---- A search shows only the rooms and decisions that match, and says so above the tower. */
+.search-note {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px;
+  margin: 0 0 12px; padding: 6px 12px;
+  background: var(--parchment); color: var(--ink-dark); font: 13.5px/1.35 var(--sans);
+  box-shadow: 0 0 0 2px #2b2118, 3px 3px 0 2px rgba(0, 0, 0, 0.35);
+}
+.search-note button { padding: 2px 10px; font-size: 12.5px; color: var(--ink-dark); border-color: #8a6a3a; border-radius: 0; }
+@media (max-width: 560px) {
+  .board { padding: 16px 10px 10px; }
+  .board-sheet { padding: 16px 12px 20px; }
+}
+
+/* A note for a question with no item to answer: the questions of its last message, without Decide. */
+.q-note .note-qs .ask-item { padding: 4px 0; border-top: 0; }
+
+/* ---- The details panel and the Needs you dialog put the ask first (styles that belong with style.css and
+   sheet.css, kept here so the layout lanes stay apart). */
+.more { position: relative; display: inline-block; }
+.more > summary {
+  list-style: none; cursor: pointer; user-select: none;
+  border: 1px solid var(--rule); border-radius: 6px; padding: 5px 11px; background: transparent; color: var(--ink);
+}
+.more > summary::-webkit-details-marker { display: none; }
+.more > summary::after { content: " \25BE"; color: var(--muted); font-size: 11px; }
+.more > summary:hover, .more[open] > summary { border-color: var(--faint); }
+.more-menu {
+  position: absolute; z-index: 8; top: calc(100% + 4px); left: 0; min-width: 210px;
+  display: flex; flex-direction: column; padding: 4px;
+  background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; box-shadow: 0 8px 24px rgba(8, 10, 30, 0.18);
+}
+.sheet-foot .more-menu { top: auto; bottom: calc(100% + 4px); }
+.more-menu button { border: 0; border-radius: 5px; text-align: left; padding: 6px 10px; background: transparent; }
+.more-menu button:hover { background: var(--desk); }
+.panel-ask { margin: 0 0 6px; }
+.panel-ask .msg-label { margin: 0 0 2px; }
+.needs-qs.small { font-size: 15.5px; padding-left: 18px; margin: 2px 0 10px; }
+.panel-said { margin: 2px 0 10px; font: 15.5px/1.45 var(--serif); }
+.panel-last .msg-label { margin: 0; }
+.detail .panel-last .msg-box { max-height: 32vh; margin-top: 4px; }
+/* The plain explanation folds to three lines under an ask; a click opens it in full. */
+.explain-fold > summary { list-style: none; cursor: pointer; }
+.explain-fold > summary::-webkit-details-marker { display: none; }
+.explain-fold:not([open]) > summary p { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.explain-fold > summary::after { content: "Read more"; display: block; margin-top: 4px; font: 12px/1.3 var(--sans); color: var(--link); }
+.explain-fold[open] > summary::after { content: "Show less"; }
+.facts-fold { margin: 0 0 14px; }
+.facts-fold > summary { cursor: pointer; width: max-content; color: var(--muted); font-size: 12.5px; margin-bottom: 6px; }
+.facts-fold > summary:hover { color: var(--ink); }
+/* The Needs you dialog as a queue: "2 of 6 that need you", with Previous and Next. */
+.sheet-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.needs-nav { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.needs-nav button { padding: 0 9px; font-size: 16px; line-height: 1.5; }
+.needs-nav button:disabled { opacity: 0.4; cursor: default; }
+.answered-head { margin-top: 14px !important; }
+.answered { list-style: none; margin: 0; padding: 0; }
+.answered li { display: grid; gap: 1px; padding: 6px 0; border-top: 1px solid var(--rule); }
+.answered li:first-child { border-top: 0; }
+.answered-ask { color: var(--muted); font-size: 13px; }
+.answered-what { font: 15px/1.4 var(--serif); }
+.answered-what b { margin-right: 6px; font: 650 12.5px/1.4 var(--sans); color: var(--amber); }
+.answered-sent { margin-left: 8px; font: 12px/1.4 var(--sans); color: var(--muted); }
+
+/* Each row says what kind of thing it is: a Decision (Decide) or a Task (Done). Small, so it never competes with the ask. */
+.ask-kind { align-self: center; margin-right: 2px; font: 600 11px/1.2 var(--sans); color: var(--muted); }
+.note .ask-kind { color: var(--ink-soft); }
+/* A floor sign stays on one line ("Waiting on its own work"). */
+.wing > .part > .sign { white-space: nowrap; }
+
+/* ---- Two sessions that changed the same files (signals.js): one line at the top of the Needs you floor, only while
+   two sessions changed the same files. Each name shows that session. */
+.shared-line {
+  margin: 0 0 12px; padding: 6px 12px;
+  background: var(--parchment); color: var(--ink-dark); font: 13px/1.4 var(--sans); overflow-wrap: anywhere;
+  box-shadow: 0 0 0 2px #2b2118, 3px 3px 0 2px rgba(0, 0, 0, 0.35);
+  color-scheme: light;
+}
+.shared-line b { font-weight: 650; }
+.shared-line button.link { padding: 0; font: inherit; font-weight: 650; color: var(--ink-dark); text-decoration: underline; text-underline-offset: 2px; }
+
+/* Where the board cannot type into a session's tab, one plain line says why, in place of a button that does nothing. */
+.no-type { margin: 0 0 12px; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+.ask-form .no-type { flex-basis: 100%; margin: 0; }
+.sheet-foot .no-type { margin: 0 0 8px; }
+.note .no-type { margin: 6px 0 0; color: var(--ink-soft); font-size: 12px; }
+
+/* ---- Since you looked (since.js): one line at the top of the tower after the person was away 30 minutes or more.
+   Parchment, like the search note, so it reads the same in both themes. Each name shows that session. */
+.since-line {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px;
+  margin: 0 0 12px; padding: 6px 12px;
+  background: var(--parchment); color: var(--ink-dark); font: 13.5px/1.4 var(--sans); overflow-wrap: anywhere;
+  box-shadow: 0 0 0 2px #2b2118, 3px 3px 0 2px rgba(0, 0, 0, 0.35);
+  color-scheme: light;
+}
+.since-line .since-text { flex: 1 1 260px; min-width: 0; }
+.since-line b { font-weight: 650; }
+.since-line button.link { padding: 0; font: inherit; font-weight: 650; color: var(--ink-dark); text-decoration: underline; text-underline-offset: 2px; }
+.since-line .since-hide { padding: 2px 10px; font-size: 12.5px; color: var(--ink-dark); border-color: #8a6a3a; border-radius: 0; }
+
+/* The item that the keys 1 to 4 picked: e, x and c act on it (board-keys.js). On the parchment of a note the
+   outline is in ink; in the details and the dialogs it is the page's focus color. */
+.ask-item.picked { outline: 2px solid var(--focus); outline-offset: 2px; }
+.note .ask-item.picked { outline-color: var(--ink-dark); }

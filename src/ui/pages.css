@@ -1,0 +1,237 @@
+/* The pages and dialogs that both looks share (look.js): the details panel, the dialogs (Needs you, all decisions,
+   the decision log, Summon, the confirm), the Library, the pull requests and Settings. They look the same in the
+   Quiet pixel tower and the Drawn tower: the page's own paper and ink, one family of type in one scale, one radius.
+   Only the small pictures differ: pixel art in the Quiet pixel tower, line icons in the Drawn tower (quiet-pixel.css
+   hides the line icons, drawn.css the pixel pictures).
+
+   Every rule is under :root[data-look], which the board's server writes on every page it serves. Each page loads
+   this file after the base styles and before the looks' own files, quiet-pixel.css and drawn.css. */
+
+:root[data-look] {
+  /* ---- One family and the type scale, the radii, and the board's own line icons */
+  --serif: var(--sans);
+  --t-xs: 12px; --t-sm: 13px; --t-md: 14px; --t-lg: 16px; --t-xl: 20px; --t-2xl: 24px;
+  --card-r: 8px;
+  --btn-r: 6px;
+  /* The plates of the Library and the parchment of the dialogs: the page's own paper and ink. */
+  --lib-plate: var(--paper); --lib-plate-ink: var(--ink); --lib-plate-edge: var(--rule); --lib-link: var(--link);
+
+  /* The icons: a line of 1.5 pixels at every size. */
+  svg.icon { flex: none; display: inline-block; vertical-align: -3px; }
+  svg.icon > * { vector-effect: non-scaling-stroke; }
+
+  /* A small button, the same on cards, notes and plates. */
+  --small-btn: 3px 10px;
+
+  /* The dialogs keep the page's own paper and ink. */
+  .decisions-sheet, .summon-sheet {
+    --parchment: var(--paper); --parchment-edge: var(--rule); --ink-dark: var(--ink); --ink-soft: var(--muted);
+  }
+  .lane-empty, .pr-empty, .lib-empty { border-style: solid; }
+  .lib-bar { height: 6px; border-radius: 999px; background: var(--rule); box-shadow: none; }
+  .lib-bar i { border-radius: 999px; background: var(--link); }
+
+  /* ---- The decision board's rows, in the dialog of all decisions and under each look's own board on the tower */
+  .board, .board-sheet { background: none; box-shadow: none; padding: 0; }
+  .notes, .board-sheet .notes {
+    display: block; border: 1px solid var(--rule); border-radius: var(--card-r); background: var(--paper);
+  }
+  .note {
+    cursor: default; padding: 12px 16px; background: none; color: var(--ink); box-shadow: none;
+    font: var(--t-sm)/1.45 var(--sans); color-scheme: light dark;
+  }
+  .note + .note { border-top: 1px solid var(--rule); }
+  .note::before { display: none; }
+  .note:hover { box-shadow: none; }
+  .note-name { color: var(--ink); font: 600 var(--t-md)/1.35 var(--sans); }
+  .note-when { color: var(--muted); font-size: var(--t-xs); }
+  .note.st-asks .note-when { color: var(--amber); font-weight: 600; }
+  .note-cache { margin: 2px 0 0; }
+  .note-cache .cache { color: var(--amber); font-size: var(--t-xs); }
+  .note-cache .cache.soon { color: var(--red); }
+  .note-cache .cache.soon::before { background: var(--red); border-radius: 50%; }
+  .ask-list.note-items { margin: 4px 0 0; }
+  .note-items .ask-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 8px 0; border-top: 1px solid var(--rule); }
+  .note-items .ask-item:first-child { border-top: 0; padding-top: 4px; }
+  .note-items .ask-text { display: block; flex: 1 1 280px; font: var(--t-md)/1.45 var(--sans); }
+  .note-items .ask-acts { margin-top: 0; }
+  .note .ask-acts button, .note .ask-form button, .note-acts button, .note .nudge button, .board-all {
+    padding: var(--small-btn); font: var(--t-sm)/1.4 var(--sans); color: var(--ink);
+    background: var(--paper); border: 1px solid var(--rule); border-radius: var(--btn-r); box-shadow: none;
+  }
+  .note .ask-acts button:hover:not(:disabled), .note .ask-form button:hover:not(:disabled), .note-acts button:hover:not(:disabled), .note .nudge button:hover, .board-all:hover { background: var(--paper); border-color: var(--faint); }
+  .note .ask-acts button[aria-expanded="true"], .note .ask-form button.primary, .note .nudge button.primary {
+    background: var(--accent); color: var(--on-accent); border-color: var(--accent);
+  }
+  .note .ask-form, .ask-form {
+    margin-top: 6px; padding: 10px 12px; gap: 8px;
+    background: var(--desk); border: 1px solid var(--rule); border-radius: var(--card-r); box-shadow: none;
+  }
+  .note .ask-label { color: var(--muted); font-size: var(--t-xs); }
+  .note .ask-form input, .note .nudge input, .ask-form input {
+    padding: 6px 10px; font-size: var(--t-md); color: var(--ink); background: var(--paper);
+    border: 1px solid var(--rule); border-radius: var(--btn-r);
+  }
+  .note .ask-kind { color: var(--muted); }
+  .note-more { color: var(--muted); font-size: var(--t-xs); }
+  .note-acts { gap: 8px; margin-top: 8px; }
+  .note .nudge-note, .note .sent { color: var(--muted); }
+  .board-foot { margin-top: 10px; color: var(--muted); font-size: var(--t-sm); }
+  .board-all { display: inline-block; text-decoration: none; font-weight: 600; }
+  .board-all.small { margin-left: 8px; }
+  .decisions-sheet .board-sheet { padding: 16px 26px 22px; }
+  .board-sheet .floor-empty { color: var(--muted); }
+  .pr-acts .pr-go {
+    padding: var(--small-btn); font-size: var(--t-sm); border: 1px solid var(--accent); border-radius: var(--btn-r);
+    background: var(--accent); color: var(--on-accent); box-shadow: none;
+  }
+
+
+  .ask-item.picked { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: 4px; }
+
+  /* ---- The details panel and the dialogs: the same text, in one family and the scale */
+  .explain { border: 1px solid var(--rule); border-radius: var(--card-r); background: var(--desk); }
+  .explain p { font: var(--t-md)/1.55 var(--sans); }
+  .said, .msg, .ask-answer, .panel-said { font-size: var(--t-md); }
+  .sum dd { font-size: var(--t-md); }
+  .ask-text { font: var(--t-md)/1.45 var(--sans); }
+  .ask-list.big .ask-text, .needs-qs { font-size: var(--t-lg); }
+  .ttitle, .answered-what, .log-what { font-size: var(--t-md); }
+
+  /* ---- Summon: cards with each class's icon */
+  .sum-card { background: var(--paper); border: 1px solid var(--rule); border-radius: var(--card-r); box-shadow: none; color: var(--ink); color-scheme: light dark; }
+  .sum-pick { color: var(--ink); border-radius: var(--card-r); align-items: flex-start; }
+  .sum-pick:hover { background: var(--desk); }
+  .sum-pick:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .sum-icon { flex: none; display: flex; padding: 2px; color: var(--link); }
+  .sum-pick .sum-icon { width: 36px; height: 36px; align-items: center; justify-content: center; border: 1px solid var(--rule); border-radius: var(--btn-r); background: var(--desk); }
+  .sum-name { font: 600 var(--t-md)/1.35 var(--sans); }
+  .sum-purpose { font-size: var(--t-sm); }
+  .sum-model, .sum-card .hint, .sum-hero .hint, .sum-later { color: var(--muted); }
+  .sum-later { padding-left: 62px; }
+  .sum-tag, .set-tag { padding: 0 6px; border: 1px solid var(--amber-edge); border-radius: 999px; background: var(--amber-bg); color: var(--amber); font-weight: 600; }
+  .sum-hero, .sum-rules section, .sum-where {
+    background: var(--desk); color: var(--ink); border: 1px solid var(--rule); border-radius: var(--card-r); box-shadow: none; color-scheme: light dark;
+  }
+  .sum-error { background: var(--paper); color: var(--red); border: 1px solid var(--red); border-radius: var(--btn-r); box-shadow: none; color-scheme: light dark; }
+  .sum-warn, .sum-team { background: var(--amber-bg); color: var(--ink); border: 1px solid var(--amber-edge); border-radius: var(--btn-r); box-shadow: none; color-scheme: light dark; }
+  .sum-later .link, .sum-where a, .sum-warn a { color: var(--link); }
+  .sum-field input, .sum-field select, .sum-field textarea, .sum-first-text, .sum-facts select {
+    color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: var(--btn-r);
+  }
+  .sum-cmd { background: var(--desk); color: var(--ink); border: 1px solid var(--rule); border-radius: var(--btn-r); box-shadow: none; }
+  .sum-rules h3, .sum-team h3 { color: var(--ink); }
+
+  /* ---- The Settings page: an icon on each part's heading, and each class's icon in place of its picture */
+  .set-head h2 { display: flex; align-items: center; gap: 8px; }
+  .set-head h2 svg.icon { color: var(--muted); }
+  .set-agent-icon {
+    width: 44px; height: 44px; padding: 7px; border: 1px solid var(--rule); border-radius: var(--btn-r);
+    background: var(--desk); color: var(--link);
+  }
+  .set-page h1 { font-size: var(--t-2xl); }
+
+  /* ---- The pull requests page */
+  .pr-job-name { display: inline-flex; align-items: center; gap: 6px; }
+  .pr-job-name svg.icon { color: var(--job); }
+  .pr-failing { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .pr-failing svg.icon { color: var(--red); }
+  .pr-title { font: var(--t-md)/1.4 var(--sans); font-weight: 500; }
+  .prs-status { color: var(--muted); }
+
+  /* ---- The Library's page: the head on paper, tabs with a line under the chosen one, plates as plain cards */
+  .lib-head { background: var(--paper); color: var(--ink); border-bottom: 1px solid var(--rule); }
+  .lib-head h1 { color: var(--ink); font: 650 var(--t-2xl)/1.2 var(--sans); }
+  .lib-tag { color: var(--muted); font-size: var(--t-md); }
+  .lib-standing { background: var(--desk); border: 1px solid var(--rule); border-radius: 999px; color: var(--muted); font-size: var(--t-sm); }
+  .lib-standing b { color: var(--ink); }
+  .lib-standing svg.icon { color: var(--muted); }
+  .lib-stand-streak.is-on b, .lib-stand-streak.is-on svg.icon { color: var(--amber); }
+  .lib-nav { gap: 0 22px; }
+  .lib-nav [role="tab"] {
+    padding: 10px 0 9px; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
+    background: none; color: var(--muted); font-weight: 600;
+  }
+  .lib-nav [role="tab"]:hover { background: none; color: var(--ink); }
+  .lib-nav [role="tab"][aria-selected="true"] { background: none; color: var(--ink); border-bottom-color: var(--link); }
+  /* Text that the base styles fade with opacity keeps full strength here, so it reads at 4.5:1 or more. */
+  .lib-nav [role="tab"] b, .lib-rank-next, .lib-streak span { opacity: 1; }
+  .lib-private { background: var(--amber-bg); color: var(--amber); }
+  .lib-num svg.icon, .lib-track-bar svg.icon { color: var(--muted); }
+  .lib-track-bar.is-done svg.icon { color: var(--lib-good); }
+  .lib-track-bar .lib-bar, .lib-learn-box .lib-bar, .lib-rank .lib-bar, .lib-bar.big { background: var(--rule); box-shadow: none; }
+  .lib-rank .lib-bar i { background: var(--link); }
+  .lib-dot { border-radius: 50%; }
+  .lib-code { border: 1px solid var(--rule); border-radius: var(--btn-r); }
+  .lib-connect-note { border: 1px solid var(--amber-edge); border-radius: var(--btn-r); }
+  .lib-rewards, .lib-board, .lib-note, .lib-try, .lib-course, .lib-band, .lib-quiz {
+    border: 1px solid var(--rule); border-radius: var(--card-r); box-shadow: none;
+  }
+  /* The lessons as one list, a row each: its number or its check, its title, and how far it is. */
+  .lib-cards { display: block; overflow: hidden; border: 1px solid var(--rule); border-radius: var(--card-r); background: var(--paper); }
+  .lib-cards > li + li { border-top: 1px solid var(--rule); }
+  .lib-card {
+    height: auto; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 2px 12px;
+    padding: 10px 14px; border: 0; border-radius: 0; background: none;
+  }
+  .lib-card:hover { background: var(--desk); }
+  .lib-card:focus-visible { outline-offset: -2px; }
+  .lib-num { grid-row: auto; }
+  .lib-card-title { font-size: var(--t-md); }
+  .lib-card-meta { text-align: right; font-size: var(--t-xs); }
+  .lib-card.is-learned, .lib-card.is-gated { background: none; border: 0; }
+  .lib-card.is-next { background: var(--amber-bg); border: 0; box-shadow: none; }
+  /* A track that needs the account says so once, above its list; each row keeps the words for a screen reader. */
+  .lib-card.is-gated .lib-card-meta { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .lib-card.is-gated { position: relative; }
+  /* The courses as a plain list too. */
+  .lib-course-list { display: block; border: 1px solid var(--rule); border-radius: var(--card-r); background: var(--paper); }
+  .lib-course-list .lib-course { border: 0; border-radius: 0; }
+  .lib-course-list .lib-course + .lib-course { border-top: 1px solid var(--rule); }
+  .lib-rewards { grid-template-columns: minmax(200px, 1.3fr) minmax(140px, 200px) auto; padding: 14px 18px; }
+  .lib-rank-name { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+  .lib-rank-name svg.icon { color: var(--link); }
+  .lib-rank-name b { font: 650 var(--t-lg)/1.3 var(--sans); }
+  .lib-rank-name span { margin-left: 0; color: var(--muted); opacity: 1; font-size: var(--t-xs); }
+  .lib-streak svg.icon { grid-row: span 2; color: var(--faint); }
+  .lib-streak.is-on svg.icon { color: var(--amber); }
+  .lib-streak b { font: 650 var(--t-xl)/1 var(--sans); }
+  .lib-rewards-quiet svg.icon { color: var(--faint); }
+  .lib-badge { width: 34px; height: 34px; border: 1px solid var(--rule); border-radius: var(--btn-r); background: none; color: var(--faint); }
+  .lib-badge.is-earned { border-color: var(--link); background: var(--desk); color: var(--link); box-shadow: none; }
+  .lib-badge:hover { border-color: var(--faint); }
+  .lib-summary { font: var(--t-lg)/1.6 var(--sans); }
+  .lib-steps li { font: 15px/1.55 var(--sans); }
+  .lib-board p, .lib-note-text, .lib-try-text, .lib-course-sum, .lib-q-ask { font-family: var(--sans); font-size: var(--t-md); }
+  .lib-try-lesson { font: 600 var(--t-md)/1.35 var(--sans); }
+  .lib-try-lesson svg.icon { color: var(--link); }
+  .lib-try-lesson span { text-decoration-color: color-mix(in srgb, var(--link) 50%, transparent); }
+  .lib-course-title { font-size: var(--t-lg); }
+  .lib-course-kind, .lib-band-kind { text-transform: none; letter-spacing: 0; font-size: var(--t-xs); }
+  .lib-q-n { border-radius: 50%; background: var(--desk); color: var(--muted); }
+  .lib-q.is-passed .lib-q-n { color: var(--lib-good); }
+  .lib-dots i { border-radius: 50%; }
+  .lib-grade { border: 1px solid var(--rule); border-radius: var(--card-r); }
+  .lib-try-check { border: 1px solid var(--rule); border-radius: var(--btn-r); }
+  .lib-try-check.is-yes { border-color: var(--lib-good); }
+  .lib-try-check.is-no { border-color: var(--amber-edge); }
+  .lib-try-check.is-err { border-color: var(--red); }
+  .lib-try-check svg.icon { color: var(--lib-good); }
+  .lib-learn-box { border-radius: var(--card-r); }
+  .lib-explain { border-top: 1px solid var(--rule); }
+  .lib-cheer { background: var(--lib-good-bg); color: var(--ink); border: 1px solid var(--lib-good); border-radius: var(--card-r); box-shadow: none; }
+  .lib-cheer svg.icon { color: var(--lib-good); }
+  .lib-cheer button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+
+
+  @media (max-width: 640px) {
+    .note { padding: 12px; }
+    .lib-rewards { grid-template-columns: minmax(0, 1fr); }
+    .lib-card { grid-template-columns: 28px minmax(0, 1fr); }
+    .lib-card-meta { grid-column: 2; text-align: left; }
+    .lib-streak, .lib-badges-box { grid-column: auto; }
+    .lib-nav { gap: 0 16px; }
+    .lib-nav [role="tab"] { padding: 9px 0 8px; }
+  }
+
+}

@@ -1,0 +1,52 @@
+{
+ "updated": "2026-12-03",
+ "about": "The courses the Library promotes when code.widal.com cannot be reached: Mihail Eric's live courses on Maven, as his public pages showed them on 3 Dec 2026, and his free public resources. The sessions board reads the newest list from code.widal.com (GET /api/library/courses) once a day. No video, and nothing sold or sent to subscribers only.",
+ "courses": [
+  {
+   "title": "AI Software Development: From First Prompt to Production Code",
+   "summary": "Ship production features 2x faster by using coding agents across research, planning, implementation, testing, and review workflows",
+   "teacher": "Mihail Eric",
+   "where": "Maven",
+   "format": "4 week live course",
+   "url": "https://maven.com/the-modern-software-developer/ai-course",
+   "nextCohort": {
+    "starts": "2027-01-11",
+    "ends": "2027-02-05"
+   },
+   "price": {
+    "amount": 2100,
+    "currency": "USD"
+   }
+  },
+  {
+   "title": "Building an AI-Native Engineering Team",
+   "summary": "How to build AI-native engineering orgs from infrastructure to team adoption",
+   "teacher": "Mihail Eric",
+   "where": "Maven",
+   "format": "1 day live workshop for teams",
+   "url": "https://maven.com/the-modern-software-developer/building-an-ai-native-engineering-team",
+   "nextCohort": null,
+   "price": null
+  }
+ ],
+ "resources": [
+  {
+   "title": "CS146S: The Modern Software Developer",
+   "summary": "His Stanford course on building software with coding agents. The course description, the syllabus and each week's readings are public.",
+   "by": "Mihail Eric, Stanford University",
+   "url": "https://themodernsoftware.dev/"
+  },
+  {
+   "title": "CS146S assignments",
+   "summary": "The hands-on assignments of the Stanford course, public on GitHub, one folder per week, to work through on your own.",
+   "by": "Mihail Eric, Stanford University",
+   "url": "https://github.com/mihail911/modern-software-dev-assignments"
+  },
+  {
+   "title": "The Emperor Has No Clothes: How to Code Claude Code in 200 Lines of Code",
+   "summary": "Builds a small coding agent with three tools in about 200 lines, and shows that the rest of a real agent is the harness around the same loop.",
+   "by": "Mihail Eric",
+   "url": "https://www.mihaileric.com/The-Emperor-Has-No-Clothes/"
+  }
+ ]
+}

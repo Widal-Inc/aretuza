@@ -5,12 +5,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
-const dir = mkdtempSync(join(tmpdir(), 'widal-code-findings-test-'))
+const dir = mkdtempSync(join(tmpdir(), 'aretuza-code-findings-test-'))
 process.env.HOME = join(dir, 'person')
-process.env.WIDAL_HOME = join(dir, 'home')
+process.env.ARETUZA_HOME = join(dir, 'home')
 process.env.CLAUDE_CONFIG_DIR = join(dir, 'claude')
 process.env.CODEX_HOME = join(dir, 'codex')
-process.env.WIDAL_COWORK_DIR = join(dir, 'cowork')
+process.env.ARETUZA_COWORK_DIR = join(dir, 'cowork')
 
 const { countOpen, findingsFile, openFindings, readFindings, saveFindings, validFinding } = await import('../src/findings.mjs')
 

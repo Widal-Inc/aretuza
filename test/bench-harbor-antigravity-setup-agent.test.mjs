@@ -721,13 +721,13 @@ test('a setup with Widal.Code: the check in the hooks file, its own files and th
   // the build of Node for the container, its upload from the runner's cache and its unpacking as root,
   // `widal connect` as the user of the session, the read of what it wrote, and the session.
   const install = at('tar -xzf /tmp/widal-code-node.tar.gz')
-  const connect = at('/opt/widal-code/cli/widal.mjs connect')
+  const connect = at('/opt/widal-code/cli/aretuza.mjs connect')
   const order = [at(HOOKS_FILE), at('mkdir -p /opt/widal-code'), copied('/opt/widal-code/cli'), commands.indexOf(BLOCK), commands.indexOf(CHECK), at(NODE_ARCH_END), copied('/tmp/widal-code-node.tar.gz'), install, connect, commands.indexOf('cat ~/.gemini/config/hooks.json'), commands.indexOf('cat ~/.gemini/antigravity-cli/settings.json'), at('agy models'), at('agy --dangerously-skip-permissions')]
   assert.ok(order.every((n) => n >= 0), JSON.stringify(order))
   assert.deepEqual(order, [...order].sort((a, b) => a - b), 'each step after the one before')
   assert.ok(r.lines[at(NODE_ARCH_END)].includes('root') && r.lines[install].includes('root'), 'Node is found and unpacked as root')
   assert.ok(!r.lines[connect].includes('root'), 'widal connect runs as the user of the session, into its own home folder')
-  assert.match(commands[connect], /^set -eu; .*\/opt\/widal-code-node\/bin\/node \/opt\/widal-code\/cli\/widal\.mjs connect /, 'with the pinned Node, never the image\'s')
+  assert.match(commands[connect], /^set -eu; .*\/opt\/widal-code-node\/bin\/node \/opt\/widal-code\/cli\/aretuza\.mjs connect /, 'with the pinned Node, never the image\'s')
   // The build that is uploaded is the file in the runner's cache.
   assert.equal(r.lines[copied('/tmp/widal-code-node.tar.gz')].at(-2), join(patch.WIDAL_NODE_CACHE, 'node-v24.22.3-linux-x64.tar.gz'))
 
@@ -743,7 +743,7 @@ test('a setup with Widal.Code: the check in the hooks file, its own files and th
   // After the session: the records of the conversations, then what Widal.Code recorded, then /etc/hosts
   // and the file of keys.
   assert.deepEqual(commands.slice(-2), [RESTORE_HOSTS, REMOVE_KEYS])
-  assert.ok(commands.at(-3).includes('~/.widal/antigravity') && commands.at(-3).includes('/logs/agent/widal-records'), commands.at(-3))
+  assert.ok(commands.at(-3).includes('~/.aretuza/antigravity') && commands.at(-3).includes('~/.widal/antigravity') && commands.at(-3).includes('/logs/agent/widal-records'), commands.at(-3))
   assert.ok(isCopy(commands.at(-4)))
 })
 
@@ -889,7 +889,7 @@ test("Widal.Code's Node in the container: the uploaded build unpacked into its o
   const logs = mkdtempSync(join(dir, 'logs-'))
   const here = (text) => text.replaceAll('/logs/agent', logs)
   for (const image of [{ node: 'echo v18.20.0' }, { node: 'echo v24.11.1' }, {}]) {
-    writeFileSync(join(folder, 'cli', 'widal.mjs'), command, { mode: 0o755 })
+    writeFileSync(join(folder, 'cli', 'aretuza.mjs'), command, { mode: 0o755 })
     const node = join(mkdtempSync(join(dir, 'node-')), 'widal-code-node')
     const upload = join(mkdtempSync(join(dir, 'upload-')), 'widal-code-node.tar.gz')
     writeFileSync(upload, readFileSync(madeUpNode().file))
@@ -897,13 +897,13 @@ test("Widal.Code's Node in the container: the uploaded build unpacked into its o
     const c = widalCommands({ folder, patch: { WIDAL_NODE: node, WIDAL_NODE_UPLOAD: upload } })
     const r = spawnSync('sh', ['-c', here(c.install)], { encoding: 'utf8', env: { PATH: `${bin}:${SYSTEM_PATH}` } })
     assert.equal(r.status, 0, r.stderr)
-    assert.equal(readFileSync(join(folder, 'cli', 'widal.mjs'), 'utf8'), command.replace('#!/usr/bin/env node', `#!${node}/bin/node`))
-    assert.equal(spawnSync('sh', ['-c', `test -x ${join(folder, 'cli', 'widal.mjs')}`]).status, 0, 'the command can still be run')
+    assert.equal(readFileSync(join(folder, 'cli', 'aretuza.mjs'), 'utf8'), command.replace('#!/usr/bin/env node', `#!${node}/bin/node`))
+    assert.equal(spawnSync('sh', ['-c', `test -x ${join(folder, 'cli', 'aretuza.mjs')}`]).status, 0, 'the command can still be run')
     assert.equal(spawnSync(join(node, 'bin', 'node'), ['--version'], { encoding: 'utf8' }).stdout, 'v24.22.3\n')
     assert.ok(!existsSync(upload), 'the uploaded file is removed')
     const has = image.node ? `${bin}/node` : 'no Node'
     assert.equal(readFileSync(join(logs, 'widal-setup.txt'), 'utf8').split('\n').at(-2), `NODE ${node}/bin/node v24.22.3, the pinned build for Widal.Code; the PATH has ${has}`)
-    assert.match(c.connect, new RegExp(`${node}/bin/node ${folder}/cli/widal\\.mjs connect`))
+    assert.match(c.connect, new RegExp(`${node}/bin/node ${folder}/cli/aretuza\\.mjs connect`))
   }
 })
 
@@ -931,7 +931,7 @@ test('widal connect from this checkout keeps the hooks of the web-off and of the
   assert.equal(hooks['web-off'].PreToolUse[0].matcher, 'search_web|read_url_content|.*browser.*', 'the web-off is kept as it was')
   assert.equal(hooks['widal-read-cap'].PreToolUse[0].matcher, 'read_file|view_file')
   const settings = JSON.parse(readFileSync(join(home, '.gemini', 'antigravity-cli', 'settings.json'), 'utf8'))
-  assert.equal(settings.statusLine.command, `${home}/.widal/bin/widal antigravity-statusline`)
+  assert.equal(settings.statusLine.command, `${home}/.aretuza/bin/aretuza antigravity-statusline`)
 
   // The start of a session: one line per start, with every entry of Widal.Code, the status line and the caps.
   assert.deepEqual(JSON.parse(sh(c.atStart).stdout), {})
@@ -1000,11 +1000,11 @@ test("a setup with Widal.Code that sets the caps: their commands after widal con
   const commands = r.lines.map(commandOf)
   const at = (text) => commands.findIndex((c) => c.includes(text))
   const set = at('output-cap on --chars 4000')
-  const order = [at('/opt/widal-code/cli/widal.mjs connect'), commands.indexOf('cat ~/.gemini/config/hooks.json'), commands.indexOf('cat ~/.gemini/antigravity-cli/settings.json'), set, commands.indexOf(capsNow), at('agy models'), at('agy --dangerously-skip-permissions')]
+  const order = [at('/opt/widal-code/cli/aretuza.mjs connect'), commands.indexOf('cat ~/.gemini/config/hooks.json'), commands.indexOf('cat ~/.gemini/antigravity-cli/settings.json'), set, commands.indexOf(capsNow), at('agy models'), at('agy --dangerously-skip-permissions')]
   assert.ok(order.every((n) => n >= 0), JSON.stringify(order))
   assert.deepEqual(order, [...order].sort((a, b) => a - b), 'each step after the one before')
   assert.ok(!r.lines[set].includes('root') && !r.lines[commands.indexOf(capsNow)].includes('root'), 'as the user of the session, whose settings the hooks read')
-  assert.match(commands[set], /^set -eu; echo "== widal output-cap on --chars 4000" >> \/logs\/agent\/widal-setup\.txt; \/opt\/widal-code-node\/bin\/node \/opt\/widal-code\/cli\/widal\.mjs output-cap on --chars 4000 >> .*\/opt\/widal-code-node\/bin\/node \/opt\/widal-code\/cli\/widal\.mjs read-cap off >> /)
+  assert.match(commands[set], /^set -eu; echo "== widal output-cap on --chars 4000" >> \/logs\/agent\/widal-setup\.txt; \/opt\/widal-code-node\/bin\/node \/opt\/widal-code\/cli\/aretuza\.mjs output-cap on --chars 4000 >> .*\/opt\/widal-code-node\/bin\/node \/opt\/widal-code\/cli\/aretuza\.mjs read-cap off >> /)
   assert.deepEqual(Object.keys(hooksOf(r.lines)), ['web-off', 'bench-widal-check', 'bench-agy-env'])
   for (const line of r.lines.filter((l) => /\bagy (models|--dangerously)/.test(commandOf(l)))) assert.ok(variablesOf(line).includes('AGY_CLI_AUTO_COMPACT_OVERRIDE'))
 
@@ -1031,7 +1031,7 @@ test("a setup with Widal.Code on Harbor's own agent (set HARBOR_PYTHON to run it
   assert.deepEqual(holding(r.lines, KEY), [], 'no command line holds the key')
   const commands = r.lines.map(commandOf)
   const at = (text) => commands.findIndex((c) => c.includes(text))
-  const order = [at(HOOKS_FILE), at('mkdir -p /opt/widal-code'), at(NODE_ARCH_END), at('tar -xzf /tmp/widal-code-node.tar.gz'), at('/opt/widal-code/cli/widal.mjs connect'), at('agy --dangerously-skip-permissions')]
+  const order = [at(HOOKS_FILE), at('mkdir -p /opt/widal-code'), at(NODE_ARCH_END), at('tar -xzf /tmp/widal-code-node.tar.gz'), at('/opt/widal-code/cli/aretuza.mjs connect'), at('agy --dangerously-skip-permissions')]
   assert.ok(order.every((n) => n >= 0), JSON.stringify(order))
   assert.deepEqual(order, [...order].sort((a, b) => a - b))
   // Harbor's own agent writes its settings just before the session, with the status line that `widal connect` wrote.

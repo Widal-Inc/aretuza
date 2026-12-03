@@ -533,7 +533,7 @@ export function widalConnects(folder, { node = process.execPath, caps = null } =
     for (const name of APP_FILES) if (existsSync(join(folder, name))) cpSync(join(folder, name), join(app, name), { recursive: true })
     mkdirSync(join(home, '.gemini', 'antigravity-cli'), { recursive: true })
     const env = { PATH: process.env.PATH ?? '', HOME: home }
-    const r = spawnSync(node, [join(app, 'cli', 'widal.mjs'), 'connect'], { encoding: 'utf8', env, timeout: 60_000 })
+    const r = spawnSync(node, [join(app, 'cli', 'aretuza.mjs'), 'connect'], { encoding: 'utf8', env, timeout: 60_000 })
     const read = (file) => {
       try {
         return JSON.parse(readFileSync(join(home, '.gemini', file), 'utf8'))
@@ -547,7 +547,7 @@ export function widalConnects(folder, { node = process.execPath, caps = null } =
     if (!caps) return found
     let capsSaid = ''
     for (const step of capSteps(caps)) {
-      const c = spawnSync(node, [join(app, 'cli', 'widal.mjs'), ...step], { encoding: 'utf8', env, timeout: 60_000 })
+      const c = spawnSync(node, [join(app, 'cli', 'aretuza.mjs'), ...step], { encoding: 'utf8', env, timeout: 60_000 })
       if (c.status !== 0) {
         capsSaid = `widal ${step.join(' ')} ended with ${c.status ?? 'no status'}: ${`${c.stderr || c.stdout || c.error?.message || ''}`.trim().split('\n').at(-1) ?? ''}`
         break

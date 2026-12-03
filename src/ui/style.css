@@ -3,15 +3,25 @@
   --paper: #ffffff;
   --ink: #17202b;
   --muted: #5b6675;
-  --faint: #8a95a3;
+  /* Text colors are at least 4.5:1 on the paper: faint 5.0, amber 5.4 (4.9 on --amber-bg), green 5.5.
+     --amber is for text only; borders use the lighter --amber-edge. */
+  --faint: #66717e;
   --rule: #d3d9e0;
-  --amber: #c97a10;
+  --amber: #9c5a00;
   --amber-bg: #fff3dd;
   --amber-edge: #e9a23b;
   --red: #b83a26;
-  --focus: #2f6fe4;
+  /* The Aretuza colours: midnight and lavender, as on the Aretuza website. The accent (deep violet) fills the
+     primary buttons and the chosen view, with paper text on it (11.8:1). A link is violet: 7.4:1 on the paper and
+     6.2:1 on the parchment plates. Lavender (--brass, kept as the name) is for edges and marks only. */
+  --accent: #3a2a5c;
+  --on-accent: #f6f7fa;
+  --link: #5b4a92;
+  --focus: #5b4a92;
+  --brass: #7b68b5;
+  --focus-night: #c9bfe3;
   --claude: #7357e8;
-  --codex: #0e8a6a;
+  --codex: #0b775b;
   --agy: #2f6fe4;
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   --serif: ui-serif, "New York", Georgia, serif;
@@ -23,13 +33,21 @@
     --paper: #1d232a;
     --ink: #e6eaef;
     --muted: #9ba6b3;
-    --faint: #6f7a87;
+    --faint: #838e9b;
     --rule: #2b333c;
     --amber: #f0a43a;
     --amber-bg: rgba(240, 164, 58, 0.12);
     --amber-edge: #f0a43a;
     --red: #ef7a62;
-    --focus: #6d9cf2;
+    /* In the dark the accent is violet with paper text on it (6.9:1), and a link and the focus ring are pale
+       lavender (9.1:1). */
+    --accent: #5b4a92;
+    --on-accent: #f6f7fa;
+    --link: #c9bfe3;
+    --focus: #c9bfe3;
+    --brass: #c9bfe3;
+    --claude: #9d8cf5;
+    --codex: #34b48c;
   }
 }
 
@@ -63,11 +81,35 @@ button, input { font: inherit; color: inherit; }
 }
 .brand { font-weight: 650; letter-spacing: -0.01em; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .brand-sub { font-weight: 400; color: var(--muted); }
-.mark { width: 14px; height: 14px; border-radius: 4px; background: conic-gradient(var(--claude) 0 33%, var(--codex) 0 66%, var(--agy) 0); }
+/* The logo in pixel art (logo.js): 32 by 32 pixels, each one screen pixel, kept sharp. */
+.mark { display: block; flex: none; width: 32px; height: 32px; image-rendering: pixelated; }
 .counts { display: flex; gap: 18px; color: var(--muted); white-space: nowrap; overflow: hidden; }
 .counts b { color: var(--ink); font-weight: 650; }
 .counts .needs b { color: var(--amber); }
 .bar-right { display: flex; align-items: center; gap: 12px; }
+/* The top bar of every page of the board (the tower, the Library, the pull requests and Settings): the views
+   Tower, Library and Pull requests are links to their pages, the one that shows is marked, and Pull requests
+   carries how many need you. Summon an agent stands apart from them: an action, not a view. */
+a.brand { color: var(--ink); text-decoration: none; }
+.views { display: inline-flex; gap: 0; }
+.views a { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border: 1px solid var(--rule); border-radius: 0; background: transparent; color: var(--ink); text-decoration: none; white-space: nowrap; }
+.views a + a { margin-left: -1px; }
+.views a:hover { border-color: var(--faint); }
+.views a:first-child { border-radius: 6px 0 0 6px; }
+.views a:last-child { border-radius: 0 6px 6px 0; }
+.views a[aria-current="page"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.views a b { font-weight: 700; color: var(--amber); }
+.views a[aria-current="page"] b { color: inherit; }
+.summon-open { white-space: nowrap; }
+/* Away from the tower, Summon an agent is a link to the tower's Summon dialog, drawn like the tower's button, and so
+   is a plain link in the bar, such as Settings on the /prs page. */
+a.summon-open, a.bar-link { display: inline-block; padding: 5px 11px; border: 1px solid var(--rule); border-radius: 6px; color: var(--ink); text-decoration: none; white-space: nowrap; }
+a.summon-open:hover, a.bar-link:hover { border-color: var(--faint); }
+.summon-short { display: none; }
+@media (max-width: 1240px) { .summon-long { display: none; } .summon-short { display: inline; } }
+/* On a phone the parts of the bar's right side flow as parts of the bar itself, so they wrap onto a second row
+   instead of being cut off: the logo and the views first, then Summon an agent and Settings, then the counts. */
+@media (max-width: 560px) { .bar-right { display: contents; } }
 .limit { color: var(--muted); white-space: nowrap; }
 .search input {
   width: 200px; padding: 6px 10px; border: 1px solid var(--rule); border-radius: 6px; background: var(--desk);
@@ -76,9 +118,9 @@ button {
   border: 1px solid var(--rule); background: var(--paper); border-radius: 6px; padding: 5px 11px; cursor: pointer;
 }
 button:hover { border-color: var(--faint); }
-button.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 button.ghost { background: transparent; }
-button.ghost[aria-pressed="true"] { border-color: var(--amber-edge); color: var(--amber); }
+button.ghost[aria-pressed="true"] { border-color: var(--brass); color: var(--link); }
 
 /* Desk: lanes on the left, the detail on the right */
 .desk {
@@ -89,40 +131,10 @@ button.ghost[aria-pressed="true"] { border-color: var(--amber-edge); color: var(
   padding-bottom: 120px;
 }
 .desk.with-detail { grid-template-columns: minmax(0, 1fr) 440px; }
-.lanes { padding: 20px 24px 40px; max-width: 1040px; width: 100%; }
-
-.lane { margin-bottom: 28px; }
-.lane-head { display: flex; align-items: baseline; gap: 10px; margin: 0 0 10px; }
-.lane-head h2 { font-size: 15px; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
-.lane-head .n { color: var(--muted); }
-.lane-head .hint { color: var(--faint); font-size: 13px; }
+.lanes { padding: 0 0 24px; width: 100%; }
 .lane-empty { color: var(--muted); padding: 14px 16px; border: 1px dashed var(--rule); border-radius: 8px; }
 
-/* A session strip */
-.strip {
-  position: relative;
-  background: var(--paper);
-  border: 1px solid var(--rule);
-  border-radius: 8px;
-  padding: 14px 16px 14px 20px;
-  margin-bottom: 10px;
-  cursor: pointer;
-}
-.strip::before { /* the agent's colour, a thin edge */
-  content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 4px; border-radius: 0 3px 3px 0; background: var(--agent);
-}
-.strip[data-agent="Claude Code"] { --agent: var(--claude); }
-.strip[data-agent="Codex"] { --agent: var(--codex); }
-.strip[data-agent="Antigravity"] { --agent: var(--agy); }
-.strip.selected { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
-.strip.need { background: var(--amber-bg); border-color: var(--amber-edge); }
-
-.strip-top { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
-.name { font-weight: 650; white-space: nowrap; }
-.title { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
-.wait { white-space: nowrap; color: var(--muted); }
-.need .wait { color: var(--amber); font-weight: 650; }
-
+/* The last words of a session without a summary, in its details */
 .said {
   font-family: var(--serif);
   font-size: 16.5px;
@@ -134,48 +146,15 @@ button.ghost[aria-pressed="true"] { border-color: var(--amber-edge); color: var(
 .said .who { font-family: var(--sans); font-size: 12px; color: var(--muted); margin-right: 6px; }
 
 .meta { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); font-size: 13px; align-items: center; }
-.meta .cost { color: var(--ink); }
-.meta .unit { color: var(--faint); }
-.meta a { color: inherit; }
-.meta .term { color: var(--ink); }
-.meta .warn { color: var(--red); }
-
-.actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
-.actions .key { color: var(--faint); font-size: 12px; margin-left: 4px; }
 
 .nudge { display: flex; gap: 8px; margin-top: 12px; align-items: center; flex-wrap: wrap; }
 .nudge input { flex: 1; min-width: 220px; padding: 7px 10px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); }
 .chip { border-radius: 999px; padding: 4px 11px; font-size: 13px; }
+/* The quick replies of the message form, on a row of their own under the box: each only fills the box. */
+.nudge-quick { display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; }
 .nudge-note { width: 100%; color: var(--faint); font-size: 12px; margin: 2px 0 0; }
-/* In the tower view the message is written in the details panel, under its buttons. */
+/* The message is written in the details panel, under its buttons, or in a dialog. */
 .detail .nudge { margin: 0 0 14px; }
-
-/* Working sessions: one quiet row each */
-.row {
-  display: grid;
-  grid-template-columns: 240px minmax(0, 1fr) 70px 60px 120px;
-  gap: 14px;
-  align-items: center;
-  padding: 10px 16px 10px 20px;
-  margin-bottom: 6px;
-}
-.row .who-col { display: flex; flex-direction: column; min-width: 0; }
-.row .who-col .title { font-size: 12.5px; }
-.row .now { color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row .now .kind { color: var(--faint); margin-right: 6px; }
-.row .num { text-align: right; color: var(--muted); white-space: nowrap; }
-.row .num.cost { color: var(--ink); }
-
-/* Parked and ended: folded lines */
-details.fold > summary { cursor: pointer; list-style: none; }
-details.fold > summary::-webkit-details-marker { display: none; }
-details.fold > summary h2::before { content: "▸ "; color: var(--faint); }
-details.fold[open] > summary h2::before { content: "▾ "; }
-.line {
-  display: grid; grid-template-columns: 200px minmax(0, 1fr) 110px 60px auto; gap: 14px; align-items: center;
-  padding: 7px 16px 7px 20px; margin-bottom: 4px; font-size: 13px;
-}
-.line .title { font-size: 13px; }
 
 /* Detail panel */
 .detail {
@@ -231,52 +210,52 @@ dialog dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; }
 dialog dt { color: var(--muted); }
 dialog dd { margin: 0; }
 
-@media (max-width: 1100px) {
-  .desk.with-detail { grid-template-columns: minmax(0, 1fr); }
-  .detail { position: fixed; right: 0; top: 57px; width: min(440px, 100vw); z-index: 7; box-shadow: -8px 0 24px rgba(0, 0, 0, 0.12); }
-}
 @media (max-width: 760px) {
   .bar { grid-template-columns: 1fr auto; }
   .counts { grid-column: 1 / -1; order: 3; }
   .limit, .brand-sub { display: none; }
   .search input { width: 130px; }
-  .row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px; }
-  .row .who-col { grid-column: 1; grid-row: 1; }
-  .row .num.cost { grid-column: 2; grid-row: 1; }
-  .row .now { grid-column: 1 / -1; grid-row: 2; }
-  .row .num.hide-narrow { display: none; }
-  .line { grid-template-columns: minmax(0, 1fr) auto; }
-  .line .num.cost { display: none; }
-  .line .title, .line .hide-narrow { display: none; }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .strip.arrived { animation: arrive 0.6s ease-out; }
-  @keyframes arrive { from { box-shadow: 0 0 0 4px var(--amber-edge); } to { box-shadow: none; } }
 }
 
 .dir { color: var(--faint); margin-left: 8px; font-size: 12px; }
 .step { grid-template-columns: 42px 74px minmax(0, 1fr); }
 .detail { padding-top: 14px; }
 .detail .close { position: absolute; right: 14px; top: 10px; border: 0; font-size: 20px; line-height: 1; padding: 4px 8px; color: var(--muted); }
-.detail { position: sticky; }
+/* Under 1100 pixels there is no room beside the tower, so the details are a sheet over the page: from the right
+   side, and on a phone from the bottom. The close button stays at the top while the sheet scrolls, and Esc
+   closes it. These rules come after every other rule for the panel, so none of those undoes them.
+   --bar-h, when the page sets it to the top bar's height, keeps the top bar above the side sheet. */
+@media (max-width: 1100px) {
+  .desk.with-detail { grid-template-columns: minmax(0, 1fr); }
+  .detail {
+    position: fixed; top: var(--bar-h, 0px); right: 0; bottom: 0; z-index: 8;
+    width: min(440px, 100vw); height: auto;
+    padding-bottom: 32px;
+    overscroll-behavior: contain;
+    box-shadow: -10px 0 32px rgba(8, 10, 30, 0.28);
+  }
+  .detail .close { position: sticky; top: 0; z-index: 1; float: right; margin: -6px -10px 0 8px; background: var(--paper); }
+}
+@media (max-width: 640px) {
+  .detail {
+    top: auto; left: 0; width: 100%;
+    height: min(86vh, 760px); height: min(86dvh, 760px);
+    padding: 16px 16px calc(24px + env(safe-area-inset-bottom, 0px));
+    border-left: 0; border-top: 1px solid var(--rule); border-radius: 14px 14px 0 0;
+    box-shadow: 0 -10px 32px rgba(8, 10, 30, 0.32);
+  }
+}
 .sent { color: var(--muted); font-size: 12.5px; margin: 8px 0 0; }
 .ask-cost { display: block; font-family: var(--sans); font-size: 12px; color: var(--faint); margin-top: 6px; }
-.line-acts { display: flex; gap: 6px; justify-content: flex-end; }
-.line-acts button { padding: 3px 9px; font-size: 12.5px; }
 
 /* Summaries */
 .sum { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 3px 10px; margin: 10px 0 12px; max-width: 76ch; }
 .sum dt { color: var(--muted); font-size: 12.5px; padding-top: 2px; }
 .sum dd { margin: 0; font-family: var(--serif); font-size: 15.5px; line-height: 1.4; }
 .sum .sum-now { font-weight: 600; }
-.need .sum .sum-now { color: var(--amber); }
 .sum.small dd { font-size: 14px; }
 .sum-meta { color: var(--faint); font-size: 12px; margin: -4px 0 14px; }
-button.link { border: 0; padding: 0 4px; color: var(--focus); font-size: 12px; }
-.row .sum-line { display: block; font-family: var(--serif); font-size: 14.5px; white-space: normal; margin-bottom: 2px; }
-.row .now { white-space: normal; }
-.row .now .kind { font-family: var(--sans); }
-.sum-inline { color: var(--faint); margin-left: 6px; }
+button.link { border: 0; padding: 0 4px; color: var(--link); font-size: 12px; }
 button.ghost#summaries[aria-pressed="true"] { border-color: var(--rule); }
 
 /* CI and deploys */
@@ -284,7 +263,6 @@ a.pr { text-decoration: none; color: var(--ink); border-bottom: 1px solid var(--
 a.pr span { color: var(--muted); }
 a.pr.bad span { color: var(--red); font-weight: 600; }
 a.pr.good span { color: var(--muted); }
-.ci .repo { background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; padding: 12px 16px; margin-bottom: 10px; }
 .repo-head { display: flex; gap: 14px; align-items: baseline; flex-wrap: wrap; margin-bottom: 8px; }
 .repo-name { font-weight: 650; color: var(--ink); text-decoration: none; }
 .hint.bad { color: var(--red); font-weight: 600; }
@@ -304,27 +282,25 @@ a.pr.good span { color: var(--muted); }
 .runrow .ag { text-align: right; }
 @media (max-width: 760px) { .runrow { grid-template-columns: 64px minmax(0, 1fr) 70px; } .runrow .wf, .runrow .br { display: none; } }
 
-/* For you: what the sessions need from the person */
-.todo-group { background: var(--paper); border: 1px solid var(--amber-edge); border-radius: 8px; padding: 10px 14px 8px; margin-bottom: 10px; }
-.todo-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
-.todo-name { font-weight: 650; padding: 0; border: 0; color: var(--ink); }
-.todo-acts { margin-left: auto; display: flex; gap: 6px; }
-.todo-acts button { padding: 3px 10px; font-size: 13px; }
-.for-you .todo { list-style: none; margin: 0; padding: 0; }
-.for-you .todo li { padding: 5px 0; border-top: 1px solid var(--rule); }
-.for-you .todo li:first-child { border-top: 0; }
-.todo label { display: flex; gap: 10px; align-items: flex-start; flex: 1; min-width: 0; cursor: pointer; }
-.todo input[type="checkbox"] { margin-top: 3px; accent-color: var(--amber); }
-.todo-text { font-family: var(--serif); font-size: 15.5px; line-height: 1.4; }
-.chip-s { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
-.todo.small { list-style: none; margin: 4px 0 10px; padding: 0 0 0 62px; }
-.todo.small li { padding: 2px 0; }
-.todo.small .todo-text { font-size: 14.5px; }
-.todo li.done .todo-text { text-decoration: line-through; color: var(--faint); }
-@media (max-width: 760px) { .for-you .todo li { flex-wrap: wrap; } .todo.small { padding-left: 0; } }
+/* What a session asks of the person, each with Decide and Dismiss (Done and Dismiss for a plain thing to do),
+   and the small form that opens under it: in its details, the Needs you dialog and the decision board (tower.css). */
+.ask-list { list-style: none; margin: 4px 0 12px; padding: 0; }
+.ask-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 7px 0; border-top: 1px solid var(--rule); }
+.ask-item:first-child { border-top: 0; padding-top: 2px; }
+.ask-text { flex: 1 1 220px; min-width: 0; font: 15.5px/1.4 var(--serif); overflow-wrap: anywhere; }
+.ask-acts { display: flex; flex: none; gap: 6px; }
+.ask-acts button { padding: 2px 10px; font-size: 13px; }
+.ask-acts button[aria-expanded="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.ask-acts button:disabled, .ask-buttons button:disabled { opacity: 0.5; cursor: not-allowed; }
+.ask-form { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 2px; padding: 10px 12px; border: 1px solid var(--amber-edge); border-radius: 8px; background: var(--amber-bg); }
+.ask-label { flex-basis: 100%; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.ask-form input { flex: 1 1 100%; min-width: 0; padding: 7px 10px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); }
+.ask-choices { display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; }
+.ask-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.ask-list.small .ask-text { font-size: 14.5px; }
+.ask-list.big .ask-text { font-size: 17px; line-height: 1.45; }
 
-/* Requests: what the person asked each session */
-.req-group { background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; padding: 10px 14px 8px; margin-bottom: 10px; }
+/* Requests: what the person asked a session, in the Requests tab of its details */
 .threads { list-style: none; margin: 0; padding: 0; }
 .thread { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; padding: 6px 0; border-top: 1px solid var(--rule); }
 .thread:first-child { border-top: 0; }
@@ -336,15 +312,27 @@ a.pr.good span { color: var(--muted); }
 .ttitle { flex: 1; min-width: 200px; font-family: var(--serif); font-size: 15px; }
 .thread.done .ttitle { color: var(--faint); }
 .tnext, .tsplit { display: block; font-family: var(--sans); font-size: 12.5px; color: var(--muted); }
-.tsplit { color: var(--focus); }
+.tsplit { color: var(--link); }
 .thread button { padding: 3px 10px; font-size: 13px; }
 form.split { width: 100%; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 8px 0 4px 102px; }
 form.split select { font: inherit; padding: 3px 6px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); color: var(--ink); }
 @media (max-width: 760px) { form.split { padding-left: 0; } }
 
 /* What is going on: the plain explanation of a session at the top of its details. */
-.explain { margin: 10px 0 14px; padding: 12px 14px; border-left: 3px solid var(--focus); background: var(--desk); border-radius: 0 8px 8px 0; }
+.explain { margin: 10px 0 14px; padding: 12px 14px; border-left: 3px solid var(--accent); background: var(--desk); border-radius: 0 8px 8px 0; }
 .explain h4 { margin: 0 0 6px; font: 600 12.5px/1.3 var(--sans); color: var(--muted); }
 .explain p { margin: 0; font: 15.5px/1.55 var(--serif); color: var(--ink); }
 .explain .explain-now { margin-top: 8px; font: 13.5px/1.45 var(--sans); color: var(--muted); }
 .explain .explain-now b { color: var(--ink); font-weight: 600; margin-right: 4px; }
+.tabs button b { margin-left: 3px; font-weight: 650; color: var(--amber); }
+.detail .facts .prs { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+
+/* The help (?): every key of the tower, in groups (board-keys.js). */
+#help { max-width: min(640px, calc(100vw - 32px)); }
+#help h2 { margin: 0 0 4px; }
+.keys-head { margin: 14px 0 6px; font-size: 13px; font-weight: 650; color: var(--muted); text-transform: none; }
+.keys-list { margin: 0; display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: 6px 14px; align-items: baseline; }
+.keys-list dt { color: var(--muted); }
+.keys-list dd { margin: 0; }
+.keys-list kbd { font: 600 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 6px; border: 1px solid var(--rule); border-radius: 4px; background: var(--desk); color: var(--ink); white-space: nowrap; }
+.keys-note { margin: 14px 0 12px; color: var(--muted); font-size: 12.5px; line-height: 1.45; }

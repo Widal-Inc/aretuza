@@ -5,17 +5,17 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
-const dir = mkdtempSync(join(tmpdir(), 'widal-code-test-'))
-// Widal.Code also reads the config folders of Claude Code in the home folder, so the home folder is a
+const dir = mkdtempSync(join(tmpdir(), 'aretuza-code-test-'))
+// Aretuza.Code also reads the config folders of Claude Code in the home folder, so the home folder is a
 // made-up one too.
 process.env.HOME = join(dir, 'person')
 // The link that Claude Code's settings call, in the tool's folder in the made-up home folder.
-const OWN = join(process.env.HOME, '.widal', 'bin', 'widal')
-process.env.WIDAL_HOME = join(dir, 'home')
+const OWN = join(process.env.HOME, '.aretuza', 'bin', 'aretuza')
+process.env.ARETUZA_HOME = join(dir, 'home')
 process.env.CLAUDE_CONFIG_DIR = join(dir, 'claude')
 process.env.CODEX_HOME = join(dir, 'codex')
 // Cowork's folder too: without this a test would read the real Cowork logs of whoever runs it.
-process.env.WIDAL_COWORK_DIR = join(dir, 'cowork')
+process.env.ARETUZA_COWORK_DIR = join(dir, 'cowork')
 mkdirSync(process.env.CLAUDE_CONFIG_DIR, { recursive: true })
 
 const { cost, priceOf } = await import('../src/prices.mjs')

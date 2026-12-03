@@ -8,9 +8,9 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-const dir = realpathSync(mkdtempSync(join(tmpdir(), 'widal-code-load-gate-test-')))
+const dir = realpathSync(mkdtempSync(join(tmpdir(), 'aretuza-code-load-gate-test-')))
 process.env.HOME = join(dir, 'person')
-process.env.WIDAL_HOME = join(dir, 'home')
+process.env.ARETUZA_HOME = join(dir, 'home')
 process.env.CLAUDE_CONFIG_DIR = join(dir, 'claude')
 mkdirSync(process.env.HOME, { recursive: true })
 const ROOT = fileURLToPath(new URL('..', import.meta.url)).replace(/[/\\]$/, '')
@@ -38,7 +38,7 @@ const BUSY_MEMORY = { cpu: 20, memory: 95 }
 /** A fresh tool folder for each test, so that the queue's state of one test is not seen by another. */
 let n = 0
 function fresh() {
-  process.env.WIDAL_HOME = join(dir, `home-${n++}`)
+  process.env.ARETUZA_HOME = join(dir, `home-${n++}`)
 }
 
 test('the settings: the defaults, the person\'s valid values, and the defaults again for values out of range', () => {
@@ -60,7 +60,7 @@ test('a busy computer that gets room within the wait: the subagent starts, and t
   const look = loads(BUSY_CPU, BUSY_MEMORY, QUIET)
   const answer = await gate.loadGateHook({}, { cfg: {}, ...c, look })
   assert.equal(look.calls(), 3)
-  assert.equal(answer.systemMessage, 'widal: this subagent waited 10s in the queue before it started (CPU 20%, memory 40%).')
+  assert.equal(answer.systemMessage, 'aretuza: this subagent waited 10s in the queue before it started (CPU 20%, memory 40%).')
 })
 
 test('a computer that stays busy: the start is refused with the reason and what to do', async () => {
@@ -70,7 +70,7 @@ test('a computer that stays busy: the start is refused with the reason and what 
   const out = answer.hookSpecificOutput
   assert.equal(out.hookEventName, 'PreToolUse')
   assert.equal(out.permissionDecision, 'deny')
-  assert.match(out.permissionDecisionReason, /^Widal\.Code did not start this subagent: the processors \(CPU\) are 99% busy, and the limit is 90%, and memory \(RAM\) is 93% used, and the limit is 90%, also after a wait of 30s\./)
+  assert.match(out.permissionDecisionReason, /^Aretuza\.Code did not start this subagent: the processors \(CPU\) are 99% busy, and the limit is 90%, and memory \(RAM\) is 93% used, and the limit is 90%, also after a wait of 30s\./)
   assert.match(out.permissionDecisionReason, /Wait until your running subagents have finished, or do this work yourself in this agent/)
 })
 
@@ -104,7 +104,7 @@ test('two starts close together: the second waits for the spacing, then measures
   // A longer spacing is.
   c.add(1000)
   const answer = await gate.loadGateHook({}, { cfg: { loadGate: { spacing: 10 } }, ...c, look: loads(QUIET) })
-  assert.match(answer.systemMessage, /^widal: this subagent waited 9s in the queue before it started/)
+  assert.match(answer.systemMessage, /^aretuza: this subagent waited 9s in the queue before it started/)
   // With no spacing the second starts at once.
   fresh()
   assert.equal(await gate.loadGateHook({}, { cfg: { loadGate: { spacing: 0 } }, ...c, look: loads(QUIET) }), undefined)
@@ -113,7 +113,7 @@ test('two starts close together: the second waits for the spacing, then measures
 
 test('a lock left by a hook that ended is taken over after 30 seconds, and a fresh one is waited for', async () => {
   fresh()
-  const lock = join(process.env.WIDAL_HOME, 'load-gate.lock')
+  const lock = join(process.env.ARETUZA_HOME, 'load-gate.lock')
   mkdirSync(lock, { recursive: true })
   const c = clock(Date.now())
   // A fresh lock that stays for the whole wait: nothing is measured, and nothing is known to be over.
@@ -129,8 +129,8 @@ test('a lock left by a hook that ended is taken over after 30 seconds, and a fre
 
 test('input that is not JSON never stops a subagent: the hook command prints nothing and exits 0', () => {
   fresh()
-  mkdirSync(process.env.WIDAL_HOME, { recursive: true })
-  const r = spawnSync(process.execPath, [join(ROOT, 'cli', 'widal.mjs'), 'hook', 'load-gate'], { encoding: 'utf8', input: 'not json', env: { ...process.env, WIDAL_HOME: process.env.WIDAL_HOME } })
+  mkdirSync(process.env.ARETUZA_HOME, { recursive: true })
+  const r = spawnSync(process.execPath, [join(ROOT, 'cli', 'aretuza.mjs'), 'hook', 'load-gate'], { encoding: 'utf8', input: 'not json', env: { ...process.env, ARETUZA_HOME: process.env.ARETUZA_HOME } })
   assert.equal(r.status, 0)
   assert.equal(r.stderr, '')
 })
@@ -146,9 +146,9 @@ test('memory on a Mac counts free, inactive, speculative and purgeable pages as 
   assert.ok(gate.memoryPercent({ platform: 'darwin', vmStat: 'nonsense' }) >= 0)
 })
 
-test('"widal load" shows the load and the limits, keeps a change, and refuses a value out of range', () => {
+test('"aretuza load" shows the load and the limits, keeps a change, and refuses a value out of range', () => {
   fresh()
-  const run = (...args) => spawnSync(process.execPath, [join(ROOT, 'cli', 'widal.mjs'), 'load', ...args], { encoding: 'utf8', env: process.env })
+  const run = (...args) => spawnSync(process.execPath, [join(ROOT, 'cli', 'aretuza.mjs'), 'load', ...args], { encoding: 'utf8', env: process.env })
   const shown = run()
   assert.equal(shown.status, 0)
   assert.match(shown.stdout, /^Now: CPU \d+% busy, memory \d+% used\.\nA subagent starts while CPU is below 90% and memory below 90%\./)
@@ -159,6 +159,6 @@ test('"widal load" shows the load and the limits, keeps a change, and refuses a 
   const bad = run('--wait', '9999')
   assert.equal(bad.status, 1)
   assert.match(bad.stderr, /--wait takes a number from 0 to 140\./)
-  writeFileSync(join(process.env.WIDAL_HOME, 'config.json'), 'broken')
+  writeFileSync(join(process.env.ARETUZA_HOME, 'config.json'), 'broken')
   assert.equal(run().status, 0)
 })

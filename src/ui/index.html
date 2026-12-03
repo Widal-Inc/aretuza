@@ -3,20 +3,40 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sessions · Widal.Code</title>
+<title>Sessions · Aretuza.Code</title>
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png">
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/tower.css">
+<link rel="stylesheet" href="/sheet.css">
+<link rel="stylesheet" href="/library.css">
+<link rel="stylesheet" href="/summon.css">
+<link rel="stylesheet" href="/confirm.css">
+<link rel="stylesheet" href="/prs.css">
+<link rel="stylesheet" href="/pages.css">
+<link rel="stylesheet" href="/quiet.css">
+<link rel="stylesheet" href="/quiet-pixel.css">
+<link rel="stylesheet" href="/drawn.css">
 </head>
 <body>
 <header class="bar">
-  <div class="brand"><span class="mark" aria-hidden="true"></span>Widal.Code <span class="brand-sub">sessions on this Mac</span></div>
+  <div class="brand"><canvas class="mark" width="32" height="32" aria-hidden="true"></canvas>Aretuza.Code <span class="brand-sub">sessions on this Mac</span></div>
   <div class="counts" id="counts" aria-live="polite"></div>
+  <span class="limit" id="limit"></span>
   <div class="bar-right">
-    <span class="views" role="group" aria-label="View"><button class="ghost" data-view="tower">Tower</button><button class="ghost" data-view="list">List</button></span>
-    <span class="limit" id="limit"></span>
+    <nav class="views" aria-label="View"><a id="tower-view" href="/" aria-current="page" title="Your sessions as a tower, what needs you at the top">Tower</a><a id="library-open" href="/library" title="Lessons on working with coding agents with questions to answer, things to practice on your sessions, courses and reading, and field notes (l)">Library</a><a class="view-link" id="prs-open" href="/prs" title="Your pull requests on GitHub, grouped by your job (p)">Pull requests <b hidden></b></a></nav>
+    <button type="button" class="ghost summon-open" id="summon-open" data-summon title="Start a session with a fixed role, such as a Judge or a Tester, in a new terminal tab or on your hub (s)"><span class="summon-long">Summon an agent</span><span class="summon-short">Summon</span></button>
     <label class="search"><span class="sr">Search sessions</span><input id="search" type="search" placeholder="Search  /" autocomplete="off"></label>
-    <button class="ghost" id="summaries" title="Three lines per session from Claude Haiku: the goal, what is done, what it does or needs now">Summaries</button>
-    <button class="ghost" id="notify" title="Desktop notice when a session needs you">Notify me</button>
+    <details class="settings" id="settings">
+      <summary title="Summaries, browser notices, the look, motion and all settings">Settings</summary>
+      <div class="settings-menu">
+        <button type="button" class="set-row" id="summaries" aria-pressed="false" title="Three lines per session from Claude Haiku: the goal, what is done, what it does or needs now"><span>Summaries</span><b>Off</b></button>
+        <button type="button" class="set-row" id="notify" aria-pressed="false" title="A notice from this browser when a session or a pull request starts to need you, while the board is open in a tab. For notices with the board closed, use the Aretuza.Code menu bar app (All settings, Notifications)"><span>Browser notices</span><b>Off</b></button>
+        <label class="set-row look-pick" title="How the board looks: the Quiet pixel tower (the default), sessions as windows in a tower of pixel art, or the Drawn tower, sessions as cards in a tower drawn with lines. Both have the same features. Saved for every browser"><span>Look</span><select id="look"><option value="quiet-a">Quiet pixel tower (default)</option><option value="quiet-b">Drawn tower</option></select></label>
+        <label class="set-row motion-pick" title="What moves on the tower: a session that works, and a card that starts to need you, which fades once. Your system's reduced motion setting stops all of it"><span>Motion</span><select id="motion"><option value="all">Working sessions and new needs (default)</option><option value="needs">Only new needs</option><option value="off">Off</option></select></label>
+        <a class="set-row" href="/settings" title="The Team dashboard, the hub, Linear, the default agents, notifications, pull requests and the Library"><span>All settings</span><b aria-hidden="true">›</b></a>
+      </div>
+    </details>
   </div>
 </header>
 
@@ -36,18 +56,15 @@
 
 <div class="toast" id="toast" role="status" hidden></div>
 
-<dialog id="help">
-  <h2>Keys</h2>
-  <dl>
-    <dt>j / k, arrows</dt><dd>Move between sessions</dd>
-    <dt>n</dt><dd>Next session that needs you</dd>
-    <dt>Enter</dt><dd>Open the session's details</dd>
-    <dt>g</dt><dd>Go to its terminal tab, or resume an ended session in a new tab</dd>
-    <dt>m</dt><dd>Write a message to it</dd>
-    <dt>a</dt><dd>Ask about your sessions</dd>
-    <dt>/</dt><dd>Search</dd>
-    <dt>Esc</dt><dd>Close</dd>
-  </dl>
+<dialog id="needs" class="sheet needs-sheet" aria-labelledby="needs-title"><div class="sheet-in" id="needs-in"></div></dialog>
+<dialog id="decisions" class="sheet decisions-sheet" aria-labelledby="decisions-title"><div class="sheet-in" id="decisions-in"></div></dialog>
+<dialog id="decision-log" class="sheet log-sheet" aria-labelledby="log-title"><div class="sheet-in" id="decision-log-in"></div></dialog>
+<dialog id="summon" class="sheet summon-sheet" aria-labelledby="summon-title"><div class="sheet-in" id="summon-in"></div></dialog>
+
+<dialog id="help" aria-labelledby="help-title">
+  <h2 id="help-title">Keys</h2>
+  <div id="keys-help" class="keys-help"></div>
+  <p class="keys-note">The keys that answer only open a form or go to a button: nothing is logged or typed by a key alone, and the board shows you the exact text before it types into a tab.</p>
   <form method="dialog"><button>Close</button></form>
 </dialog>
 

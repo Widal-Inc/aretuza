@@ -1,15 +1,15 @@
 {
-  "name": "widal",
-  "description": "Widal.Code, the tool that shows what your AI coding agents spend.",
+  "name": "aretuza",
+  "description": "Aretuza.Code: what your coding agents spend and where the tokens go, and a sessions board with all your agent sessions in one place.",
   "owner": {
     "name": "Widal, Inc.",
     "email": "hello@widal.com"
   },
   "plugins": [
     {
-      "name": "widal",
+      "name": "aretuza",
       "source": "./",
-      "description": "Shows what your AI coding agents spend, and helps to spend less."
+      "description": "Shows what your coding agents spend and where the tokens go, and a sessions board with all your agent sessions in one place, with decisions, a Library to learn, Summon to start agents, and pull requests."
     }
   ]
 }

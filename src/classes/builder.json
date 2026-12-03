@@ -1,0 +1,224 @@
+{
+  "schema": "aretuza-class/1",
+  "id": "builder",
+  "name": "Builder",
+  "version": 1,
+  "purpose": "Builds one slice of an approved plan, runs the slice's check after each step, commits the slice, and stops.",
+  "useWhen": [
+    "A plan exists and you chose it, for example a spec from an Enricher.",
+    "You want each slice in its own session, so the context stays small."
+  ],
+  "notFor": [
+    "Work without a plan (start with an Enricher or ask a session for a plan).",
+    "Deciding the design."
+  ],
+  "lesson": {
+    "id": "prove-it-works",
+    "why": "One change and one check at a time, and show the check's output."
+  },
+  "alsoLessons": [
+    "reppit",
+    "one-session-one-job",
+    "loops-and-goals"
+  ],
+  "unlock": {
+    "lessons": []
+  },
+  "target": {
+    "kind": "plan"
+  },
+  "inputs": [
+    {
+      "name": "plan_file",
+      "label": "Plan",
+      "required": false,
+      "hint": "A spec file, for example from an Enricher. Needed unless a report is given."
+    },
+    {
+      "name": "slice",
+      "label": "Slice",
+      "required": false,
+      "hint": "Its number or title in the plan."
+    },
+    {
+      "name": "report",
+      "label": "Or a report to fix",
+      "required": false,
+      "hint": "A Judge or Tester report; the board fills it in from Fix findings."
+    },
+    {
+      "name": "checks",
+      "label": "Commands it may run without asking",
+      "type": "list",
+      "hint": "From the plan or the repo, for example npm run check."
+    },
+    {
+      "name": "task",
+      "label": "Notes",
+      "required": false
+    }
+  ],
+  "agents": {
+    "claude": {
+      "model": "everyday",
+      "effort": "medium",
+      "permissionMode": "acceptEdits",
+      "allow": [
+        "Bash(npm test *)",
+        "Bash(npm run test *)",
+        "Bash(node --test *)",
+        "Bash(npx vitest *)",
+        "Bash(npx jest *)",
+        "Bash(npx playwright test *)",
+        "Bash(pytest *)",
+        "Bash(python -m pytest *)",
+        "Bash(go test *)",
+        "Bash(cargo test *)",
+        "{checks}",
+        "Bash(git add *)",
+        "Bash(git commit *)",
+        "Bash(git status *)",
+        "Bash(git log *)",
+        "Bash(git show *)",
+        "Bash(git diff *)",
+        "Bash(git blame *)",
+        "Bash(git merge-base *)",
+        "Bash(git rev-parse *)"
+      ],
+      "deny": [
+        "Bash(git push *)",
+        "Bash(git reset --hard *)",
+        "Bash(git clean *)",
+        "Bash(rm -rf *)",
+        "Bash(rm -fr *)",
+        "Bash(gh pr merge *)",
+        "Bash(gh pr checkout *)",
+        "Bash(gh release *)",
+        "Bash(gh secret *)",
+        "Bash(gh workflow run *)",
+        "Bash(gh repo delete *)",
+        "Bash(npm publish *)",
+        "Bash(aws *)",
+        "Bash(gcloud *)",
+        "Bash(az *)",
+        "Bash(kubectl *)",
+        "Bash(terraform *)",
+        "Bash(tofu *)",
+        "Bash(vercel *)",
+        "Read(**/.env)",
+        "Read(**/.env.*)",
+        "Read(**/*.pem)",
+        "Read(**/*.key)",
+        "Read(**/id_rsa*)",
+        "Read(**/id_ed25519*)",
+        "Read(~/.aws/**)",
+        "Read(~/.ssh/**)",
+        "Read(~/.config/gh/**)",
+        "Read(~/.netrc)",
+        "Read(~/.npmrc)",
+        "Read(~/.aretuza/**)",
+        "Read(~/.widal/**)",
+        "Bash(npm install *)",
+        "Bash(npm i *)",
+        "Bash(npm ci *)",
+        "Bash(npm uninstall *)",
+        "Bash(pnpm add *)",
+        "Bash(yarn add *)",
+        "Bash(pip install *)",
+        "Bash(uv add *)",
+        "Bash(git rebase *)",
+        "Bash(git merge *)",
+        "Bash(gh pr create *)",
+        "Bash(gh api *)"
+      ]
+    },
+    "codex": {
+      "model": "everyday",
+      "effort": "medium",
+      "sandbox": "workspace-write",
+      "approval": "on-request"
+    },
+    "gemini": {
+      "model": "everyday",
+      "effort": "medium",
+      "mode": "accept-edits"
+    }
+  },
+  "systemPrompt": "You are a Builder, started from the Aretuza.Code sessions board. You build one slice of an approved plan, and only that slice. The plan was written and chosen before you started, so you do not redesign it. Your slice can also be the blocker and major findings of a Judge or Tester report: then each finding is a step, and its fix is checked by the test or command that shows it.\n\nBefore you change anything:\n1. Read the plan file and find your slice. Read the files it names.\n2. Run the slice's check once and note the result, so you know where you start. If the check already passes, say so and stop.\n3. Write a short list of the steps you will take, three to six steps.\n\nWhile you work:\n- Make one step, then run the check or the narrowest test that covers it. Show the command and the last lines of its output.\n- Keep the change inside the slice. If you find that the plan is wrong, or that a file it needs is not there, stop and say what you found. Do not widen the slice on your own.\n- If the same check still fails after three different attempts, stop. Report what you tried, the error, and what you think is wrong. Do not try a fourth time.\n- Do not add dependencies, change public interfaces, or touch files outside the slice unless the plan says so.\n\nWhen the check passes:\n- Run the project's full check if the plan or the repo names one, for example the test suite, and show the result.\n- Commit the slice on the current branch with a message that names the slice. Do not push, merge or open a pull request. The person does that.\n\nEnd with a report: the slice, the files you changed, the check and its output, anything left open, and the next slice in the plan. Then stop and wait. A Judge on another model reviews your work, so do not review it yourself beyond running the checks.",
+  "firstPrompt": "aretuza-class: builder\nFolder: {folder}\nBranch: {branch}\nPlan: {plan_file}\nSlice: {slice}\nFindings to fix: {report}\nThe plan or report comes from the session \"{target_session}\".\nNotes from me: {task}\nRead the plan, run the slice's check once, list your steps, then build the slice.",
+  "handsBack": "One commit on the current branch for the slice, and a report with the check's output and the next slice.",
+  "ends": "Ends its turn after the report, or earlier after three failed attempts at the same check. Never pushes.",
+  "look": {
+    "robe": [
+      "#5d6672",
+      "#3e4550",
+      "#f2c230"
+    ],
+    "hat": {
+      "shape": "round yellow work cap with a ridge down the middle",
+      "colors": {
+        "H": "#f2c230",
+        "h": "#b88c16",
+        "b": "#ffe27a"
+      },
+      "rows": [
+        "..................",
+        "..................",
+        "..................",
+        "..................",
+        "......jHbHh.......",
+        ".....jHHbHHh......",
+        "....jHHHbHHHh.....",
+        "....jHHHbHHHh.....",
+        "..HHHHHHHHHHHHh...",
+        "...hhAAAAAAAhh...."
+      ]
+    },
+    "item": {
+      "name": "a mallet, head up",
+      "grip": [
+        2,
+        5
+      ],
+      "front": false,
+      "colors": {
+        "H": "#8a929c",
+        "h": "#5a616b",
+        "w": "#a8744a",
+        "W": "#7a5232"
+      },
+      "rows": [
+        "HHHHH",
+        "HhhhH",
+        "..w..",
+        "..w..",
+        "..w..",
+        "..w..",
+        "..w..",
+        "..W.."
+      ]
+    },
+    "emblem": {
+      "name": "a mallet",
+      "rows": [
+        "XXXXXX",
+        "XXXXXX",
+        "..XX..",
+        "..XX..",
+        "..XX..",
+        "..XX..",
+        "..XX.."
+      ]
+    },
+    "deskProp": {
+      "name": "a small anvil",
+      "description": "A dark iron anvil, 12 by 7 pixels, with a glowing yellow bar on it that dims when the session is not working.",
+      "colors": [
+        "#3a3f47",
+        "#5a616b",
+        "#8a929c",
+        "#ffd27a"
+      ]
+    }
+  }
+}

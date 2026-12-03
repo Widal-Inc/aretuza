@@ -1,0 +1,512 @@
+/* The Library: its room at the top of the tower, and its own page (/library) with the lessons and their
+   questions, the practice cards, the courses and reading, the field notes and Ask the Library. The page's head
+   carries the tower's night sky; plates use the tower's parchment. */
+:root {
+  --lib-night: #11163a;
+  --lib-night-2: #26306b;
+  --lib-parch: #f3e6c4;
+  --lib-plate: #fbf4e2;
+  --lib-plate-ink: #2b2118;
+  --lib-plate-edge: #e3cf9a;
+  --lib-good: #0b775b; /* 4.9:1 on --lib-good-bg */
+  --lib-good-bg: #e3f5ee;
+  --lib-link: #5b4a92; /* 6.2:1 on the plates */
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --lib-plate: #27231a;
+    --lib-plate-ink: #efe4c6;
+    --lib-plate-edge: #4d4128;
+    --lib-good: #3fc49b;
+    --lib-good-bg: rgba(63, 196, 155, 0.14);
+    --lib-link: #c9bfe3;
+  }
+}
+
+/* ---- the Library line at the foot of the tower */
+.f-library { padding-bottom: 16px; }
+
+/* The progress bar of a track, a lesson and the rank. */
+.lib-bar { display: block; height: 8px; background: rgba(43, 33, 24, 0.14); overflow: hidden; }
+.lib-bar i { display: block; height: 100%; background: linear-gradient(90deg, #59d0ff, #7be07b); }
+
+/* ---- the page: the head with the night sky across the width, the text in a column of at most 1120 pixels */
+.lib-page { flex: 1; display: flex; flex-direction: column; min-width: 0; padding-bottom: 150px; background: var(--paper); }
+.lib-head {
+  flex: none;
+  padding: 22px max(28px, calc((100% - 1120px) / 2)) 0;
+  background: linear-gradient(160deg, var(--lib-night) 0, var(--lib-night-2) 100%);
+  color: var(--lib-parch);
+}
+.lib-top { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; margin: 0 0 14px; }
+.lib-head h1 { margin: 0; font: 750 25px/1.2 var(--sans); letter-spacing: -0.01em; color: #fff3d6; }
+.lib-head h1:focus { outline: none; }
+.lib-tag { margin: 3px 0 0; font-size: 14.5px; color: rgba(243, 230, 196, 0.9); }
+/* The rank, the lessons learned and the streak, at the top of every part. */
+.lib-standing {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px;
+  margin: 2px 0 0; padding: 6px 12px;
+  background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.16);
+  font-size: 13.5px; color: rgba(243, 230, 196, 0.92);
+}
+.lib-standing > span { display: inline-flex; align-items: center; gap: 5px; }
+.lib-standing b { color: #fff3d6; font-weight: 700; }
+.lib-standing .px-icon { flex: none; }
+.lib-stand-streak:not(.is-on) .px-icon { filter: grayscale(1); opacity: 0.5; }
+.lib-stand-streak.is-on b { color: #ffd98a; }
+.lib-nav { display: flex; gap: 4px; flex-wrap: wrap; }
+/* On a phone a tab shows its short name, so the three tabs stay on one row (below). */
+.lib-tab-short { display: none; }
+.lib-nav [role="tab"] {
+  border: 0; border-radius: 8px 8px 0 0;
+  padding: 8px 14px 9px;
+  background: rgba(255, 255, 255, 0.08); color: rgba(243, 230, 196, 0.88);
+  font-weight: 600;
+}
+.lib-nav [role="tab"]:hover { background: rgba(255, 255, 255, 0.15); }
+.lib-nav [role="tab"][aria-selected="true"] { background: var(--paper); color: var(--ink); }
+.lib-nav [role="tab"] b { font-weight: 600; opacity: 0.8; margin-left: 2px; }
+.lib-private { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 999px; font: 650 11px/1.7 var(--sans); background: rgba(255, 207, 107, 0.2); color: #ffd98a; vertical-align: 1px; }
+.lib-nav [aria-selected="true"] .lib-private, .lib-crumb .lib-private { background: var(--amber-bg); color: var(--amber); }
+
+.lib-body { flex: 1; padding: 26px max(28px, calc((100% - 1120px) / 2)) 48px; background: var(--paper); }
+.lib-body:focus { outline: none; }
+.lib-empty { color: var(--muted); padding: 16px 18px; border: 1px dashed var(--rule); border-radius: 10px; max-width: 80ch; }
+/* The credit for the course, one line at the foot of the lessons. */
+.lib-foot { margin: 28px 0 0; padding-top: 14px; border-top: 1px solid var(--rule); color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.lib-foot a { color: var(--muted); text-underline-offset: 2px; }
+.lib-foot a:hover { color: var(--ink); }
+.lib-lead { margin: 0 0 18px; max-width: 80ch; color: var(--muted); }
+
+/* Lessons */
+.lib-progress {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px;
+  margin: 0 0 24px; padding: 12px 16px;
+  border: 1px solid var(--rule); border-radius: 10px; background: var(--desk);
+  color: var(--muted); font-size: 13.5px;
+}
+.lib-progress .primary { margin-left: auto; }
+.lib-bar.big { width: 180px; height: 10px; border-radius: 0; box-shadow: 0 0 0 1px var(--rule); background: var(--paper); }
+.lib-track { margin: 0 0 28px; }
+.lib-track h3, .lib-shelf-group h3 { margin: 0 0 4px; font: 700 17px/1.3 var(--sans); letter-spacing: -0.005em; }
+.lib-track h3 span, .lib-shelf-group h3 span { margin-left: 8px; font-weight: 400; font-size: 13px; color: var(--faint); }
+.lib-intro { margin: 0 0 12px; color: var(--muted); max-width: 84ch; }
+.lib-cards, .lib-shelf { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.lib-cards { grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); }
+.lib-card {
+  width: 100%; height: 100%;
+  display: grid; grid-template-columns: 28px minmax(0, 1fr); align-content: start; gap: 3px 10px;
+  padding: 12px 14px;
+  text-align: left;
+  border: 1px solid var(--rule); border-radius: 10px; background: var(--paper);
+}
+.lib-card:hover { border-color: var(--faint); }
+.lib-num {
+  grid-row: 1 / span 2;
+  width: 26px; height: 26px; display: grid; place-items: center;
+  border-radius: 50%; background: var(--desk); color: var(--muted);
+  font: 650 12.5px/1 var(--sans);
+}
+.lib-card-title { font-weight: 650; line-height: 1.3; }
+.lib-card-meta { color: var(--faint); font-size: 12.5px; line-height: 1.35; }
+.lib-card.is-learned { background: var(--lib-good-bg); border-color: transparent; }
+.lib-card.is-learned .lib-num { background: var(--lib-good); }
+.lib-card.is-learned .lib-num::before { content: ""; width: 10px; height: 5px; border-left: 2px solid #fff; border-bottom: 2px solid #fff; transform: translateY(-1px) rotate(-45deg); }
+.lib-card.is-learned .lib-card-meta { color: var(--lib-good); font-weight: 600; }
+/* A lesson best read after others can be read now, so it looks like an open card with an outlined number. */
+.lib-card.is-locked .lib-num { background: transparent; box-shadow: inset 0 0 0 1px var(--faint); }
+/* Its line is a suggestion and stays muted; a card that needs the account sits on the grey desk, where the
+   faint color is too light for text. */
+.lib-card.is-locked .lib-card-meta, .lib-card.is-gated .lib-card-meta { color: var(--muted); }
+.lib-card.is-next { border-color: var(--amber-edge); box-shadow: 0 0 0 1px var(--amber-edge); }
+.lib-card.is-next .lib-num { background: var(--amber-bg); color: var(--amber); }
+.lib-card.is-next .lib-card-meta { color: var(--amber); font-weight: 600; }
+
+/* Without the free account: the way to it, inside the progress box. The Connect button, and the command in a
+   terminal as the second way. */
+.lib-register { flex: 1 0 100%; margin: 2px 0 0; padding-top: 10px; border-top: 1px dashed var(--rule); color: var(--muted); }
+.lib-register p { margin: 0; }
+.lib-register-lead { margin: 0 0 8px; }
+.lib-register-steps { margin: 0; padding-left: 22px; display: grid; gap: 8px; }
+.lib-register-steps li { padding-left: 2px; }
+.lib-register-steps li > span:first-child { margin-right: 8px; }
+.lib-register-cmd { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; vertical-align: middle; }
+.lib-cmd { display: inline-block; max-width: 100%; padding: 3px 8px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); color: var(--ink); font: 500 12.5px/1.4 ui-monospace, "SF Mono", Menlo, monospace; user-select: all; overflow-wrap: anywhere; }
+.lib-copy { padding: 3px 10px; border: 1px solid var(--rule); font-size: 12.5px; }
+.lib-connect p { margin: 0; }
+.lib-connect .lib-register-lead { margin: 0 0 8px; color: var(--ink); }
+.lib-connect-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.lib-connect-go, .lib-progress .lib-connect-go { margin-left: 0; padding: 6px 14px; font-weight: 600; }
+.lib-connect-hint, .lib-connect-wait { font-size: 12.5px; color: var(--muted); }
+.lib-connect-alt { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin-top: 10px !important; font-size: 12.5px; }
+.lib-connect-note { margin: 0 0 8px !important; padding: 6px 10px; border-left: 3px solid var(--amber-edge); background: var(--amber-bg); color: var(--ink); }
+.lib-connect-say { margin: 0 0 10px !important; max-width: 72ch; }
+/* The code to approve: large, spaced, so it is easy to compare with the one on the board's page. */
+.lib-code {
+  display: inline-block; margin-left: 6px; padding: 2px 10px;
+  border: 2px dashed var(--brass); background: var(--paper); color: var(--ink);
+  font: 700 19px/1.3 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.12em;
+}
+.lib-code:focus { outline: none; }
+/* With the account: who is connected, and Disconnect, which asks again in place. */
+.lib-account { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: -12px 0 24px; color: var(--muted); font-size: 13px; }
+.lib-account b { color: var(--ink); }
+.lib-dot { flex: none; width: 8px; height: 8px; background: var(--lib-good); box-shadow: 0 0 0 2px var(--lib-good-bg); }
+.lib-unlink { padding: 2px 10px; font-size: 12.5px; }
+.lib-unlink-ask { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding: 8px 12px; border: 1px solid var(--amber-edge); border-radius: 8px; background: var(--amber-bg); color: var(--ink); font-size: 13px; }
+.lib-unlink-ask > span { flex: 1 1 280px; }
+.lib-unlink-ask button { padding: 4px 12px; font-size: 13px; }
+.px-icon { display: inline-block; flex: none; vertical-align: -2px; }
+
+/* With the free account: the rank, the streak and the badges, in one compact strip on a parchment plate */
+.lib-rewards {
+  display: grid; grid-template-columns: auto minmax(200px, 1.3fr) minmax(140px, 200px) auto; align-items: center; gap: 10px 24px;
+  margin: 0 0 24px; padding: 10px 18px 10px 10px;
+  background: var(--lib-plate); color: var(--lib-plate-ink);
+  border: 1px solid var(--lib-plate-edge); border-top: 3px solid #c9a24a;
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.08);
+}
+.lib-mage {
+  display: grid; place-items: center; width: 76px; height: 84px;
+  background: radial-gradient(circle at 50% 45%, #2a3470 0, #11163a 75%);
+  box-shadow: inset 0 0 0 3px #1f1c24;
+  image-rendering: pixelated;
+}
+.lib-rank { min-width: 0; display: grid; gap: 4px; }
+.lib-rank p { margin: 0; }
+.lib-rank-name b { font: 750 18px/1.2 var(--sans); letter-spacing: -0.01em; }
+.lib-rank-name span { margin-left: 6px; font-size: 12.5px; opacity: 0.7; }
+.lib-rank .lib-bar { height: 8px; box-shadow: 0 0 0 1px rgba(43, 33, 24, 0.45); }
+.lib-rank .lib-bar i { background: linear-gradient(90deg, #a87a1e, #e0b040); }
+.lib-rank-next { font-size: 12.5px; opacity: 0.85; }
+.lib-rank .lib-go { justify-self: start; max-width: 100%; margin-top: 4px; padding: 5px 12px; font-size: 13px; text-align: left; }
+/* Before anything is earned: one quiet line in place of the strip. */
+.lib-rewards-quiet { margin-bottom: 24px; }
+.lib-rewards-quiet .px-icon { filter: grayscale(1); opacity: 0.5; }
+.lib-rewards-quiet > span { flex: 1 1 220px; min-width: 0; }
+.lib-streak { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0 8px; margin: 0; }
+.lib-streak .px-icon { grid-row: span 2; filter: grayscale(1); opacity: 0.4; }
+.lib-streak.is-on .px-icon { filter: none; opacity: 1; }
+.lib-streak b { font: 750 22px/1 var(--sans); }
+.lib-streak span { font-size: 12px; line-height: 1.3; opacity: 0.8; }
+.lib-badges-box { min-width: 0; display: grid; gap: 6px; }
+.lib-badges { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; }
+.lib-badge {
+  display: grid; place-items: center; width: 34px; height: 34px; padding: 0;
+  border: 2px dashed rgba(43, 33, 24, 0.3); border-radius: 0; background: transparent;
+}
+.lib-badge .px-icon { filter: grayscale(1); opacity: 0.35; }
+.lib-badge.is-earned { border: 2px solid #c9a24a; background: #1b2150; box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.18); }
+.lib-badge.is-earned .px-icon { filter: none; opacity: 1; }
+.lib-badge:hover { border-color: #8a6a2a; }
+.lib-badge.is-shown { outline: 2px solid var(--focus); outline-offset: 1px; }
+.lib-badge-say { margin: 0; max-width: 46ch; font-size: 12.5px; line-height: 1.35; opacity: 0.85; }
+@media (prefers-color-scheme: dark) {
+  .lib-rank .lib-bar { background: rgba(239, 228, 198, 0.12); box-shadow: 0 0 0 1px rgba(239, 228, 198, 0.35); }
+  .lib-badge { border-color: rgba(239, 228, 198, 0.25); }
+  .lib-badge .px-icon { opacity: 0.45; }
+  .lib-rank .lib-bar i { background: linear-gradient(90deg, #c9a24a, #ffe08a); }
+}
+
+/* A lesson of a track that needs the account: its title and a lock */
+.lib-card.is-gated { background: var(--desk); border-style: dashed; }
+.lib-card.is-gated .lib-num { background: transparent; }
+.lib-card.is-gated .lib-card-title { color: var(--muted); }
+.lib-gate { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 10px 18px; margin: 0 0 8px; padding: 12px 16px; border: 1px dashed var(--amber-edge); border-radius: 8px; background: var(--amber-bg); }
+.lib-gate p { margin: 0; max-width: 60ch; }
+.lib-gate .lib-register { flex: 1 0 100%; margin: 0; padding-top: 8px; border-top-color: var(--amber-edge); }
+
+/* One lesson */
+.lib-doc { max-width: 76ch; }
+.lib-lesson { display: grid; grid-template-columns: minmax(0, 70ch) minmax(240px, 1fr); gap: 0 40px; align-items: start; }
+.lib-side { position: sticky; top: 0; padding-top: 52px; }
+.lib-learn { width: 100%; padding: 9px 12px; font-weight: 600; }
+.lib-learn.is-done { background: var(--lib-good-bg); border-color: var(--lib-good); color: var(--lib-good); }
+.lib-learn.is-kept { margin: 0; border: 1px solid var(--lib-good); border-radius: 8px; font-weight: 400; font-size: 13.5px; line-height: 1.4; }
+.lib-side .lib-board { margin-top: 16px; }
+.lib-side h4 { margin: 20px 0 6px; font: 650 13px/1.3 var(--sans); color: var(--muted); }
+.lib-back { margin: 0 0 16px; padding: 4px 11px; font-size: 13px; }
+.lib-crumb { margin: 0 0 4px; color: var(--faint); font-size: 13px; }
+.lib-ok { color: var(--lib-good); font-weight: 650; }
+.lib-lesson-title { margin: 0 0 14px; font: 750 25px/1.25 var(--sans); letter-spacing: -0.015em; }
+.lib-lesson-title:focus { outline: none; }
+.lib-locked { margin: 0 0 16px; padding: 10px 14px; border: 1px solid var(--rule); border-radius: 8px; background: var(--desk); color: var(--muted); font-size: 14px; }
+.lib-locked b { color: var(--ink); }
+.lib-summary { margin: 0 0 8px; font: 18px/1.6 var(--serif); }
+.lib-lesson h4 { margin: 24px 0 8px; font: 650 13px/1.3 var(--sans); color: var(--muted); }
+.lib-steps { list-style: none; margin: 0; padding: 0; counter-reset: step; }
+.lib-steps li { position: relative; counter-increment: step; padding: 8px 0 8px 40px; border-top: 1px solid var(--rule); font: 16px/1.5 var(--serif); }
+.lib-steps li:first-child { border-top: 0; }
+.lib-steps li::before {
+  content: counter(step);
+  position: absolute; left: 0; top: 8px;
+  width: 26px; height: 26px; display: grid; place-items: center;
+  border-radius: 50%; background: var(--desk); color: var(--muted);
+  font: 650 12.5px/1 var(--sans);
+}
+.lib-board {
+  margin: 0; padding: 12px 16px 14px;
+  background: var(--lib-plate); color: var(--lib-plate-ink);
+  border: 1px solid var(--lib-plate-edge); border-top: 3px solid #59d0ff;
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.08);
+}
+.lib-side .lib-board h4 { margin: 0 0 4px; color: inherit; opacity: 0.75; }
+.lib-board p { margin: 0; font: 15px/1.5 var(--serif); }
+.lib-topic { margin: 16px 0 0; color: var(--muted); font-size: 13.5px; }
+.lib-topic b { margin-right: 6px; color: var(--ink); font-weight: 650; }
+.lib-links { list-style: none; margin: 0; padding: 0; }
+.lib-links li { padding: 7px 0; border-top: 1px solid var(--rule); }
+.lib-links li:first-child { border-top: 0; }
+.lib-links a { color: var(--link); font-weight: 550; text-decoration: none; }
+.lib-links a:hover { text-decoration: underline; }
+.lib-links span { margin-left: 6px; color: var(--faint); font-size: 12.5px; }
+.lib-lesson-foot { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; margin: 28px 0 0; padding-top: 16px; border-top: 1px solid var(--rule); }
+.lib-lesson-foot button { max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+
+/* Field notes */
+.lib-notes { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; max-width: 86ch; }
+.lib-note { padding: 12px 16px; background: var(--lib-plate); color: var(--lib-plate-ink); border: 1px solid var(--lib-plate-edge); border-top: 3px solid #7be07b; }
+.lib-note-text { margin: 0 0 6px; font: 16.5px/1.5 var(--serif); }
+/* The meta line is a little lighter than the note, but its link keeps full strength. */
+.lib-note-meta { margin: 0; font-size: 12.5px; color: color-mix(in srgb, var(--lib-plate-ink) 85%, transparent); }
+.lib-note-meta .link { color: var(--lib-link); }
+
+/* Your shelf */
+.lib-private-box { margin: 0 0 20px; padding: 10px 14px; max-width: 92ch; border: 1px solid var(--amber-edge); border-radius: 8px; background: var(--amber-bg); color: var(--ink); font-size: 13.5px; }
+.lib-shelf-group { margin: 0 0 24px; }
+.lib-shelf { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); margin-top: 8px; }
+.lib-shelf-item { width: 100%; height: 100%; display: grid; align-content: start; gap: 4px; padding: 12px 14px; text-align: left; border: 1px solid var(--rule); border-radius: 10px; background: var(--paper); }
+.lib-shelf-item:hover { border-color: var(--faint); }
+.lib-shelf-title { font-weight: 650; line-height: 1.3; }
+.lib-shelf-date { color: var(--faint); font-size: 12.5px; }
+.lib-shelf-sum { color: var(--muted); font-size: 13.5px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.lib-md { font-size: 16px; }
+
+/* Practice on your work: a card for each thing to try on a session that runs now */
+.lib-part-title { margin: 0 0 6px; font: 700 19px/1.3 var(--sans); letter-spacing: -0.01em; }
+.lib-part-title:focus { outline: none; }
+.lib-part-title span { margin-left: 6px; font-weight: 400; font-size: 13px; color: var(--faint); }
+.lib-practice .lib-lead { margin-bottom: 14px; }
+.lib-tries { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+.lib-try {
+  display: grid; align-content: start; gap: 6px;
+  padding: 12px 16px 14px;
+  background: var(--lib-plate); color: var(--lib-plate-ink);
+  border: 1px solid var(--lib-plate-edge); border-top: 3px solid #e0a040;
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.08);
+}
+.lib-try-who { margin: 0; font-size: 12.5px; line-height: 1.35; opacity: 0.85; }
+.lib-try-lesson {
+  justify-self: start; display: inline-flex; align-items: center; gap: 7px;
+  padding: 0; border: 0; background: none; color: inherit;
+  font: 650 15.5px/1.3 var(--sans); text-align: left; cursor: pointer;
+}
+.lib-try-lesson span { text-decoration: underline; text-decoration-color: rgba(201, 162, 74, 0.7); text-underline-offset: 3px; }
+.lib-try-lesson:hover span { text-decoration-color: currentColor; }
+.lib-try-text { margin: 0; font: 16px/1.5 var(--serif); }
+.lib-try-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.lib-try-acts button { padding: 5px 12px; font-size: 13px; }
+.lib-try-acts button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* Your notes: the person's notes and talks, smaller, at the foot of Courses and reading */
+.lib-reading { margin-top: 32px; padding-top: 18px; border-top: 1px solid var(--rule); }
+.lib-reading .lib-part-title { font-size: 15.5px; }
+.lib-reading .lib-private-box { margin: 4px 0 14px; padding: 8px 12px; font-size: 12.5px; }
+.lib-reading .lib-shelf-group { margin: 0 0 16px; }
+.lib-reading .lib-shelf-group h3 { font-size: 14px; }
+.lib-reading .lib-shelf { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
+.lib-reading .lib-shelf-item { padding: 9px 12px; gap: 2px; border-radius: 8px; }
+.lib-reading .lib-shelf-title { font-size: 13.5px; }
+.lib-reading .lib-shelf-sum { font-size: 12.5px; -webkit-line-clamp: 2; }
+.lib-reading .lib-empty { font-size: 13px; }
+.lib-doc-source { margin: -6px 0 16px; color: var(--muted); font-size: 14px; }
+
+/* Courses and reading: Mihail Eric's courses on parchment plates, the reading list by level, then your notes */
+.lib-courses { margin: 0 0 32px; }
+.lib-course-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(320px, 440px)); }
+.lib-course {
+  display: grid; align-content: start; gap: 6px;
+  padding: 14px 18px 16px;
+  background: var(--lib-plate); color: var(--lib-plate-ink);
+  border: 1px solid var(--lib-plate-edge); border-top: 3px solid var(--brass);
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.08);
+}
+.lib-course p { margin: 0; }
+.lib-course-kind { font: 650 12px/1.3 var(--sans); letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.8; }
+.lib-course-title { margin: 0; font: 700 18px/1.3 var(--sans); letter-spacing: -0.01em; }
+.lib-course-sum { font: 15.5px/1.5 var(--serif); }
+.lib-course-when { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13.5px; }
+.lib-course-when b { margin-right: 5px; font-weight: 650; }
+.lib-course-go {
+  justify-self: start; margin-top: 6px; padding: 6px 14px;
+  border: 1px solid var(--accent); border-radius: 6px; background: var(--accent); color: var(--on-accent);
+  font-weight: 600; text-decoration: none;
+}
+.lib-course-go:hover { opacity: 0.92; }
+.lib-free-title { margin: 22px 0 4px; font: 650 13px/1.3 var(--sans); color: var(--muted); }
+.lib-free { max-width: 92ch; }
+.lib-free p { margin: 2px 0 0; color: var(--muted); font-size: 13.5px; line-height: 1.45; }
+.lib-source { margin: 12px 0 0; color: var(--faint); font-size: 12.5px; }
+.lib-read { margin: 0 0 8px; padding-top: 20px; border-top: 1px solid var(--rule); }
+.lib-read-group { margin: 0 0 22px; }
+.lib-read-group h4 { margin: 10px 0 6px; font: 700 16px/1.3 var(--sans); }
+.lib-read-group h4 span { margin-left: 6px; font-weight: 400; font-size: 13px; color: var(--faint); }
+.lib-read-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0 28px; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); }
+.lib-read-item { padding: 10px 0 12px; border-top: 1px solid var(--rule); }
+.lib-read-item p { margin: 2px 0 0; }
+.lib-read-link { color: var(--link); font-weight: 600; text-decoration: none; }
+.lib-read-link:hover { text-decoration: underline; }
+.lib-read-meta { color: var(--faint); font-size: 12.5px; }
+.lib-read-why { color: var(--muted); font-size: 13.5px; line-height: 1.45; }
+.lib-read-fits { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 6px !important; font-size: 12px; color: var(--faint); }
+.lib-read-fits > span { margin-right: 2px; }
+.lib-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border: 1px solid var(--rule); border-radius: 999px; background: var(--paper); color: var(--ink); font-size: 12px; line-height: 1.5; }
+.lib-chip:hover { border-color: var(--faint); }
+/* One calm line under the lessons: his next live course. */
+.lib-band {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px;
+  margin: 4px 0 0; padding: 10px 14px;
+  background: var(--lib-plate); color: var(--lib-plate-ink);
+  border: 1px solid var(--lib-plate-edge); border-left: 3px solid var(--brass);
+}
+.lib-band-text { flex: 1 1 320px; margin: 0; font-size: 14px; line-height: 1.45; }
+.lib-band-kind { margin-right: 6px; font: 650 11.5px/1 var(--sans); letter-spacing: 0.05em; text-transform: uppercase; opacity: 0.75; }
+.lib-band button { color: var(--lib-plate-ink); border-color: var(--lib-plate-edge); }
+
+@media (max-width: 900px) {
+  .lib-lesson { grid-template-columns: minmax(0, 1fr); }
+  .lib-side { position: static; padding-top: 18px; }
+}
+@media (max-width: 640px) {
+  .lib-head { padding: 14px 16px 0; }
+  .lib-top { margin-bottom: 12px; }
+  .lib-tag { font-size: 13.5px; }
+  .lib-nav { flex-wrap: nowrap; gap: 3px; }
+  .lib-nav [role="tab"] { flex: 0 1 auto; min-width: 0; padding: 7px 10px 8px; font-size: 13px; white-space: nowrap; }
+  .lib-tab-long { display: none; }
+  .lib-tab-short { display: inline; }
+  .lib-body { padding: 16px 16px 36px; }
+  .lib-progress .primary { margin-left: 0; }
+  .lib-rewards { grid-template-columns: auto minmax(0, 1fr); padding-right: 12px; }
+  .lib-streak, .lib-badges-box { grid-column: 1 / -1; }
+  .lib-lesson-foot button { max-width: 100%; }
+  .lib-shelf, .lib-reading .lib-shelf, .lib-tries, .lib-course-list, .lib-read-list { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* A part or a question that an address or a button scrolls to stands below the sticky top bar. */
+.lib-part-title, .lib-quiz, .lib-q, .lib-cheer, .lib-explain, .lib-lesson-title { scroll-margin-top: 76px; }
+
+/* ---- how far each track is */
+.lib-track-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 4px 0 8px; font-size: 13px; color: var(--muted); }
+.lib-track-bar > span:last-child { display: inline-flex; align-items: center; gap: 5px; }
+.lib-track-bar .lib-bar { width: 180px; max-width: 50vw; height: 8px; box-shadow: 0 0 0 1px rgba(43, 33, 24, 0.25); }
+.lib-track-bar.is-done > span:last-child { color: var(--lib-good); font-weight: 600; }
+
+/* ---- learning a lesson: the side box, the questions, the grades, Explain it back */
+.lib-learn-box { display: grid; gap: 8px; padding: 12px 14px; background: var(--desk); border: 1px solid var(--rule); }
+.lib-learn-count { margin: 0; font-size: 14px; }
+.lib-learn-box .lib-bar { height: 8px; }
+.lib-learn-note { margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+.lib-learn-hand { justify-self: start; font-size: 12.5px; padding: 3px 9px; }
+.lib-quiz {
+  margin: 30px 0 0; padding: 18px 20px 16px;
+  background: var(--lib-plate); color: var(--lib-plate-ink);
+  border: 1px solid var(--lib-plate-edge); border-left: 4px solid var(--brass);
+}
+.lib-quiz h4 { margin: 0 0 4px; font: 700 17px/1.3 var(--sans); color: inherit; }
+.lib-quiz h4:focus { outline: none; }
+.lib-quiz h4 span { margin-left: 8px; font-weight: 500; font-size: 13px; opacity: 0.75; }
+.lib-quiz-lead { margin: 0 0 12px; max-width: 72ch; font-size: 13.5px; line-height: 1.45; opacity: 0.88; }
+.lib-qs { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.lib-q { padding: 12px 0 0; border-top: 1px solid var(--lib-plate-edge); }
+.lib-q:first-child { padding-top: 2px; border-top: 0; }
+.lib-q-ask { display: flex; align-items: baseline; gap: 10px; margin: 0 0 8px; font: 16px/1.45 var(--serif); }
+.lib-q-n { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; font: 700 12.5px/1 var(--sans); background: #1b2150; color: #fff3d6; transform: translateY(-1px); }
+.lib-q.is-passed .lib-q-n { background: transparent; }
+.lib-answer { margin: 0; }
+.lib-answer textarea {
+  display: block; width: 100%; min-height: 64px; resize: vertical;
+  padding: 8px 10px; font: 15px/1.45 var(--sans); color: var(--ink);
+  background: var(--paper); border: 1px solid var(--rule); border-radius: 6px;
+}
+.lib-answer textarea[readonly] { opacity: 0.7; }
+.lib-answer-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 6px 0 0; }
+.lib-answer-row button.ghost { color: var(--lib-plate-ink); border-color: var(--lib-plate-edge); }
+.lib-answer-wait { font-size: 12.5px; opacity: 0.85; }
+.lib-grade { margin: 0 0 10px; padding: 10px 12px; background: var(--paper); color: var(--ink); border: 1px solid var(--rule); border-left: 4px solid var(--faint); font-size: 14px; line-height: 1.45; }
+.lib-grade.is-full, .lib-grade.is-pass { border-left-color: var(--lib-good); }
+.lib-grade.is-near, .lib-grade.is-miss { border-left-color: var(--amber-edge); }
+.lib-grade-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 0; }
+.lib-dots { display: inline-flex; gap: 3px; }
+.lib-dots i { display: block; width: 12px; height: 12px; border: 2px solid var(--faint); }
+.lib-dots i.on { background: var(--lib-good); border-color: var(--lib-good); }
+.lib-grade.is-near .lib-dots i.on, .lib-grade.is-miss .lib-dots i.on { background: var(--amber-edge); border-color: var(--amber-edge); }
+.lib-grade-when { color: var(--faint); font-size: 12px; }
+.lib-grade-k { margin: 8px 0 2px; font: 650 12px/1.3 var(--sans); color: var(--muted); }
+.lib-grade ul { margin: 0; padding-left: 18px; }
+.lib-grade li { margin: 1px 0; }
+.lib-grade-right li::marker { color: var(--lib-good); }
+.lib-grade-missing li::marker { color: var(--amber); }
+.lib-grade-hint { margin: 8px 0 0; }
+.lib-grade-hint b { margin-right: 4px; color: var(--link); }
+.lib-grade-next { margin: 4px 0 0; color: var(--muted); }
+.lib-grade-points { margin: 8px 0 0; font-size: 13px; }
+.lib-grade-points summary { cursor: pointer; color: var(--link); }
+.lib-grade-points ul { margin-top: 4px; }
+/* A passed question folds its answer box away, so the page stays calm; it opens to answer again. */
+.lib-again > summary { cursor: pointer; width: max-content; font-size: 13px; color: var(--lib-link); }
+.lib-again[open] > summary { margin-bottom: 6px; }
+.lib-explain { margin: 18px 0 0; padding: 14px 0 0; border-top: 2px dashed var(--lib-plate-edge); }
+.lib-ai-note { margin: 14px 0 0; max-width: 84ch; font-size: 12px; line-height: 1.45; opacity: 0.78; }
+
+/* The short celebration when the questions made a lesson learned. The stars move once; with reduced motion,
+   or with Motion off on the board, nothing moves. */
+.lib-cheer {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px;
+  margin: 26px 0 0; padding: 12px 16px;
+  background: #1b2150; color: #fff3d6;
+  border: 2px solid #c9a24a; box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.25);
+  animation: lib-cheer-in 420ms ease-out both;
+}
+.lib-cheer p { flex: 1 1 260px; margin: 0; }
+.lib-cheer button.primary { background: #c9a24a; color: #1b1430; border-color: #c9a24a; }
+.lib-cheer-stars { display: inline-flex; align-items: flex-end; gap: 4px; }
+.lib-cheer-stars svg { animation: lib-twinkle 700ms ease-in-out 2 both; }
+.lib-cheer-stars svg:nth-child(2) { animation-delay: 120ms; }
+.lib-cheer-stars svg:nth-child(3) { animation-delay: 240ms; }
+@keyframes lib-cheer-in { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes lib-twinkle { 0%, 100% { transform: none; } 50% { transform: translateY(-3px) scale(1.2); } }
+@media (prefers-reduced-motion: reduce) {
+  .lib-cheer, .lib-cheer-stars svg { animation: none; }
+}
+body[data-motion="off"] .lib-cheer, body[data-motion="off"] .lib-cheer-stars svg { animation: none; }
+
+/* ---- Did I do it? under a practice card */
+.lib-try-check { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; padding: 6px 10px; font-size: 13px; line-height: 1.4; background: var(--desk); border-left: 3px solid var(--faint); }
+.lib-try-check.is-yes { background: var(--lib-good-bg); border-left-color: var(--lib-good); }
+.lib-try-check.is-no { background: var(--amber-bg); border-left-color: var(--amber-edge); }
+.lib-try-check.is-err { border-left-color: var(--red); }
+.lib-try-how { color: var(--faint); font-size: 12px; }
+.lib-try.is-did { border-color: var(--lib-good); }
+
+/* ---- Ask the Library, at the foot of the page as the board's Ask bar, in the same column as the text */
+.lib-ask { padding-left: max(24px, calc((100% - 1120px) / 2)); padding-right: max(24px, calc((100% - 1120px) / 2)); }
+.lib-ask .ask-row, .lib-ask .ask-note, .lib-ask .ask-answer { max-width: none; }
+.lib-ask-answer { white-space: normal; }
+.lib-ask-text { margin: 0; white-space: pre-wrap; }
+.lib-ask-cites { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 0; font: 13px/1.3 var(--sans); }
+.lib-ask-cites > span { color: var(--muted); margin-right: 2px; }
+.lib-ask-cites a.lib-chip { text-decoration: none; color: var(--link); }
+.lib-ask-err { margin: 0; color: var(--red); font-family: var(--sans); font-size: 14px; }
+
+@media (prefers-color-scheme: dark) {
+  .lib-track-bar .lib-bar, .lib-learn-box .lib-bar { background: rgba(239, 228, 198, 0.12); box-shadow: 0 0 0 1px rgba(239, 228, 198, 0.3); }
+}
+@media (max-width: 640px) {
+  .lib-ask { padding-left: 16px; padding-right: 16px; }
+  .lib-quiz { padding: 14px 14px 12px; }
+  .lib-standing { font-size: 12.5px; gap: 4px 10px; }
+}
+/* On the Library's page the counts in the top bar link to the tower. */
+a.counts { color: var(--muted); text-decoration: none; }
+a.counts:hover b { text-decoration: underline; }

@@ -1,0 +1,204 @@
+/* The Drawn tower (data-look="quiet-b", look.js): a tower drawn with one thin line, with each session a card set in
+   its wall like a window. It keeps every floor in the same order and every feature. The rules both looks share are
+   in pages.css (the details panel, the dialogs, the Library, the pull requests, Settings) and quiet.css (the card of
+   two lines, the decision list's rows, the one fade); this file is loaded after them, on every page.
+
+   - One pen draws the tower: a line of 1.5 pixels in one lavender, for the walls, the merlons and the spire, the
+     line between two floors, the ground and the door. Nothing else has a line of its own.
+   - The cards and the decision list are paper with no frame, all with the same radius (8 pixels; 6 on buttons).
+   - One type scale: 12, 13 and 14 pixels in the system's sans, and the floors' names at 18 in the serif.
+   - Line icons, never pixel art: the pictures of the classes in Summon and Settings give way to their icons.
+   - Amber only for what needs you; red only for a prompt cache about to end.
+   - What moves: a small dot on the card of a session that works, with Motion at its default, and the one fade of a
+     card that starts to need you (quiet.css). */
+
+:root[data-look="quiet-b"] {
+  /* The pen: 1.5 pixels, which is 3 pixels of a screen of twice the density; on a phone of three times, 4 pixels. */
+  --dt-pen: 1.5px;
+  --dt-merlon: 16px;
+  @media (min-resolution: 3dppx) { --dt-pen: calc(4px / 3); }
+  --dt-line: color-mix(in srgb, var(--brass) 80%, var(--desk));
+  --dt-card: var(--paper);
+  --dt-niche: color-mix(in srgb, var(--brass) 13%, var(--paper));
+  @media (prefers-color-scheme: dark) {
+    --dt-line: color-mix(in srgb, var(--brass) 45%, var(--desk));
+    --dt-card: color-mix(in srgb, var(--brass) 6%, var(--paper));
+    --dt-niche: color-mix(in srgb, var(--brass) 16%, var(--paper));
+  }
+
+  /* ---- Line icons in place of the pixel pictures, on every page */
+  .sum-pick canvas, .sum-hero canvas { display: none; }
+  .set-agent canvas { display: none; }
+  .pr-job-name::before { display: none; }
+
+  /* ---- The tower's plates on paper */
+  .scene { --parchment: var(--paper); --parchment-edge: var(--rule); --ink-dark: var(--ink); --ink-soft: var(--muted); }
+
+  /* ---- CI and deploys: a section that opens, with plain cards per repository */
+  .ci-summary { gap: 6px 12px; }
+  .ci-summary .sign { margin: 0; }
+  .ci-summary .sign::before { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 4px 0 2px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
+  .ci-board[open] > .ci-summary .sign::before { content: ""; transform: rotate(45deg); }
+  .ci-note { color: var(--muted); font: var(--t-sm)/1.4 var(--sans); }
+  .ci-note.bad { color: var(--red); font-weight: 600; }
+  .f-ci .repo {
+    margin-top: 10px; padding: 12px 14px; background: var(--paper); color: var(--ink);
+    border: 1px solid var(--rule); border-radius: var(--card-r); box-shadow: none; color-scheme: light dark; font: var(--t-sm)/1.45 var(--sans);
+  }
+  .f-ci .repo-name { color: var(--ink); }
+  .f-ci .hint { color: var(--muted); }
+  .f-ci .env { color: var(--ink); border-color: var(--rule); border-radius: var(--btn-r); }
+  .f-ci .env span { color: var(--faint); }
+  .f-ci .env.good b { color: var(--codex); }
+  .f-ci .env.bad { border-color: var(--red); }
+  .f-ci .env.bad b, .f-ci .runrow .st.bad { color: var(--red); }
+  .f-ci .env.run b, .f-ci .runrow .st.run { color: var(--amber); }
+  .f-ci .runrow { color: var(--ink); border-top-color: var(--rule); }
+  .f-ci .runrow .st, .f-ci .runrow .br, .f-ci .runrow .ag { color: var(--muted); }
+
+
+  /* ---- Since you looked: one line at the top of the tower after the person was away */
+  .since-line {
+    align-items: center; margin: 0 0 18px; padding: 8px 12px; background: var(--paper); color: var(--ink);
+    border: 1px solid var(--rule); border-radius: var(--card-r); box-shadow: none; color-scheme: light dark; font: var(--t-sm)/1.45 var(--sans);
+  }
+  .since-line b { font-weight: 600; }
+  .since-line button.link { color: var(--link); font-weight: 600; }
+  .since-line .since-hide {
+    padding: var(--small-btn); font: var(--t-sm)/1.4 var(--sans); color: var(--ink);
+    background: var(--paper); border: 1px solid var(--rule); border-radius: var(--btn-r); box-shadow: none;
+  }
+  .since-line .since-hide:hover { border-color: var(--faint); }
+
+  /* ---- The search note above the tower */
+  .search-note {
+    margin: 0 0 18px; padding: 8px 12px; background: var(--paper); color: var(--ink);
+    border: 1px solid var(--rule); border-radius: var(--card-r); box-shadow: none; color-scheme: light dark; font: var(--t-sm)/1.4 var(--sans);
+  }  .search-note button {
+    padding: var(--small-btn); font: var(--t-sm)/1.4 var(--sans); color: var(--ink);
+    background: var(--paper); border: 1px solid var(--rule); border-radius: var(--btn-r); box-shadow: none;
+  }
+  .search-note button:hover { background: var(--paper); border-color: var(--faint); }
+
+
+
+  /* ---- The tower: one pen draws it */
+  .scene { background: none; min-height: 0; padding: 20px 28px 0; }
+  .tower, .q-roof { max-width: 800px; margin-left: auto; margin-right: auto; }
+  .tower { display: flow-root; border: solid var(--dt-line); border-width: 0 var(--dt-pen); }
+
+  /* The top: a slender spire rising from the middle gap of twelve merlons (quiet.js). The wall's top line shows only
+     between them, and a merlon is as wide as the gap beside it. */
+  .q-roof { display: flex; flex-direction: column; align-items: center; }
+  .q-spire {
+    position: relative; display: block; width: 46px; height: 64px; margin-bottom: calc(0px - var(--dt-merlon));
+    fill: none; stroke: var(--dt-line); stroke-width: var(--dt-pen); stroke-linejoin: round; stroke-linecap: round;
+  }
+  .q-spire > * { vector-effect: non-scaling-stroke; }
+  .q-merlons {
+    position: relative; align-self: stretch; display: flex; justify-content: space-between; height: var(--dt-merlon);
+    background: linear-gradient(var(--dt-line), var(--dt-line)) bottom / 100% var(--dt-pen) no-repeat;
+  }
+  .q-merlons span { width: calc(100% / 23); border: var(--dt-pen) solid var(--dt-line); border-bottom: 0; background: var(--desk); }
+
+  /* The floors: a line between two floors, the name of each in the serif. */
+  .floor { margin: 0; padding: 20px 24px 24px; background: none; border: 0; }
+  .floor + .floor { border-top: var(--dt-pen) solid var(--dt-line); }
+  .sign {
+    display: flex; align-items: baseline; gap: 8px; margin: 0 0 12px; padding: 0;
+    background: none; box-shadow: none; color: var(--ink);
+    font: 600 18px/1.3 ui-serif, "New York", Georgia, serif; letter-spacing: 0;
+  }
+  .sign b { min-width: 0; padding: 0; border: 0; background: none; color: var(--muted); font: 500 13px/1.3 var(--sans); }
+  .f-decide .sign b, .f-needs .sign b { color: var(--amber); }
+  .floor-empty { margin: 0; padding: 0; background: none; border: 0; color: var(--muted); font: 14px/1.45 var(--sans); }
+
+  /* ---- Each session a card set in the wall like a window: paper, no frame, its emblem in an arched niche. */
+  .rooms { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+  .f-lower .wing { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 24px 10px; }
+  .wing > .part { min-width: 0; }
+  .wing > .part .rooms { grid-template-columns: minmax(0, 1fr); }
+  .room.q-card {
+    padding: 10px 12px 10px 10px; background: var(--dt-card); color: var(--ink);
+    border: 0; border-radius: var(--card-r); box-shadow: none;
+  }
+  .room.q-card:hover { box-shadow: 0 0 0 1px var(--dt-line); }
+  .room.q-card.sel { box-shadow: 0 0 0 2px var(--link); }
+  .room.q-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .q-emblem { position: relative; width: 28px; height: 36px; border-radius: 14px 14px 4px 4px; background: var(--dt-niche); color: var(--link); }
+  .wants .q-emblem { background: var(--amber-bg); color: var(--amber); }
+  .st-ended .q-emblem, .st-parked:not(.wants) .q-emblem { background: var(--desk); color: var(--faint); }
+  .q-card.st-ended .q-name { color: var(--muted); }
+  .q-line, .q-when { color: var(--muted); }
+  .wants .q-line { color: var(--ink); }
+  .q-more, .q-flag { color: var(--amber); }
+  .q-flag.f-soon { color: var(--red); }
+  .q-flag.f-shared { color: var(--muted); }
+
+  /* The one sign of life: while a session works, a small dot at the foot of its window breathes, slowly. It is
+     still, but there, when the system asks for less motion, when Motion is not at its default (data-motion="all" on
+     the body) and while the page is hidden (data-hidden on the html element, look.js). A card that just started to
+     need you fades once (quiet.css). */
+  .st-working .q-emblem::after {
+    content: ""; position: absolute; right: -3px; bottom: -3px; width: 7px; height: 7px; border-radius: 50%;
+    background: var(--link); box-shadow: 0 0 0 2px var(--dt-card);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    &:not([data-hidden]) body[data-motion="all"] .st-working .q-emblem::after { animation: drawn-life 2.4s ease-in-out infinite; }
+  }
+
+  /* Needs you: the line about shared files stands under the floor's name (quiet.css), as plain words. */
+  .shared-line {
+    margin: -4px 0 12px; padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none;
+    color: var(--muted); font: 13px/1.45 var(--sans); color-scheme: light dark;
+  }
+  .shared-line b { color: var(--ink); font-weight: 600; }
+  .shared-line button.link { padding: 0; color: var(--link); font: inherit; font-weight: 600; text-decoration: none; }
+  .shared-line button.link:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+  /* The decision list: one paper panel, a row per session, no frame. */
+  .board { background: none; box-shadow: none; padding: 0; }
+  .f-decide .notes { background: var(--dt-card); border: 0; border-radius: var(--card-r); }
+  .f-decide .note-items { margin: 2px 0 0; }
+  .f-decide .board-foot { margin-top: 10px; font-size: 12px; }
+
+  /* The lines above the tower's first floor, when they show: Since you looked, and the search. */
+  .tower > .since-line, .tower > .search-note { margin: 16px 24px 0; border: 0; background: var(--dt-card); }
+  .ci-summary .sign { margin: 0; }
+  .f-ci .repo { border: 0; background: var(--dt-card); }
+
+  /* The foot: the Library as one line, then the door in an arch on the ground line. */
+  .tower > .f-library { padding-bottom: 10px; }
+  .q-lib { padding: 0 0 4px; }
+  .q-lib-art { color: var(--link); }
+  .ground {
+    position: relative; display: flex; justify-content: center; height: auto; min-height: 0;
+    margin: 0 calc(0px - var(--dt-pen)); padding: 8px 0 0; background: none;
+  }
+  .ground::after { content: ""; position: absolute; left: -28px; right: -28px; bottom: 0; border-bottom: var(--dt-pen) solid var(--dt-line); }
+  .summon-door {
+    position: relative; display: inline-flex; align-items: center; justify-content: center;
+    min-width: 136px; margin: 0; padding: 22px 20px 12px;
+    background: var(--dt-card); color: var(--ink); border: var(--dt-pen) solid var(--dt-line); border-bottom: 0; border-radius: 68px 68px 0 0;
+  }
+  .summon-door .door-sign, .summon-door:hover .door-sign, .summon-door:focus-visible .door-sign {
+    margin: 0; padding: 0; background: none; box-shadow: none; color: var(--ink); font: 600 13px/1.3 var(--sans);
+  }
+  .summon-door:hover { border-color: var(--link); }
+  .summon-door:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .lanes { padding-bottom: 28px; }
+
+  @media (max-width: 640px) {
+    .scene { padding: 12px 16px 0; }
+    .floor { padding: 16px 14px 20px; }
+    .rooms { grid-template-columns: minmax(0, 1fr); }
+    .tower > .since-line, .tower > .search-note { margin: 12px 14px 0; }
+    .ground::after { left: -14px; right: -14px; }
+    /* On a phone eight merlons (every third of the twelve is left out), and a spire that still fits the middle gap. */
+    .q-merlons span { width: calc(100% / 15); }
+    .q-merlons span:nth-child(3n) { display: none; }
+    .q-spire { width: 32px; height: 48px; }
+  }
+}
+
+@keyframes drawn-life { 50% { opacity: 0.25; } }

@@ -1,25 +1,31 @@
-// The Widal.Code board: linking this computer to a team's board, and sending what Widal.Code records.
+// The team board: linking this computer to a team's board, and sending what Aretuza.Code records.
 //
-// The board is a web app for a team, in a repository of its own. "widal board login
-// <address>" links this computer with a device code, as "gh auth login" does: Widal.Code prints an
+// The board is a web app for a team, in a repository of its own. "aretuza board login
+// <address>" links this computer with a device code, as "gh auth login" does: Aretuza.Code prints an
 // address and a code, the person approves the code on the board, and the board gives a machine
-// token. From then on Widal.Code sends what it records, on its own, with no further question: the
+// token. From then on Aretuza.Code sends what it records, on its own, with no further question: the
 // model calls with their tokens and cost, the sessions, the commits made during a session, the
 // security findings, the plan's limits, the accounts, the settings and the proposals. It never
-// sends the text of a prompt, an answer, a tool result or a file. Widal.Code never keeps that text.
+// sends the text of a prompt, an answer, a tool result or a file. Aretuza.Code never keeps that text.
 //
-// The token is the one secret Widal.Code keeps. It is in ~/.widal/board.json with mode 600, and it
+// The token is the one secret Aretuza.Code keeps. It is in ~/.aretuza/board.json with mode 600, and it
 // is never printed in full.
 //
-// When Widal.Code sends:
-//   - right after the link, and on "widal board sync";
+// A person with no team, or who picks "Just me" on the approval page, links the computer to their free
+// account only (the board's docs/free-accounts.md). The board then answers with "team": null. Such a
+// computer sends no usage data: no sync runs, in the background or by hand, and the board would refuse
+// one with 403 and the reason "no_team". The link keeps only the person's Library progress on the board
+// (src/library-sync.mjs).
+//
+// When Aretuza.Code sends:
+//   - right after the link, and on "aretuza board sync";
 //   - in the background. The status line, and the hooks at the start of a session and at the end
-//     of a turn, start "widal board sync --quiet" when the last sync is 10 minutes old or more.
+//     of a turn, start "aretuza board sync --quiet" when the last sync is 10 minutes old or more.
 //     They read two small files and never wait: the status line itself never uses the network.
 //     A lock file keeps two syncs from running at once.
 //
 // The format follows the board's design (docs/design.md in the board's repository, "Linking a machine" and
-// "What Widal.Code sends"). The board runs on Vercel, which refuses a body over 4.5 MB. So a request
+// "What Aretuza.Code sends"). The board runs on Vercel, which refuses a body over 4.5 MB. So a request
 // holds at most 2000 calls, and a body that is still over 3.5 MB once packed is split in half until
 // it fits.
 //
@@ -72,7 +78,7 @@ const TOKEN = /^kbm_[A-Za-z0-9_-]{20,200}$/
 const LOCAL = new Set(['localhost', '127.0.0.1', '[::1]'])
 
 // The command's file, started in the background.
-const COMMAND = fileURLToPath(new URL('../cli/widal.mjs', import.meta.url))
+const COMMAND = fileURLToPath(new URL('../cli/aretuza.mjs', import.meta.url))
 
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
 /** A time in milliseconds that the board takes: from 2020 to 2100. */
@@ -90,6 +96,21 @@ const idText = (v) => (v.length <= 200 ? v : `h:${createHash('sha256').update(v)
 export const boardFile = () => join(home(), 'board.json')
 const lockFile = () => join(home(), 'board.lock')
 const startFile = () => join(home(), 'board.start')
+
+/** Whether a link is to the person's free account only, with no team board: then no usage data is sent. */
+export const isFree = (b) => b?.free === true
+
+/** The host of the board's address, as a person reads it: code.widal.com. */
+export function boardHost(url) {
+  try {
+    return new URL(url).host
+  } catch {
+    return String(url ?? 'the board')
+  }
+}
+
+/** The one line that says a computer is linked to a free account. */
+export const freeText = (url) => `Linked to your free account on ${boardHost(url)} (no team board)`
 
 /** What board.json holds, or undefined when the computer is not linked or the file is broken. */
 export function readBoard() {
@@ -110,7 +131,7 @@ function writeBoard(b) {
 
 /**
  * Sets fields of board.json, but only while it still holds the same token. A sync that ends after
- * "widal board logout" or a new link must not bring the old link back. A field set to undefined
+ * "aretuza board logout" or a new link must not bring the old link back. A field set to undefined
  * is taken out.
  */
 function updateBoard(token, fields) {
@@ -204,15 +225,16 @@ function dropLock() {
  * in the last 10 minutes, and no sync runs now.
  */
 export function syncDue(now = Date.now(), board = readBoard()) {
-  if (!board || board.stopped) return false
+  // A computer linked to a free account has no team board, so it sends no usage data.
+  if (!board || board.stopped || isFree(board)) return false
   if (within(board.lastSyncAt, now, SYNC_EVERY)) return false
   if (within(readJson(startFile()), now, SYNC_EVERY)) return false
   return !lockHeld(now)
 }
 
 /**
- * Starts "widal board sync --quiet" in the background when a sync is due, the same way the
- * status line starts "widal refresh-today". The time of the start is saved first, so that a sync
+ * Starts "aretuza board sync --quiet" in the background when a sync is due, the same way the
+ * status line starts "aretuza refresh-today". The time of the start is saved first, so that a sync
  * that fails (no network) is not started again on every run. It reads small files only, never
  * waits and never throws. `spawner` stands in for `spawn` in a test. Returns whether it started one.
  */
@@ -231,7 +253,7 @@ export function startBoardSync(now = Date.now(), spawner = spawn) {
 // Talking to the board.
 
 /** A refusal or a failure of the board, with the HTTP status when there was an answer. */
-class BoardError extends Error {
+export class BoardError extends Error {
   constructor(message, status) {
     super(message)
     this.status = status
@@ -244,26 +266,27 @@ class BoardError extends Error {
  * (localhost, 127.0.0.1), because the token would cross the network unprotected.
  */
 export function boardAddress(given) {
-  if (typeof given !== 'string' || !given.trim()) throw new Error(`Give the board's address, for example: widal board login ${EXAMPLE}`)
+  if (typeof given !== 'string' || !given.trim()) throw new Error(`Give the board's address, for example: aretuza board login ${EXAMPLE}`)
   const typed = given.trim()
   let u
   try {
     u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(typed) ? typed : `https://${typed}`)
   } catch {
-    throw new Error(`"${plain(typed)}" is not a web address. For example: widal board login ${EXAMPLE}`)
+    throw new Error(`"${plain(typed)}" is not a web address. For example: aretuza board login ${EXAMPLE}`)
   }
-  if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error(`The board's address starts with https://. For example: widal board login ${EXAMPLE}`)
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error(`The board's address starts with https://. For example: aretuza board login ${EXAMPLE}`)
   if (u.username || u.password) throw new Error('The address must not hold a name or a password.')
   if (u.protocol === 'http:' && !LOCAL.has(u.hostname)) throw new Error(`The board must use https://, so that the token cannot be read on the way. Plain http:// is allowed only for a test board on this computer (localhost or 127.0.0.1).`)
   return `${u.origin}${u.pathname.replace(/\/+$/, '')}`
 }
 
 /**
- * One request to the board. Gives `{ status, json, location }`. A failure of the network, or no
- * answer within the time limit, throws a BoardError without a status. Redirects are not followed:
- * the token must go to the address the person linked, and nowhere else.
+ * One request to the board. Gives `{ status, json, location, retryAfter }`, `retryAfter` in seconds
+ * when the board sent it (with a 429). A failure of the network, or no answer within the time limit,
+ * throws a BoardError without a status. Redirects are not followed: the token must go to the address
+ * the person linked, and nowhere else.
  */
-async function request(url, path, { method = 'GET', token, body, gzipped = false, timeout = REQUEST_MS } = {}) {
+export async function request(url, path, { method = 'GET', token, body, gzipped = false, timeout = REQUEST_MS } = {}) {
   // The board reads the user agent kestrel/<version>, so it stays as it was before the change of name.
   const headers = { accept: 'application/json', 'user-agent': `kestrel/${version() ?? 'unknown'}` }
   if (token) headers.authorization = `Bearer ${token}`
@@ -282,29 +305,39 @@ async function request(url, path, { method = 'GET', token, body, gzipped = false
   } catch {
     json = undefined
   }
-  return { status: res.status, json, location: res.headers.get('location') }
+  const after = Number(res.headers.get('retry-after'))
+  return { status: res.status, json, location: res.headers.get('location'), retryAfter: Number.isFinite(after) && after >= 0 ? after : undefined }
 }
+
+/** Whether an answer says that the computer is linked to a free account, with no team: 403 with the reason "no_team". */
+const noTeam = (r) => r.status === 403 && r.json?.reason === 'no_team'
 
 /** The error for an answer that is not 200, in plain words. */
 function refusal(r, url) {
   const said = text(r.json?.error, 300)
-  if (r.status === 401 || r.status === 403) {
-    return new BoardError(`The board does not take this computer's token any more: the computer was removed on the board, or the link is no longer valid. Background sync is off now. Link it again with: widal board login ${url}`, r.status)
+  // Not a removed computer: a computer linked to a free account, which has no team board for usage data.
+  if (noTeam(r)) {
+    const e = new BoardError(`${freeText(url)}: the board keeps no usage data for this computer, so Aretuza.Code sends none. To send it to a team board, run aretuza board login ${url} again and pick the team.`, r.status)
+    e.noTeam = true
+    return e
   }
-  if (r.status >= 300 && r.status < 400) return new BoardError(`The board answered with a move to ${text(r.location, 300) ?? 'another address'}. Link again with the right address: widal board login <address>`, r.status)
+  if (r.status === 401 || r.status === 403) {
+    return new BoardError(`The board does not take this computer's token any more: the computer was removed on the board, or the link is no longer valid. Background sync is off now. Link it again with: aretuza board login ${url}`, r.status)
+  }
+  if (r.status >= 300 && r.status < 400) return new BoardError(`The board answered with a move to ${text(r.location, 300) ?? 'another address'}. Link again with the right address: aretuza board login <address>`, r.status)
   if (r.status === 413) return new BoardError('The board refused a request as too big. Nothing was saved. The next sync tries again.', r.status)
-  if (r.status === 429) return new BoardError('The board asks Widal.Code to wait: too many requests. Nothing was saved. The next sync tries again.', r.status)
-  if (r.status === 400) return new BoardError(`The board refused the data${said ? `: ${said}` : ''}. That is a fault in Widal.Code. Nothing was saved.`, r.status)
+  if (r.status === 429) return new BoardError('The board asks Aretuza.Code to wait: too many requests. Nothing was saved. The next sync tries again.', r.status)
+  if (r.status === 400) return new BoardError(`The board refused the data${said ? `: ${said}` : ''}. That is a fault in Aretuza.Code. Nothing was saved.`, r.status)
   return new BoardError(`The board answered ${r.status}${said ? `: ${said}` : ''}. Nothing was saved. The next sync tries again.`, r.status)
 }
 
 /** The name of this computer, as the board shows it on its Machines page. */
-function computerName() {
+export function computerName() {
   return text(hostname().replace(/\.local$/, ''), 80) ?? 'A computer'
 }
 
 /** Opens a page in the browser: `open` on macOS, `xdg-open` on Linux. Nothing on another system, or when it fails. */
-function openBrowser(url) {
+export function openBrowser(url) {
   if (envSetting('NO_BROWSER')) return false
   const program = process.platform === 'darwin' ? 'open' : process.platform === 'linux' ? 'xdg-open' : undefined
   if (!program) return false
@@ -333,51 +366,81 @@ const seconds = (v, fallback, min, max) => Math.min(max, Math.max(min, Number.is
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /**
- * "widal board login <address>": links this computer to a board with a device code, saves
- * board.json, and runs the first sync. `out` prints a line, `open` opens a page in the browser,
- * `sleep` waits; tests stand in for them. Returns the result of the first sync, or undefined when
- * it did not work.
+ * The address of the board that a new link goes to when the person gives none: the sessions board's
+ * Connect button, and the course list of its Library. It is https://code.widal.com, or the address that
+ * ARETUZA_BOARD_ADDRESS names (a test board, or a team's own copy of the board).
  */
-export async function login(given, { out = console.log, open = openBrowser, sleep = wait, name = computerName() } = {}) {
-  const url = boardAddress(given)
-  const start = await request(url, '/api/v1/device/start', { method: 'POST', body: { name, os: process.platform } })
+export function defaultAddress() {
+  const named = envSetting('BOARD_ADDRESS')
+  return named ? boardAddress(named) : ADDRESS
+}
+
+/**
+ * The first step of a link: asks the board for a device code. `via` is "board" when the sessions board's
+ * Connect button asks, so the approval page can say so; the command sends none. Gives what the next steps
+ * need: the code the person sees, the board's page to approve it on, and the device code, which only this
+ * computer keeps.
+ */
+export async function startLink(url, { name = computerName(), via } = {}) {
+  const start = await request(url, '/api/v1/device/start', { method: 'POST', body: { name, os: process.platform, ...(via ? { via } : {}) } })
   const code = text(start.json?.user_code, 20)
   if (start.status !== 200 || typeof start.json?.device_code !== 'string' || !code) {
     throw new BoardError(`The board at ${url} did not start a link (answer ${start.status}). Check the address.`, start.status)
   }
   const page = onBoard(start.json.verification_uri, url) ?? `${url}/device`
-  out(`To link this computer to the board, open ${page} and enter the code ${code}.`)
-  out('Widal.Code opens that page in your browser now, and waits until you approve or deny the link there (Ctrl-C stops).')
-  open(onBoard(start.json.verification_uri_complete, url) ?? page)
-  let interval = seconds(start.json.interval, 5, 1, 60)
-  const until = Date.now() + seconds(start.json.expires_in, 900, 60, 3600) * 1000
-  let answer
-  while (!answer) {
-    if (Date.now() > until) throw new BoardError('The code has expired. Nothing was saved. Run "widal board login" again for a new one.')
-    await sleep(interval * 1000)
-    let r
-    try {
-      r = await request(url, '/api/v1/device/poll', { method: 'POST', body: { device_code: start.json.device_code } })
-    } catch {
-      continue // The network came and went: ask again at the next turn.
-    }
-    const error = r.json?.error
-    if (r.status === 200 && typeof r.json?.token === 'string' && TOKEN.test(r.json.token)) answer = r.json
-    else if (error === 'authorization_pending') continue
-    else if (error === 'slow_down') interval = Number.isFinite(r.json.interval) && r.json.interval > interval ? seconds(r.json.interval, interval + 5, 1, 60) : Math.min(60, interval + 5)
-    else if (error === 'access_denied') throw new BoardError('The link was denied on the board. Nothing was saved.', r.status)
-    else if (error === 'expired_token') throw new BoardError('The code has expired or was used. Nothing was saved. Run "widal board login" again for a new one.', r.status)
-    else if (r.status === 429 || r.status >= 500) continue
-    else throw new BoardError(`The board gave an answer Widal.Code does not know (${r.status}). Nothing was saved.`, r.status)
+  return {
+    url, name, code, page,
+    deviceCode: start.json.device_code,
+    open: onBoard(start.json.verification_uri_complete, url) ?? page,
+    interval: seconds(start.json.interval, 5, 1, 60),
+    until: Date.now() + seconds(start.json.expires_in, 900, 60, 3600) * 1000,
   }
+}
+
+/**
+ * One poll of a link that waits for the person: `{ answer }` once they approved, else `{}` (still
+ * waiting, or the network or the board failed for a moment). A "slow down" makes `link.interval`
+ * longer. A denied link, a code that expired and an answer that Aretuza.Code does not know throw, with
+ * `reason` "denied", "expired" or "unknown".
+ */
+export async function pollLink(link) {
+  let r
+  try {
+    r = await request(link.url, '/api/v1/device/poll', { method: 'POST', body: { device_code: link.deviceCode } })
+  } catch {
+    return {} // The network came and went: ask again at the next turn.
+  }
+  const error = r.json?.error
+  if (r.status === 200 && typeof r.json?.token === 'string' && TOKEN.test(r.json.token)) return { answer: r.json }
+  if (error === 'authorization_pending') return {}
+  if (error === 'slow_down') {
+    link.interval = Number.isFinite(r.json.interval) && r.json.interval > link.interval ? seconds(r.json.interval, link.interval + 5, 1, 60) : Math.min(60, link.interval + 5)
+    return {}
+  }
+  const fail = (message, reason) => Object.assign(new BoardError(message, r.status), { reason })
+  if (error === 'access_denied') throw fail('The link was denied on the board. Nothing was saved.', 'denied')
+  if (error === 'expired_token') throw fail('The code has expired or was used. Nothing was saved. Run "aretuza board login" again for a new one.', 'expired')
+  if (r.status === 429 || r.status >= 500) return {}
+  throw fail(`The board gave an answer Aretuza.Code does not know (${r.status}). Nothing was saved.`, 'unknown')
+}
+
+/**
+ * The last step of a link: saves the board's answer as board.json (mode 600), and tells the board of an
+ * earlier link that its token is of no more use. Gives the saved link, and `replaced` with the earlier
+ * board's address and whether it was told, when there was one.
+ */
+export async function saveLink(url, answer, name = computerName()) {
   const old = readBoard()
+  // "team": null is a link to the person's free account only ("Just me"): no team board, no usage data.
+  const free = answer.team === null
   const board = {
     url,
     token: answer.token,
     machine: { id: Number.isInteger(answer.machine?.id) ? answer.machine.id : null, name: text(answer.machine?.name, 80) ?? name },
-    team: text(answer.team?.login, 100),
+    team: free ? null : text(answer.team?.login, 100),
     user: text(answer.user?.login, 100),
     linkedAt: Date.now(),
+    ...(free ? { free: true } : {}),
   }
   writeBoard(board)
   try {
@@ -385,13 +448,44 @@ export async function login(given, { out = console.log, open = openBrowser, slee
   } catch {
     // No mark of an earlier link.
   }
-  out(`Linked this computer (${board.machine.name}) to the team ${board.team ?? '(unknown)'} on ${url}, for ${board.user ?? '(unknown)'}.`)
-  // The old link's token is of no more use. The board is told, so that it stops taking it.
-  if (old && old.token !== board.token) {
-    const told = await request(old.url, '/api/v1/logout', { method: 'POST', token: old.token, timeout: 10e3 }).then((r) => r.status === 200, () => false)
-    out(told ? `The earlier link to ${old.url} is removed there.` : `The earlier link to ${old.url} is replaced. Remove that computer there with Revoke, if it is still listed.`)
+  if (!old || old.token === board.token) return { board }
+  const told = await request(old.url, '/api/v1/logout', { method: 'POST', token: old.token, timeout: 10e3 }).then((r) => r.status === 200, () => false)
+  return { board, replaced: { url: old.url, told } }
+}
+
+/**
+ * "aretuza board login <address>": links this computer to a board with a device code, saves
+ * board.json, and runs the first sync. `out` prints a line, `open` opens a page in the browser,
+ * `sleep` waits; tests stand in for them. Returns the result of the first sync, or undefined when
+ * it did not work.
+ */
+export async function login(given, { out = console.log, open = openBrowser, sleep = wait, name = computerName() } = {}) {
+  const url = boardAddress(given)
+  const link = await startLink(url, { name })
+  out(`To link this computer to the board, open ${link.page} and enter the code ${link.code}.`)
+  out('Aretuza.Code opens that page in your browser now, and waits until you approve or deny the link there (Ctrl-C stops).')
+  open(link.open)
+  let answer
+  while (!answer) {
+    if (Date.now() > link.until) throw new BoardError('The code has expired. Nothing was saved. Run "aretuza board login" again for a new one.')
+    await sleep(link.interval * 1000)
+    answer = (await pollLink(link)).answer
   }
-  out(`From now on Widal.Code sends what it records to the board, on its own, about every 10 minutes while you work: the model calls with their tokens and cost, the sessions, the commits, the security findings, the plan's limits, the accounts, the settings and the proposals. It never sends the text of prompts, answers, tool results or files. Stop it with: widal board logout`)
+  const { board, replaced } = await saveLink(url, answer, name)
+  const free = isFree(board)
+  if (free) out(`${freeText(url)}. This computer: ${board.machine.name}. Your account: ${board.user ?? '(unknown)'}.`)
+  else out(`Linked this computer (${board.machine.name}) to the team ${board.team ?? '(unknown)'} on ${url}, for ${board.user ?? '(unknown)'}.`)
+  // The old link's token is of no more use. The board was told, so that it stops taking it.
+  if (replaced) out(replaced.told ? `The earlier link to ${replaced.url} is removed there.` : `The earlier link to ${replaced.url} is replaced. Remove that computer there with Revoke, if it is still listed.`)
+  // The Library progress goes to the person's account at once, for a team link and a free one alike.
+  const library = await libraryNow()
+  if (free) {
+    out(`Aretuza.Code sends no usage data from this computer. It keeps your Library progress on your account: the lessons you mark as learned in the sessions board (aretuza ui), on every computer you link.${library ? ` ${library}` : ''}`)
+    out(`To send usage data to a team board later, run aretuza board login ${url} again and pick the team.`)
+    return { free: true }
+  }
+  if (library) out(library)
+  out(`From now on Aretuza.Code sends what it records to the board, on its own, about every 10 minutes while you work: the model calls with their tokens and cost, the sessions, the commits, the security findings, the plan's limits, the accounts, the settings and the proposals. It never sends the text of prompts, answers, tool results or files. Stop it with: aretuza board logout`)
   out('The first sync runs now.')
   try {
     const result = await sync()
@@ -399,7 +493,16 @@ export async function login(given, { out = console.log, open = openBrowser, slee
     return result
   } catch (e) {
     out(`The first sync did not work: ${e.message}`)
-    if (!(e.status === 401 || e.status === 403)) out('Widal.Code tries again in the background, or run: widal board sync')
+    if (!(e.status === 401 || e.status === 403)) out('Aretuza.Code tries again in the background, or run: aretuza board sync')
+    return undefined
+  }
+}
+
+/** The Library progress, sent to the board right after a link: one line, or undefined when it did not work. */
+async function libraryNow() {
+  try {
+    return await (await import('./library-sync.mjs')).afterLink()
+  } catch {
     return undefined
   }
 }
@@ -407,6 +510,7 @@ export async function login(given, { out = console.log, open = openBrowser, slee
 /** One sentence that says what a sync sent. */
 export function sentText(r, url) {
   if (r.busy) return 'Another sync runs now. Nothing more was sent.'
+  if (r.free) return `${freeText(url)}, so Aretuza.Code sends no usage data. To send it to a team board, run aretuza board login ${url} again and pick the team.`
   const lists = [`${count(r.calls)} model ${r.calls === 1 ? 'call' : 'calls'}`, `${count(r.sessions)} ${r.sessions === 1 ? 'session' : 'sessions'}`, `${count(r.commits)} ${r.commits === 1 ? 'commit' : 'commits'}`, `${count(r.findings)} ${r.findings === 1 ? 'finding' : 'findings'}`]
   const parts = ["the plan's limits", `${count(r.accounts)} ${r.accounts === 1 ? 'account' : 'accounts'}`, 'the settings', ...(r.proposals ? ['the proposals'] : [])]
   return `Sent to ${url}: ${lists.join(', ')}, with ${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}, in ${r.requests} ${r.requests === 1 ? 'request' : 'requests'}.`
@@ -708,7 +812,7 @@ export async function buildPayload(board, { days, now = Date.now() } = {}) {
     return !!(r?.five || r?.week)
   }
   // The price of each account's plan a month: the person's own price ("set"), else the public
-  // price of a plan that Widal.Code knows ("table"), else null. A Claude account and the Cowork
+  // price of a plan that Aretuza.Code knows ("table"), else null. A Claude account and the Cowork
   // account with the same id run on one plan, so both carry the same price.
   const priceOf = (key) => {
     const p = planPrice(key, state)
@@ -795,7 +899,7 @@ export function bodies(payload, { maxCalls = MAX_CALLS, maxBody = MAX_BODY } = {
 }
 
 /**
- * "widal board sync": builds what Widal.Code recorded and sends it. The time of the sync, what it
+ * "aretuza board sync": builds what Aretuza.Code recorded and sends it. The time of the sync, what it
  * sent and the start of the next window are saved only after the board took every request. A
  * failure keeps them: the next sync sends the same again. A refused token (401, 403) turns
  * background sync off. Gives what was sent, or `{ busy: true }` when another sync runs.
@@ -803,7 +907,9 @@ export function bodies(payload, { maxCalls = MAX_CALLS, maxBody = MAX_BODY } = {
  */
 export async function sync({ days, now = Date.now(), maxCalls, maxBody } = {}) {
   const board = readBoard()
-  if (!board) throw new Error(`This computer is not linked to a board. Link it with: widal board login ${EXAMPLE}`)
+  if (!board) throw new Error(`This computer is not linked to a board. Link it with: aretuza board login ${EXAMPLE}`)
+  // A free account has no team board: nothing is built or sent.
+  if (isFree(board)) return { free: true }
   if (!takeLock(now)) return { busy: true }
   try {
     const payload = await buildPayload(board, { days, now })
@@ -823,6 +929,12 @@ export async function sync({ days, now = Date.now(), maxCalls, maxBody } = {}) {
     })
     return sent
   } catch (e) {
+    // The board says this computer is linked to a free account: no team board. That is not a removed
+    // computer, so the link stays, and no sync runs again.
+    if (e?.noTeam) {
+      updateBoard(board.token, { free: true, team: null, stopped: undefined, lastTry: undefined })
+      return { free: true }
+    }
     const refused = e?.status === 401 || e?.status === 403
     updateBoard(board.token, refused ? { stopped: { at: now, status: e.status } } : { lastTry: { at: now, error: plain(e?.message ?? 'failed').slice(0, 300) } })
     throw e
@@ -832,27 +944,49 @@ export async function sync({ days, now = Date.now(), maxCalls, maxBody } = {}) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// "widal board status" and "widal board logout".
+// "aretuza board status" and "aretuza board logout".
 
-/** "widal board status": the link, the last sync, background sync, and what the board says about this computer. */
+/** "aretuza board status": the link, the last sync, background sync, and what the board says about this computer. */
 export async function status() {
   const b = readBoard()
-  if (!b) return `This computer is not linked to a Widal.Code board. Link it with: widal board login ${EXAMPLE}`
+  if (!b) return `This computer is not linked to a team board. Link it with: aretuza board login ${EXAMPLE}`
   let check
   try {
     const r = await request(b.url, '/api/v1/me', { token: b.token, timeout: 15e3 })
     if (r.status === 200) {
       const seen = isTime(r.json?.machine?.lastSeenAt) ? `, last data at ${when(r.json.machine.lastSeenAt)}` : ''
       check = `the board knows this computer${seen}`
-      if (b.stopped) updateBoard(b.token, { stopped: undefined })
-      b.stopped = undefined
+      // "team": null is a free account. A team that the board names now is kept, for an older link too.
+      const free = r.json?.team === null
+      const team = free ? null : text(r.json?.team?.login, 100) ?? b.team
+      updateBoard(b.token, { stopped: undefined, free: free || undefined, team })
+      Object.assign(b, { stopped: undefined, free: free || undefined, team })
+    } else if (noTeam(r)) {
+      check = 'the board knows this computer, linked to your free account'
+      updateBoard(b.token, { stopped: undefined, free: true, team: null })
+      Object.assign(b, { stopped: undefined, free: true, team: null })
     } else if (r.status === 401 || r.status === 403) {
-      check = `the board removed this computer, or the link is no longer valid. Link it again with: widal board login ${b.url}`
+      check = `the board removed this computer, or the link is no longer valid. Link it again with: aretuza board login ${b.url}`
       updateBoard(b.token, { stopped: { at: Date.now(), status: r.status } })
       b.stopped = { at: Date.now(), status: r.status }
     } else check = `the board answered ${r.status}`
   } catch (e) {
     check = e.message
+  }
+  const library = await libraryRow()
+  if (isFree(b)) {
+    const rows = [
+      ['Board', b.url],
+      ['Team', 'none: a free account has no team board'],
+      ['Your account', b.user ?? '(unknown)'],
+      ['This computer', `${b.machine?.name ?? '(unknown)'}${Number.isInteger(b.machine?.id) ? ` (machine ${b.machine.id})` : ''}`],
+      ['Token', `${shortToken(b.token)}, in ${boardFile()} (only you can read it)`],
+      ['Linked', isTime(b.linkedAt) ? when(b.linkedAt) : '(unknown)'],
+      ['Usage data', 'none sent: there is no team board to send it to'],
+      ...(library ? [['Library', library]] : []),
+      ['Board check', check],
+    ]
+    return [`${freeText(b.url)}.`, '', table(rows), '', `Aretuza.Code sends only your Library progress: the ids of the lessons you mark as learned in aretuza ui. To send usage data to a team board, run aretuza board login ${b.url} again and pick the team.`, 'Unlink with: aretuza board logout'].join('\n')
   }
   const s = b.lastSent
   const last = isTime(b.lastSyncAt) && isObject(s)
@@ -868,12 +1002,22 @@ export async function status() {
     ['Last sync', last],
   ]
   if (isObject(b.lastTry) && isTime(b.lastTry.at) && !(b.lastSyncAt > b.lastTry.at)) rows.push(['Last try', `${when(b.lastTry.at)}, failed: ${b.lastTry.error ?? 'no reason given'}`])
-  rows.push(['Background sync', b.stopped ? `off: the board refused the token on ${when(b.stopped.at)}. Link again with: widal board login ${b.url}` : 'on: the status line and the hooks start a sync when the last one is 10 minutes old or more'])
+  rows.push(['Background sync', b.stopped ? `off: the board refused the token on ${when(b.stopped.at)}. Link again with: aretuza board login ${b.url}` : 'on: the status line and the hooks start a sync when the last one is 10 minutes old or more'])
+  if (library) rows.push(['Library', library])
   rows.push(['Board check', check])
-  return [table(rows), '', 'Widal.Code sends the model calls, sessions, commits, findings, limits, accounts, settings and proposals. Never the text of prompts, answers, tool results or files.', 'Stop it with: widal board logout'].join('\n')
+  return [table(rows), '', 'Aretuza.Code sends the model calls, sessions, commits, findings, limits, accounts, settings and proposals. Never the text of prompts, answers, tool results or files.', 'Stop it with: aretuza board logout'].join('\n')
 }
 
-/** "widal board logout": tells the board, which stops taking the token, and deletes board.json. A board that cannot be reached does not stop it. */
+/** The row about the Library progress in "aretuza board status", or undefined. */
+async function libraryRow() {
+  try {
+    return (await import('./library-sync.mjs')).progressRow()
+  } catch {
+    return undefined
+  }
+}
+
+/** "aretuza board logout": tells the board, which stops taking the token, and deletes board.json. A board that cannot be reached does not stop it. */
 export async function logout() {
   const b = readBoard()
   if (!b) {
@@ -897,25 +1041,28 @@ export async function logout() {
       // Gone already.
     }
   }
-  const after = 'The link on this computer is deleted. Widal.Code sends nothing more.'
+  const after = 'The link on this computer is deleted. Aretuza.Code sends nothing more.'
   if (r?.status === 200) return `The board at ${b.url} removed this computer. ${after}`
   if (r?.status === 401 || r?.status === 403) return `The board at ${b.url} had removed this computer already. ${after}`
   return `${after} The board at ${b.url} could not be told: remove the computer there with Revoke on the Machines page.`
 }
 
-const HELP = `widal board: send what Widal.Code records on this computer to your team's Widal.Code board.
+const HELP = `aretuza board: send what Aretuza.Code records on this computer to your team's board, or
+keep your Library progress on your free account there.
 
-  widal board login <address>    link this computer, for example: widal board login ${EXAMPLE}
-  widal board status             the board, the team, the last sync, and whether the board still knows this computer
-  widal board sync [--days N]    send now (it also runs on its own, every 10 minutes while you work)
-  widal board logout             unlink this computer: Widal.Code sends nothing more
+  aretuza board login <address>    link this computer, for example: aretuza board login ${EXAMPLE}
+                                 On the board, pick a team, or "Just me" for your free account.
+  aretuza board status             the board, the team, the last sync, and whether the board still knows this computer
+  aretuza board sync [--days N]    send now (it also runs on its own, every 10 minutes while you work)
+  aretuza board logout             unlink this computer: Aretuza.Code sends nothing more
 
-Widal.Code sends the model calls with their tokens and cost, the sessions, the commits, the security
-findings, the plan's limits, the accounts, the settings and the proposals. It never sends the text
-of prompts, answers, tool results or files.`
+To a team board Aretuza.Code sends the model calls with their tokens and cost, the sessions, the
+commits, the security findings, the plan's limits, the accounts, the settings and the proposals. It
+never sends the text of prompts, answers, tool results or files. A computer linked to a free account
+sends no usage data, only the ids of the Library lessons you mark as learned.`
 
 /**
- * The command "widal board". `args` are the words after "board". `days` and `quiet` are the
+ * The command "aretuza board". `args` are the words after "board". `days` and `quiet` are the
  * options --days and --quiet. With `quiet` a sync prints nothing and never fails: the status line
  * and the hooks start it that way. Returns what to print.
  */
@@ -923,11 +1070,11 @@ export async function boardCommand(args, { days, quiet = false } = {}) {
   const [word, ...rest] = args
   if (word === undefined || word === 'help') return HELP
   if (word === 'login') {
-    if (rest.length !== 1) throw new Error(`Use: widal board login <address>, for example: widal board login ${EXAMPLE}`)
+    if (rest.length !== 1) throw new Error(`Use: aretuza board login <address>, for example: aretuza board login ${EXAMPLE}`)
     await login(rest[0])
     return undefined
   }
-  if (rest.length) throw new Error(`"widal board ${word}" takes no more words, and "${plain(rest[0])}" was given.`)
+  if (rest.length) throw new Error(`"aretuza board ${word}" takes no more words, and "${plain(rest[0])}" was given.`)
   if (word === 'status') return status()
   if (word === 'logout') return logout()
   if (word === 'sync') {
@@ -940,7 +1087,7 @@ export async function boardCommand(args, { days, quiet = false } = {}) {
       try {
         await sync({ days: n })
       } catch {
-        // Nothing: the next start tries again. What failed is in board.json for "widal board status".
+        // Nothing: the next start tries again. What failed is in board.json for "aretuza board status".
       }
       return undefined
     }

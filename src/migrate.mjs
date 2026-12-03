@@ -1,27 +1,29 @@
-// The move of an install that was made under one of this tool's old names to the name Widal.Code.
-// The tool was called agent-spend until 13 Nov 2026, and Kestrel until 17 Nov 2026.
+// The move of an install that was made under one of this tool's old names to the name
+// Aretuza.Code. The tool was called agent-spend until 13 Nov 2026, Kestrel until 17 Nov 2026, and
+// Widal.Code until 3 Dec 2026.
 //
-// "widal migrate" runs the move, and "widal connect" runs it first. It also runs on its own: at
+// "aretuza migrate" runs the move, and "aretuza connect" runs it first. It also runs on its own: at
 // the first command a person types, and in the plugin's hook at the start of a session (see
-// cli/widal.mjs). The status line and the other hooks never run it.
+// cli/aretuza.mjs). The status line and the other hooks never run it.
 //
-// An install under an old name has these things that carry the name: the folder ~/.kestrel (or
-// ~/.agent-spend) with everything the tool keeps, the link in it that Claude Code's settings call
-// (bin/kestrel), the links on the PATH that put the command there (~/.local/bin/kestrel and
-// ~/.local/bin/agent-spend), the entries in Claude Code's settings that call one of them (the
-// status line and the hooks), and the board's old address in board.json. The move brings each of
-// them to the new name, in that order.
+// An install under an old name has these things that carry the name: the folder ~/.widal (or
+// ~/.kestrel, or ~/.agent-spend) with everything the tool keeps, the link in it that Claude Code's
+// settings call (bin/widal, or bin/kestrel), the links on the PATH that put the command there
+// (~/.local/bin/widal, ~/.local/bin/kestrel and ~/.local/bin/agent-spend), the entries in Claude
+// Code's settings that call one of them (the status line and the hooks), and the board's old
+// address in board.json. The move brings each of them to the new name, in that order.
 //
 // The entries in the settings end up calling the link in the tool's own folder,
-// ~/.widal/bin/widal, and never a link on the PATH: another program named widal can be on the
+// ~/.aretuza/bin/aretuza, and never a link on the PATH: another program with the name can be on the
 // PATH. See links.mjs.
 //
 // Sessions that are open during the move go on calling the old command every few seconds, as
-// ~/.kestrel/bin/kestrel: Claude Code reads a session's hooks when the session starts. So the move
-// takes nothing away that they use. The folder is renamed in one step, and the old folder's name
-// is left as a link to ~/.widal for one release. So ~/.kestrel/bin/kestrel is still there (it is
-// ~/.widal/bin/kestrel), and it runs the program. The links on the PATH under the old names stay
-// too.
+// ~/.widal/bin/widal (or ~/.kestrel/bin/kestrel): Claude Code reads a session's hooks when the
+// session starts. So the move takes nothing away that they use. The folder is renamed in one step,
+// and the old folder's name is left as a link to ~/.aretuza for one release. So
+// ~/.widal/bin/widal is still there (it is ~/.aretuza/bin/widal), and it runs the program. A
+// folder ~/.kestrel that an earlier move left as a link to ~/.widal now reaches ~/.aretuza through
+// that link. The links on the PATH under the old names stay too.
 //
 // What the tool remembers about its own changes needs no step. The record of the applied changes
 // is a file in the folder and moves with it, and install.mjs takes an entry under any of the names
@@ -31,19 +33,26 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { moveBoardAddress } from './board.mjs'
 import { read, settingsFile, write } from './install.mjs'
 import { real } from './app.mjs'
-import { installedRoot, isOwnLink, isThere, kestrelLink, linkOf, ownLink, ownRest, placeLinks } from './links.mjs'
-import { KESTREL_NAME, NAME, OLD_NAME, home, kestrelHome, newHome, oldHome } from './paths.mjs'
+import { beforeLinks, installedRoot, isOwnLink, isThere, linkOf, ownLink, ownRest, placeLinks } from './links.mjs'
+import { NAME, OLD_NAMES, envSettingName, home, newHome, oldHomes } from './paths.mjs'
 
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
 
-/** Whether a path is the link that an earlier move left: a link to ~/.widal. */
-function movedHere(path) {
-  if (!lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) return false
-  return resolve(dirname(path), readlinkSync(path)) === newHome()
+/**
+ * Whether a path is a link that an earlier move left: a link to ~/.aretuza, or a link to another
+ * old folder that is such a link itself (~/.kestrel to ~/.widal, after both moves). A link to a
+ * folder that is gone counts too: there is nothing to move.
+ */
+function movedHere(path, seen = new Set()) {
+  if (!lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() || seen.has(path)) return false
+  seen.add(path)
+  const to = resolve(dirname(path), readlinkSync(path))
+  if (to === newHome()) return true
+  return oldHomes().includes(to) && (!isThere(to) || movedHere(to, seen))
 }
 
 /**
- * Renames the folder `from` to ~/.widal, and leaves `from` as a link to ~/.widal. The link is
+ * Renames the folder `from` to ~/.aretuza, and leaves `from` as a link to ~/.aretuza. The link is
  * made under another name first and then takes the folder's old name, so the old name is missing
  * for only a moment. When another run of the tool did the same at the same time, its rename wins
  * and this one does nothing. Returns whether this run renamed the folder.
@@ -65,20 +74,22 @@ function renameWithLink(from) {
 }
 
 /**
- * Step 1, the folder: ~/.kestrel becomes ~/.widal, or ~/.agent-spend does on a machine that never
- * had ~/.kestrel. The old name is left as a link to ~/.widal. Returns what it did as one
- * sentence, or what kept it from doing so as a note. With only the new folder, with a link that
- * an earlier move left, or with no folder, there is nothing to do.
+ * Step 1, the folder: ~/.widal becomes ~/.aretuza, or ~/.kestrel does on a machine that never had
+ * ~/.widal, or ~/.agent-spend on one that had neither. The old name is left as a link to
+ * ~/.aretuza. Returns what it did as one sentence, or what kept it from doing so as a note. With
+ * only the new folder, with links that earlier moves left, or with no folder, there is nothing to
+ * do.
  *
  * With both the old folder and the new one it changes neither: it cannot know which files the
- * person wants. The note says which folder the tool uses: the new one. With WIDAL_HOME (or
- * KESTREL_HOME) the person has named the tool's folder, so no folder in the home folder is moved.
+ * person wants. The note says which folder the tool uses: the new one. With ARETUZA_HOME (or
+ * WIDAL_HOME, or KESTREL_HOME) the person has named the tool's folder, so no folder in the home
+ * folder is moved.
  */
 function moveFolder(env) {
   const now = newHome()
-  const old = [kestrelHome(), oldHome()].find((path) => isThere(path))
+  const old = oldHomes().find((path) => isThere(path))
   if (!old || movedHere(old)) return {}
-  const named = ['WIDAL_HOME', 'KESTREL_HOME'].find((name) => env[name])
+  const named = envSettingName('HOME', env)
   if (named) return { note: `${named} is set, so the folder ${old} was not moved.` }
   if (existsSync(now)) return { note: `Both ${old} and ${now} exist, so neither was changed. The tool uses ${now} from now on, and does not read the records in ${old}.` }
   if (!renameWithLink(old)) return {}
@@ -98,9 +109,9 @@ function newCommand(command) {
 
 /**
  * Whether a command of this tool's own entry calls it under an old name: its program (the first
- * word, or the file after "node") is named kestrel or agent-spend, with or without ".mjs".
+ * word, or the file after "node") is named widal, kestrel or agent-spend, with or without ".mjs".
  */
-const oldNamed = (command) => [KESTREL_NAME, OLD_NAME].includes(basename(command.replace(/^node /, '').split(' ')[0]).replace(/\.mjs$/, ''))
+const oldNamed = (command) => OLD_NAMES.includes(basename(command.replace(/^node /, '').split(' ')[0]).replace(/\.mjs$/, ''))
 
 /** Calls `visit` with the status line and each hook of the settings. Settings that are not in the shape Claude Code writes hold no entry. */
 function eachEntry(s, visit) {
@@ -165,8 +176,8 @@ function moveSettings(old = false) {
  * change of name needs:
  *   - `root` is the folder of the tool that this run would link to, or a function that gives it.
  *     When the install runs the tool from another folder (another checkout, say), the move
- *     changes nothing at all: it is for the copy of the tool that the install runs. "widal
- *     migrate" or "widal connect" from another copy moves the install to that copy.
+ *     changes nothing at all: it is for the copy of the tool that the install runs. "aretuza
+ *     migrate" or "aretuza connect" from another copy moves the install to that copy.
  *   - The links and the settings are looked at only while something still has an old name: the
  *     folder of an install was moved just now, an entry in the settings calls an old name, or a
  *     link of an old name is there without the link of the new name next to it. Else the
@@ -194,17 +205,17 @@ export function migrate({ target, root, say = () => {}, note = say, env = proces
   if (auto) {
     // An install of this tool: an own link on the PATH, an own entry in the settings, or a link in
     // the tool's folder. A folder of a plugin that was never set up holds none.
-    const install = [NAME, KESTREL_NAME, OLD_NAME].some((name) => isOwnLink(linkOf(name))) || holdsOwnEntry() || isThere(ownLink()) || isThere(kestrelLink())
-    const oldLinkAlone = [KESTREL_NAME, OLD_NAME].some((name) => isOwnLink(linkOf(name))) && !isThere(linkOf(NAME))
-    const oldOwnAlone = isThere(kestrelLink()) && !isThere(ownLink())
+    const install = [NAME, ...OLD_NAMES].some((name) => isOwnLink(linkOf(name))) || holdsOwnEntry() || isThere(ownLink()) || beforeLinks().some(isThere)
+    const oldLinkAlone = OLD_NAMES.some((name) => isOwnLink(linkOf(name))) && !isThere(linkOf(NAME))
+    const oldOwnAlone = beforeLinks().some(isThere) && !isThere(ownLink())
     if ((moved && install) || holdsOwnEntry(true) || oldLinkAlone || oldOwnAlone) {
       const file = typeof target === 'function' ? target() : target
       for (const step of placeLinks(file, { own: true })) tell(step)
       tell(moveSettings(true))
     }
   } else {
-    const ours = [NAME, KESTREL_NAME, OLD_NAME].some((name) => isOwnLink(linkOf(name)))
-    const own = make || ours || holdsOwnEntry() || isThere(ownLink()) || isThere(kestrelLink())
+    const ours = [NAME, ...OLD_NAMES].some((name) => isOwnLink(linkOf(name)))
+    const own = make || ours || holdsOwnEntry() || isThere(ownLink()) || beforeLinks().some(isThere)
     const file = typeof target === 'function' ? target() : target
     for (const step of placeLinks(file, { make, own })) tell(step)
     tell(moveSettings())

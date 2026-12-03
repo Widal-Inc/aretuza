@@ -9,13 +9,13 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-const dir = realpathSync(mkdtempSync(join(tmpdir(), 'widal-code-defaults-test-')))
+const dir = realpathSync(mkdtempSync(join(tmpdir(), 'aretuza-code-defaults-test-')))
 process.env.HOME = join(dir, 'person')
-process.env.WIDAL_HOME = join(dir, 'home')
+process.env.ARETUZA_HOME = join(dir, 'home')
 process.env.CLAUDE_CONFIG_DIR = join(dir, 'claude')
 process.env.CODEX_HOME = join(dir, 'codex')
-process.env.WIDAL_COWORK_DIR = join(dir, 'cowork')
-process.env.WIDAL_MANAGED_SETTINGS = join(dir, 'managed', 'managed-settings.json')
+process.env.ARETUZA_COWORK_DIR = join(dir, 'cowork')
+process.env.ARETUZA_MANAGED_SETTINGS = join(dir, 'managed', 'managed-settings.json')
 mkdirSync(process.env.HOME, { recursive: true })
 mkdirSync(process.env.CLAUDE_CONFIG_DIR, { recursive: true })
 
@@ -23,8 +23,8 @@ const defaults = await import('../src/defaults.mjs')
 const actions = await import('../src/actions.mjs')
 const { judge, verdict } = await import('../src/advise.mjs')
 
-const WIDAL = fileURLToPath(new URL('../cli/widal.mjs', import.meta.url))
-const OWN = join(process.env.HOME, '.widal', 'bin', 'widal')
+const WIDAL = fileURLToPath(new URL('../cli/aretuza.mjs', import.meta.url))
+const OWN = join(process.env.HOME, '.aretuza', 'bin', 'aretuza')
 const DAY = 86400e3
 const NOW = Date.parse('2026-12-01T09:00:00Z')
 
@@ -33,11 +33,11 @@ const writeSettings = (s) => writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, '
 // A fresh home folder for each test: no applied actions, no state of the defaults, no config.
 let homes = 0
 function fresh(s = { theme: 'dark' }) {
-  process.env.WIDAL_HOME = join(dir, `home-${++homes}`)
+  process.env.ARETUZA_HOME = join(dir, `home-${++homes}`)
   writeSettings(s)
 }
 
-// What "widal advise" proposes when no session called four of the tools.
+// What "aretuza advise" proposes when no session called four of the tools.
 const PROPOSAL = { id: 'tools-unused', title: 'Leave out 4 built-in tools that no session called', apply: true, args: '--tools Workflow,ScheduleWakeup,ListAgents,WebSearch' }
 const proposing = (list) => () => list
 // The measures of one side, as `measures` in analyze.mjs gives them.
@@ -51,8 +51,8 @@ test('a default is applied when the proposals show that it fits, and told once',
   fresh({ theme: 'dark', permissions: { deny: ['Read(./.env)'] } })
   const done = defaults.runDefaults([], { bin: OWN, now: NOW, proposalsOf: proposing([PROPOSAL]), sidesOf: never })
   assert.equal(done.length, 1)
-  assert.match(done[0], /^Widal\.Code applied "tools-unused": leave out 4 built-in tools that no session called\. A benchmark stage proved it\./)
-  assert.match(done[0], /widal undo tools-unused$/)
+  assert.match(done[0], /^Aretuza\.Code applied "tools-unused": leave out 4 built-in tools that no session called\. A benchmark stage proved it\./)
+  assert.match(done[0], /aretuza undo tools-unused$/)
   assert.deepEqual(settings().permissions.deny, ['Read(./.env)', 'Workflow', 'ScheduleWakeup', 'ListAgents', 'WebSearch'])
   assert.equal(actions.applied()['tools-unused'].at, NOW)
   assert.equal(defaults.defaultsState().changes['tools-unused'].status, 'applied')
@@ -124,7 +124,7 @@ test('an applied default is taken back when it costs 10% more or the work looks 
     defaults.takeNotes()
     const done = defaults.runDefaults([], { bin: OWN, now: NOW + 8 * DAY, proposalsOf: never, sidesOf: sides(side(10), after) })
     assert.equal(done.length, 1)
-    assert.match(done[0], /^Widal\.Code took back "tools-unused", which it applied on 2026-12-01: on your sessions since then, /)
+    assert.match(done[0], /^Aretuza\.Code took back "tools-unused", which it applied on 2026-12-01: on your sessions since then, /)
     assert.match(done[0], why)
     assert.deepEqual(settings(), { theme: 'dark' })
     assert.equal(actions.applied()['tools-unused'], undefined)
@@ -157,7 +157,7 @@ test('a default that the person took back, or applied by hand, is theirs', () =>
   assert.equal(defaults.defaultsState().changes['tools-unused'].status, 'by hand')
 })
 
-test('"widal defaults off" takes back what the defaults applied and stops them; "on" starts them again', () => {
+test('"aretuza defaults off" takes back what the defaults applied and stops them; "on" starts them again', () => {
   fresh()
   defaults.runDefaults([], { bin: OWN, now: NOW, proposalsOf: proposing([PROPOSAL]) })
   const out = defaults.setDefaults(false, OWN)
@@ -165,7 +165,7 @@ test('"widal defaults off" takes back what the defaults applied and stops them; 
   assert.match(out.at(-1), /^The default changes are off/)
   assert.deepEqual(settings(), { theme: 'dark' })
   assert.deepEqual(defaults.runDefaults([], { bin: OWN, now: NOW + DAY, proposalsOf: never, sidesOf: never }), [])
-  assert.deepEqual(defaults.defaultsRows(), [['tools-unused', 'off (turn on with: widal defaults on)']])
+  assert.deepEqual(defaults.defaultsRows(), [['tools-unused', 'off (turn on with: aretuza defaults on)']])
   assert.equal(defaults.startDefaults(NOW + 3 * DAY, never), false)
   defaults.setDefaults(true, OWN)
   // Taken back by "off", so the person's choice holds after "on" too.
@@ -196,11 +196,11 @@ test('the hook at the start of a session tells the person once what the last run
   assert.equal(first.status, 0, first.stderr)
   const message = JSON.parse(first.stdout)
   assert.deepEqual(Object.keys(message), ['systemMessage'])
-  assert.match(message.systemMessage, /^widal: Widal\.Code applied "tools-unused"/)
+  assert.match(message.systemMessage, /^aretuza: Aretuza\.Code applied "tools-unused"/)
   assert.equal(run().stdout, '')
 })
 
-test('the rule of "widal measure" as a word, and its sentence', () => {
+test('the rule of "aretuza measure" as a word, and its sentence', () => {
   assert.equal(judge(side(10), side(8, { calls: 10 })), 'early')
   assert.equal(judge(side(10, { calls: 0 }), side(8)), 'nothing')
   assert.equal(judge(side(10), side(9.5)), 'cheaper')

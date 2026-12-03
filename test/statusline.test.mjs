@@ -8,17 +8,17 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-const dir = mkdtempSync(join(tmpdir(), 'widal-code-test-'))
-// Widal.Code also reads the config folders of Claude Code in the home folder, so the home folder is a
+const dir = mkdtempSync(join(tmpdir(), 'aretuza-code-test-'))
+// Aretuza.Code also reads the config folders of Claude Code in the home folder, so the home folder is a
 // made-up one too.
 process.env.HOME = join(dir, 'person')
 // The link that Claude Code's settings call, in the tool's folder of the test. Each test has a folder of its own (freshHome).
-const own = () => join(process.env.WIDAL_HOME, 'bin', 'widal')
-process.env.WIDAL_HOME = join(dir, 'home')
+const own = () => join(process.env.ARETUZA_HOME, 'bin', 'aretuza')
+process.env.ARETUZA_HOME = join(dir, 'home')
 process.env.CLAUDE_CONFIG_DIR = join(dir, 'claude')
 process.env.CODEX_HOME = join(dir, 'codex')
 // Cowork's folder too: without this a test would read the real Cowork logs of whoever runs it.
-process.env.WIDAL_COWORK_DIR = join(dir, 'cowork')
+process.env.ARETUZA_COWORK_DIR = join(dir, 'cowork')
 mkdirSync(process.env.CLAUDE_CONFIG_DIR, { recursive: true })
 
 const { coldStartHook, limitHook, modelSwitchHook, saveConfig, statusLine } = await import('../src/claude-code.mjs')
@@ -32,7 +32,7 @@ const sent = []
 // Each test gets its own empty folder for this tool's files, so that no test sees another's.
 let homes = 0
 const freshHome = () => {
-  process.env.WIDAL_HOME = join(dir, `home-${++homes}`)
+  process.env.ARETUZA_HOME = join(dir, `home-${++homes}`)
   sent.length = 0
 }
 
@@ -49,10 +49,10 @@ const sec = (ms) => Math.round(ms / 1000)
  * either. A test that expects a clock time from the command gives it one, as `TZ` in `env`.
  * `more` are further options for the start of the command, such as a time after which it is ended.
  */
-const BIN = fileURLToPath(new URL('../cli/widal.mjs', import.meta.url))
+const BIN = fileURLToPath(new URL('../cli/aretuza.mjs', import.meta.url))
 const exec = (args, env = {}, input, more = {}) => spawnSync(process.execPath, [BIN, ...args], {
   encoding: 'utf8', input, ...more,
-  env: { PATH: process.env.PATH, HOME: dir, USERPROFILE: dir, WIDAL_HOME: process.env.WIDAL_HOME, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CODEX_HOME: process.env.CODEX_HOME, ...env },
+  env: { PATH: process.env.PATH, HOME: dir, USERPROFILE: dir, ARETUZA_HOME: process.env.ARETUZA_HOME, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CODEX_HOME: process.env.CODEX_HOME, ...env },
 })
 /** The same, as everything the command printed. */
 function run(args, env, input) {
@@ -87,7 +87,7 @@ const REST = 'cache warm, 52 min left | context 527k (53%) | effort high'
  */
 const line = (input, now = NOW, opts = {}) => statusLine(input, now, { env: {}, color: false, notify: (title, body) => sent.push([title, body]), layout: 'one', ...opts })
 /** What the status line keeps about one session. */
-const kept = (id) => JSON.parse(readFileSync(join(process.env.WIDAL_HOME, 'sessions', `${id}.json`), 'utf8'))
+const kept = (id) => JSON.parse(readFileSync(join(process.env.ARETUZA_HOME, 'sessions', `${id}.json`), 'utf8'))
 
 const TONES = { 32: 'good', 33: 'warn', 31: 'bad', 2: 'dim' }
 /** The parts of a line with colours, each as [text, tone]. A part without a colour has no tone. */
@@ -107,7 +107,7 @@ const limitPart = (rate_limits) => {
 }
 
 /** The text of every file in this tool's folder. */
-const filesText = () => readdirSync(process.env.WIDAL_HOME, { recursive: true, withFileTypes: true })
+const filesText = () => readdirSync(process.env.ARETUZA_HOME, { recursive: true, withFileTypes: true })
   .filter((f) => f.isFile())
   .map((f) => readFileSync(join(f.parentPath ?? f.path, f.name), 'utf8'))
   .join('\n')
@@ -136,9 +136,9 @@ test('a cost that is not a number does not break the day\'s total: the day\'s li
   assert.equal(line(spender), '$50.00 session | today $50.00 of $1')
   const stop = limitHook({ session_id: 'q' }, NOW)
   assert.equal(stop.continue, false)
-  assert.equal(stop.stopReason, 'Widal.Code stopped the agent: today\'s spend is $50.00, and the day\'s limit is $1.00. Raise it with "widal limit", or turn it off with "widal limit --off".')
+  assert.equal(stop.stopReason, 'Aretuza.Code stopped the agent: today\'s spend is $50.00, and the day\'s limit is $1.00. Raise it with "aretuza limit", or turn it off with "aretuza limit --off".')
   // The same for a session's file that is broken: text, nothing, or a list where a number belongs.
-  const sessions = join(process.env.WIDAL_HOME, 'sessions')
+  const sessions = join(process.env.ARETUZA_HOME, 'sessions')
   for (const [id, broken] of [['r', { cost: '50', dayStart: 0 }], ['s', { cost: 3, dayStart: 'abc' }], ['t', { cost: null, dayStart: [] }], ['u', {}]]) {
     writeFileSync(join(sessions, `${id}.json`), JSON.stringify({ day: '2026-11-12', at: NOW, ...broken }))
   }
@@ -179,14 +179,14 @@ test('the status line prints no control characters from Claude Code\'s input: th
   assert.doesNotMatch(inColour.replace(/\x1b\[(0|2|31|32|33)m/g, ''), /[\x00-\x1f\x7f-\x9f]/)
   // The short name of the folder is kept without them, and so it is in the title of the notification.
   assert.equal(kept('one').project, '[31mRED]0;PWN/proj')
-  assert.deepEqual(sent.map(([title]) => title), ['widal: [31mRED]0;PWN/proj cache ends at 12:04'])
+  assert.deepEqual(sent.map(([title]) => title), ['aretuza: [31mRED]0;PWN/proj cache ends at 12:04'])
   // An effort level that is not text does not break the line.
   assert.match(line(session({ effort: { level: 3 } })), / \| effort 3$/)
   // The hook before a change of model names the two models in its message, without them too.
   const switched = modelSwitchHook({ estimated_cache_write_usd: 2.5, from_model: 'claude-opus\x1b[2J-5-5', to_model: 'claude-fable\n\x9b31m-5-2', context_tokens: 400000, pricing: 'catalog' }, {})
-  assert.equal(switched.systemMessage, 'widal: a switch from opus[2J-5-5 to fable31m-5-2 sends the whole context (400k tokens) to the new model again. That costs about $2.50 (at list prices).')
+  assert.equal(switched.systemMessage, 'aretuza: a switch from opus[2J-5-5 to fable31m-5-2 sends the whole context (400k tokens) to the new model again. That costs about $2.50 (at list prices).')
   // A model that is not text is "?" in that message.
-  assert.match(modelSwitchHook({ estimated_cache_write_usd: 2.5, from_model: 5, to_model: { id: 'x' } }, {}).systemMessage, /^widal: a switch from \? to \? sends the whole context /)
+  assert.match(modelSwitchHook({ estimated_cache_write_usd: 2.5, from_model: 5, to_model: { id: 'x' } }, {}).systemMessage, /^aretuza: a switch from \? to \? sends the whole context /)
 })
 
 test('billing: a plan set by hand wins over every other sign', () => {
@@ -247,7 +247,7 @@ test('the plan\'s limits: the first reading is saved, and so is one that comes a
   assert.deepEqual(readLimits(NOW), {})
   // With nothing saved, a reading of a window that has ended writes no file.
   saveLimits({ five_hour: { used_percentage: 99, resets_at: sec(NOW - HOUR) } }, NOW)
-  assert.equal(existsSync(join(process.env.WIDAL_HOME, 'limits.json')), false)
+  assert.equal(existsSync(join(process.env.ARETUZA_HOME, 'limits.json')), false)
   saveLimits({ five_hour: { used_percentage: 42, resets_at: sec(NOW + 2 * HOUR) }, seven_day: { used_percentage: 56, resets_at: sec(NOW + 3 * DAY) } }, NOW)
   assert.deepEqual(readLimits(NOW), {
     five: { pct: 42, resetsAt: NOW + 2 * HOUR, at: NOW },
@@ -258,7 +258,7 @@ test('the plan\'s limits: the first reading is saved, and so is one that comes a
   assert.deepEqual(Object.keys(readLimits(later)), ['week'])
   // An idle session still gives a reading of that ended window. It says nothing about now, so it
   // is not saved: the file stays as it was.
-  const file = join(process.env.WIDAL_HOME, 'limits.json')
+  const file = join(process.env.ARETUZA_HOME, 'limits.json')
   const before = readFileSync(file, 'utf8')
   saveLimits({ five_hour: { used_percentage: 99, resets_at: sec(NOW + 2 * HOUR - 30e3) } }, later)
   assert.deepEqual(Object.keys(readLimits(later)), ['week'])
@@ -324,19 +324,19 @@ test('the value of an environment variable never appears in an answer, in the ou
   assert.doesNotMatch(filesText(), /sk-test/)
 })
 
-test('"widal plan" shows how the person pays, sets it by hand and takes that back, and "status" has a row for it', () => {
+test('"aretuza plan" shows how the person pays, sets it by hand and takes that back, and "status" has a row for it', () => {
   freshHome()
   assert.match(run(['plan']), /^Billing: usage, paid by the token, not sure \(no sign of a plan, so figures are list prices\)\n/)
   assert.match(run(['plan'], { ANTHROPIC_API_KEY: 'a-key' }), /^Billing: usage, paid by the token \(an API key is set in the environment\)\n/)
   assert.match(run(['plan', 'subscription']), /Billing: subscription \(set by hand\)/)
-  assert.equal(JSON.parse(readFileSync(join(process.env.WIDAL_HOME, 'config.json'), 'utf8')).plan, 'subscription')
+  assert.equal(JSON.parse(readFileSync(join(process.env.ARETUZA_HOME, 'config.json'), 'utf8')).plan, 'subscription')
   assert.match(run(['plan']), /^Billing: subscription \(set by hand\)\n/)
   assert.match(run(['doctor']), /^Billing +subscription \(set by hand\)$/m)
   assert.match(run(['plan', 'usage']), /Billing: usage, paid by the token \(set by hand\)/)
   // "auto" removes the choice. Other settings stay.
   saveConfig({ plan: 'usage', limits: { day: 200, action: 'warn' } })
   assert.match(run(['plan', 'auto']), /no longer set by hand\. Billing: usage, paid by the token, not sure/)
-  assert.deepEqual(JSON.parse(readFileSync(join(process.env.WIDAL_HOME, 'config.json'), 'utf8')), { limits: { day: 200, action: 'warn' } })
+  assert.deepEqual(JSON.parse(readFileSync(join(process.env.ARETUZA_HOME, 'config.json'), 'utf8')), { limits: { day: 200, action: 'warn' } })
   assert.match(run(['plan', 'monthly']), /The plan is one of subscription, usage, auto\./)
 })
 
@@ -720,7 +720,7 @@ test('colours are on by default, and off with NO_COLOR, with "color: false" in t
 const SETTINGS = join(process.env.CLAUDE_CONFIG_DIR, 'settings.json')
 const settings = () => JSON.parse(readFileSync(SETTINGS, 'utf8'))
 const OTHER = { theme: 'dark', hooks: { PreToolUse: [{ matcher: '', hooks: [{ type: 'command', command: '/x/auto-allow.sh' }] }] } }
-/** The hooks after "widal connect": these hooks, and the three hooks of the security checks that the install adds, calling `link`. */
+/** The hooks after "aretuza connect": these hooks, and the three hooks of the security checks that the install adds, calling `link`. */
 const SECURITY_HOOKS = (hooks, link) => ({
   ...hooks,
   SessionStart: [...(hooks.SessionStart ?? []), { hooks: [{ type: 'command', command: `${link} hook check-settings`, timeout: 5 }] }],
@@ -762,7 +762,7 @@ test('install gives an older install its timer, keeps what the person added to t
   assert.deepEqual(settings().statusLine, { type: 'command', command: `${own()} statusline`, refreshInterval: 20 })
 })
 
-test('"widal connect --refresh" passes the seconds on, and "status" shows them', () => {
+test('"aretuza connect --refresh" passes the seconds on, and "status" shows them', () => {
   freshHome()
   // The command puts a link into the home folder. This test must only ever reach its own temp folder.
   const env = { PATH: process.env.PATH, HOME: dir, USERPROFILE: dir }
@@ -770,7 +770,7 @@ test('"widal connect --refresh" passes the seconds on, and "status" shows them',
   writeFileSync(SETTINGS, JSON.stringify(OTHER))
   assert.match(run(['connect', '--refresh', '45']), /The status line is set, with a refresh every 45 seconds\./)
   // The settings call the link in this tool's own folder, not the one on the PATH.
-  const link = join(process.env.WIDAL_HOME, 'bin', 'widal')
+  const link = join(process.env.ARETUZA_HOME, 'bin', 'aretuza')
   const command = `${link} statusline`
   const hooks = SECURITY_HOOKS(OTHER.hooks, link)
   assert.deepEqual(settings(), { ...OTHER, hooks, statusLine: { type: 'command', command, refreshInterval: 45 } })
@@ -841,7 +841,7 @@ test('near the end of a large cache the status line shows one notification, and 
   assert.deepEqual(sent, [])
   assert.equal(kept('one').nudgedFor, undefined)
   assert.equal(line(input, NOW + 47 * MIN), 'week 36% used, 44% of the week gone | cache warm, 5 min left | context 527k (53%) | effort high')
-  assert.deepEqual(sent, [['widal: work/repo cache ends at 12:52', IDLE_BODY('12:52')]])
+  assert.deepEqual(sent, [['aretuza: work/repo cache ends at 12:52', IDLE_BODY('12:52')]])
   assert.equal(kept('one').nudgedFor, NOW + 52 * MIN)
   // The status line runs again every 30 seconds until the end, and after it.
   for (const later of [47.5, 48, 51, 51.99, 52, 53]) line(input, NOW + later * MIN)
@@ -851,12 +851,12 @@ test('near the end of a large cache the status line shows one notification, and 
   line(next, NOW + HOUR)
   assert.equal(sent.length, 1)
   line(next, NOW + 2 * HOUR - 3 * MIN)
-  assert.deepEqual(sent[1], ['widal: work/repo cache ends at 14:00', IDLE_BODY('14:00', '610k')])
+  assert.deepEqual(sent[1], ['aretuza: work/repo cache ends at 14:00', IDLE_BODY('14:00', '610k')])
   line(next, NOW + 2 * HOUR - 2 * MIN)
   assert.equal(sent.length, 2)
   // Another session has its own end and its own notification.
   line({ ...next, session_id: 'two', cwd: '/work/other' }, NOW + 2 * HOUR - 2 * MIN)
-  assert.deepEqual(sent[2], ['widal: work/other cache ends at 14:00', IDLE_BODY('14:00', '610k')])
+  assert.deepEqual(sent[2], ['aretuza: work/other cache ends at 14:00', IDLE_BODY('14:00', '610k')])
 })
 
 test('no notification when it is off, the context is small, the end is not near, or the cache is already gone', () => {
@@ -897,25 +897,25 @@ test('no notification when it is off, the context is small, the end is not near,
   assert.deepEqual(sent, [])
   saveConfig({ nudge: { on: true, before: 2, min: 50000 } })
   line(cache({ expires_at: sec(NOW + 2 * MIN), recache_tokens_if_cold: 50000 }))
-  assert.deepEqual(sent, [['widal: work/repo cache ends at 12:02', NUDGE_BODY.replace('527k', '50k')]])
+  assert.deepEqual(sent, [['aretuza: work/repo cache ends at 12:02', NUDGE_BODY.replace('527k', '50k')]])
   // A 5 minute cache in its last minute, and a context whose size stands in for the missing number.
   freshHome()
   saveConfig({ nudge: { on: true } })
   line(cache({ ttl: '5m', expires_at: sec(NOW + MIN), recache_tokens_if_cold: undefined }))
-  assert.deepEqual(sent, [['widal: work/repo cache ends at 12:01', NUDGE_BODY]])
+  assert.deepEqual(sent, [['aretuza: work/repo cache ends at 12:01', NUDGE_BODY]])
 })
 
 test('the words of the notification: the tokens on a subscription, the dollars by the token, and no text of the session but its folder', () => {
   const until = Date.parse('2026-11-12T15:02:00')
-  assert.deepEqual(nudgeText({ project: 'work/repo', until, recache: 527119, mode: 'subscription', coldCost: 2.47 }), { title: 'widal: work/repo cache ends at 15:02', body: NUDGE_BODY })
+  assert.deepEqual(nudgeText({ project: 'work/repo', until, recache: 527119, mode: 'subscription', coldCost: 2.47 }), { title: 'aretuza: work/repo cache ends at 15:02', body: NUDGE_BODY })
   assert.deepEqual(nudgeText({ project: 'work/repo', until, recache: 527119, mode: 'usage', coldCost: 2.47 }), {
-    title: 'widal: work/repo cache ends at 15:02',
+    title: 'aretuza: work/repo cache ends at 15:02',
     body: 'After that the next call costs about $2.47. To keep it, send any message before then. Done for now? Run /compact first.',
   })
   // By the token, a model with no price has no dollar figure: the body gives the tokens.
   assert.equal(nudgeText({ project: 'work/repo', until, recache: 527119, mode: 'usage', coldCost: undefined }).body, NUDGE_BODY)
   // A session with no folder has none in the title.
-  assert.equal(nudgeText({ until, recache: 527119, mode: 'subscription' }).title, 'widal: cache ends at 15:02')
+  assert.equal(nudgeText({ until, recache: 527119, mode: 'subscription' }).title, 'aretuza: cache ends at 15:02')
 
   // The status line gives the notification the billing mode and the price it shows itself.
   freshHome()
@@ -925,11 +925,11 @@ test('the words of the notification: the tokens on a subscription, the dollars b
   assert.match(line(input, NOW + 49 * MIN, { env }), /\| cache warm, 3 min left, then \$8\.43 \|/)
   // This session is one that Claude Code compacts on its own while it is idle, so the body
   // says that, with the tokens. The dollars of a smaller session are tested in compact.test.mjs.
-  assert.deepEqual(sent, [['widal: work/repo cache ends at 12:52', IDLE_BODY('12:52')]])
+  assert.deepEqual(sent, [['aretuza: work/repo cache ends at 12:52', IDLE_BODY('12:52')]])
   line({ ...input, session_id: 'no-price', model: { id: 'some-new-model' } }, NOW + 49 * MIN, { env })
-  assert.deepEqual(sent[1], ['widal: work/repo cache ends at 12:52', IDLE_BODY('12:52')])
+  assert.deepEqual(sent[1], ['aretuza: work/repo cache ends at 12:52', IDLE_BODY('12:52')])
   line({ ...input, session_id: 'subscriber', cwd: undefined, rate_limits: { seven_day: WEEK } }, NOW + 49 * MIN, { env })
-  assert.deepEqual(sent[2], ['widal: cache ends at 12:52', IDLE_BODY('12:52')])
+  assert.deepEqual(sent[2], ['aretuza: cache ends at 12:52', IDLE_BODY('12:52')])
   assert.doesNotMatch(JSON.stringify(sent), /private/)
 })
 
@@ -942,8 +942,8 @@ test('the notification goes to osascript on macOS and to notify-send on Linux, a
     return child
   }
   const alone = { detached: true, stdio: 'ignore' }
-  notify('widal: work/repo cache ends at 15:02', 'After that.', { platform: 'darwin', spawn })
-  assert.deepEqual(calls.pop(), ['osascript', ['-e', 'display notification "After that." with title "widal: work/repo cache ends at 15:02"'], alone])
+  notify('aretuza: work/repo cache ends at 15:02', 'After that.', { platform: 'darwin', spawn })
+  assert.deepEqual(calls.pop(), ['osascript', ['-e', 'display notification "After that." with title "aretuza: work/repo cache ends at 15:02"'], alone])
   // The child runs on its own: this process listens for a failed start, and does not wait.
   assert.deepEqual([child.listens, child.unrefs], [['error'], 1])
   // In an AppleScript text, a backslash and a double quote each get a backslash in front.
@@ -1022,16 +1022,16 @@ test('a cache that was lost in the last 10 minutes: the line says why, in yellow
   assert.equal(line(session({ context_window: {}, prompt_cache: lost(['model_changed']) })), 'plan limits not reported yet | cache lost: model changed | effort high')
 })
 
-test('"widal nudge" shows the settings, turns the notification on and off, and "status" has a row for it', () => {
+test('"aretuza nudge" shows the settings, turns the notification on and off, and "status" has a row for it', () => {
   freshHome()
-  const config = () => JSON.parse(readFileSync(join(process.env.WIDAL_HOME, 'config.json'), 'utf8'))
+  const config = () => JSON.parse(readFileSync(join(process.env.ARETUZA_HOME, 'config.json'), 'utf8'))
   const off = 'off (when on: 5 minutes before the end, when the next call would send 100,000 tokens or more again)'
   const on = 'on, 5 minutes before the end, when the next call would send 100,000 tokens or more again'
-  // The value of the row of "widal doctor" for the notification.
+  // The value of the row of "aretuza doctor" for the notification.
   const row = () => run(['doctor']).split('\n').find((l) => l.startsWith('Cache end notification')).replace(/^Cache end notification +/, '')
   const shown = run(['nudge'])
   assert.ok(shown.startsWith(`Notification before a session's cache ends: ${off}.\n`), shown)
-  assert.match(shown, /Turn it on with "widal nudge on \[--before <minutes>\] \[--min <tokens>\]", and off with "widal nudge off"\./)
+  assert.match(shown, /Turn it on with "aretuza nudge on \[--before <minutes>\] \[--min <tokens>\]", and off with "aretuza nudge off"\./)
   assert.equal(row(), off)
 
   // With a timer on the status line, turning it on says only what is set.
@@ -1067,16 +1067,16 @@ test('"widal nudge" shows the settings, turns the notification on and off, and "
     [['on', '--min', 'many'], /--min is a whole number of tokens, 1 or more\./],
     // A good number next to a bad one is not saved either.
     [['on', '--before', '7', '--min', '0'], /--min is a whole number of tokens, 1 or more\./],
-    [['sometimes'], /Use "widal nudge on \[--before 5\] \[--min 100000\]" or "widal nudge off"\./],
-    [['--min', '5'], /Use "widal nudge on \[--before 5\] \[--min 100000\]" or "widal nudge off"\./],
+    [['sometimes'], /Use "aretuza nudge on \[--before 5\] \[--min 100000\]" or "aretuza nudge off"\./],
+    [['--min', '5'], /Use "aretuza nudge on \[--before 5\] \[--min 100000\]" or "aretuza nudge off"\./],
   ]) assert.match(run(['nudge', ...args]), message)
   assert.deepEqual(config().nudge, { on: true, before: 1, min: 250000 })
-  assert.match(run(['help']), /^  widal nudge on \[--before 5\] \[--min 100000\]$/m)
+  assert.match(run(['help']), /^  aretuza nudge on \[--before 5\] \[--min 100000\]$/m)
 })
 
-test('turning the notification on says to run "widal connect" when the status line has no refresh timer', () => {
+test('turning the notification on says to run "aretuza connect" when the status line has no refresh timer', () => {
   freshHome()
-  const note = /\nNote: the notification comes from the status line, and that has to run on a timer\. Run "widal connect"\.\n$/
+  const note = /\nNote: the notification comes from the status line, and that has to run on a timer\. Run "aretuza connect"\.\n$/
   // No status line of this tool at all.
   writeFileSync(SETTINGS, JSON.stringify(OTHER))
   assert.match(run(['nudge', 'on']), note)
@@ -1093,7 +1093,7 @@ test('turning the notification on says to run "widal connect" when the status li
 
 // What Claude Code gives the hook for a sent prompt. The hook must not read or keep the prompt.
 const PROMPT = { session_id: 'one', hook_event_name: 'UserPromptSubmit', cwd: '/work/repo', prompt: 'a private prompt' }
-const coldText = (ended, what) => `widal: this session's cache ended at ${ended}. ${what} Before a long break next time: /compact, or start a new session.`
+const coldText = (ended, what) => `aretuza: this session's cache ended at ${ended}. ${what} Before a long break next time: /compact, or start a new session.`
 
 test('a prompt to a session whose cache has ended gets one warning with the tokens that were sent again', () => {
   freshHome()
@@ -1165,7 +1165,7 @@ test('the hook for a sent prompt is silent for a warm cache, a small context, an
   assert.equal(coldStartHook(cached('no-cache', undefined), back, {}), undefined)
   // A session the status line has not seen, and an input without a session.
   assert.equal(coldStartHook({ ...PROMPT, session_id: 'never-seen' }, back, {}), undefined)
-  assert.equal(existsSync(join(process.env.WIDAL_HOME, 'sessions', 'never-seen.json')), false)
+  assert.equal(existsSync(join(process.env.ARETUZA_HOME, 'sessions', 'never-seen.json')), false)
   assert.equal(coldStartHook({}, back, {}), undefined)
   // What counts as small is the "min" of the notification, also while the notification is off.
   saveConfig({ nudge: { on: false, min: 600000 } })
@@ -1207,7 +1207,7 @@ test('the hook for a sent prompt says how the person pays as the status line of 
   // A session file from before the status line saved how the person pays, or with something else
   // in that place: the hook decides with what it has.
   freshHome()
-  const sessions = join(process.env.WIDAL_HOME, 'sessions')
+  const sessions = join(process.env.ARETUZA_HOME, 'sessions')
   mkdirSync(sessions, { recursive: true })
   const old = { day: '2026-11-12', cost: 12.4, dayStart: 0, at: NOW, cacheUntil: NOW + 52 * MIN, ttl: '1h', recache: 527119, ctx: 527119, project: 'work/repo', model: 'claude-fable-5-2' }
   for (const [id, more] of [['old', {}], ['odd', { billing: 5 }], ['old-with-limits', {}]]) writeFileSync(join(sessions, `${id}.json`), JSON.stringify({ ...old, ...more }))
@@ -1287,14 +1287,14 @@ test('when Claude Code no longer gives the end of the cache, the saved end stays
   assert.equal(coldStartHook(PROMPT, back + 30 * MIN, {}), undefined)
 })
 
-test('"widal hook cold-start" prints the warning once, and never fails or blocks a prompt', () => {
+test('"aretuza hook cold-start" prints the warning once, and never fails or blocks a prompt', () => {
   freshHome()
   // Two session files as the status line writes them. The command takes the time from the clock,
   // so the end is one that has passed on any clock: noon on a day long ago, in UTC.
   const longAgo = Date.UTC(2001, 0, 1, 12)
-  mkdirSync(join(process.env.WIDAL_HOME, 'sessions'), { recursive: true })
+  mkdirSync(join(process.env.ARETUZA_HOME, 'sessions'), { recursive: true })
   for (const id of ['one', 'two']) {
-    writeFileSync(join(process.env.WIDAL_HOME, 'sessions', `${id}.json`), JSON.stringify({ day: '2001-01-01', cost: 12.4, dayStart: 0, at: longAgo, billing: 'subscription', cacheUntil: longAgo, ttl: '1h', recache: 527119, ctx: 527119, project: 'work/repo', model: 'claude-fable-5-2' }))
+    writeFileSync(join(process.env.ARETUZA_HOME, 'sessions', `${id}.json`), JSON.stringify({ day: '2001-01-01', cost: 12.4, dayStart: 0, at: longAgo, billing: 'subscription', cacheUntil: longAgo, ttl: '1h', recache: 527119, ctx: 527119, project: 'work/repo', model: 'claude-fable-5-2' }))
   }
   // The command shows the end as a clock time in its own time zone. The test gives it one, so
   // that the expected time is the same on every machine and with every TZ variable of this run.
@@ -1310,7 +1310,7 @@ test('"widal hook cold-start" prints the warning once, and never fails or blocks
   // An input that is not JSON, and a session file that is broken: no output, and no failure.
   const garbage = exec(['hook', 'cold-start'], {}, 'not json')
   assert.deepEqual([garbage.status, garbage.stdout, garbage.stderr], [0, '', ''])
-  writeFileSync(join(process.env.WIDAL_HOME, 'sessions', 'broken.json'), '{"cacheUntil": 5, "recache"')
+  writeFileSync(join(process.env.ARETUZA_HOME, 'sessions', 'broken.json'), '{"cacheUntil": 5, "recache"')
   const broken = exec(['hook', 'cold-start'], {}, JSON.stringify({ ...PROMPT, session_id: 'broken' }))
   assert.deepEqual([broken.status, broken.stdout, broken.stderr], [0, '', ''])
   assert.doesNotMatch(filesText(), /private/)
@@ -1326,7 +1326,7 @@ test('the change "cold-start-warn" adds the hook for a sent prompt and takes it 
 
   const said = applyAction('cold-start-warn', own()).join('\n')
   assert.match(said, /It only warns: it never stops or changes a prompt\./)
-  assert.match(said, /Take it back with: widal undo cold-start-warn/)
+  assert.match(said, /Take it back with: aretuza undo cold-start-warn/)
   assert.deepEqual(settings(), { theme: 'dark', hooks: { PreToolUse: [autoAllow], UserPromptSubmit: [addContext, ours] } })
   assert.deepEqual(Object.keys(appliedActions()), ['cold-start-warn'])
   // A second apply adds nothing.
@@ -1357,14 +1357,14 @@ test('the change "cold-start-warn" adds the hook for a sent prompt and takes it 
   assert.deepEqual(settings(), before)
 })
 
-test('"widal apply" lists and makes the change "cold-start-warn", and "status" shows it', () => {
+test('"aretuza apply" lists and makes the change "cold-start-warn", and "status" shows it', () => {
   freshHome()
   writeFileSync(SETTINGS, JSON.stringify(OTHER))
   assert.match(run(['apply']), /^  cold-start-warn\n    Adds a hook to Claude Code that runs when you send a prompt\./m)
   assert.match(run(['doctor']), /^Change: cold-start-warn +not applied$/m)
   assert.match(run(['apply', 'cold-start-warn']), /It only warns: it never stops or changes a prompt\./)
   // The settings call the link in this tool's own folder, not the one on the PATH.
-  const command = `${join(process.env.WIDAL_HOME, 'bin', 'widal')} hook cold-start`
+  const command = `${join(process.env.ARETUZA_HOME, 'bin', 'aretuza')} hook cold-start`
   assert.deepEqual(settings(), { ...OTHER, hooks: { ...OTHER.hooks, UserPromptSubmit: [{ hooks: [{ type: 'command', command, timeout: 5 }] }] } })
   assert.match(run(['doctor']), /^Change: cold-start-warn +applied on \d{4}-\d\d-\d\d$/m)
   assert.match(run(['undo', 'cold-start-warn']), /cold-start-warn is taken back/)
@@ -1489,7 +1489,7 @@ test('the plan\'s limits: a reading is given until its end time, and not from th
 })
 
 test('the plan\'s limits: a reading whose end time cannot be true is ignored, and does not stand in the way of a true one', () => {
-  const file = () => join(process.env.WIDAL_HOME, 'limits.json')
+  const file = () => join(process.env.ARETUZA_HOME, 'limits.json')
   const both = (pct, five, week) => ({ five_hour: { used_percentage: pct, resets_at: five }, seven_day: { used_percentage: pct, resets_at: week } })
   // An end time in milliseconds, read as seconds, lies thousands of years ahead.
   freshHome()
@@ -1585,7 +1585,7 @@ test('a 5 minute cache warns from exactly 1 minute before its end, and a 1 hour 
 
 test('session files that the status line has not seen for more than 14 days are deleted, at most once a day', () => {
   freshHome()
-  const home = process.env.WIDAL_HOME
+  const home = process.env.ARETUZA_HOME
   const sessions = join(home, 'sessions')
   mkdirSync(sessions, { recursive: true })
   const put = (id, at) => writeFileSync(join(sessions, `${id}.json`), JSON.stringify({ day: '2026-10-29', cost: 3, dayStart: 0, at }))
@@ -1619,7 +1619,7 @@ test('session files that the status line has not seen for more than 14 days are 
 
 test('a look for old session files that fails does not break the status line', () => {
   freshHome()
-  const home = process.env.WIDAL_HOME
+  const home = process.env.ARETUZA_HOME
   // A folder stands where the time of the last look is kept, so that time cannot be saved.
   mkdirSync(join(home, 'sweep.json'), { recursive: true })
   mkdirSync(join(home, 'sessions'), { recursive: true })
@@ -1632,7 +1632,7 @@ test('a look for old session files that fails does not break the status line', (
 
 test('a session id that is not a plain name does not become a file name: the file is "unknown.json"', () => {
   freshHome()
-  const home = process.env.WIDAL_HOME
+  const home = process.env.ARETUZA_HOME
   const sessions = join(home, 'sessions')
   saveConfig({ limits: { session: 10, action: 'ask' } })
   // A file one folder up, where "../x" would point. Nothing reads it and nothing writes it.
@@ -1656,12 +1656,12 @@ test('a session id that is not a plain name does not become a file name: the fil
   freshHome()
   for (const id of ['..', '.', '.hidden', 'a/b', 'a\\b', 'a b', 'a\nb', 'café', '', 'x'.repeat(101), 5, null, undefined, ['a']]) {
     line(session({ session_id: id }))
-    assert.deepEqual(readdirSync(join(process.env.WIDAL_HOME, 'sessions')), ['unknown.json'], JSON.stringify(id))
+    assert.deepEqual(readdirSync(join(process.env.ARETUZA_HOME, 'sessions')), ['unknown.json'], JSON.stringify(id))
   }
   // A plain name is used as it is: letters, digits, ".", "_" and "-", up to 100 characters.
   const plain = ['7f3a9c1e-22b4-4d0a-9c3e-5a1b2c3d4e5f', 'a.b_c-D9', '-', '_x.', 'x'.repeat(100)]
   for (const id of plain) line(session({ session_id: id }))
-  assert.deepEqual(readdirSync(join(process.env.WIDAL_HOME, 'sessions')).sort(), [...plain.map((id) => `${id}.json`), 'unknown.json'].sort())
+  assert.deepEqual(readdirSync(join(process.env.ARETUZA_HOME, 'sessions')).sort(), [...plain.map((id) => `${id}.json`), 'unknown.json'].sort())
 })
 
 test('the tokens to send again are the size of the context when Claude Code gives none or 0: on the line, in the notification and in the warning for a sent prompt', () => {
@@ -1675,7 +1675,7 @@ test('the tokens to send again are the size of the context when Claude Code give
     assert.deepEqual(sent, [], name)
     // The notification, 3 minutes before the end of a warm cache.
     line(input({ warm: true, ttl: '1h', expires_at: sec(NOW + 3 * MIN), recache_tokens_if_cold }))
-    assert.deepEqual(sent, [['widal: work/repo cache ends at 12:03', IDLE_BODY('12:03')]], name)
+    assert.deepEqual(sent, [['aretuza: work/repo cache ends at 12:03', IDLE_BODY('12:03')]], name)
     // The warning for a prompt that is sent after the end.
     assert.deepEqual(coldStartHook(PROMPT, NOW + HOUR, {}), { systemMessage: coldText('12:03', 'This prompt sent 527k tokens again.') }, name)
   }
@@ -1684,13 +1684,13 @@ test('the tokens to send again are the size of the context when Claude Code give
   saveConfig({ nudge: { on: true } })
   assert.deepEqual(coloured(input({ warm: false, recache_tokens_if_cold: 300000 }))[1], ['cache gone: the next call re-sends 300k', 'bad'])
   line(input({ warm: true, ttl: '1h', expires_at: sec(NOW + 3 * MIN), recache_tokens_if_cold: 300000 }))
-  assert.deepEqual(sent, [['widal: work/repo cache ends at 12:03', IDLE_BODY('12:03', '300k')]])
+  assert.deepEqual(sent, [['aretuza: work/repo cache ends at 12:03', IDLE_BODY('12:03', '300k')]])
   assert.deepEqual(coldStartHook(PROMPT, NOW + HOUR, {}), { systemMessage: coldText('12:03', 'This prompt sent 300k tokens again.') })
 })
 
-test('"widal nudge on" takes --before from 1 to 30 and --min from 1, and a bad number fails and changes nothing', () => {
+test('"aretuza nudge on" takes --before from 1 to 30 and --min from 1, and a bad number fails and changes nothing', () => {
   freshHome()
-  const config = () => JSON.parse(readFileSync(join(process.env.WIDAL_HOME, 'config.json'), 'utf8'))
+  const config = () => JSON.parse(readFileSync(join(process.env.ARETUZA_HOME, 'config.json'), 'utf8'))
   writeFileSync(SETTINGS, JSON.stringify(OTHER))
   installStatusLine(own())
   // The lowest and the highest number that are taken.
@@ -1700,10 +1700,10 @@ test('"widal nudge on" takes --before from 1 to 30 and --min from 1, and a bad n
   assert.deepEqual(config().nudge, { on: true, before: 30, min: 1 })
   // One step outside: the command fails with one sentence, and the settings stay.
   for (const [args, sentence] of [
-    [['--before', '0'], 'widal: --before is a whole number of minutes from 1 to 30.\n'],
-    [['--before', '31'], 'widal: --before is a whole number of minutes from 1 to 30.\n'],
-    [['--min', '0'], 'widal: --min is a whole number of tokens, 1 or more.\n'],
-    [['--min', '99999999999999999999'], 'widal: --min is a whole number of tokens, 1 or more.\n'],
+    [['--before', '0'], 'aretuza: --before is a whole number of minutes from 1 to 30.\n'],
+    [['--before', '31'], 'aretuza: --before is a whole number of minutes from 1 to 30.\n'],
+    [['--min', '0'], 'aretuza: --min is a whole number of tokens, 1 or more.\n'],
+    [['--min', '99999999999999999999'], 'aretuza: --min is a whole number of tokens, 1 or more.\n'],
   ]) {
     const r = exec(['nudge', 'on', ...args])
     assert.deepEqual([r.status, r.stdout, r.stderr], [1, '', sentence], args.join(' '))
@@ -1715,7 +1715,7 @@ test('the hook for a sent prompt saves that it warned only after the text of the
   freshHome()
   const env = { ANTHROPIC_API_KEY: 'a-key' }
   line(session(), NOW, { env })
-  const file = join(process.env.WIDAL_HOME, 'sessions', 'one.json')
+  const file = join(process.env.ARETUZA_HOME, 'sessions', 'one.json')
   const good = kept('one')
   // A model id that is not text makes the price lookup throw while the text is built.
   writeFileSync(file, JSON.stringify({ ...good, model: 5 }))
@@ -1727,10 +1727,10 @@ test('the hook for a sent prompt saves that it warned only after the text of the
   assert.equal(kept('one').coldWarnedFor, NOW + 52 * MIN)
 })
 
-test('"widal hook cold-start" prints nothing and exits 0 when the hook itself throws', () => {
+test('"aretuza hook cold-start" prints nothing and exits 0 when the hook itself throws', () => {
   freshHome()
   const longAgo = Date.UTC(2001, 0, 1, 12)
-  const sessions = join(process.env.WIDAL_HOME, 'sessions')
+  const sessions = join(process.env.ARETUZA_HOME, 'sessions')
   mkdirSync(sessions, { recursive: true })
   // The same session file as in the test of the command above, with a model id that is not text.
   const broken = { day: '2001-01-01', cost: 12.4, dayStart: 0, at: longAgo, billing: 'usage', cacheUntil: longAgo, ttl: '1h', recache: 527119, ctx: 527119, project: 'work/repo', model: 5 }
@@ -1805,7 +1805,7 @@ test('taking this tool\'s hook out of a group keeps the other tool\'s hook in th
   assert.equal(uninstall(), false)
 })
 
-test('a command of another tool whose name only ends in "widal" is not this tool\'s: it stays in its group, and it stays the status line', () => {
+test('a command of another tool whose name only ends in "aretuza" is not this tool\'s: it stays in its group, and it stays the status line', () => {
   freshHome()
   const theirs = { type: 'command', command: '/usr/bin/other-widal hook' }
   const theirsToo = { type: 'command', command: '/usr/bin/my_widal hook keep-warm' }
@@ -1898,11 +1898,11 @@ test('settings that are not in the shape Claude Code writes are not changed, and
   }
   // Nothing counts as applied, and keep-warm was not turned on.
   assert.deepEqual(appliedActions(), {})
-  assert.equal(existsSync(join(process.env.WIDAL_HOME, 'config.json')), false)
+  assert.equal(existsSync(join(process.env.ARETUZA_HOME, 'config.json')), false)
   // The command says the same in one line, and fails.
   writeFileSync(SETTINGS, '[]')
   const failed = exec(['apply', 'effort-default'])
-  assert.deepEqual([failed.status, failed.stdout, failed.stderr], [1, '', `widal: ${SETTINGS} does not hold a JSON object, so this tool does not change it.\n`])
+  assert.deepEqual([failed.status, failed.stdout, failed.stderr], [1, '', `aretuza: ${SETTINGS} does not hold a JSON object, so this tool does not change it.\n`])
   assert.equal(text(), '[]')
 
   // An "env" that is text, a list or a number. Text would become one key per letter.
@@ -1924,7 +1924,7 @@ test('settings that are not in the shape Claude Code writes are not changed, and
   assert.throws(() => setHook(own(), true), { message: `"hooks.PreToolUse" in ${SETTINGS} is not a list, so this tool does not change it.` })
   assert.equal(text(), odd)
   assert.deepEqual(appliedActions(), {})
-  assert.equal(existsSync(join(process.env.WIDAL_HOME, 'config.json')), false)
+  assert.equal(existsSync(join(process.env.ARETUZA_HOME, 'config.json')), false)
   // What is installed can still be looked at, and "uninstall" takes out what is this tool's and leaves the rest.
   const limit = { type: 'command', command: `${own()} hook`, timeout: 5 }
   writeFileSync(SETTINGS, JSON.stringify({ statusLine: { type: 'command', command: `${own()} statusline`, refreshInterval: 'often' }, hooks: { Stop: 'x', PreToolUse: [{ hooks: 'y' }, 7, { hooks: [limit] }] } }))
@@ -1959,7 +1959,7 @@ test('two changes in the same millisecond keep both copies of the settings file'
     setHook(own(), true)
     const third = readFileSync(SETTINGS, 'utf8')
     setHook(own(), false)
-    const backup = join(process.env.WIDAL_HOME, 'backup')
+    const backup = join(process.env.ARETUZA_HOME, 'backup')
     const time = new Date(NOW).toISOString().replace(/[:.]/g, '-')
     assert.deepEqual(readdirSync(backup).sort(), [`settings.${time}-2.json`, `settings.${time}-3.json`, `settings.${time}.json`])
     assert.deepEqual([`settings.${time}.json`, `settings.${time}-2.json`, `settings.${time}-3.json`].map((name) => readFileSync(join(backup, name), 'utf8')), [first, second, third])
@@ -1974,7 +1974,7 @@ const { keepWarmConfig, keepWarmRecord, keepWarmReport } = await import('../src/
 
 // What Claude Code gives the hook that runs after an answer. The hook must not read or keep the answer.
 const STOP = { session_id: 'one', hook_event_name: 'Stop', cwd: '/work/repo', stop_hook_active: false, last_assistant_message: 'a private answer' }
-const WAKE = "widal keep-warm: nobody typed for a while and this session's cache was about to end. Reply with the single word: ok"
+const WAKE = "aretuza keep-warm: nobody typed for a while and this session's cache was about to end. Reply with the single word: ok"
 /** A session on a subscription whose only limit is green. Its cache lasts 1 hour and ends at `end`: 52 minutes after noon unless another end is given. */
 const idle = (end = NOW + 52 * MIN, extra = {}) => session({ rate_limits: { seven_day: WEEK }, prompt_cache: { warm: true, ttl: '1h', expires_at: sec(end), recache_tokens_if_cold: 527119 }, ...extra })
 /** The plan of the keep-warm hook for an answer that ended at `now`, with an empty environment. */
@@ -1986,7 +1986,7 @@ const keepWarmOn = (settings = {}) => {
   line(idle())
 }
 /** Changes what is kept about a session, as the status line or a hook would. */
-const keep = (id, change) => writeFileSync(join(process.env.WIDAL_HOME, 'sessions', `${id}.json`), JSON.stringify({ ...kept(id), ...change }))
+const keep = (id, change) => writeFileSync(join(process.env.ARETUZA_HOME, 'sessions', `${id}.json`), JSON.stringify({ ...kept(id), ...change }))
 /** The record of keep-warm for the session "one", for an idle period that began at noon. */
 const RECORDED = { session: 'one', project: 'work/repo', model: 'claude-fable-5-2', idleSince: NOW }
 
@@ -2017,7 +2017,7 @@ test('keep-warm makes no plan while it is off, and none for a session the status
   assert.equal(kept('one').at, NOW)
   // A session the status line has not seen gets no file, and an input without a session gets nothing.
   assert.equal(planAt(NOW + MIN, { ...STOP, session_id: 'never-seen' }), undefined)
-  assert.equal(existsSync(join(process.env.WIDAL_HOME, 'sessions', 'never-seen.json')), false)
+  assert.equal(existsSync(join(process.env.ARETUZA_HOME, 'sessions', 'never-seen.json')), false)
   assert.equal(planAt(NOW + MIN, {}), undefined)
   assert.equal(keepWarmPlan(undefined, NOW + MIN, { env: {} }), undefined)
   // Nothing of the answer is kept.
@@ -2268,7 +2268,7 @@ test('the record of keep-warm has one entry per idle period with a wake: what th
 test('the record of keep-warm keeps the last 200 idle periods', () => {
   keepWarmOn()
   const old = Array.from({ length: 200 }, (_, i) => ({ session: `s${i}`, project: 'work/repo', model: 'claude-fable-5-2', idleSince: NOW - (200 - i) * DAY, wakes: 1, read: 1000, last: 1000 }))
-  writeFileSync(join(process.env.WIDAL_HOME, 'keep-warm.json'), JSON.stringify(old))
+  writeFileSync(join(process.env.ARETUZA_HOME, 'keep-warm.json'), JSON.stringify(old))
   const plan = planAt(NOW)
   line(idle(), NOW + 45.5 * MIN)
   assert.equal(keepWarmDue('one', plan.token, NOW + 46 * MIN), true)
@@ -2281,7 +2281,7 @@ test('the record of keep-warm keeps the last 200 idle periods', () => {
   assert.equal(keepWarmRecord().length, 200)
   assert.deepEqual(keepWarmRecord().at(-1), { ...RECORDED, wakes: 2, read: 1054238, last: 527119 })
   // A record that is not a list counts as empty.
-  writeFileSync(join(process.env.WIDAL_HOME, 'keep-warm.json'), '{"broken"')
+  writeFileSync(join(process.env.ARETUZA_HOME, 'keep-warm.json'), '{"broken"')
   assert.deepEqual(keepWarmRecord(), [])
 })
 
@@ -2432,12 +2432,12 @@ test('an idle session is woken shortly before each end of its cache until the ca
   // 5 minutes before the end, the notification comes, and says why.
   now = end - 5 * MIN
   shown()
-  assert.deepEqual(sent, [['widal: work/repo cache ends at 15:42', `Keep-warm stopped after 3 hours. ${IDLE_BODY('15:42')}`]])
+  assert.deepEqual(sent, [['aretuza: work/repo cache ends at 15:42', `Keep-warm stopped after 3 hours. ${IDLE_BODY('15:42')}`]])
 })
 
-test('"widal hook keep-warm" prints nothing and exits 0 without a wake, and wakes the session with its sentence on stderr and exit code 2', () => {
+test('"aretuza hook keep-warm" prints nothing and exits 0 without a wake, and wakes the session with its sentence on stderr and exit code 2', () => {
   freshHome()
-  const sessions = join(process.env.WIDAL_HOME, 'sessions')
+  const sessions = join(process.env.ARETUZA_HOME, 'sessions')
   mkdirSync(sessions, { recursive: true })
   // The command takes the time from the clock. So the session's file is one that the status line
   // wrote just now, for a cache that ends in 5 minutes: the time for the wake has come.
@@ -2473,7 +2473,7 @@ test('"widal hook keep-warm" prints nothing and exits 0 without a wake, and wake
   // A hook that throws prints nothing and exits 0. Here a folder stands where the record is
   // kept, so the wake cannot be recorded.
   freshHome()
-  const home = process.env.WIDAL_HOME
+  const home = process.env.ARETUZA_HOME
   mkdirSync(join(home, 'sessions'), { recursive: true })
   mkdirSync(join(home, 'keep-warm.json'))
   writeFileSync(join(home, 'sessions', 'one.json'), JSON.stringify(open))
@@ -2494,14 +2494,14 @@ test('a wake that cannot be recorded is not counted: the line does not say "kept
   line(idle(), NOW + 45.5 * MIN)
   // A folder stands where the record is kept, so the wake cannot be recorded. The hook throws,
   // and the command then ends without a wake.
-  mkdirSync(join(process.env.WIDAL_HOME, 'keep-warm.json'))
+  mkdirSync(join(process.env.ARETUZA_HOME, 'keep-warm.json'))
   const before = kept('one')
   assert.throws(() => keepWarmDue('one', plan.token, NOW + 46 * MIN))
   assert.deepEqual(kept('one'), before)
   assert.deepEqual(kept('one').keepWarm, { token: plan.token, idleSince: NOW, wakes: 0 })
   // Four minutes before the end of the cache: nothing was kept warm, and no wake is to come.
   assert.equal(line(idle(), NOW + 48 * MIN), 'week 36% used (read 48 min ago), 44% of the week gone | cache warm, 4 min left | context 527k (53%) | effort high')
-  assert.deepEqual(sent, [['widal: work/repo cache ends at 12:52', IDLE_BODY('12:52')]])
+  assert.deepEqual(sent, [['aretuza: work/repo cache ends at 12:52', IDLE_BODY('12:52')]])
 })
 
 test('no wake while a limit of the plan is yellow or red at the time of the wake, also when it was green when the answer ended', () => {
@@ -2578,7 +2578,7 @@ test('the status line says "kept warm" and "stopped" only while the session is i
   // A tool of that turn runs for most of an hour. The notification before the end of the cache
   // comes as usual, without the sentence that keep-warm has stopped.
   at(237, 5000, 241)
-  assert.deepEqual(sent, [['widal: work/repo cache ends at 16:01', IDLE_BODY('16:01')]])
+  assert.deepEqual(sent, [['aretuza: work/repo cache ends at 16:01', IDLE_BODY('16:01')]])
   // Without a model call after the wake turn the session is still idle: at the cap the line says that keep-warm has stopped.
   keepWarmOn()
   at(0, 1000, 52)
@@ -2688,7 +2688,7 @@ test('the change "keep-warm" adds the hook that waits in the background and turn
   const before = { theme: 'dark', hooks: { PreToolUse: [autoAllow], Stop: [sayDone] } }
   writeFileSync(SETTINGS, JSON.stringify(before))
   saveConfig({ nudge: { on: true } })
-  const config = () => JSON.parse(readFileSync(join(process.env.WIDAL_HOME, 'config.json'), 'utf8'))
+  const config = () => JSON.parse(readFileSync(join(process.env.ARETUZA_HOME, 'config.json'), 'utf8'))
   // The hook's entry: it runs in the background, wakes the session with exit code 2, and may wait for an hour.
   const ours = { hooks: [{ type: 'command', command: `${own()} hook keep-warm`, asyncRewake: true, timeout: 3600 }] }
 
@@ -2696,8 +2696,8 @@ test('the change "keep-warm" adds the hook that waits in the background and turn
   assert.equal(said[0], 'Added a hook to Claude Code that runs after each answer, and turned keep-warm on. It wakes an idle session shortly before its cache ends, for up to 3 hours without you.')
   // The note says plainly what it is: an experiment that spends the plan's limit while the person is away, and that stops after the cap.
   assert.match(said[1], /^It is an experiment, and it spends your plan's limit while you are away: it can cost more than it saves\. It stops after the cap\./)
-  assert.match(said[1], /Check the effect with: widal measure keep-warm$/)
-  assert.equal(said[2], 'Take it back with: widal undo keep-warm')
+  assert.match(said[1], /Check the effect with: aretuza measure keep-warm$/)
+  assert.equal(said[2], 'Take it back with: aretuza undo keep-warm')
   assert.deepEqual(settings(), { theme: 'dark', hooks: { PreToolUse: [autoAllow], Stop: [sayDone, ours] } })
   assert.deepEqual(config(), { nudge: { on: true }, keepWarm: { on: true, capHours: 3 } })
   assert.deepEqual(Object.keys(appliedActions()), ['keep-warm'])
@@ -2739,10 +2739,10 @@ test('the change "keep-warm" adds the hook that waits in the background and turn
   assert.deepEqual(settings(), before)
 })
 
-test('"widal apply" lists and makes the change "keep-warm", "status" shows it, and nothing turns it on before that', () => {
+test('"aretuza apply" lists and makes the change "keep-warm", "status" shows it, and nothing turns it on before that', () => {
   freshHome()
   writeFileSync(SETTINGS, JSON.stringify(OTHER))
-  const config = () => JSON.parse(readFileSync(join(process.env.WIDAL_HOME, 'config.json'), 'utf8'))
+  const config = () => JSON.parse(readFileSync(join(process.env.ARETUZA_HOME, 'config.json'), 'utf8'))
   // The list says plainly what it is.
   const list = run(['apply'])
   assert.match(list, /^  keep-warm\n    An experiment\. Adds a hook to Claude Code that runs after each answer\./m)
@@ -2753,12 +2753,12 @@ test('"widal apply" lists and makes the change "keep-warm", "status" shows it, a
   run(['nudge', 'on'])
   assert.equal(config().keepWarm, undefined)
   // The install adds the hook of the security checks at the end of a turn, and no other.
-  const turn = { hooks: [{ type: 'command', command: `${join(process.env.WIDAL_HOME, 'bin', 'widal')} hook check-turn`, timeout: 5 }] }
+  const turn = { hooks: [{ type: 'command', command: `${join(process.env.ARETUZA_HOME, 'bin', 'aretuza')} hook check-turn`, timeout: 5 }] }
   assert.deepEqual(settings().hooks.Stop, [turn])
 
   assert.match(run(['apply', 'keep-warm', '--cap-hours', '2']), /^Added a hook to Claude Code that runs after each answer, and turned keep-warm on\. It wakes an idle session shortly before its cache ends, for up to 2 hours without you\.\n/)
   // The settings call the link in this tool's own folder, not the one on the PATH.
-  const command = `${join(process.env.WIDAL_HOME, 'bin', 'widal')} hook keep-warm`
+  const command = `${join(process.env.ARETUZA_HOME, 'bin', 'aretuza')} hook keep-warm`
   // The hook of the security checks stays next to it.
   assert.deepEqual(settings().hooks.Stop, [turn, { hooks: [{ type: 'command', command, asyncRewake: true, timeout: 3600 }] }])
   assert.deepEqual(config().keepWarm, { on: true, capHours: 2 })
@@ -2767,7 +2767,7 @@ test('"widal apply" lists and makes the change "keep-warm", "status" shows it, a
   saveConfig({ ...config(), keepWarm: { on: false, capHours: 2 } })
   assert.match(run(['doctor']), /^Change: keep-warm +applied on \d{4}-\d\d-\d\d, but no longer in the settings$/m)
   const bad = exec(['apply', 'keep-warm', '--cap-hours', 'forever'])
-  assert.deepEqual([bad.status, bad.stdout, bad.stderr], [1, '', 'widal: --cap-hours is a number of hours, above 0 and at most 24.\n'])
+  assert.deepEqual([bad.status, bad.stdout, bad.stderr], [1, '', 'aretuza: --cap-hours is a number of hours, above 0 and at most 24.\n'])
   assert.match(run(['undo', 'keep-warm']), /^keep-warm is taken back\. The hook is out of Claude Code, and keep-warm is off\.\n$/)
   assert.deepEqual(settings().hooks.Stop, [turn])
   assert.deepEqual(config().keepWarm, { on: false, capHours: 2 })
@@ -2822,7 +2822,7 @@ test('while keep-warm wakes a session there is no notification before the end of
   const lastMinutes = () => {
     for (const later of [47, 48, 51.5]) line(idle(), NOW + later * MIN)
   }
-  const usual = [['widal: work/repo cache ends at 12:52', IDLE_BODY('12:52')]]
+  const usual = [['aretuza: work/repo cache ends at 12:52', IDLE_BODY('12:52')]]
   // Keep-warm is on, and its hook has not run for this session: the notification comes as usual.
   start()
   lastMinutes()
@@ -2852,7 +2852,7 @@ test('while keep-warm wakes a session there is no notification before the end of
   assert.deepEqual(sent, [])
   // A wake whose turn has not moved the end after 3 minutes: the notification comes after all.
   line(idle(NOW + 106 * MIN), NOW + 103 * MIN + 1)
-  assert.deepEqual(sent, [['widal: work/repo cache ends at 13:46', IDLE_BODY('13:46')]])
+  assert.deepEqual(sent, [['aretuza: work/repo cache ends at 13:46', IDLE_BODY('13:46')]])
 
   // A wake that does not come. The token of the plan is still in the session's file, but no hook
   // is there to wake the session: it was ended, or it found a reason not to wake. Until one
@@ -2886,7 +2886,7 @@ test('while keep-warm wakes a session there is no notification before the end of
     line(idle(NOW + 222 * MIN), now)
   }
   capped(NOW + 217 * MIN)
-  assert.deepEqual(sent, [['widal: work/repo cache ends at 15:42', `Keep-warm stopped after 3 hours. ${IDLE_BODY('15:42')}`]])
+  assert.deepEqual(sent, [['aretuza: work/repo cache ends at 15:42', `Keep-warm stopped after 3 hours. ${IDLE_BODY('15:42')}`]])
   // Once per end, as before.
   line(idle(NOW + 222 * MIN), NOW + 218 * MIN)
   assert.equal(sent.length, 1)
@@ -2922,9 +2922,9 @@ test('the hook for a sent prompt stays silent on a wake turn, because the cache 
   assert.deepEqual(kept('one').keepWarm, state)
 })
 
-test('"widal measure keep-warm" gives the numbers of the record, and says whether keep-warm saved more than it cost', () => {
+test('"aretuza measure keep-warm" gives the numbers of the record, and says whether keep-warm saved more than it cost', () => {
   freshHome()
-  const home = process.env.WIDAL_HOME
+  const home = process.env.ARETUZA_HOME
   mkdirSync(home, { recursive: true })
   /** An idle period on Claude Fable 5.2 with 2 wakes, each of a context of 500,000 tokens. */
   const period = (i, more = {}) => ({ session: `s${i}`, project: 'work/repo', model: 'claude-fable-5-2', idleSince: NOW + i * DAY, wakes: 2, read: 1000000, last: 500000, ...more })
@@ -2932,7 +2932,7 @@ test('"widal measure keep-warm" gives the numbers of the record, and says whethe
   const row = (text, name) => text.split('\n').find((l) => l.startsWith(name))?.slice(name.length).trim()
   const closing = (text) => text.split('\n\n').at(-1).split('\n')[0]
   // Nothing was woken yet.
-  assert.equal(keepWarmReport({ mode: 'subscription' }), 'Keep-warm has not woken a session yet, so there is nothing to measure. It is off. Turn it on with: widal apply keep-warm')
+  assert.equal(keepWarmReport({ mode: 'subscription' }), 'Keep-warm has not woken a session yet, so there is nothing to measure. It is off. Turn it on with: aretuza apply keep-warm')
   saveConfig({ keepWarm: { on: true } })
   assert.equal(keepWarmReport({ mode: 'subscription' }), 'Keep-warm has not woken a session yet, so there is nothing to measure.')
 
@@ -3421,23 +3421,23 @@ test('no text from the log ends up in the session\'s file, in any other file of 
   }
 })
 
-test('"widal hint" shows the settings, turns the hint on and off, and "status" has a row for it', () => {
+test('"aretuza hint" shows the settings, turns the hint on and off, and "status" has a row for it', () => {
   freshHome()
-  const config = () => JSON.parse(readFileSync(join(process.env.WIDAL_HOME, 'config.json'), 'utf8'))
+  const config = () => JSON.parse(readFileSync(join(process.env.ARETUZA_HOME, 'config.json'), 'utf8'))
   const when = 'from the last 30 model calls of a session: a lower level when 80% or more of them are simple work, a higher level from 5 tool errors'
   // The same command turns the hint to compact on and off, and says so in a second line.
   const compact = 'at a break in the work: when 100,000 tokens or less are left before Claude Code compacts on its own, when a task just ended and the context has 150,000 tokens or more, or when the context grew by 150,000 tokens'
   const compactOn = `Compaction hint on the status line: on, ${compact}.\n`
   const compactOff = `Compaction hint on the status line: off (when on: ${compact}).\n`
-  // The value of the row of "widal doctor" for the hint.
+  // The value of the row of "aretuza doctor" for the hint.
   const row = () => run(['doctor']).split('\n').find((l) => l.startsWith('Effort hint')).replace(/^Effort hint +/, '')
   // The hint is on until the person turns it off.
   const shown = run(['hint'])
   assert.ok(shown.startsWith(`Effort hint on the status line: on, ${when}.\n`), shown)
   assert.match(shown, /A change of the effort level keeps the cache\. You type the command: nothing changes on its own\.\n/)
-  assert.match(shown, /\nTurn both off with "widal hint off", and on with "widal hint on"\.\n$/)
+  assert.match(shown, /\nTurn both off with "aretuza hint off", and on with "aretuza hint on"\.\n$/)
   assert.equal(row(), `on, ${when}`)
-  assert.equal(existsSync(join(process.env.WIDAL_HOME, 'config.json')), false)
+  assert.equal(existsSync(join(process.env.ARETUZA_HOME, 'config.json')), false)
 
   writeFileSync(SETTINGS, JSON.stringify(OTHER))
   installStatusLine(own())
@@ -3461,15 +3461,15 @@ test('"widal hint" shows the settings, turns the hint on and off, and "status" h
   assert.deepEqual(config().hint, { on: false, calls: 40, simple: 0.9, errors: 8 })
   // What is not "on" or "off" fails and changes nothing.
   const bad = exec(['hint', 'sometimes'])
-  assert.deepEqual([bad.status, bad.stdout, bad.stderr], [1, '', 'widal: Use "widal hint on" or "widal hint off".\n'])
+  assert.deepEqual([bad.status, bad.stdout, bad.stderr], [1, '', 'aretuza: Use "aretuza hint on" or "aretuza hint off".\n'])
   assert.deepEqual(config().hint, { on: false, calls: 40, simple: 0.9, errors: 8 })
   // Without this tool's status line there is nowhere to show the hint, and turning it on says so.
   writeFileSync(SETTINGS, JSON.stringify(OTHER))
-  assert.match(run(['hint', 'on']), /\nNote: the hint is shown on the status line\. Run "widal connect" first\.\n$/)
+  assert.match(run(['hint', 'on']), /\nNote: the hint is shown on the status line\. Run "aretuza connect" first\.\n$/)
   assert.doesNotMatch(run(['hint', 'off']), /Note/)
   // The settings of Claude Code are not changed by any of this.
   assert.deepEqual(settings(), OTHER)
-  assert.match(run(['help']), /^  widal hint on\|off +turn those hints on or off$/m)
+  assert.match(run(['help']), /^  aretuza hint on\|off +turn those hints on or off$/m)
 })
 
 test('after a change of account: a fresh reading wins over a kept one with a later end', () => {

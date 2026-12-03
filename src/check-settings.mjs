@@ -35,7 +35,7 @@ function readObject(file) {
 }
 
 /**
- * The file of the organization's managed settings on this system. WIDAL_MANAGED_SETTINGS (or
+ * The file of the organization's managed settings on this system. ARETUZA_MANAGED_SETTINGS (or
  * KESTREL_MANAGED_SETTINGS, for one release) names another file instead: the tests use it, so
  * that they never depend on the computer they run on.
  */
@@ -70,7 +70,7 @@ function readManaged(file) {
 /**
  * The settings files that count for all of a person's projects, the highest first: managed, then
  * user. Each is `{ level, file, data }`. The place of the managed file comes from the real
- * environment, like WIDAL_HOME: it is no setting of an agent.
+ * environment, like ARETUZA_HOME: it is no setting of an agent.
  */
 export function personFiles() {
   const out = []

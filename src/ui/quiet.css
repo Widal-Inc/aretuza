@@ -1,0 +1,95 @@
+/* The rules both looks share on the tower's page (look.js, quiet.js): the Quiet pixel tower (quiet-a) and the Drawn
+   tower (quiet-b). Each keeps the tower: the same floors in the same order (Decisions, Needs you, Working, the quieter
+   states side by side, CI and deploys, the Library, the Summon door) and every feature. What both have:
+   - a session is a card of two lines (its task, then the first thing it needs or what it does, with the time);
+   - one warm color, amber, and only for what needs you; everything else in the midnight and lavender tokens;
+   - the decision board is a compact list: a row per session, a row per thing it asks;
+   - a card that just started to need you fades once, only when the system allows motion and Motion is not Off.
+   What else moves is each look's own: the windows of working sessions in the Quiet pixel tower (tower.js), a dot on
+   the card of a working session in the Drawn tower (drawn.css).
+
+   Each look's own rules are in quiet-pixel.css and drawn.css, loaded after this file. Every rule here is under
+   :root[data-look^="quiet-"]. */
+
+/* ---- Shared by both: the card of two lines, the decision list, the Library line, the one fade */
+:root[data-look^="quiet-"] {
+  .room.q-card {
+    position: relative; width: auto; min-width: 0; margin: 0; cursor: pointer; outline: none;
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "em name flag" "em line when";
+    align-items: center; column-gap: 12px; row-gap: 1px;
+    box-shadow: none; animation: none;
+  }
+  .q-emblem { grid-area: em; display: grid; place-items: center; }
+  .q-name {
+    grid-area: name; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font: 600 14px/1.35 var(--sans);
+  }
+  .q-card:not(:has(.q-flag)) .q-name { grid-column: 2 / 4; }
+  .q-flag {
+    grid-area: flag; justify-self: end; display: inline-flex; align-items: center; gap: 4px;
+    font: 600 12px/1.3 var(--sans); white-space: nowrap;
+  }
+  .q-line { grid-area: line; min-width: 0; display: flex; align-items: baseline; gap: 6px; font: 13px/1.4 var(--sans); }
+  .q-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .q-more { flex: none; font: 600 12px/1.4 var(--sans); }
+  .q-when { grid-area: when; justify-self: end; white-space: nowrap; font: 12px/1.4 var(--sans); font-variant-numeric: tabular-nums; }
+  .q-card.st-ended .q-name, .q-card.st-parked:not(.wants) .q-name { font-weight: 500; }
+  .rooms, .f-needs .rooms { padding-top: 0; }
+  /* Needs you: the floor's name first, then the line about shared files, then the cards, in both looks. */
+  .f-needs { display: flex; flex-direction: column; }
+  .f-needs > .sign { order: 0; align-self: flex-start; }
+  .f-needs > .shared-line { order: 1; }
+  .f-needs > .rooms, .f-needs > .floor-empty { order: 2; }
+
+  /* The decision board as a compact list: the session's name, when, its cache and its links on one row, then a row
+     for each thing it asks with its answers. Read it all and Write a message are quiet links. */
+  .f-decide .note {
+    display: grid; grid-template-columns: fit-content(60%) auto minmax(0, 1fr) auto; column-gap: 12px; align-items: baseline;
+    padding: 10px 16px 8px;
+  }
+  .f-decide .note > * { grid-column: 1 / -1; }
+  .f-decide .note > .note-head { grid-column: 1; grid-row: 1; }
+  .f-decide .note > .note-cache { grid-column: 2; grid-row: 1; margin: 0; }
+  .f-decide .note > .note-acts { grid-column: 4; grid-row: 1; margin: 0; gap: 14px; }
+  .f-decide .note-head { gap: 10px; }
+  .f-decide .note-when { margin-left: 0; }
+  .f-decide .note-acts button {
+    padding: 0; border: 0; background: none; box-shadow: none; border-radius: 0;
+    color: var(--link); font: 600 12px/1.4 var(--sans);
+  }
+  .f-decide .note-acts button:hover:not(:disabled) { background: none; text-decoration: underline; text-underline-offset: 2px; }
+  .f-decide .note-items { margin: 2px 0 0; }
+  .f-decide .note-items .ask-item { padding: 5px 0; }
+  .f-decide .note-items .ask-item:first-child { padding-top: 2px; }
+  .f-decide .note-more { margin: 2px 0 0; font-size: 12px; }
+  .f-decide .note-items .ask-text { font-size: 14px; }
+  .f-decide .note .ask-acts button { padding: 1px 10px; font-size: 13px; }
+  .board-foot { margin-top: 8px; font-size: 12px; }
+  .board-foot .board-all { padding: 2px 10px; font-size: 12px; }
+
+  /* The Library: one quiet line with the rank, at the foot. */
+  .q-lib {
+    display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 0;
+    color: var(--muted); text-decoration: none; font: 13px/1.4 var(--sans);
+  }
+  .q-lib-art { flex: none; display: flex; }
+  .q-lib-line { min-width: 0; display: flex; flex-wrap: wrap; gap: 2px 10px; }
+  .q-lib-line b { font-weight: 600; color: var(--ink); }
+  .q-lib-next { color: var(--link); }
+  .q-lib:hover .q-lib-next { text-decoration: underline; text-underline-offset: 2px; }
+  .q-lib:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+  /* A card that just started to need you: one soft amber ring that fades, once. */
+  .room.q-card.arrived { animation: none; }
+  @media (prefers-reduced-motion: no-preference) {
+    body:not([data-motion="off"]) .room.q-card.arrived { animation: quiet-arrive 1.6s ease-out 1; }
+  }
+
+  @media (max-width: 640px) {
+    .f-decide .note { display: block; padding: 10px 12px; }
+    .f-decide .note-head { flex-wrap: wrap; }
+    .f-decide .note-acts { margin-top: 4px; }
+  }
+}
+@keyframes quiet-arrive { from { box-shadow: 0 0 0 4px var(--amber-edge); } to { box-shadow: 0 0 0 0 transparent; } }
