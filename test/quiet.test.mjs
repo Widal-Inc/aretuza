@@ -1,8 +1,9 @@
 // Tests for the three quiet towers of the board (December 2026): quiet-a, the pixel tower with each session a window;
 // quiet-b, a drawn tower with cards; quiet-c, a tower of cards. Each is a value of the Look setting, served on the html
 // element of every page. None starts an animation loop without a click, but for quiet-a's one timer, which moves the
-// windows of working sessions a little and runs only while one shows and motion is allowed. Every folder is a made-up
-// one; no real board is asked. Run: node --test
+// windows of working sessions a little and runs only while one shows and motion is allowed. The Drawn tower has one
+// sign of life, a dot on the card of a session that works, and its styles need no other look's (drawn.css). Every
+// folder is a made-up one; no real board is asked. Run: node --test
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -65,7 +66,7 @@ test('each quiet tower is a Look of its own, kept in ui.json and served on the h
         assert.match(text, new RegExp(`^<!doctype html>\\n<html lang="en" data-look="${v}">`), `/${p} is served with ${v} on its html element`)
       }
       assert.equal((await (await fetch(url + 'api/board')).json()).look, v, `the board tells an open page ${v}`)
-      for (const f of ['quiet.css', 'quiet-pixel.css']) {
+      for (const f of ['quiet.css', 'quiet-pixel.css', 'drawn.css']) {
         const css = await fetch(url + f)
         assert.equal(css.status, 200, f)
         assert.match(css.headers.get('content-type'), /text\/css/)
@@ -84,7 +85,7 @@ test('the Look menus and the Settings page offer the three quiet towers, and the
     }
   }
   const links = [...ui('index.html').matchAll(/<link rel="stylesheet" href="\/([\w.-]+)">/g)].map((m) => m[1])
-  assert.deepEqual(links.slice(-2), ['quiet.css', 'quiet-pixel.css'], 'the quiet towers last, and the quiet pixel tower after the shared rules')
+  assert.deepEqual(links.slice(-3), ['quiet.css', 'quiet-pixel.css', 'drawn.css'], 'the quiet towers last: the shared rules, the quiet pixel tower\'s, then the Drawn tower\'s')
 })
 
 // ---- Calm: nothing moves on its own, but for the windows of working sessions in quiet-a
@@ -121,7 +122,8 @@ test('no quiet tower starts an animation loop without a click, and quiet-a paint
   assert.equal(runs.filter((r) => r !== 'none').length, 1, 'one fade, nothing else')
   assert.match(css, /@media \(prefers-reduced-motion: no-preference\) \{\s*body:not\(\[data-motion="off"\]\) \.room\.q-card\.arrived \{ animation: quiet-arrive/, 'only with motion allowed and Motion not Off')
   assert.match(css, /\.room\.q-card\.arrived, \.room\.q-card\.arrived \.bubble \{ animation: none; \}/, 'the pixel tower\'s bob and blink are off in every quiet tower')
-  for (const look of QUIET) assert.ok((css + pixel).includes(`:root[data-look="${look}"]`), `${look} has its styles`)
+  for (const look of ['quiet-a', 'quiet-c']) assert.ok((css + pixel).includes(`:root[data-look="${look}"]`), `${look} has its styles`)
+  assert.ok(!css.includes('[data-look="quiet-b"]') && ui('drawn.css').includes(':root[data-look="quiet-b"] {'), 'the Drawn tower has its styles in drawn.css')
 
   // Painting the windows, the spire and the door, as draw() does, schedules nothing outside a page.
   const calls = []
@@ -257,6 +259,81 @@ test('quiet-a runs its one timer only while a working window shows and motion is
   assert.equal(started - stopped, 0, 'every timer it started is stopped')
 })
 
+// ---- The Drawn tower: one sign of life, and no other look's styles
+/** The selectors of the top-level blocks of a style sheet, its comments left out. */
+function topBlocks(css) {
+  const top = []
+  let depth = 0, start = 0
+  for (let i = 0; i < css.length; i++) {
+    if (css[i] === '{') { if (depth === 0) top.push(css.slice(start, i).trim()); depth++ }
+    else if (css[i] === '}') { depth--; if (depth === 0) start = i + 1 }
+  }
+  assert.equal(depth, 0, 'the braces match')
+  return top
+}
+const noComments = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '')
+
+test('the Drawn tower has one sign of life, a dot on the card of a session that works, which stops with less motion, Motion Off, a hidden page or no session at work', async () => {
+  const css = noComments(ui('drawn.css'))
+  assert.doesNotMatch(css, /transition\s*:/)
+  // One animation in the whole file, on one selector: the dot of a working card's window, only while the page shows
+  // (no data-hidden on the html element) and Motion is not Off (data-motion on the body).
+  const runs = [...css.matchAll(/([^{};]+)\{\s*animation:\s*([^;}]+)/g)].map((m) => ({ sel: m[1].trim(), run: m[2].trim() }))
+  assert.deepEqual(runs, [{ sel: '&:not([data-hidden]) body:not([data-motion="off"]) .st-working .q-emblem::after', run: 'drawn-life 2.4s ease-in-out infinite' }])
+  // Only when the system allows motion.
+  const at = css.indexOf(runs[0].sel)
+  assert.match(css.slice(css.lastIndexOf('@media', at), at), /^@media \(prefers-reduced-motion: no-preference\) \{\s*$/)
+  // It only breathes: the dot fades a little and back, on the compositor, and moves nothing.
+  assert.match(css, /@keyframes drawn-life \{ 50% \{ opacity: 0\.25; \} \}/)
+  assert.equal([...css.matchAll(/@keyframes/g)].length, 1)
+  // The dot itself is still and small; it is on a working card's window only.
+  assert.match(css, /\.st-working \.q-emblem::after \{[^}]*width: 7px; height: 7px; border-radius: 50%;/)
+  const { quietCard } = await import('../src/ui/quiet.js')
+  for (const state of ['asks', 'yourturn', 'working', 'background', 'parked', 'ended']) {
+    const html = onPage('quiet-b', () => quietCard({ id: 's', agent: 'Claude Code', state }, { title: 't', line: 'l', word: state, when: '1 min' }))
+    assert.equal(/class="[^"]*\bst-working\b/.test(html), state === 'working', `${state}: a dot only while it works`)
+  }
+  // The page sets what the selector reads: Motion on the body at every drawing, and data-hidden while hidden.
+  assert.match(body(ui('app.js'), 'function draw() {'), /document\.body\.dataset\.motion = ui\.motion/)
+  const { markHidden } = await import('../src/ui/quiet.js')
+  assert.equal(markHidden(), false, 'outside a page it does nothing')
+  const marks = new Set()
+  const doc = Object.assign(new EventTarget(), { hidden: false, documentElement: { toggleAttribute: (n, on) => { if (on) marks.add(n); else marks.delete(n); return on } } })
+  assert.equal(markHidden(doc), true)
+  assert.ok(!marks.has('data-hidden'), 'a page that shows')
+  doc.hidden = true; doc.dispatchEvent(new Event('visibilitychange'))
+  assert.ok(marks.has('data-hidden'), 'hidden: the dot stops')
+  doc.hidden = false; doc.dispatchEvent(new Event('visibilitychange'))
+  assert.ok(!marks.has('data-hidden'), 'shown again: it breathes again')
+  assert.doesNotMatch(body(ui('quiet.js'), 'export function markHidden('), /setInterval|setTimeout|requestAnimationFrame/)
+})
+
+test('the Drawn tower needs nothing from clean.css: no rule there applies to it, and drawn.css holds every style it draws with', () => {
+  // No rule of clean.css applies to quiet-b; the one that hides the clean family's icons in the pixel looks leaves it out.
+  const clean = noComments(ui('clean.css'))
+  for (const sel of topBlocks(clean)) {
+    if (sel.startsWith('@keyframes')) continue
+    if (sel.startsWith(':root:not(')) assert.ok(sel.includes('[data-look="quiet-b"]'), `${sel}: the Drawn tower keeps its icons`)
+    else assert.ok(!sel.includes('quiet-b'), `${sel} does not apply to the Drawn tower`)
+  }
+  // Every rule of drawn.css is under the Drawn tower, so no other look gets a style from it.
+  const drawn = noComments(ui('drawn.css'))
+  assert.deepEqual(topBlocks(drawn), [':root[data-look="quiet-b"]', '@keyframes drawn-life'])
+  // Every class clean.css styles is styled in drawn.css too, but for the clean look's own card and Library room, which
+  // the Drawn tower does not draw (it draws quiet.js's card of two lines and the Library as one line), and the color of
+  // the icon on the Working floor's name, which it hides.
+  const classes = (t) => new Set([...t.matchAll(/\.([a-z][\w-]*)/g)].map((m) => m[1]))
+  const notDrawn = ['card-icon', 'plate', 'plate-title', 'what', 'board-link', 'bubble', 'bubble-more', 'plate-warn', 'meta', 'todo-chip', 'arrived', 'lib-room', 'lib-room-icon', 'lib-plate', 'lib-plate-title', 'lib-plate-meta', 'unsent', 'f-working']
+  const has = classes(drawn)
+  assert.deepEqual([...classes(clean)].filter((c) => !has.has(c) && !notDrawn.includes(c)), [], 'drawn.css styles every class clean.css does')
+  // Every page of the board loads drawn.css, after clean.css.
+  for (const f of ['index.html', 'library.html', 'prs.html', 'settings.html']) {
+    const links = [...ui(f).matchAll(/<link rel="stylesheet" href="\/([\w.-]+)">/g)].map((m) => m[1])
+    assert.equal(links.at(-1), 'drawn.css', `${f} loads drawn.css last`)
+    assert.ok(links.indexOf('clean.css') < links.indexOf('drawn.css'), f)
+  }
+})
+
 // ---- The card of two lines
 test('a session on a quiet tower is a card of two lines: its task with one flag at most, then what it needs and how long', async () => {
   const { quietCard, quietFlag, quietEmblem, quietRoof, CACHE_FLAG } = await import('../src/ui/quiet.js')
@@ -296,11 +373,14 @@ test('a session on a quiet tower is a card of two lines: its task with one flag 
   const flagged = onPage('quiet-c', () => quietCard(s, { ...o, flag: quietFlag(stuck, null, now) }))
   assert.match(flagged, /<span class="q-flag f-warn" title="May be stuck: [^"]+"><svg class="icon i-stuck"[^>]*>.*<\/svg>May be stuck<\/span>/)
 
-  // The roof of B and C: a spire behind battlements, a picture only.
+  // The roof of B and C: a spire behind battlements, a picture only. The cone is open at its foot, so in the
+  // Drawn tower the wall's line is its foot; the Drawn tower shows twelve of the sixteen merlons.
   const roof = quietRoof()
   assert.match(roof, /^<div class="q-roof" aria-hidden="true">/)
   assert.equal(roof.match(/<span><\/span>/g).length, 16)
-  for (const f of ['quiet.js', 'quiet.css', 'quiet-pixel.css']) assert.doesNotMatch(ui(f), /[\u2013\u2014]|[\p{Extended_Pictographic}]/u, `${f}: no dash and no emoji`)
+  assert.match(roof, /<path class="q-spire-cone" d="M16 120 L60 14 L104 120"\/>/)
+  assert.match(ui('drawn.css'), /\.q-merlons span:nth-child\(4n\) \{ display: none; \}/)
+  for (const f of ['quiet.js', 'quiet.css', 'quiet-pixel.css', 'drawn.css']) assert.doesNotMatch(ui(f), /[\u2013\u2014]|[\p{Extended_Pictographic}]/u, `${f}: no dash and no emoji`)
 })
 
 test('the quiet towers keep every floor in the same order, with the Library as one line with the rank', async () => {

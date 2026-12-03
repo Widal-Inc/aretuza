@@ -206,8 +206,9 @@ test('the pixel look draws what it drew before: no line icon, its own pictures, 
   const { pixelIcon } = await import('../src/ui/rewards.js')
   assert.match(pixelIcon('book'), /^<svg class="px-icon"/, 'the Library\'s pixel icons are as they were')
 
-  // Every rule of clean.css is under the looks of the clean family (the clean look and the quiet towers B and C),
-  // except the one that hides its own elements in the pixel family. So the pixel look gets no new style.
+  // Every rule of clean.css is under the clean look and the tower of cards (quiet-c), except the one that hides the
+  // clean family's own elements in the pixel family. So the pixel look gets no new style, and the Drawn tower (quiet-b),
+  // of the clean family too, takes nothing from it: its styles are in drawn.css (quiet.test.mjs).
   const css = ui('clean.css').replace(/\/\*[\s\S]*?\*\//g, '')
   const top = []
   let depth = 0, start = 0
@@ -217,12 +218,13 @@ test('the pixel look draws what it drew before: no line icon, its own pictures, 
   }
   assert.equal(depth, 0, 'the braces of clean.css match')
   const family = '[data-look="clean"], [data-look="quiet-b"], [data-look="quiet-c"]'
-  assert.deepEqual(top, [`:root:not(${family}) :is(svg.icon, .card-icon, .lib-room-icon, .set-agent-icon, .sum-icon)`, `:root:is(${family})`, '@keyframes clean-arrive'])
+  assert.deepEqual(top, [`:root:not(${family}) :is(svg.icon, .card-icon, .lib-room-icon, .set-agent-icon, .sum-icon)`, ':root:is([data-look="clean"], [data-look="quiet-c"])', '@keyframes clean-arrive'])
   assert.ok(css.includes(`:root:not(${family}) :is(`) && /:root:not\([^{]*\) :is\([^)]*\) \{ display: none !important; \}/.test(css), 'the clean look\'s own elements never show in the pixel look')
-  // The clean styles come after the pixel look's own on every page, and the quiet towers' styles last on the tower's page.
+  // The clean styles come after the pixel look's own on every page, then the quiet towers' styles on the tower's page,
+  // and the Drawn tower's last on every page.
   for (const f of Object.values(PAGES)) {
     const links = [...ui(f).matchAll(/<link rel="stylesheet" href="\/([\w.-]+)">/g)].map((m) => m[1])
-    assert.deepEqual(f === 'index.html' ? links.slice(-3) : links.slice(-2), f === 'index.html' ? ['clean.css', 'quiet.css', 'quiet-pixel.css'] : [links.at(-2), 'clean.css'], `${f} loads clean.css after the pixel styles`)
+    assert.deepEqual(links.slice(-3), f === 'index.html' ? ['quiet.css', 'quiet-pixel.css', 'drawn.css'] : [links.at(-3), 'clean.css', 'drawn.css'], `${f} loads clean.css after the pixel styles`)
   }
   assert.match(css, /@media \(prefers-reduced-motion: no-preference\) \{\s*\.room\.arrived \{ animation: clean-arrive/, 'a card moves only when the system allows motion')
   assert.match(css, /body\[data-motion="off"\] \.room\.arrived \{ animation: none; \}/, 'and never with Motion off')
