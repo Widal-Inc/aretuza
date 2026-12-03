@@ -1130,8 +1130,9 @@ async function summarize(s, key) {
 // summary, from a line of the session's last message such as "Waiting on you: ...". The person answers
 // one on the page (see the decision log below), and the item is then marked handled in
 // <tool folder>/ui-actions.json. An item also goes away on its own when the session's newest summary no
-// longer names it. Marks from the tick boxes the board had before December 2026 have the same form, so
-// items ticked then stay handled.
+// longer names it. Marks from the tick boxes the board had before December 2026, and from the experimental
+// board v2, which ticked items until it was removed in December 2026, have the same form, so items ticked
+// then stay handled.
 const ASK_LINE = /^\s*(?:\d+[.)]\s*)?(?:[-*]\s*)?\**\s*(?:waiting on you|needs? from you|what i need from you|for you to do|your turn|blocked on you)\s*\**\s*[:-]\s*\**\s*(.+)$/im
 /** The things a message asks the person for, from its "Waiting on you: a, b, and c" line; [] when it has none. */
 export function asksFromText(text) {
@@ -1156,16 +1157,6 @@ function saveMarks(m) {
   mkdirSync(home(), { recursive: true })
   writeFileSync(marksFile(), JSON.stringify(m))
   try { marksAt = statSync(marksFile()).mtimeMs } catch {}
-}
-// Board v2 (src/ui/v2) still ticks items with this; the board at / answers them with /api/decision.
-function markAction(id, key, done) {
-  if (!SESSION_ID.test(String(id)) || !/^[0-9a-f]{12}$/.test(String(key))) throw new Error('That is not an action item.')
-  const m = actionMarks()
-  m[id] = m[id] || {}
-  if (done) m[id][key] = { done: true, at: Date.now() }
-  else delete m[id][key]
-  saveMarks(m)
-  return { id, key, done: !!done }
 }
 // An item that only asks the person to report back to the session ("Reply done when...", "Tell the session to
 // go on"): answering any item on the board already tells the session, so it is a copy of the item before it.
@@ -2692,7 +2683,6 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       if (req.method === 'POST' && url.pathname === '/api/focus') return send(res, 200, await focus((await body(req)).pid))
       if (req.method === 'POST' && url.pathname === '/api/nudge') { const b = await body(req); return send(res, 200, await nudge(b.pid, b.text)) }
       if (req.method === 'POST' && url.pathname === '/api/split') { const b = await body(req); return send(res, 200, await split(b.id, b.key, { agent: b.agent || null, model: b.model || null, effort: b.effort || null, account: b.account || null })) }
-      if (req.method === 'POST' && url.pathname === '/api/action') { const b = await body(req); return send(res, 200, markAction(b.id, b.key, b.done)) }
       if (req.method === 'POST' && url.pathname === '/api/decision') return send(res, 200, await recordDecision(await body(req)))
       if (req.method === 'POST' && url.pathname === '/api/summaries') return send(res, 200, setSummaries((await body(req)).on))
       if (req.method === 'POST' && url.pathname === '/api/look') return send(res, 200, setLook((await body(req)).look))
@@ -2712,10 +2702,9 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
         res.writeHead(200, { 'content-type': icon.type, 'cache-control': 'max-age=3600' })
         return res.end(icon.body)
       }
-      // The experimental board v2 is at /v2, with its files under src/ui/v2, the Settings page at /settings, and the
-      // pull requests at /prs. The Library is its own page at /library, and /library/<part or lesson> opens it there
-      // (libraryPage).
-      const page = url.pathname === '/' ? 'index.html' : url.pathname === '/v2' || url.pathname === '/v2/' ? 'v2/index.html' : url.pathname === '/settings' || url.pathname === '/settings/' ? 'settings.html' : url.pathname === '/prs' || url.pathname === '/prs/' ? 'prs.html' : libraryPage(url.pathname) ? 'library.html' : url.pathname.replace(/\.\./g, '')
+      // The Settings page is at /settings, and the pull requests at /prs. The Library is its own page at /library, and
+      // /library/<part or lesson> opens it there (libraryPage).
+      const page = url.pathname === '/' ? 'index.html' : url.pathname === '/settings' || url.pathname === '/settings/' ? 'settings.html' : url.pathname === '/prs' || url.pathname === '/prs/' ? 'prs.html' : libraryPage(url.pathname) ? 'library.html' : url.pathname.replace(/\.\./g, '')
       const file = resolve(PUBLIC, `.${page.startsWith('/') ? '' : '/'}${page}`)
       if (file.startsWith(PUBLIC + sep) && existsSync(file) && statSync(file).isFile()) {
         // A page carries the board's look on its html element, so it is never kept by the browser after a change.

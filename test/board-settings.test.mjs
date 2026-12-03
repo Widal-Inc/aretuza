@@ -63,7 +63,7 @@ function fakeLinear({ teams = [{ id: 't-1', key: 'ENG', name: 'Engineering' }] }
 }
 
 // ---- 1. No browser windows
-test('no window.confirm, alert or prompt is left anywhere in the board\'s pages, v2 included', () => {
+test('no window.confirm, alert or prompt is left anywhere in the board\'s pages', () => {
   const files = []
   const walk = (d) => { for (const f of readdirSync(d)) { const p = join(d, f); if (statSync(p).isDirectory()) walk(p); else if (/\.(js|html)$/.test(f)) files.push(p) } }
   walk(new URL('../src/ui', import.meta.url).pathname)
@@ -73,9 +73,9 @@ test('no window.confirm, alert or prompt is left anywhere in the board\'s pages,
     assert.doesNotMatch(text, /(^|[^\w.$])(window\.)?(confirm|alert|prompt)\s*\(/m, `${f} calls a window of the browser`)
   }
   // Each question that used one asks in the page now.
-  const app = ui('app.js'), v2 = ui('v2/v2.js')
-  for (const [name, text] of [['Close session', app], ['Log and send', app], ['Send it', app], ['Close session', v2], ['Resume', v2]]) assert.match(text, new RegExp(`askToConfirm\\(\\{[^\\n]*yes: '${name}'`), `${name} asks in the page`)
-  for (const page of ['index.html', 'v2/index.html', 'settings.html', 'prs.html']) {
+  const app = ui('app.js')
+  for (const [name, text] of [['Close session', app], ['Log and send', app], ['Send it', app]]) assert.match(text, new RegExp(`askToConfirm\\(\\{[^\\n]*yes: '${name}'`), `${name} asks in the page`)
+  for (const page of ['index.html', 'settings.html', 'prs.html']) {
     assert.match(ui(page), /href="\/confirm\.css"/, `${page} has the dialog's styles`)
     assert.equal(ui(page).match(/href="\/confirm\.css"/g).length, 1, `${page} links them once`)
   }
@@ -108,7 +108,6 @@ test('a limit read before its reset time shows as reset, and a reading after it 
   assert.deepEqual(limitsNow({ five: { pct: 12, resetsAt: now - 60e3, at: now - 30e3 } }, now).five, { pct: 12, resetsAt: now - 60e3, at: now - 30e3 }, 'a reading taken after its reset time is kept')
   assert.equal(limitLine({ five: { pct: 30, resetsAt: now + 3600e3, at: now }, week: { pct: 50, resetsAt: now - 1, at: now - 5e3 } }, [], { now }).text, '5-hour limit 30% · week 0%, reset')
   assert.match(ui('app.js'), /limitsNow\(lim\)\.five/, 'the board keeps no reading from before a reset for the pace')
-  assert.match(ui('v2/v2.js'), /limitsNow\(newest\)/, 'v2 shows the reset too')
 })
 
 // ---- 6. Summon in the top bar, the way to Settings, and the same top bar on every page

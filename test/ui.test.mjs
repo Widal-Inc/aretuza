@@ -119,82 +119,9 @@ test('the page refuses calls from other sites, actions on processes that are not
     assert.equal(page.status, 200)
     assert.match(await page.text(), /Aretuza\.Code/)
     assert.equal((await fetch(url + '../package.json')).status, 404)
-    // A done mark is kept for a session's item, and refused for anything that is not one.
-    const mark = await post('api/action', { id: '11111111-2222-4333-8444-555555555555', key: 'abcdef012345', done: true })
-    assert.deepEqual(await mark.json(), { id: '11111111-2222-4333-8444-555555555555', key: 'abcdef012345', done: true })
-    assert.match((await (await post('api/action', { id: 'x', key: 'abcdef012345', done: true })).json()).error, /not an action item/)
   } finally {
     server.close()
   }
-})
-
-test('the experimental board v2 is served at /v2, and no path under it reads outside the page folder', async () => {
-  const { request } = await import('node:http')
-  const { readFileSync } = await import('node:fs')
-  const { server, url } = await startUi({ port: 0, open: false, log: false })
-  try {
-    const port = new URL(url).port
-    // fetch tidies a path before it sends it, so these requests send each path as it is written.
-    const get = (path) => new Promise((ok, bad) => request({ host: '127.0.0.1', port, path, headers: { host: `127.0.0.1:${port}` } }, (res) => {
-      let text = ''
-      res.on('data', (c) => (text += c))
-      res.on('end', () => ok({ status: res.statusCode, type: String(res.headers['content-type']), text }))
-    }).on('error', bad).end())
-    for (const path of ['/v2', '/v2/']) {
-      const page = await get(path)
-      assert.equal(page.status, 200, path)
-      assert.match(page.type, /text\/html/)
-      assert.match(page.text, /Experimental: v2 tries new ideas\. The board you know is at <a href="\/">\/<\/a>\./)
-    }
-    const js = await get('/v2/v2.js')
-    assert.equal(js.status, 200)
-    assert.match(js.type, /javascript/)
-    for (const path of ['/v2/../../package.json', '/v2/%2e%2e/%2e%2e/package.json', '/v2/..%2f..%2fpackage.json', '/v2/....//....//package.json', '/v2/../../src/ui.mjs', '/v2/%2e%2e/%2e%2e/src/ui.mjs']) {
-      const r = await get(path)
-      assert.equal(r.status, 404, path)
-      assert.doesNotMatch(r.text, /"name": "@widal|createServer/, path)
-    }
-    assert.doesNotMatch((await get('/')).text, /href="\/v2"/, 'the board at / no longer links to v2: the page stays, with no way to it from the menus')
-  } finally { server.close() }
-  // v2 offers Close session in the same states as the board at /, and the server checks them again.
-  const { CLOSABLE } = await import('../src/ui.mjs')
-  const v2 = readFileSync(new URL('../src/ui/v2/v2.js', import.meta.url), 'utf8')
-  assert.equal(v2.match(/const CLOSABLE = (\[[^\]]*\])/)[1], JSON.stringify(CLOSABLE).replace(/"/g, "'").replace(/,/g, ', '))
-})
-
-test('board v2 finds the questions at the end of a long message, the order to answer in, overlaps, loops and the limit forecast', async () => {
-  const { questionsOf, queueOrder, overlapsOf, needsYou, stuckOf, forecast } = await import('../src/ui/v2/logic.js')
-  const long = 'Some background. '.repeat(60) + 'The address is https://app.example.com/callback. Which option do you want, and when should I switch?'
-  assert.deepEqual(questionsOf(long), ['Which option do you want, and when should I switch?'])
-  assert.deepEqual(questionsOf('Done. Shall I merge it? Or wait for **review**?'), ['Shall I merge it?', 'Or wait for review?'])
-  // An idle session with open items still needs its person; one with every item done does not.
-  assert.equal(needsYou({ state: 'parked', actions: [{ text: 'a', done: false }] }), true)
-  assert.equal(needsYou({ state: 'parked', actions: [{ text: 'a', done: true }] }), false)
-  const t = Date.parse('2026-12-01T20:00:00Z')
-  const waiting = [
-    { id: 'a', state: 'asks', since: t - 60e3, cacheUntil: t + 40 * 60e3 },
-    { id: 'b', state: 'yourturn', since: t - 30 * 60e3, cacheUntil: t + 5 * 60e3 },
-    { id: 'c', state: 'yourturn', since: t - 90 * 60e3, cacheUntil: t - 60e3 },
-    { id: 'd', state: 'parked', since: t - 9e6, actions: [{ text: 'x', done: false }] },
-    { id: 'e', state: 'working', since: t },
-  ]
-  // The cache that ends first, then the longest wait.
-  assert.deepEqual(queueOrder(waiting, t), ['b', 'a', 'd', 'c'])
-  const files = (...list) => list.map((file) => ({ file, edits: 1, last: t - 10 * 60e3 }))
-  const live = [
-    { id: 'p', state: 'working', cwd: '/r/one', repo: 'o/r', branch: 'feat/x', files: files('/r/one/src/a.ts') },
-    { id: 'q', state: 'yourturn', cwd: '/r/two', repo: 'o/r', branch: 'feat/y', files: files('/r/two/src/a.ts', '/r/two/src/b.ts') },
-    { id: 'r', state: 'working', cwd: '/r/one', repo: 'o/r', branch: 'feat/x', files: [{ file: '/r/one/src/c.ts', edits: 1, last: t - 5 * 3600e3 }] },
-    { id: 's', state: 'ended', cwd: '/r/one', repo: 'o/r', branch: 'feat/x', files: files('/r/one/src/a.ts') },
-  ]
-  // p and q changed src/a.ts in two copies of one repository; p and r share a branch; an ended session counts no more.
-  assert.deepEqual(overlapsOf(live, t).map((o) => [o.a, o.b, o.branch, o.files.map((f) => [f.file, f.copy])]), [['p', 'q', null, [['src/a.ts', true]]], ['p', 'r', 'feat/x', []]])
-  const ran = (m) => ({ at: t - m * 60e3, kind: 'command', what: 'Run the tests', detail: 'npm test' })
-  assert.equal(stuckOf([ran(9), ran(7), ran(5), ran(3)], t).times, 4)
-  assert.equal(stuckOf([ran(9), { at: t - 8 * 60e3, kind: 'edit', what: 'a.ts' }, ran(7), ran(5), ran(3)], t), null, 'a test run after each change is progress')
-  assert.equal(stuckOf([ran(30), ran(28), ran(26), ran(24)], t), null, 'older than 10 minutes')
-  assert.equal(forecast([{ at: t - 20 * 60e3, pct: 40 }, { at: t - 10 * 60e3, pct: 50 }], t), t + 40 * 60e3)
-  assert.equal(forecast([{ at: t - 20 * 60e3, pct: 50 }, { at: t - 10 * 60e3, pct: 50 }], t), null)
 })
 
 test('a summary is written again only when the session changed its state or moved on for five minutes', () => {
@@ -283,7 +210,7 @@ test('the things a message asks the person for are read from its "Waiting on you
 
 test('the board keeps the start and the end of a long last message, where its question is, and closes a cut code block', async () => {
   const { keepEnds, LAST_TEXT_MAX, LAST_TEXT_HEAD } = await import('../src/ui.mjs')
-  const { questionsOf } = await import('../src/ui/v2/logic.js')
+  const { questionsOf } = await import('../src/ui/decisions.js')
   assert.deepEqual(keepEnds('  Fixed.\nShall I open a pull request? '), { text: 'Fixed. Shall I open a pull request?', cut: false })
   assert.deepEqual(keepEnds(null), { text: '', cut: false })
   const question = 'Should I change the report in place, or add a new report in Pacific time and keep the old one until the end of the quarter?'
@@ -2323,14 +2250,14 @@ test('the board serves its tab icon from the logo, links it from both pages, and
       assert.equal(png.type, 'image/png')
       assert.equal((await readPng(png.body)).width, size)
     }
-    for (const page of ['', 'v2']) {
+    for (const page of ['']) {
       const html = (await get(page)).body.toString()
       assert.match(html, /<link rel="icon" type="image\/png" sizes="32x32" href="\/favicon\.png">/, `the page at /${page} links the icon`)
       assert.match(html, /<div class="brand"><canvas class="mark" width="32" height="32" aria-hidden="true"><\/canvas>Aretuza\.Code/, `the page at /${page} shows the logo before the name`)
     }
     assert.equal((await get('logo.js')).status, 200)
   } finally { server.close() }
-  for (const f of ['app.js', 'v2/v2.js']) assert.match(readFileSync(new URL(`../src/ui/${f}`, import.meta.url), 'utf8'), /paintBoardMark\(brandMark\)/, `${f} paints the logo`)
+  for (const f of ['app.js']) assert.match(readFileSync(new URL(`../src/ui/${f}`, import.meta.url), 'utf8'), /paintBoardMark\(brandMark\)/, `${f} paints the logo`)
   // The spire wears the 16 pixel mark: its gold ring rests on the tip, inside the spire's canvas.
   const calls = []
   const ctx = { fillStyle: '', clearRect() {}, fillRect(x, y, w, h) { calls.push([this.fillStyle, x, y, w, h]) } }
