@@ -5,6 +5,7 @@
 // answer goes in the decision log. Plain functions and markup, so the page and the tests use the same
 // code. Everything a session wrote is escaped, never shown as markup.
 import { ago, esc } from './dom.js'
+import { ANSWERED, FLOOR, KIND, WRITE, stateWord } from './words.js'
 
 /** The states in which a session waits for its person: it asks a question, or it finished its turn. */
 export const NEEDS = new Set(['asks', 'yourturn'])
@@ -29,17 +30,43 @@ export function needsYou(s) {
 }
 
 // The most urgent first: a question, then a finished turn (its cache is often still warm), then a
-// session idle for hours, then one that waits for its own work, then one that has ended.
+// session idle for hours, then one waiting on its own work, then one that has ended.
 const RANK = { asks: 0, yourturn: 1, parked: 2, background: 3, ended: 4 }
 const urgency = (s) => RANK[s.state] ?? 9
 const longestWait = (a, b) => (a.since || 0) - (b.since || 0)
+
+/** A prompt cache that ends within this many minutes moves its session up, and shows on its note and plate. */
+export const CACHE_SOON = 60
+/** Minutes until the prompt cache of a session ends (at least 1 while it lasts), or null when it ended or is not known. */
+export function cacheEnds(s, now = Date.now()) {
+  return s?.cacheUntil && s.cacheUntil > now ? Math.ceil((s.cacheUntil - now) / 60e3) : null
+}
+const warmUntil = (s, now) => (cacheEnds(s, now) != null && cacheEnds(s, now) <= CACHE_SOON ? s.cacheUntil : Infinity)
+/**
+ * The one order of the things that wait for the person, used by the decision board, the Needs you floor and the
+ * keys: a question first; then the session whose prompt cache ends soonest, when it ends within an hour, since an
+ * answer after that makes it read its whole context again at the full price; then a finished turn before a
+ * session idle for hours; then the longest wait.
+ */
+export function answerOrder(a, b, now = Date.now()) {
+  return (a.state === 'asks' ? 0 : 1) - (b.state === 'asks' ? 0 : 1) || warmUntil(a, now) - warmUntil(b, now) || urgency(a) - urgency(b) || longestWait(a, b)
+}
+/**
+ * How long the prompt cache of a session that needs the person still lasts, as a short line for its note and its
+ * plate: only within the hour, and marked soon under 10 minutes. '' otherwise.
+ */
+export function cacheNote(s, now = Date.now()) {
+  const m = cacheEnds(s, now)
+  if (m == null || m > CACHE_SOON || !needsYou(s)) return ''
+  return `<span class="cache${m < 10 ? ' soon' : ''}" title="Answer before the prompt cache ends, so the session does not read its whole context again at the full price">cache ends in ${m} min</span>`
+}
 const newest = (a, b) => (b.lastAt || 0) - (a.lastAt || 0)
 
 /** The sessions on each floor of the tower, in the order the floor shows them. */
 export function floorsOf(sessions) {
   const rest = sessions.filter((s) => !needsYou(s))
   return {
-    needs: sessions.filter(needsYou).sort((a, b) => urgency(a) - urgency(b) || longestWait(a, b)),
+    needs: sessions.filter(needsYou).sort((a, b) => answerOrder(a, b)),
     working: rest.filter((s) => s.state === 'working').sort(longestWait),
     brewing: rest.filter((s) => s.state === 'background').sort(longestWait),
     parked: rest.filter((s) => s.state === 'parked').sort(newest),
@@ -47,18 +74,59 @@ export function floorsOf(sessions) {
   }
 }
 
-/** Every session with open items, the most urgent first, each with its open items. */
-export function decisionGroups(sessions) {
-  return sessions.map((s) => ({ s, items: openItems(s) })).filter((g) => g.items.length)
-    .sort((a, b) => urgency(a.s) - urgency(b.s) || longestWait(a.s, b.s))
+// ---- The whole question: a long message often gives its background first and asks at its end.
+/** A message as plain text: no code blocks, no markdown marks, one space between words. */
+export function plainText(t) {
+  return String(t || '').replace(/```[\s\S]*?```/g, ' ').replace(/`([^`]*)`/g, '$1').replace(/\*\*([^*]*)\*\*/g, '$1')
+    .replace(/^\s*([-*]|\d+[.)])\s+/gm, '').replace(/^#+\s*/gm, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\|/g, ' ').replace(/\s+/g, ' ').trim()
 }
+/** The sentences of a text. A full stop inside an address or a number does not end a sentence. */
+export function sentences(text) {
+  return plainText(text).split(/(?<=[.!?])\s+(?=[^a-z])/).map((x) => x.trim()).filter(Boolean)
+}
+/** The questions a message asks, each in full and once, in order: the last `max` of them. */
+export function questionsOf(text, max = 4) {
+  return [...new Set(sentences(text).filter((x) => /\?["')\]]*$/.test(x) && x.length > 3))].slice(-max)
+}
+/** The last sentences of a message, at most `n` characters: for a session that finished without a question. */
+export function lastSentences(text, n = 220) {
+  const all = sentences(text)
+  const out = []
+  for (let i = all.length - 1; i >= 0; i--) {
+    if (out.length && [all[i], ...out].join(' ').length > n) break
+    out.unshift(all[i])
+  }
+  const t = out.join(' ')
+  return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : t
+}
+/**
+ * A session that asks a question in its last message but has no item to answer (no summary named one yet).
+ * It gets a note on the decision board too, with its questions, and no Decide: the server has nothing to log.
+ */
+const asksWithoutItems = (s) => !s.hub && s.state === 'asks' && !openItems(s).length
 
-/** The first `n` items of the groups, still grouped by session; `hidden` counts what a group leaves out. */
+/**
+ * Every session with something to answer, the most urgent first: its open items, or, for a session that asks
+ * without items, the questions of its last message. `textOf(s)` gives the whole last message when the page
+ * has it, since /api/board keeps only its start.
+ */
+export function decisionGroups(sessions, { textOf = (s) => s.lastText } = {}) {
+  return sessions.map((s) => {
+    const items = openItems(s)
+    return asksWithoutItems(s) ? { s, items, questions: questionsOf(textOf(s) || '') } : { s, items }
+  }).filter((g) => g.items.length || g.questions)
+    .sort((a, b) => answerOrder(a.s, b.s))
+}
+/** How many things a group counts for: each open item, or one for a question with no items. */
+const sizeOf = (g) => g.items.length || (g.questions ? 1 : 0)
+
+/** The first `n` things of the groups, still grouped by session; `hidden` counts what a group leaves out. */
 export function firstItems(groups, n) {
   const out = []
   let left = n
   for (const g of groups) {
     if (left <= 0) break
+    if (!g.items.length) { out.push({ ...g, hidden: 0 }); left -= 1; continue }
     const items = g.items.slice(0, left)
     left -= items.length
     out.push({ ...g, items, hidden: g.items.length - items.length })
@@ -66,13 +134,52 @@ export function firstItems(groups, n) {
   return out
 }
 
-/** The two numbers in the top bar: open decisions, and sessions that need you (the Needs you floor). */
-export function counts(sessions) {
-  return { decisions: sessions.reduce((n, s) => n + openItems(s).length, 0), needYou: sessions.filter(needsYou).length }
+/**
+ * The sessions whose open items the decision board shows, by id, with how many of their items it shows.
+ * The decision board is the one place to answer: a room of one of these sessions shows no speech bubble,
+ * and its plate points to its note instead.
+ */
+export function onBoard(sessions, limit = BOARD_SIZE) {
+  return new Map(firstItems(decisionGroups(sessions), limit).map((g) => [g.s.id, g.items.length + g.hidden || 1]))
 }
 
-const WHEN = { asks: 'asks you', yourturn: 'your turn', parked: 'idle', background: 'waits for its own work', ended: 'ended', working: 'working' }
-const when = (s) => `${WHEN[s.state] || s.state}${s.since ? `, ${ago(s.since)}` : ''}`
+// ---- The plan limit in the top bar
+/** The share of a plan limit from which the top bar shows it in amber. */
+export const LIMIT_WARN = 80
+/**
+ * When a plan limit reaches 100% at the pace of the readings of the last 30 minutes, or null when it does not
+ * rise or there are too few readings. Readings are { at, pct }, oldest first.
+ */
+export function limitForecast(readings, now = Date.now()) {
+  const recent = (readings || []).filter((r) => Number.isFinite(r.pct) && now - r.at <= 30 * 60e3)
+  if (recent.length < 2) return null
+  const first = recent[0], last = recent.at(-1)
+  const dt = last.at - first.at, dp = last.pct - first.pct
+  if (dt < 5 * 60e3 || dp <= 0 || last.pct >= 100) return null
+  return last.at + (100 - last.pct) / (dp / dt)
+}
+/**
+ * The plan limit for the top bar: its words, and whether it warns (in amber): from 80%, or when the forecast
+ * reaches 100% before the limit resets. `clock(ms)` writes a time of day.
+ */
+export function limitLine(lim, readings = [], { now = Date.now(), clock = (ms) => new Date(ms).toISOString().slice(11, 16) } = {}) {
+  if (!lim?.five) return { text: '', warn: false }
+  const pct = lim.five.pct, week = lim.week?.pct
+  const full = limitForecast(readings, now)
+  const soon = full != null && (!lim.five.resetsAt || full < lim.five.resetsAt)
+  const text = `5-hour limit ${pct}%${soon ? `, 100% at ${clock(full)} at this pace` : ''} · week ${week ?? '?'}%`
+  return { text, warn: pct >= LIMIT_WARN || (week ?? 0) >= LIMIT_WARN || soon }
+}
+
+/**
+ * The two numbers in the top bar: the things to answer (open items, and a question with no items counts as
+ * one), and sessions that need you (the Needs you floor).
+ */
+export function counts(sessions) {
+  return { decisions: sessions.reduce((n, s) => n + (openItems(s).length || (asksWithoutItems(s) ? 1 : 0)), 0), needYou: sessions.filter(needsYou).length }
+}
+
+const when = (s) => `${stateWord(s, { inline: true })}${s.since ? `, ${ago(s.since)}` : ''}`
 
 // ---- What kind of thing an ask is, and the choices it offers
 /** The longest decision the board writes down and sends, and the longest reason for a dismissal. The server has the same numbers. */
@@ -114,6 +221,20 @@ export function decisionMessage(ask, text) {
   return `Decision on "${oneLine(ask)}": ${oneLine(text)}`
 }
 
+/**
+ * A decision logged with Log it is not sent: the session still waits for it. The board says so until the
+ * session moves on: it does something new (its last activity is newer), starts to work, ends or leaves the board.
+ * `entry` is what the page kept when it logged: { at, lastAt, state }.
+ */
+export function stillUnsent(entry, s) {
+  if (!entry || !s || s.state === 'working' || s.state === 'ended') return false
+  return (s.lastAt || 0) <= (entry.lastAt || 0)
+}
+/** The line on a plate for a decision that was logged but not sent: "You decided: Yes. Not sent yet". */
+export function unsentLine(entry) {
+  return entry ? `<span class="unsent" title="Logged in the decision log, but not typed into the session: it still waits for an answer">You decided: ${esc(entry.text)}. Not sent yet</span>` : ''
+}
+
 // ---- One thing a session asks, with its answers
 const sameAsk = (open, s, a, where) => !!open && open.sid === s.id && open.key === a.key && open.where === where
 const NO_TAB = 'The board types only into a tab where the agent is the program in front'
@@ -145,23 +266,28 @@ export function itemRow(s, a, where, ask = {}) {
   const off = s.hub ? ' disabled title="Answer it on the hub"' : ''
   const button = (act, text) => `<button type="button" data-ask="${act}" data-sid="${esc(s.id)}" data-key="${esc(a.key)}" data-where="${esc(where)}"${act === 'done' ? '' : ` aria-expanded="${open === act}"`}${off}>${text}</button>`
   const acts = kind === 'decision' ? button('decide', 'Decide') + button('dismiss', 'Dismiss') : button('done', 'Done') + button('dismiss', 'Dismiss')
-  return `<li class="ask-item k-${kind}${open ? ' open' : ''}"><span class="ask-text">${esc(a.text)}</span><span class="ask-acts">${acts}</span>${open === 'decide' ? decideForm(s, a, where, ask.draft || '') : open === 'dismiss' ? dismissForm(s, a, where, ask.draft || '') : ''}</li>`
+  return `<li class="ask-item k-${kind}${open ? ' open' : ''}"><span class="ask-text">${esc(a.text)}</span><span class="ask-acts"><span class="ask-kind">${KIND[kind]}</span>${acts}</span>${open === 'decide' ? decideForm(s, a, where, ask.draft || '') : open === 'dismiss' ? dismissForm(s, a, where, ask.draft || '') : ''}</li>`
 }
 /** The open things of a session as a list, each with its answers. */
 export function itemList(s, items, where, ask = {}, cls = 'ask-list') {
   return `<ul class="${cls}">${items.map((a) => itemRow(s, a, where, ask)).join('')}</ul>`
 }
 
-/** One pinned note: a session's open items with their answers, Read it all, and Reply (Resume when it ended). */
+/** One pinned note: a session's open items with their answers, Read it all, and Write a message (Resume when it ended). */
 function note(g, where, ask, form) {
   const s = g.s
   const id = esc(s.id)
   const second = s.state === 'ended'
     ? `<button type="button" data-act="resume" data-id="${id}" ${s.resumable ? '' : 'disabled title="The folder it ran in is not there any more"'}>Resume</button>`
-    : `<button type="button" data-act="reply" data-id="${id}" ${s.terminal && s.foreground ? '' : `disabled title="${NO_TAB}"`}>Reply</button>`
-  return `<li class="note st-${esc(s.state)}" data-id="${id}">
+    : `<button type="button" data-act="reply" data-id="${id}" ${s.terminal && s.foreground ? '' : `disabled title="${NO_TAB}"`}>${WRITE}</button>`
+  // A question with no item to answer shows the questions of its last message in full, without Decide.
+  const qs = g.questions?.length ? g.questions : ['It asks a question at the end of its last message.']
+  const body = g.items.length ? itemList(s, g.items, where, ask, 'ask-list note-items')
+    : `<ul class="ask-list note-items note-qs">${qs.map((q) => `<li class="ask-item k-question"><span class="ask-text">${esc(q)}</span></li>`).join('')}</ul><p class="note-more">From its last message. Answer it in a message.</p>`
+  return `<li class="note st-${esc(s.state)}${g.items.length ? '' : ' q-note'}" data-id="${id}">
     <div class="note-head"><button type="button" class="note-name" data-act="open" data-id="${id}" title="${esc(cleanTitle(s.title) || label(s))}">${esc(label(s))}</button><span class="note-when">${esc(when(s))}</span></div>
-    ${itemList(s, g.items, where, ask, 'ask-list note-items')}
+    ${cacheNote(s) ? `<p class="note-cache">${cacheNote(s)}</p>` : ''}
+    ${body}
     ${g.hidden ? `<p class="note-more">and ${g.hidden} more</p>` : ''}
     <div class="note-acts"><button type="button" data-act="needs" data-id="${id}">Read it all</button>${second}</div>
     ${form ? form(s) : ''}
@@ -172,9 +298,9 @@ function note(g, where, ask, form) {
 export const logButton = (cls = 'board-all') => `<button type="button" class="${cls}" data-decision-log>Decision log</button>`
 
 /** The decision board of the tower: the most urgent open items, grouped by session, "Show all N" and the decision log. */
-export function decisionBoard(sessions, { limit = BOARD_SIZE, searching = false, ask = {} } = {}) {
-  const groups = decisionGroups(sessions)
-  const total = groups.reduce((n, g) => n + g.items.length, 0)
+export function decisionBoard(sessions, { limit = BOARD_SIZE, searching = false, ask = {}, textOf } = {}) {
+  const groups = decisionGroups(sessions, { textOf })
+  const total = groups.reduce((n, g) => n + sizeOf(g), 0)
   const more = total > limit
   const body = total
     ? `<div class="board">
@@ -183,19 +309,19 @@ export function decisionBoard(sessions, { limit = BOARD_SIZE, searching = false,
       </div>`
     : `<p class="floor-empty">${searching ? 'No decision matches the search.' : 'Nothing to decide. When a session asks you for something, it is pinned here.'} ${logButton('board-all small')}</p>`
   return `<section class="floor f-decide" aria-labelledby="decide-sign">
-    <h2 class="sign" id="decide-sign">Decisions <b>${total}</b></h2>
+    <h2 class="sign" id="decide-sign">${FLOOR.decide} <b>${total}</b></h2>
     ${body}
   </section>`
 }
 
 /** All open items in a sheet that scrolls. `form(s)` gives the message form of a session, when it is open. */
-export function decisionsSheet(sessions, { form, ask = {} } = {}) {
-  const groups = decisionGroups(sessions)
-  const total = groups.reduce((n, g) => n + g.items.length, 0)
+export function decisionsSheet(sessions, { form, ask = {}, textOf } = {}) {
+  const groups = decisionGroups(sessions, { textOf })
+  const total = groups.reduce((n, g) => n + sizeOf(g), 0)
   return `<header class="sheet-head st-asks">
       <p class="sheet-kicker">What your sessions ask of you</p>
       <h2 id="decisions-title" tabindex="-1">Decisions <span class="n">${total}</span></h2>
-      <p class="sheet-sub">${total} ${total === 1 ? 'thing' : 'things'} from ${groups.length} ${groups.length === 1 ? 'session' : 'sessions'}, the most urgent first: questions, then finished turns, then sessions idle for hours.</p>
+      <p class="sheet-sub">${total} ${total === 1 ? 'thing' : 'things'} from ${groups.length} ${groups.length === 1 ? 'session' : 'sessions'}, the most urgent first: questions, then the session whose cache ends soonest, then the longest wait.</p>
       <button type="button" class="ghost sheet-close" data-close="decisions" aria-label="Close" title="Close (Esc)">×</button>
     </header>
     <div class="sheet-body board-sheet" data-scroll="decisions">
@@ -205,11 +331,10 @@ export function decisionsSheet(sessions, { form, ask = {} } = {}) {
 }
 
 // ---- The decision log: every answer, newest first, grouped by day
-const ACTION = { decide: 'Decided', dismiss: 'Dismissed', done: 'Done' }
 const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
 const dayOf = (ms) => new Date(ms).toLocaleDateString('sv-SE')
 const whoOf = (e) => e.name || e.project || String(e.id || '').slice(0, 8)
-const what = (e) => `<b>${ACTION[e.action] || esc(e.action)}</b>${e.text ? `<span class="log-text">${esc(e.text)}</span>` : e.action === 'dismiss' ? '<span class="log-text quiet">no reason given</span>' : ''}`
+const what = (e) => `<b>${ANSWERED[e.action] || esc(e.action)}</b>${e.text ? `<span class="log-text">${esc(e.text)}</span>` : e.action === 'dismiss' ? '<span class="log-text quiet">no reason given</span>' : ''}`
 const sentTag = (e) => e.sent ? '<span class="log-sent yes">sent to the session</span>' : '<span class="log-sent">not sent</span>'
 /** The heading of a day of the log: Today, Yesterday, or the date. */
 export function dayLabel(ms, now = Date.now()) {

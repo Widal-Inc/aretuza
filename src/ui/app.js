@@ -1,49 +1,74 @@
 // The board: polls /api/board every 3 seconds and draws the tower. Everything a session wrote is
 // treated as text, never as markup. The board has two views: the tower, and the Library in its dialog.
 import { paintBoardMark } from './logo.js'
-import { mountTower, paintDoor, paintSpire, setClassLooks } from './tower.js'
+import { CALM_MS, MOTIONS, mountTower, paintDoor, paintSpire, setClassLooks } from './tower.js'
 import { ago, esc, keep, mdToHtml } from './dom.js'
-import { counts, decisionBoard, decisionLogSheet, decisionMessage, decisionsSheet, floorsOf, itemList, label, logButton, needsYou, openItems, recentLog } from './decisions.js'
+import { cacheEnds, cacheNote, CACHE_SOON, stillUnsent, unsentLine, counts, decisionBoard, decisionLogSheet, limitLine, decisionMessage, decisionsSheet, floorsOf, itemList, label, lastSentences, logButton, needsYou, onBoard, openItems, questionsOf, recentLog } from './decisions.js'
 import { currentRank, initLibrary, libraryFloor, noteDecision, openLessonPage, openLibrary, paintLibraryRooms } from './library.js'
 import { initSummon, openSummon } from './summon.js'
+import { ANSWERED, FLOOR, STATE, WRITE, forYou, headerCounts, lower, stateWord } from './words.js'
 const $ = (s) => document.querySelector(s)
 
 const ui = {
-  board: null, selected: null, nudgeOpen: null, search: '', tab: 'requests', detail: null, towerHtml: null, motion: localGet('motion') !== 'off',
-  notify: localGet('notify') === '1', prev: new Map(), arrived: new Set(), order: [], sent: new Map(),
+  board: null, selected: null, nudgeOpen: null, search: '', tab: 'requests', detail: null, towerHtml: null,
+  // The motion of the rooms: 'needs' (the default), 'all' or 'off'. An old stored "on" becomes the calm default.
+  motion: MOTIONS.includes(localGet('motion')) ? localGet('motion') : 'needs',
+  // When each session started to need the person, by id: its room moves for 10 seconds from then.
+  notify: localGet('notify') === '1', prev: new Map(), arrived: new Map(), order: [], sent: new Map(),
   needs: null, needsHtml: null, needsFrom: null, decisionsHtml: null, decisionsFrom: null, level: 0,
   // The answer form that is open, { sid, key, mode: 'decide' or 'dismiss', where }, and what is typed in it.
   ask: null, askDraft: '', log: null, logHtml: null, logFrom: null,
+  // The sessions whose open items are on the decision board, with how many: their rooms show no bubble.
+  pinned: new Map(),
+  // The whole last message of each session that waits with nothing on its list, by id: { at, text }.
+  // /api/board keeps only the start of a message, and a long one asks its question at the end.
+  full: new Map(),
+  // The Needs you dialog as a queue: the sessions that needed you when it opened (and any that started to
+  // since), in the one order, and the ones answered in it, which get a Next button.
+  needsList: [], needsAnswered: new Set(),
+  // Readings of the 5-hour limit over the last 30 minutes, kept in this browser, for the forecast in the top bar.
+  // Decisions logged with Log it and not sent, by session: { ask, text, at, lastAt, state }. The session still
+  // waits for them, and its plate says so until it moves on. Kept in this browser, so a reload keeps them.
+  unsent: (() => { try { return new Map(JSON.parse(localGet('unsent') || '[]')) } catch { return new Map() } })(),
+  readings: (() => { try { return JSON.parse(localGet('limit-readings') || '[]') } catch { return [] } })(),
 }
 function localGet(k) { try { return localStorage.getItem(k) } catch { return null } }
 function localSet(k, v) { try { localStorage.setItem(k, v) } catch {} }
+const saveUnsent = () => localSet('unsent', JSON.stringify([...ui.unsent]))
 // The board had a list view until December 2026. Its stored choice is dropped: the board always shows the tower.
 try { localStorage.removeItem('view') } catch {}
 
 const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
 const money = (s) => (s.costToday == null ? '' : `$${s.costToday < 10 ? s.costToday.toFixed(2) : Math.round(s.costToday)}`)
 const unit = (s) => (s.billing === 'subscription' ? 'API value' : s.billing ? 'billed' : '')
-const plain = (t) => String(t || '').replace(/```[\s\S]*?```/g, ' ').replace(/`([^`]*)`/g, '$1').replace(/\*\*([^*]*)\*\*/g, '$1').replace(/^\s*([-*]|\d+\.)\s+/gm, '').replace(/^#+\s*/gm, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\|/g, ' ').replace(/\s+/g, ' ').trim()
-function lastWords(text, n = 240, asks = false) {
-  const t = plain(text)
-  if (!t) return ''
-  if (asks) {
-    const qs = t.match(/[^.!?]*\?/g) || []
-    const q = qs.slice(-2).join(' ').trim()
-    if (q) return q.length > n ? '…' + q.slice(-n) : q
-  }
-  return t.length > n ? t.slice(0, n).replace(/\s+\S*$/, '') + '…' : t
-}
 const shortPath = (f) => { const p = String(f || '').replace(/^\/Users\/[^/]+/, '~').split('/').filter((x) => !/^-Users-/.test(x)); return p.length > 2 ? { name: p.at(-1), dir: p.slice(-3, -1).join('/') } : { name: p.join('/'), dir: '' } }
-const cap = (t) => String(t).charAt(0).toUpperCase() + String(t).slice(1)
 const cleanTitle = (t) => String(t || '').replace(/^[^\p{L}\p{N}]+/u, '')
 const toolName = (w) => String(w || '').replace(/^mcp__/, '').replace(/^claude_ai_/, '').replace(/__/g, ': ').replace(/[_-]/g, ' ')
-function cacheLeft(s) {
-  if (!s.cacheUntil) return ''
-  const m = Math.round((s.cacheUntil - Date.now()) / 60e3)
-  return m > 0 ? `cache ${m} min left` : 'cache gone'
-}
 const KIND = { command: 'Running', edit: 'Editing', read: 'Reading', search: 'Searching', subagent: 'Subagent', web: 'Web', tool: 'Tool' }
+
+/**
+ * The whole last message of a session, as far as the page has it: from its own read of /api/session/<id>
+ * (for a session that waits with nothing on its list), the details of the selected session, else the
+ * start of the message that /api/board gives.
+ */
+function fullText(s) {
+  const f = ui.full.get(s.id)
+  if (f && f.at === s.lastTextAt && f.text) return f.text
+  if (ui.detail?.id === s.id && ui.detail.lastText) return ui.detail.lastText
+  return s.lastText || ''
+}
+/** Reads the whole last message of each session that waits for the person with nothing on its list, once per message. */
+function loadWhole(sessions) {
+  for (const s of sessions) {
+    if (s.hub || !s.lastTextAt || !needsYou(s) || openItems(s).length) continue
+    const have = ui.full.get(s.id)
+    if (have && (have.at === s.lastTextAt || have.loading === s.lastTextAt)) continue
+    ui.full.set(s.id, { ...have, loading: s.lastTextAt })
+    fetch(`/api/session/${encodeURIComponent(s.id)}`).then((r) => r.json())
+      .then((d) => { ui.full.set(s.id, { at: s.lastTextAt, text: d.lastText || '' }); draw() })
+      .catch(() => ui.full.delete(s.id))
+  }
+}
 
 function matches(s) {
   if (!ui.search) return true
@@ -52,7 +77,14 @@ function matches(s) {
 }
 
 // ---- drawing
-const sentNote = (s) => ui.sent.get(s.id) ? `<p class="sent">Sent “${esc(ui.sent.get(s.id).text)}” ${esc(ago(ui.sent.get(s.id).at))} ago</p>` : ''
+// What was sent to a session from the board, or a decision that was logged but not sent yet, with Tell it now.
+function sentNote(s) {
+  const u = ui.unsent.get(s.id)
+  if (u) return `<p class="sent unsent-note">You decided “${esc(u.text)}”, logged ${esc(since(u.at))}. Not sent yet: ${esc(label(s))} still waits. ${canType(s) ? `<button type="button" class="ghost link" data-act="tell" data-id="${esc(s.id)}">Tell it now</button>` : ''}</p>`
+  return ui.sent.get(s.id) ? `<p class="sent">Sent “${esc(ui.sent.get(s.id).text)}” ${esc(ago(ui.sent.get(s.id).at))} ago</p>` : ''
+}
+/** The board can type into a session's tab: it runs here, in a tab, with the agent as the program in front. */
+const canType = (s) => !!s && !s.hub && s.state !== 'ended' && !!s.pid && !!(s.terminal && s.foreground)
 function nudgeBox(s) {
   if (ui.nudgeOpen !== s.id) return ''
   const working = s.state === 'working'
@@ -136,7 +168,12 @@ function latestFailing(r) {
 }
 function summaryBlock(s, big = true) {
   const m = s.summary
-  if (!m) return s.lastText ? `<p class="said"><span class="who">${s.state === 'asks' ? 'asks' : 'said last'}</span>${esc(lastWords(s.lastText, 240, s.state === 'asks'))}</p>` : ''
+  if (!m) {
+    // No summary yet: the questions of its whole last message, else the end of it.
+    const t = fullText(s)
+    const said = (s.state === 'asks' && questionsOf(t, 2).join(' ')) || lastSentences(t, 240)
+    return said ? `<p class="said"><span class="who">${s.state === 'asks' ? 'asks' : 'said last'}</span>${esc(said)}</p>` : ''
+  }
   return `<dl class="sum ${big ? '' : 'small'}">
     <dt>Goal</dt><dd>${esc(m.goal)}</dd>
     <dt>Done</dt><dd>${esc(m.done)}</dd>
@@ -144,11 +181,11 @@ function summaryBlock(s, big = true) {
   </dl>`
 }
 // ---- the tower view: each session a mage in a room; where it stands says what it does.
-const WAIT_WORD = { asks: 'asks you', yourturn: 'your turn', working: 'working', background: 'waits for its own work', parked: 'idle', ended: 'ended' }
 function cacheMinutes(s) { return s.cacheUntil ? Math.max(0, Math.round((s.cacheUntil - Date.now()) / 60e3)) : 0 }
 function roomWhat(s) {
-  if (needsYou(s)) return s.summary?.now || lastWords(s.lastText, 140, s.state === 'asks')
-  if (s.state === 'background') return `Waits for: ${(s.background || []).join('; ') || 'its background work'}`
+  // Its bubble or its note holds its words; the plate says only what kind of wait it is.
+  if (needsYou(s)) return s.summary?.now || (s.state === 'asks' ? 'Asks you a question' : s.state === 'yourturn' ? 'Finished its turn' : 'Waits for you')
+  if (s.state === 'background') return `Waiting on: ${(s.background || []).join('; ') || 'its own work'}`
   if (s.state === 'working') {
     if (s.summary?.now) return s.summary.now
     if (s.task) return s.task
@@ -157,25 +194,35 @@ function roomWhat(s) {
   }
   return s.summary?.done || s.title || ''
 }
+// The bubble says what the session waits for: its first open item, else the questions of its whole last
+// message in full, else the end of that message, where a finished turn says what it did and what is next.
 function bubbleOf(s) {
   const open = openItems(s)
   if (open.length) return open[0].text + (open.length > 1 ? ` (and ${open.length - 1} more)` : '')
-  return lastWords(s.lastText, 90, true) || (s.state === 'asks' ? 'Asks you something' : 'Finished a turn')
+  const text = fullText(s)
+  return questionsOf(text, 2).join(' ') || lastSentences(text, 160) || (s.state === 'asks' ? 'Asks you something' : 'Finished a turn')
 }
 // A session idle for hours with things still open for you stands on the Needs you floor too: its mage
-// dozes, since its cache is cold, but its speech bubble says what it waits for.
+// dozes, since its cache is cold. The decision board is the one place to answer: a room whose asks are
+// pinned there shows no speech bubble, and its plate says how many wait on the board, with a link that
+// jumps to the note. Only a session that waits with nothing on the board keeps a bubble.
 function room(s) {
   const need = needsYou(s)
   const open = openItems(s).length
-  const word = need && s.state === 'parked' ? 'idle, waits for you' : WAIT_WORD[s.state] || s.state
-  const meta = [s.cls?.name, `${WAIT_WORD[s.state] || s.state} ${ago(s.since || s.lastAt)}`, money(s) && `${money(s)} today`, s.state !== 'ended' && cacheLeft(s)].filter(Boolean).join(' · ')
+  const pinned = ui.pinned.get(s.id) || 0
+  const word = stateWord(s, { open, inline: true })
+  // A plate shows the cost only when there is one today, and the cache only where it matters: on a room
+  // that needs you, within the hour (cacheNote). Idle plates stay quiet.
+  const meta = [s.cls?.name, `${stateWord(s, { inline: true })} ${ago(s.since || s.lastAt)}`, s.costToday > 0 && `${money(s)} today`].filter(Boolean).join(' · ')
   return `<article class="room st-${esc(s.state)}${need ? ' wants' : ''}${s.cls ? ` cls-${esc(s.cls.id)}` : ''}${ui.selected === s.id ? ' sel' : ''}${ui.arrived.has(s.id) ? ' arrived' : ''}" data-id="${esc(s.id)}" data-agent="${esc(s.agent)}" tabindex="-1" aria-label="${esc(`${label(s)}: ${word}. ${roomWhat(s)}`)}">
-    ${need ? `<p class="bubble"><span>${esc(bubbleOf(s))}</span><span class="bubble-more">Read it all</span></p>` : ''}
-    <canvas data-room data-state="${esc(s.state)}" data-agent="${esc(s.agent)}" data-seed="${esc(s.id)}" data-cache="${cacheMinutes(s)}" data-level="${ui.level}"${s.cls?.look ? ` data-class="${esc(s.cls.id)}"` : ''} width="48" height="36" aria-hidden="true"></canvas>
+    ${need && !pinned ? `<p class="bubble"><span>${esc(bubbleOf(s))}</span><span class="bubble-more">Read it all</span></p>` : ''}
+    <canvas data-room data-state="${esc(s.state)}" data-agent="${esc(s.agent)}" data-seed="${esc(s.id)}" data-cache="${cacheMinutes(s)}"${s.state === 'working' ? ` data-step="${esc(s.lastStep?.kind || 'none')}"` : ''}${ui.arrived.has(s.id) ? ` data-arrived="${ui.arrived.get(s.id)}"` : ''} data-level="${ui.level}"${s.cls?.look ? ` data-class="${esc(s.cls.id)}"` : ''} width="48" height="36" aria-hidden="true"></canvas>
     <div class="plate">
       <b class="plate-title">${esc(cleanTitle(s.title) || label(s))}</b>
-      <span class="what">${esc(roomWhat(s))}</span>
-      <span class="meta">${open ? `<button type="button" class="todo-chip" data-act="needs" data-id="${esc(s.id)}">${open} ${open === 1 ? 'decision' : 'decisions'}</button> ` : ''}${esc([s.title ? label(s) : '', meta].filter(Boolean).join(' · '))}</span>
+      ${pinned ? `<button type="button" class="board-link" data-act="board-jump" data-id="${esc(s.id)}" title="Answer on the decision board">${pinned} on the decision board</button>` : `<span class="what">${esc(roomWhat(s))}</span>`}
+      ${cacheNote(s)}
+      ${unsentLine(ui.unsent.get(s.id))}
+      <span class="meta">${open && !pinned ? `<button type="button" class="todo-chip" data-act="needs" data-id="${esc(s.id)}">${forYou(open)}</button> ` : ''}${esc([s.title ? label(s) : '', meta].filter(Boolean).join(' · '))}</span>
     </div>
   </article>`
 }
@@ -183,10 +230,21 @@ function room(s) {
 // how tall its tallest hint is, and keeps that much room above every row (--hint in tower.css).
 function fitHints() {
   for (const rooms of document.querySelectorAll('.f-needs .rooms')) {
+    // A floor with no bubble keeps no room for one.
     const tallest = Math.max(0, ...[...rooms.querySelectorAll('.bubble')].map((b) => b.offsetHeight))
-    if (tallest) rooms.style.setProperty('--hint', `${tallest}px`)
-    else rooms.style.removeProperty('--hint')
+    rooms.style.setProperty('--hint', `${tallest}px`)
   }
+}
+// "2 on the decision board" on a plate: the page scrolls to the session's note and outlines it for two seconds.
+function jumpToNote(id) {
+  const note = document.querySelector(`.f-decide .note[data-id="${CSS.escape(id)}"]`)
+  if (!note) { openNeeds(id); return }
+  const calm = ui.motion === 'off' || matchMedia('(prefers-reduced-motion: reduce)').matches
+  note.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' })
+  note.classList.add('flash')
+  note.querySelector('.note-name')?.focus({ preventScroll: true })
+  clearTimeout(jumpToNote.t)
+  jumpToNote.t = setTimeout(() => document.querySelectorAll('.note.flash').forEach((n) => n.classList.remove('flash')), 2000)
 }
 function floor(cls, title, list, empty) {
   if (!list.length && !empty) return ''
@@ -206,30 +264,31 @@ function searchNote(shown, total) {
   if (!ui.search) return ''
   return `<p class="search-note" role="status">Search “${esc(ui.search)}”: ${shown} of ${total} ${total === 1 ? 'session matches' : 'sessions match'}. <button type="button" class="ghost" data-search-clear>Clear the search</button></p>`
 }
-// From the top: the Library, the decision board, the sessions that need you, the working ones, the
-// quieter ones side by side, and CI and deploys at the foot.
+// From the top: the decision board, the sessions that need you, the working ones, the quieter ones side
+// by side, CI and deploys, and at the foot the Library room above the Summon door. The most urgent work
+// has the top of the page; learning waits at the foot until the person goes there.
 function towerView() {
   const sessions = ui.board?.sessions || []
   const all = sessions.filter(matches)
   const f = floorsOf(all)
   ui.order = [...f.needs, ...f.working, ...f.brewing, ...f.parked, ...f.ended].map((s) => s.id)
+  ui.pinned = onBoard(all)
   // The mages look stronger with the person's rank in the Library.
   ui.level = currentRank().level
   if (!sessions.length) return `<p class="lane-empty">No agent session runs on this Mac. Start Claude Code or Codex in a terminal and it appears here within a few seconds, or <button type="button" class="ghost link" data-summon>summon an agent</button> with a fixed role.</p>`
   return `<div class="scene">
-    <button class="motion ghost" data-motion-toggle aria-pressed="${!ui.motion}">${ui.motion ? 'Pause motion' : 'Play motion'}</button>
     <canvas class="spire" width="120" height="44" aria-hidden="true"></canvas>
     <div class="tower">
       ${searchNote(all.length, sessions.length)}
       <div class="parapet" aria-hidden="true"></div>
-      ${libraryFloor()}
-      ${decisionBoard(all, { searching: !!ui.search, ask: askState() })}
-      ${floor('f-needs', 'Needs you', f.needs, ui.search ? 'No session that needs you matches the search.' : 'Nothing waits for you.')}
-      ${floor('f-working', 'Working', f.working, ui.search ? '' : 'No session works right now.')}
+      ${decisionBoard(all, { searching: !!ui.search, ask: askState(), textOf: fullText })}
+      ${floor('f-needs', FLOOR.needs, f.needs, ui.search ? 'No session that needs you matches the search.' : 'Nothing waits for you.')}
+      ${floor('f-working', FLOOR.working, f.working, ui.search ? '' : 'No session works right now.')}
       ${f.brewing.length || f.parked.length || f.ended.length ? `<section class="floor f-lower"><div class="wing">
-        ${part('Waits for its own work', f.brewing)}${part('Idle for hours', f.parked)}${part('Ended today', f.ended)}
+        ${part(FLOOR.brewing, f.brewing)}${part(FLOOR.parked, f.parked)}${part(FLOOR.ended, f.ended)}
       </div></section>` : ''}
       ${ciFloor()}
+      ${libraryFloor()}
       <div class="ground">${summonDoor()}</div>
     </div>
   </div>`
@@ -257,13 +316,22 @@ function header() {
   const ss = ui.board?.sessions || []
   const { decisions, needYou } = counts(ss)
   const f = floorsOf(ss)
-  $('#counts').innerHTML = `<span class="needs"><b>${decisions}</b> ${decisions === 1 ? 'decision' : 'decisions'}</span><span class="needs"><b>${needYou}</b> ${needYou === 1 ? 'needs' : 'need'} you</span><span><b>${f.working.length + f.brewing.length}</b> working</span><span><b>${f.parked.length}</b> idle</span>`
+  // The same words and numbers as the floors: Working counts only the sessions that work now.
+  $('#counts').innerHTML = headerCounts({ decisions, needYou, working: f.working.length, idle: f.parked.length }).map((c) => `<span${c.needs ? ' class="needs"' : ''}><b>${c.n}</b> ${c.word}</span>`).join('')
   const lim = Object.values(ui.board?.limits || {}).filter((l) => l?.five).sort((a, b) => (b.five.at || 0) - (a.five.at || 0))[0]
-  $('#limit').textContent = lim ? `5-hour limit ${lim.five.pct}% · week ${lim.week?.pct ?? '?'}%` : ''
+  // The limit turns amber from 80%, or when at the pace of the last 30 minutes it reaches 100% before it resets.
+  if (lim && Number.isFinite(lim.five.pct)) {
+    const r = ui.readings
+    if (!r.length || r.at(-1).pct !== lim.five.pct) { r.push({ at: Date.now(), pct: lim.five.pct }); while (r.length && Date.now() - r[0].at > 30 * 60e3) r.shift(); localSet('limit-readings', JSON.stringify(r)) }
+  }
+  const line = limitLine(lim, ui.readings, { clock })
+  $('#limit').textContent = line.text
+  $('#limit').title = line.text
+  $('#limit').classList.toggle('warn', line.warn)
   const hub = ui.board?.hub
   if (hub?.connected && hub.error) $('#limit').textContent += `${lim ? ' · ' : ''}Factory hub: not read (${hub.error})`
   const sm = ui.board?.summaries
-  if (sm) { const b = $('#summaries'); b.setAttribute('aria-pressed', String(sm.on)); b.textContent = sm.on ? `Summaries on${sm.costToday ? `, $${sm.costToday.toFixed(2)} today` : ''}` : 'Summaries off' }
+  if (sm) { const b = $('#summaries'); b.setAttribute('aria-pressed', String(sm.on)); b.querySelector('b').textContent = sm.on ? `On${sm.costToday ? `, $${sm.costToday.toFixed(2)} today` : ''}` : 'Off' }
   document.title = needYou ? `(${needYou}) Sessions · Widal.Code` : 'Sessions · Widal.Code'
 }
 // The two views in the top bar: the tower, and the Library, which opens in its own dialog.
@@ -282,11 +350,33 @@ function plainStep(s) {
   const what = st.kind === 'edit' || st.kind === 'read' ? shortPath(st.what).name : st.kind === 'tool' ? toolName(st.what) : String(st.what || '').replace(/^\/Users\/[^/]+/, '~')
   return `${STEP_WORDS[st.kind] || 'working'}${what ? `: ${what.length > 90 ? what.slice(0, 90) + '…' : what}` : ''}${st.at ? ` (${since(st.at)})` : ''}`
 }
-function explainBlock(s) {
+// Under an ask, the plain explanation folds to three lines, so the ask and the last message stay in reach.
+function explainBlock(s, fold = false) {
   const text = s.summary?.explain
   const step = plainStep(s)
   if (!text && !step) return ''
-  return `<section class="explain"><h4>What is going on</h4>${text ? `<p>${esc(text)}</p>` : ''}${step ? `<p class="explain-now"><b>Right now</b> ${esc(step)}</p>` : ''}</section>`
+  const body = !text ? '' : fold ? `<details class="explain-fold" data-open-key="explain-${esc(s.id)}"><summary><p>${esc(text)}</p></summary></details>` : `<p>${esc(text)}</p>`
+  return `<section class="explain"><h4>What is going on</h4>${body}${step ? `<p class="explain-now"><b>Right now</b> ${esc(step)}</p>` : ''}</section>`
+}
+// The actions a person needs less often, in a More menu, away from Go to tab and Write a message.
+function moreMenu(s, where, { close = false } = {}) {
+  const items = [
+    close && `<button type="button" data-act="end" data-id="${esc(s.id)}" title="Ends this session in its tab; Resume starts it again">Close session</button>`,
+    !s.hub && `<button type="button" data-act="copy" data-id="${esc(s.id)}" title="${esc(s.resume || '')}">Copy resume</button>`,
+    !s.hub && s.cwd && `<button type="button" data-act="summon" data-id="${esc(s.id)}" title="Start a Judge, Tester or another class that works on this session's folder and branch">Summon for this session</button>`,
+  ].filter(Boolean)
+  return items.length ? `<details class="more" data-open-key="more-${where}"><summary>More</summary><div class="more-menu">${items.join('')}</div></details>` : ''
+}
+// What a session waits for, first in its details: its open items, else the questions of its whole last
+// message, else the end of that message.
+function askBlock(s) {
+  const open = openItems(s)
+  const link = ` <button class="ghost link" data-act="needs" data-id="${esc(s.id)}">Read it all</button>`
+  if (open.length) return `<section class="panel-ask"><p class="msg-label">Decisions for you${link}</p>${cardAsks(s)}</section>`
+  if (!needsYou(s)) return ''
+  const text = fullText(s)
+  const qs = questionsOf(text, 4)
+  return `<section class="panel-ask"><p class="msg-label">${qs.length ? 'It asks you' : 'Waits for you'}${link}</p>${qs.length ? `<ul class="needs-qs small">${qs.map((q) => `<li>${esc(q)}</li>`).join('')}</ul>` : `<p class="panel-said">${esc(lastSentences(text, 240) || 'It finished its turn.')}</p>`}</section>`
 }
 function detailPanel() {
   const s = (ui.board?.sessions || []).find((x) => x.id === ui.selected)
@@ -303,7 +393,7 @@ function detailPanel() {
   const facts = [
     ['Class', classLine(s)],
     ['Agent', `${s.agent}${s.model ? `, ${s.model.replace('claude-', '')}` : ''}`],
-    ['State', { asks: 'Asks you', yourturn: 'Your turn', working: 'Working', background: 'Waits for its background work', parked: needsYou(s) ? 'Idle for hours, waits for you' : 'Idle for hours', ended: 'Ended' }[s.state] + (s.since ? `, ${ago(s.since)}` : '')],
+    ['State', stateWord(s, { open: openItems(s).length }) + (s.since ? `, ${ago(s.since)}` : '')],
     ['Background', (s.background || []).join('; ')],
     ['Folder', (s.cwd || '').replace(/^\/Users\/[^/]+/, '~')],
     ['Branch', [s.branch, s.ticket].filter(Boolean).join(' · ')],
@@ -328,7 +418,6 @@ function detailPanel() {
     // A long message scrolls in its own box, so both stay in reach; the box keeps its place when the panel is read again.
     body = `<p class="msg-label">You asked last</p><div class="msg msg-box" data-scroll="asked-${esc(s.id)}" tabindex="0">${esc(d?.lastPrompt || s.lastPrompt || '')}</div><p class="msg-label">It said last</p><div class="msg msg-box" data-scroll="said-${esc(s.id)}" tabindex="0">${esc(d?.lastText || s.lastText || '')}</div>`
   }
-  const needLink = needsYou(s) || openItems(s).length ? ` <button class="ghost link" data-act="needs" data-id="${esc(s.id)}">Read it all</button>` : ''
   // A room of the tower has no place for the message form, so it is in this panel. The panel is written
   // again at every tab change, and a message that is being written keeps its text.
   const written = el.querySelector(`form[data-nudge="${CSS.escape(s.id)}"] input`)?.value || ''
@@ -339,18 +428,17 @@ function detailPanel() {
       ${s.hub ? `<a class="button-link" href="${esc(s.hubUrl)}" target="_blank" rel="noopener noreferrer">Open on the hub</a>` : s.state === 'ended'
         ? `<button data-act="resume" data-id="${esc(s.id)}" ${s.resumable ? '' : 'disabled'}>Resume in a new tab</button>`
         : `<button data-act="focus" data-id="${esc(s.id)}" ${s.terminal ? '' : 'disabled'}>Go to tab</button>
-      <button data-act="nudge" data-id="${esc(s.id)}" ${s.terminal && s.foreground ? '' : 'disabled'}>Write a message</button>
-      ${closable(s) ? `<button data-act="end" data-id="${esc(s.id)}" title="Ends this session in its tab; Resume starts it again">Close session</button>` : ''}`}
-      ${s.hub ? '' : `<button data-act="copy" data-id="${esc(s.id)}" class="ghost" title="${esc(s.resume || '')}">Copy resume</button>`}
-      ${s.hub || !s.cwd ? '' : `<button data-act="summon" data-id="${esc(s.id)}" class="ghost" title="Start a Judge, Tester or another class that works on this session's folder and branch">Summon for this session</button>`}
+      <button data-act="nudge" data-id="${esc(s.id)}" ${s.terminal && s.foreground ? '' : 'disabled'}>${WRITE}</button>`}
+      ${moreMenu(s, 'panel', { close: closable(s) })}
     </div>
     ${nudgeBox(s)}
     ${sentNote(s)}
-    ${explainBlock(s)}
-    ${s.summary ? `${summaryBlock(s)}<p class="sum-meta">Summary ${esc(ago(s.summary.at))} ago, $${(s.summary.cost || 0).toFixed(4)} <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it again</button></p>` : (s.agent === 'Claude Code' && ui.board?.summaries?.on ? `<p class="sum-meta">The summary comes within a minute. <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it now</button></p>` : '')}
-    ${openItems(s).length ? `<p class="msg-label">Decisions for you${needLink}</p>${cardAsks(s)}` : needLink ? `<p class="msg-label">Waits for you${needLink}</p>` : ''}
+    ${askBlock(s)}
+    ${explainBlock(s, needsYou(s))}
+    ${needsYou(s) && fullText(s) ? `<section class="panel-last"><p class="msg-label">Its last message</p><div class="md msg-box" data-scroll="panel-last-${esc(s.id)}" tabindex="0" aria-label="Its last message">${mdToHtml(fullText(s))}</div></section>` : ''}
+    ${s.summary ? `${s.summary.explain ? `<details class="sum-fold" data-open-key="sum-fold"><summary>Goal, done and ${needsYou(s) ? 'what it needs' : 'now'}</summary>${summaryBlock(s)}</details>` : summaryBlock(s)}<p class="sum-meta">Summary ${esc(ago(s.summary.at))} ago, $${(s.summary.cost || 0).toFixed(4)} <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it again</button></p>` : (s.agent === 'Claude Code' && ui.board?.summaries?.on ? `<p class="sum-meta">The summary comes within a minute. <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it now</button></p>` : '')}
     ${d?.decisions?.length ? `<p class="msg-label">Logged for this session ${logButton('ghost link')}</p>${recentLog(d.decisions)}` : ''}
-    <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}${k === 'Class' && s.cls?.lesson ? ` <button class="ghost link" data-act="lesson" data-lesson-id="${esc(s.cls.lesson.id)}">Lesson: ${esc(s.cls.lesson.title || s.cls.lesson.id)}</button>` : ''}</dd>`).join('')}${(s.prs || []).length ? `<dt>Pull requests</dt><dd class="prs">${s.prs.map(prLink).join(' ')}</dd>` : ''}</dl>
+    <details class="facts-fold" data-open-key="facts"><summary>More about this session</summary><dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}${k === 'Class' && s.cls?.lesson ? ` <button class="ghost link" data-act="lesson" data-lesson-id="${esc(s.cls.lesson.id)}">Lesson: ${esc(s.cls.lesson.title || s.cls.lesson.id)}</button>` : ''}</dd>`).join('')}${(s.prs || []).length ? `<dt>Pull requests</dt><dd class="prs">${s.prs.map(prLink).join(' ')}</dd>` : ''}</dl></details>
     <div class="tabs" role="tablist">${[['requests', `Requests${openThreads ? ` <b title="not done yet">${openThreads}</b>` : ''}`], ['timeline', 'Steps'], ['files', 'Files'], ['messages', 'Messages']].map(([k, v]) => `<button role="tab" data-tab="${k}" aria-selected="${ui.tab === k}">${v}</button>`).join('')}</div>
     ${d?.partial || s.partial ? '<p class="partial">Long log: only its newest part is read, so older steps and files are not shown.</p>' : ''}
     ${body}`
@@ -361,6 +449,8 @@ function detailPanel() {
   keep(el, () => { el.innerHTML = html })
   const input = written && el.querySelector('form.nudge input')
   if (input) input.value = written
+  // Another session: the panel starts at its top, where the ask is. A redraw of the same one keeps its place.
+  if (el._sid !== s.id) { el.scrollTop = 0; el._sid = s.id }
 }
 
 /** The form the person types in. A form that was sent or closed is not typed in any more, even while it still has the focus. */
@@ -375,44 +465,68 @@ const isOpenAsk = (d) => !!ui.ask && ui.ask.sid === d.sid && ui.ask.key === d.ke
 // or on Read it all on the decision board
 // opens everything the session needs from the person in one dialog that scrolls: all it asks, the plain
 // explanation, its whole last message, how long it has waited, and Go to tab, Write a message and Close.
-/** The questions in a message, each once; for a session that has no list of what it asks. */
-function questionsIn(text) {
-  return [...new Set((plain(text).match(/[^.!?]*\?/g) || []).map((q) => q.trim()).filter((q) => q.length > 3))]
+// The Needs you dialog is also a queue: "2 of 6 that need you" with Previous and Next (and the left and right
+// arrow keys), in the one order of the board, and a Next button once the session's items are answered.
+function needsQueue() { return floorsOf((ui.board?.sessions || []).filter(matches)).needs.map((s) => s.id) }
+function needsPlace() {
+  for (const id of needsQueue()) if (!ui.needsList.includes(id)) ui.needsList.push(id) // started to need you since
+  const live = ui.needsList.filter((id) => id === ui.needs || needsYou(byId(id)))
+  return { live, i: live.indexOf(ui.needs) }
+}
+function stepNeeds(by) {
+  const { live, i } = needsPlace()
+  const next = i < 0 ? null : live[i + by]
+  if (next) openNeeds(next)
 }
 function needsHtml(s) {
   const d = ui.detail?.id === s.id ? ui.detail : null
+  const { live, i } = needsPlace()
+  const next = i >= 0 ? byId(live[i + 1]) : null
+  const nav = i < 0 ? '' : `<nav class="needs-nav" aria-label="Sessions that need you">
+        <button type="button" class="ghost" data-needs-step="-1" ${i > 0 ? '' : 'disabled'} aria-label="Previous session that needs you" title="Previous (left arrow)">‹</button>
+        <span>${i + 1} of ${live.length} that need you</span>
+        <button type="button" class="ghost" data-needs-step="1" ${next ? '' : 'disabled'} aria-label="Next session that needs you" title="Next (right arrow)">›</button>
+      </nav>`
+  // Each answer from the decision log, for the items answered already (the server gives the last few).
+  const logged = new Map((d?.decisions || []).map((x) => [x.key, x]))
   const still = needsYou(s)
   const open = openItems(s), answered = (s.actions || []).filter((a) => a.done)
-  const full = d?.lastText || s.lastText || ''
+  const full = d?.lastText || fullText(s)
   const asked = d?.lastPrompt || s.lastPrompt || ''
-  const qs = open.length ? [] : questionsIn(full)
+  const qs = open.length ? [] : questionsOf(full, 6)
   const things = open.length === 1 ? 'one thing' : `${open.length} things`
   const kicker = s.state === 'asks' ? 'Asks you a question' : s.state === 'yourturn' ? 'Finished its turn and waits for you'
-    : open.length ? `${s.state === 'parked' ? 'Idle for hours' : cap(WAIT_WORD[s.state] || s.state)}, with ${things} still open for you`
-    : `Does not wait for you any more: ${WAIT_WORD[s.state] || s.state}`
-  const facts = [s.since && `${still ? 'Waiting' : 'In this state for'} ${ago(s.since)}, since ${clock(s.since)}`, s.state !== 'ended' && cacheLeft(s), money(s) && `${money(s)} today${unit(s) ? `, ${unit(s)}` : ''}`, s.terminal && `in ${s.terminal.app}`].filter(Boolean)
+    : open.length ? `${STATE[s.state] || s.state}, with ${things} still open for you`
+    : `Does not wait for you any more: ${lower(STATE[s.state] || s.state)}`
+  const facts = [s.since && `${still ? 'Waiting' : 'In this state for'} ${ago(s.since)}, since ${clock(s.since)}`, money(s) && `${money(s)} today${unit(s) ? `, ${unit(s)}` : ''}`, s.terminal && `in ${s.terminal.app}`].filter(Boolean)
+  // The prompt cache, in words, while an answer can still keep it.
+  const m = still ? cacheEnds(s) : null
+  const cache = m != null && m <= CACHE_SOON ? `<p class="sheet-cache${m < 10 ? ' soon' : ''}">Answer within ${m} min to keep the prompt cache${s.ctx ? ` (${Math.round(s.ctx / 1000)}k tokens)` : ''}. After that, the next answer reads it all again at the full price.</p>` : ''
   const acts = s.hub ? `<a class="button-link" href="${esc(s.hubUrl)}" target="_blank" rel="noopener noreferrer">Open on the hub</a>`
     : s.state === 'ended' ? `<button data-act="resume" data-id="${esc(s.id)}" ${s.resumable ? '' : 'disabled'}>Resume in a new tab</button>`
     : `<button data-act="focus" data-id="${esc(s.id)}" ${s.terminal ? '' : 'disabled title="This session has no Terminal or iTerm2 tab"'}>Go to tab<span class="key">g</span></button>
-      <button data-act="nudge" data-id="${esc(s.id)}" aria-expanded="${ui.nudgeOpen === s.id}" ${s.terminal && s.foreground ? '' : 'disabled title="The board types only into a tab where the agent is the program in front"'}>Write a message<span class="key">m</span></button>
-      ${closable(s) ? `<button data-act="end" data-id="${esc(s.id)}" class="ghost" title="Ends this session in its tab; Resume starts it again">Close session</button>` : ''}`
+      <button data-act="nudge" data-id="${esc(s.id)}" aria-expanded="${ui.nudgeOpen === s.id}" ${s.terminal && s.foreground ? '' : 'disabled title="The board types only into a tab where the agent is the program in front"'}>${WRITE}<span class="key">m</span></button>
+      ${moreMenu(s, 'needs', { close: closable(s) })}`
+  // Once its items are answered here, the next session that needs you is one click away.
+  const nextButton = next && ui.needsAnswered.has(s.id) && !open.length ? `<button type="button" class="primary" data-needs-step="1">Next: ${esc(label(next))}</button>` : ''
   return `<header class="sheet-head st-${esc(s.state)}${still ? ' wants' : ''}">
-      <p class="sheet-kicker">${esc(kicker)}</p>
+      <div class="sheet-top"><p class="sheet-kicker">${esc(kicker)}</p>${nav}</div>
       <h2 id="needs-title" tabindex="-1">${esc(label(s))}</h2>
       <p class="sheet-sub">${esc([cleanTitle(s.title), s.project !== label(s) ? s.project : '', s.branch].filter(Boolean).join(' · '))}</p>
       <button type="button" class="ghost sheet-close" data-close="needs" aria-label="Close" title="Close (Esc)">×</button>
     </header>
     <div class="sheet-body" data-scroll="needs-${esc(s.id)}">
       <p class="sheet-facts">${facts.map((f, i) => (i ? `<span>${esc(f)}</span>` : `<b>${esc(f)}</b>`)).join('')}</p>
+      ${cache}
       <section class="needs-asks">
         <h3>What it needs from you${open.length > 1 ? ` <span class="n">${open.length} things</span>` : ''}</h3>
         ${open.length ? `${itemList(s, open, 'needs', askState(), 'ask-list big')}<p class="sheet-note">Decide or dismiss each one. Every answer goes in the decision log, and Log and tell the session also types it into its tab.</p>`
           : qs.length ? `<ul class="needs-qs">${qs.map((q) => `<li>${esc(q)}</li>`).join('')}</ul><p class="sheet-note">The questions in its last message.</p>`
           : answered.length ? '<p class="sheet-note">You answered all it asked for. If it still waits, tell it so with Write a message.</p>'
           : `<p class="sheet-note">Nothing in particular: it finished its turn and waits for what you want next. Its last message is below.</p>`}
-        ${answered.length ? `<p class="sheet-note">Answered already: ${answered.map((a) => esc(a.text)).join('; ')}</p>` : ''}
+        ${answered.length ? `<h3 class="answered-head">Answered already</h3><ul class="answered">${answered.map((a) => { const x = logged.get(a.key); return `<li><span class="answered-ask">${esc(a.text)}</span><span class="answered-what">${x ? `<b>${esc(ANSWERED[x.action] || x.action)}</b>${x.text ? ` ${esc(x.text)}` : ''}${x.action === 'decide' ? `<span class="answered-sent">${x.sent ? 'sent to the session' : 'not sent'}</span>` : ''}` : '<b>Done</b>'}</span></li>` }).join('')}</ul>` : ''}
       </section>
-      ${s.summary?.explain ? `<section class="explain"><h4>What is going on</h4><p>${esc(s.summary.explain)}</p></section>` : ''}
+      ${s.summary?.explain ? `<section class="explain"><h4>What is going on</h4><details class="explain-fold" data-open-key="needs-explain"><summary><p>${esc(s.summary.explain)}</p></summary></details></section>` : ''}
       <section class="needs-last">
         <h3>Its last message${s.lastTextAt ? ` <span class="n">${esc(since(s.lastTextAt))}</span>` : ''}</h3>
         ${full ? `<div class="md msg-box" data-scroll="needs-last-${esc(s.id)}" tabindex="0" aria-label="Its last message">${mdToHtml(full)}</div>` : '<p class="sheet-note">No message in the part of its log read so far.</p>'}
@@ -423,7 +537,7 @@ function needsHtml(s) {
     <footer class="sheet-foot">
       ${sentNote(s)}
       ${nudgeBox(s)}
-      <div class="sheet-acts">${acts}</div>
+      <div class="sheet-acts">${nextButton}${acts}</div>
     </footer>`
 }
 function renderNeeds() {
@@ -444,9 +558,9 @@ function openNeeds(id) {
   const s = byId(id)
   if (!s) return
   const dlg = $('#needs')
-  if (!dlg.open) ui.needsFrom = document.activeElement
+  if (!dlg.open) { ui.needsFrom = document.activeElement; ui.needsList = needsQueue(); ui.needsAnswered = new Set() }
   // The details behind show the same session, and their read of its log brings its whole last message.
-  if (ui.selected !== id) select(id, true)
+  if (ui.selected !== id) select(id, true, false)
   else loadDetail()
   ui.needs = id
   ui.needsHtml = null
@@ -456,14 +570,14 @@ function openNeeds(id) {
 }
 
 // ---- All decisions: "Show all N" on the decision board opens every open item in a sheet that scrolls,
-// with the same answers, Read it all and Reply. Reply writes the message in the sheet itself.
+// with the same answers, Read it all and Write a message, which writes the message in the sheet itself.
 function renderDecisions() {
   const dlg = $('#decisions')
   if (!dlg.open) return
   // Never written over while the person types a message in it.
   const typed = typedForm()
   if (typed && dlg.contains(typed)) return
-  const html = decisionsSheet((ui.board?.sessions || []).filter(matches), { form: (s) => sentNote(s) + nudgeBox(s), ask: askState() })
+  const html = decisionsSheet((ui.board?.sessions || []).filter(matches), { form: (s) => sentNote(s) + nudgeBox(s), ask: askState(), textOf: fullText })
   if (html === ui.decisionsHtml) return
   ui.decisionsHtml = html
   const inner = $('#decisions-in')
@@ -509,25 +623,41 @@ function toggleAsk(b) {
   const same = isOpenAsk(b.dataset)
   ui.ask = same ? null : { sid: b.dataset.sid, key: b.dataset.key, mode: b.dataset.ask, where: b.dataset.where }
   ui.askDraft = ''
-  // One form at a time: the message form closes, as Reply closes this one.
+  // One form at a time: the message form closes, as Write a message closes this one.
   if (!same) ui.nudgeOpen = null
   draw()
   if (!same) focusAsk()
 }
-async function answer({ sid, key, action, text = '', send = false }) {
+async function answer({ sid, key, action, text = '', send = false, where = ui.ask?.where }) {
   const s = byId(sid)
   try {
     const r = await post('/api/decision', { id: sid, key, action, text, send })
+    if (where === 'needs') ui.needsAnswered.add(sid)
     ui.ask = null
     ui.askDraft = ''
     const item = (s?.actions || []).find((a) => a.key === key)
     if (item) item.done = true // it leaves the board now; the next read of the board agrees
     noteDecision() // a decision answered, dismissed or done: it counts for the streak
-    toast(action === 'dismiss' ? 'Dismissed, and written in the decision log' : action === 'done' ? 'Marked done, and written in the decision log' : r.sent ? `Logged, and sent to ${label(s || r)}` : 'Logged in the decision log')
+    if (action === 'decide' && !r.sent && s) {
+      // Logged only: the session still waits for this answer. Say so, and offer to send the same text now.
+      ui.unsent.set(sid, { key, ask: item?.text || r.ask || '', text, at: Date.now(), lastAt: s.lastAt || 0, state: s.state })
+      saveUnsent()
+      toast(`Logged. ${label(s)} still waits for an answer${canType(s) ? '' : ': the board cannot type into its tab'}.`, false, canType(s) ? { label: 'Tell it now', run: () => tellNow(sid) } : null)
+    } else toast(action === 'dismiss' ? 'Dismissed, and written in the decision log' : action === 'done' ? 'Marked done, and written in the decision log' : r.sent ? `Logged, and sent to ${label(s || r)}` : 'Logged in the decision log')
     if ($('#decision-log').open) loadLog()
     draw()
     refresh()
   } catch (err) { toast(err.message, true) }
+}
+// Tell it now: the decision that was logged but not sent is typed into the session's tab, after the same
+// confirm as Log and tell the session. The decision log keeps its line as it was written.
+async function tellNow(sid) {
+  const s = byId(sid), u = ui.unsent.get(sid)
+  if (!s || !u) return toast('That decision is not waiting to be sent any more.', true)
+  if (!canType(s)) return toast('The board types only into a tab where the agent is the program in front.', true)
+  const text = decisionMessage(u.ask, u.text)
+  if (!confirm(`Send this to ${label(s)} in its ${s.terminal?.app || 'terminal'} tab?\n\n${text}\n\nIt is typed into the tab and sent with Return. The decision log already has it, marked as not sent.`)) return
+  await sendNudge(sid, text)
 }
 function submitAsk(f, submitter) {
   const { sid, key, mode } = f.dataset
@@ -554,10 +684,10 @@ function draw() {
     ui.towerHtml = html
     // The looks of the classes of the sessions on the board, for the rooms of the sessions started as a class.
     setClassLooks(Object.fromEntries((ui.board?.sessions || []).filter((s) => s.cls?.look).map((s) => [s.cls.id, s.cls.look])))
-    mountTower(lanes, { paused: !ui.motion }); fitHints(); const sp = $('.spire'); if (sp) paintSpire(sp); paintLibraryRooms(lanes, { paused: !ui.motion })
+    mountTower(lanes, { motion: ui.motion }); fitHints(); const sp = $('.spire'); if (sp) paintSpire(sp); paintLibraryRooms(lanes)
     const door = $('.door-art'); if (door) paintDoor(door)
   }
-  document.body.dataset.motion = ui.motion ? 'on' : 'off'
+  document.body.dataset.motion = ui.motion
   markViews()
   header()
   detailPanel()
@@ -580,15 +710,17 @@ async function refresh() {
       const before = ui.prev.get(s.id)
       const now = needsYou(s)
       if (before === false && now) {
-        ui.arrived.add(s.id)
-        setTimeout(() => ui.arrived.delete(s.id), 6000)
+        ui.arrived.set(s.id, Date.now())
+        setTimeout(() => ui.arrived.delete(s.id), CALM_MS)
         if (ui.notify && 'Notification' in window && Notification.permission === 'granted') {
-          new Notification(`${label(s)} ${s.state === 'asks' ? 'asks you' : s.state === 'yourturn' ? 'finished a turn' : 'waits for you'}`, { body: lastWords(s.lastText, 140), tag: s.id })
+          new Notification(`${label(s)} ${s.state === 'asks' ? 'asks you' : s.state === 'yourturn' ? 'finished a turn' : 'waits for you'}`, { body: bubbleOf(s).slice(0, 180), tag: s.id })
         }
       }
       ui.prev.set(s.id, now)
     }
     ui.board = b
+    for (const [id, u] of ui.unsent) if (!stillUnsent(u, b.sessions.find((x) => x.id === id))) { ui.unsent.delete(id); saveUnsent() }
+    loadWhole(b.sessions)
     if (ui.selected) loadDetail()
     draw()
   } catch { /* the server restarts; try again on the next tick */ }
@@ -606,16 +738,25 @@ async function post(path, data) {
   if (!r.ok) throw new Error(j.error || 'failed')
   return j
 }
-function toast(text, bad = false) {
+/** A short notice at the foot of the page, or of the open dialog. `action` adds one button, { label, run }, and keeps the notice longer. */
+function toast(text, bad = false, action = null) {
   const t = $('#toast')
   // An open dialog covers the page, so the notice shows inside it.
   const host = document.querySelector('dialog[open]') || document.body
   if (t.parentElement !== host) host.append(t)
   t.textContent = text
-  t.className = `toast${bad ? ' bad' : ''}`
+  if (action) {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.className = 'toast-act'
+    b.textContent = action.label
+    b.addEventListener('click', () => { t.hidden = true; action.run() })
+    t.append(b)
+  }
+  t.className = `toast${bad ? ' bad' : ''}${action ? ' with-act' : ''}`
   t.hidden = false
   clearTimeout(toast.t)
-  toast.t = setTimeout(() => (t.hidden = true), 3200)
+  toast.t = setTimeout(() => (t.hidden = true), action ? 9000 : 3200)
 }
 
 // ---- actions
@@ -640,29 +781,31 @@ async function focusTab(id) {
   if (!s?.pid) return
   try { const r = await post('/api/focus', { pid: s.pid }); toast(`Opened in ${r.app}: ${label(s)}`) } catch (e) { toast(e.message, true) }
 }
-function select(id, open = false) {
+function select(id, open = false, scroll = true) {
   // The message form is in the details panel, so it closes when the panel shows another session.
   if (ui.nudgeOpen && ui.nudgeOpen !== id) ui.nudgeOpen = null
   ui.selected = id
   if (open) { ui.tab = ui.tab || 'timeline'; loadDetail() }
   draw()
-  document.querySelector(`.room[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' })
+  if (scroll) document.querySelector(`.room[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' })
 }
 async function sendNudge(id, text) {
   const s = byId(id)
   try {
     const r = await post('/api/nudge', { pid: s.pid, text })
     ui.sent.set(id, { text: r.sent, at: Date.now() }); ui.nudgeOpen = null
+    if (ui.unsent.delete(id)) saveUnsent() // the person wrote to it: it does not wait for a decision that was not sent
     if (needsYou(s)) noteDecision() // an answer to a session that waited for the person
     toast(`Sent to ${label(s)} in ${r.app}`); draw()
   } catch (e) { toast(e.message, true) }
 }
 
 document.addEventListener('click', (e) => {
-  // The button has its own attribute: the page body carries data-motion for the styles, so a match on
-  // that would catch every click on the page.
-  if (e.target.closest('button[data-motion-toggle]')) { ui.motion = !ui.motion; localSet('motion', ui.motion ? 'on' : 'off'); ui.towerHtml = null; draw(); return }
-  // The Library's room opens the Library where it was left; its Try now line opens the practice cards.
+  // An open More or Settings menu closes on any click outside it; a More menu also after a choice in it.
+  for (const m of document.querySelectorAll('details.more[open], details.settings[open]')) if (!m.contains(e.target) || e.target.closest('.more-menu button')) m.open = false
+  const step = e.target.closest('[data-needs-step]')
+  if (step) { stepNeeds(Number(step.dataset.needsStep)); return }
+  // The Library's room at the foot of the tower opens the Library where it was left.
   const lib = e.target.closest('[data-library-open]')
   if (lib) { openLibrary(lib.dataset.libraryOpen || undefined); markViews(); return }
   if (e.target.closest('[data-summon]')) { openSummon(); return }
@@ -670,7 +813,7 @@ document.addEventListener('click', (e) => {
   if (e.target.closest('[data-decision-log]')) { openLog(); return }
   // Decide, Dismiss and Done on a thing a session asks; a quick choice fills the box; Cancel closes the form.
   const ans = e.target.closest('button[data-ask]')
-  if (ans) { e.stopPropagation(); if (ans.dataset.ask === 'done') answer({ sid: ans.dataset.sid, key: ans.dataset.key, action: 'done' }); else toggleAsk(ans); return }
+  if (ans) { e.stopPropagation(); if (ans.dataset.ask === 'done') answer({ sid: ans.dataset.sid, key: ans.dataset.key, action: 'done', where: ans.dataset.where }); else toggleAsk(ans); return }
   const choice = e.target.closest('button[data-choice]')
   if (choice) { const input = choice.closest('form').elements.text; input.value = choice.dataset.choice; ui.askDraft = input.value; input.focus(); return }
   if (e.target.closest('[data-ask-cancel]')) { ui.ask = null; ui.askDraft = ''; draw(); return }
@@ -692,12 +835,14 @@ document.addEventListener('click', (e) => {
     if (a === 'resume') resumeSession(id)
     if (a === 'end') closeSession(id)
     if (a === 'split') { const k = `${id}|${act.dataset.key}`; ui.splitOpen = ui.splitOpen === k ? null : k; draw() }
-    // Reply opens the message form: in the sheet of all decisions when it is open, else in the details panel.
+    // Write a message on a note opens the message form: in the sheet of all decisions when it is open, else in the details panel.
     if (a === 'reply') { ui.ask = null; ui.nudgeOpen = id; select(id, true) }
     if (a === 'summarize') { toast('Writing the summary…'); post('/api/summarize', { id }).then(() => refresh()).catch((err) => toast(err.message, true)) }
     if (a === 'nudge') { ui.selected = id; ui.ask = null; ui.nudgeOpen = ui.nudgeOpen === id ? null : id; draw() }
     if (a === 'open') select(id, true)
     if (a === 'needs') openNeeds(id)
+    if (a === 'board-jump') jumpToNote(id)
+    if (a === 'tell') tellNow(id)
     if (a === 'close') { ui.selected = null; ui.nudgeOpen = null; draw() }
     if (a === 'copy') { navigator.clipboard?.writeText(byId(id)?.resume || ''); toast('Resume command copied') }
     if (a === 'summon') openSummon({ target: id })
@@ -764,16 +909,23 @@ initLibrary({
 initSummon({ sessions: () => ui.board?.sessions || [], toast, refresh: () => refresh() })
 
 $('#search').addEventListener('input', (e) => { ui.search = e.target.value; draw() })
+// The motion of the rooms: needs you only, all, or off. The page body carries data-motion for the styles,
+// so no click handler may match that attribute. A change of the system's reduced motion setting is followed.
+const setMotion = (m) => { ui.motion = MOTIONS.includes(m) ? m : 'needs'; localSet('motion', ui.motion); ui.towerHtml = null; draw() }
+$('#motion').value = ui.motion
+$('#motion').addEventListener('change', (e) => setMotion(e.target.value))
+try { matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => { ui.towerHtml = null; draw() }) } catch {}
 $('#summaries').addEventListener('click', async () => {
   const on = !(ui.board?.summaries?.on)
   try { await post('/api/summaries', { on }); toast(on ? 'Summaries on: each session gets three lines from Claude Haiku, at most 60 an hour' : 'Summaries off'); refresh() } catch (e) { toast(e.message, true) }
 })
-$('#notify').setAttribute('aria-pressed', String(ui.notify))
+const markNotify = () => { $('#notify').setAttribute('aria-pressed', String(ui.notify)); $('#notify b').textContent = ui.notify ? 'On' : 'Off' }
+markNotify()
 $('#notify').addEventListener('click', async () => {
   if (!ui.notify && 'Notification' in window && Notification.permission !== 'granted') await Notification.requestPermission()
   ui.notify = !ui.notify
   localSet('notify', ui.notify ? '1' : '0')
-  $('#notify').setAttribute('aria-pressed', String(ui.notify))
+  markNotify()
   toast(ui.notify ? 'You get a desktop notice when a session needs you' : 'Desktop notices off')
 })
 
@@ -792,6 +944,8 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     // An answer form closes first, and the dialog it is in stays open; the decision log over it closes as usual.
     if (ui.ask && e.target.closest('form.ask-form')) { e.preventDefault(); ui.ask = null; ui.askDraft = ''; draw(); return }
+    const menu = document.querySelector('details.settings[open], details.more[open]')
+    if (menu) { e.preventDefault(); menu.open = false; menu.querySelector('summary')?.focus(); return }
     if (ui.nudgeOpen) { ui.nudgeOpen = null; draw(); return }
     if (inField) { e.target.blur(); return }
     ui.selected = null; draw(); return
@@ -801,6 +955,7 @@ document.addEventListener('keydown', (e) => {
   if (needs && !e.target.closest('input, textarea') && !e.metaKey && !e.ctrlKey) {
     if (e.key === 'g') { e.preventDefault(); focusTab(needs.id); return }
     if (e.key === 'm' && needs.terminal && needs.foreground && !needs.hub) { e.preventDefault(); ui.nudgeOpen = needs.id; draw(); return }
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); stepNeeds(e.key === 'ArrowRight' ? 1 : -1); return }
   }
   if (inField) return
   const i = ui.order.indexOf(ui.selected)
@@ -833,9 +988,11 @@ const brandMark = $('.brand .mark')
 if (brandMark) paintBoardMark(brandMark)
 async function boot() {
   await _refresh()
+  // On a wide screen the details show the first session that needs you, but the page stays at its top,
+  // where the decision board is: opening the board never scrolls it.
   if (firstDraw && !ui.selected && window.innerWidth >= 1280) {
     const first = ui.order.find((id) => needsYou(byId(id))) || ui.order[0]
-    if (first) select(first, true)
+    if (first) select(first, true, false)
   }
   if (ui.selected) loadDetail()
   firstDraw = false

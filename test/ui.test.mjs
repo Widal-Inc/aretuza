@@ -788,6 +788,202 @@ test('the decision board lists the open items by session, most urgent first, and
   assert.match(decisionBoard([{ id: 'x', state: 'parked', actions: [item('Done', true)] }]), /Nothing to decide[^]*data-decision-log/)
 })
 
+// ---- The second UX review (3 Dec 2026): what needs the person comes first, and is said once.
+const readUi = async (f) => (await import('node:fs')).readFileSync(new URL(`../src/ui/${f}`, import.meta.url), 'utf8')
+const between = (text, from, to) => text.slice(text.indexOf(from), text.indexOf(to, text.indexOf(from) + from.length))
+
+test('the tower starts with the decision board, keeps the Library at its foot above the Summon door, and never scrolls when it opens', async () => {
+  const app = await readUi('app.js'), css = await readUi('tower.css')
+  const tower = between(app, 'function towerView()', '\nfunction summonDoor()')
+  const at = (x) => tower.indexOf(x)
+  assert.ok(at('decisionBoard(') > 0 && at('decisionBoard(') < at("floor('f-needs'"), 'the decision board is the first floor')
+  assert.ok(at('ciFloor()') < at('libraryFloor()') && at('libraryFloor()') < at('summonDoor()'), 'the Library is at the foot, above the Summon door')
+  assert.ok(/select\(first, true, false\)/.test(between(app, 'async function boot()', '\nboot()')), 'the first session is selected without a scroll')
+  assert.ok(/\.tower \.lib-try-now \{ display: none; \}/.test(css), 'the Try now line does not show in the tower')
+})
+
+test('an ask pinned on the decision board is answered there: its room shows no bubble, and its plate jumps to the note', async () => {
+  const { onBoard, BOARD_SIZE } = await import('../src/ui/decisions.js')
+  const sessions = [
+    { id: 'a', state: 'asks', since: mins(5), actions: [item('Say whether to merge')] },
+    { id: 'b', state: 'yourturn', since: mins(9), actions: [item('One'), item('Two'), item('Three'), item('Four'), item('Five'), item('Six')] },
+    { id: 'c', state: 'parked', since: mins(400), actions: [item('Confirm the window')] },
+    { id: 'd', state: 'yourturn', since: mins(2), actions: [] },
+  ]
+  const pinned = onBoard(sessions, BOARD_SIZE)
+  assert.deepEqual([...pinned], [['a', 1], ['b', 6]], 'the sessions whose notes the board shows, with all their open items')
+  assert.ok(!pinned.has('c'), 'a session left off a full board keeps its bubble')
+  assert.ok(!pinned.has('d'), 'a finished turn with nothing to decide keeps its bubble')
+  const app = await readUi('app.js')
+  const room = between(app, 'function room(s)', '\nfunction fitHints()')
+  assert.ok(room.includes('need && !pinned ?') && room.includes('data-act="board-jump"') && room.includes('on the decision board'))
+  assert.ok(/a === 'board-jump'\) jumpToNote\(id\)/.test(app) && /classList\.add\('flash'\)/.test(app) && /, 2000\)/.test(between(app, 'function jumpToNote(', '\n}')))
+  assert.ok(/<details class="sum-fold"/.test(between(app, 'function detailPanel()', '\nfunction typedForm()')), 'goal, done and needs fold under the plain explanation')
+})
+
+test('a long message that asks at its end shows its whole question, and a question with no item gets a note without Decide', async () => {
+  const { questionsOf, lastSentences, decisionBoard, decisionGroups, counts, onBoard } = await import('../src/ui/decisions.js')
+  const long = 'I looked at the report. It groups orders by UTC, at 16:00 vs. 24:00 Pacific. It moved 412 orders and about $38,000. Should I change it in place, or add a new report and keep the old one until the end of the quarter?'
+  assert.deepEqual(questionsOf(long), ['Should I change it in place, or add a new report and keep the old one until the end of the quarter?'], 'the question in full, not the background before it')
+  assert.deepEqual(questionsOf('Is it A? Is it B? Is it A?'), ['Is it A?', 'Is it B?'], 'each question once')
+  assert.equal(lastSentences('Fixed it. All 214 tests pass. Pull request 88 is open.', 50), 'All 214 tests pass. Pull request 88 is open.', 'a finished turn shows the end of its message')
+  const start = long.slice(0, 60) // /api/board keeps only the start of a message
+  const sessions = [
+    { id: 'r', name: 'reports', state: 'asks', since: mins(4), lastText: start, terminal: { app: 'Terminal' }, foreground: true, actions: [] },
+    { id: 'a', name: 'shop-api', state: 'yourturn', since: mins(9), actions: [item('Say whether to merge')] },
+    { id: 't', name: 'turn', state: 'yourturn', since: mins(2), lastText: 'Done. Shall I go on?', actions: [] },
+    { id: 'h', name: 'hub', hub: true, state: 'asks', since: mins(1), actions: [] },
+  ]
+  const textOf = (s) => (s.id === 'r' ? long : s.lastText)
+  assert.deepEqual(decisionGroups(sessions, { textOf }).map((g) => g.s.id), ['r', 'a'], 'a question with no item is on the board; a finished turn and a hub session are not')
+  const html = decisionBoard(sessions, { textOf })
+  assert.ok(html.includes('class="note st-asks q-note" data-id="r"') && html.includes('keep the old one until the end of the quarter?'))
+  const qnote = html.slice(html.indexOf('data-id="r"'), html.indexOf('</li>', html.indexOf('note-acts', html.indexOf('data-id="r"'))))
+  assert.ok(!qnote.includes('data-ask='), 'no Decide or Dismiss: the server has nothing to log for it')
+  assert.ok(/data-act="needs" data-id="r"/.test(qnote) && /data-act="reply" data-id="r"/.test(qnote), 'Read it all and a message instead')
+  assert.match(html, /Decisions <b>2<\/b>/)
+  assert.equal(counts(sessions).decisions, 2, 'the top bar counts it too')
+  assert.deepEqual([...onBoard(sessions)], [['r', 1], ['a', 1]], 'its room shows no bubble either')
+  const app = await readUi('app.js')
+  assert.ok(/fetch\(`\/api\/session\/\$\{encodeURIComponent\(s\.id\)\}`\)/.test(between(app, 'function loadWhole(', '\n}')), 'the page reads the whole message of a session that waits with nothing on its list')
+  assert.ok(/questionsOf\(text, 2\)/.test(between(app, 'function bubbleOf(', '\n}')) && app.includes('textOf: fullText'))
+})
+
+test('one order everywhere: questions first, then the cache that ends soonest within the hour, then the longest wait', async () => {
+  const { floorsOf, decisionGroups, cacheEnds, cacheNote, answerOrder } = await import('../src/ui/decisions.js')
+  const now = Date.now()
+  const inMin = (n) => now + n * 60e3
+  const sessions = [
+    { id: 'old-turn', state: 'yourturn', since: mins(50), cacheUntil: null, actions: [item('Confirm the window')] },
+    { id: 'warm-5', state: 'yourturn', since: mins(10), cacheUntil: inMin(5), actions: [item('Give the client id')] },
+    { id: 'warm-30', state: 'yourturn', since: mins(30), cacheUntil: inMin(30), actions: [item('Approve the text')] },
+    { id: 'far', state: 'yourturn', since: mins(60), cacheUntil: inMin(90), actions: [item('Pick one')] },
+    { id: 'idle', state: 'parked', since: mins(400), actions: [item('Drop the rows')] },
+    { id: 'q-cold', state: 'asks', since: mins(3), actions: [item('Say whether to merge')] },
+    { id: 'q-warm', state: 'asks', since: mins(1), cacheUntil: inMin(20), actions: [item('Say whether to ship')] },
+  ]
+  const want = ['q-warm', 'q-cold', 'warm-5', 'warm-30', 'far', 'old-turn', 'idle']
+  assert.deepEqual(floorsOf(sessions).needs.map((s) => s.id), want, 'the Needs you floor')
+  assert.deepEqual(decisionGroups(sessions).map((g) => g.s.id), want, 'the decision board, in the same order')
+  assert.equal(answerOrder(sessions[1], sessions[0], now) < 0, true)
+  assert.equal(cacheEnds({ cacheUntil: inMin(4.2) }, now), 5, 'a part of a minute counts as a minute')
+  assert.equal(cacheEnds({ cacheUntil: now - 1000 }, now), null, 'an ended cache has no minutes')
+  assert.match(cacheNote(sessions[1], now), /class="cache soon"[^>]*>cache ends in 5 min</, 'under 10 minutes it is marked soon')
+  assert.match(cacheNote(sessions[2], now), /class="cache"[^>]*>cache ends in 30 min</)
+  assert.equal(cacheNote(sessions[3], now), '', 'more than an hour away: nothing to say')
+  assert.equal(cacheNote({ id: 'w', state: 'working', cacheUntil: inMin(5) }, now), '', 'only on a session that needs you')
+  const app = await readUi('app.js')
+  const room = between(app, 'function room(s)', '\nfunction fitHints()')
+  assert.ok(room.includes('${cacheNote(s)}') && room.includes('s.costToday > 0') && !/cache gone|cacheLeft/.test(app), 'idle plates say nothing about a cache that is gone, nor a cost of zero')
+})
+
+test('calm motion: only a room that just started to need you moves, for 10 seconds; working rooms are still pictures of their step', async () => {
+  const { moves, CALM_MS, MOTIONS } = await import('../src/ui/tower.js')
+  const now = Date.now()
+  assert.deepEqual(MOTIONS, ['needs', 'all', 'off'])
+  assert.equal(moves({ state: 'working' }, { now }), false, 'a working room needs nothing, so it does not move')
+  assert.equal(moves({ state: 'yourturn' }, { now }), false, 'a room that waited before the page opened stands still')
+  assert.equal(moves({ state: 'asks' }, { arrived: now - 2000, now }), true, 'a room that just started to wait moves')
+  assert.equal(moves({ state: 'asks' }, { arrived: now - CALM_MS - 1, now }), false, 'and holds still after 10 seconds')
+  assert.equal(CALM_MS, 10000)
+  assert.equal(moves({ state: 'working' }, { motion: 'all', now }), true, 'All moves every room that works or waits')
+  assert.equal(moves({ state: 'parked' }, { motion: 'all', now }), false)
+  assert.equal(moves({ state: 'asks' }, { motion: 'off', arrived: now, now }), false, 'Off moves nothing')
+  assert.equal(moves({ state: 'asks' }, { arrived: now, now, reduced: true }), false, 'nor does a system that asks for less motion')
+  const app = await readUi('app.js'), html = await readUi('index.html')
+  assert.ok(/data-step="\$\{esc\(s\.lastStep\?\.kind \|\| 'none'\)\}"/.test(app), 'the step comes from the last step, not from the words on the plate')
+  assert.ok(app.includes('mountTower(lanes, { motion: ui.motion })') && /prefers-reduced-motion: reduce\)'\)\.addEventListener\('change'/.test(app), 'the page follows a change of the system setting')
+  assert.ok(!app.includes('Pause motion') && /<select id="motion">/.test(html), 'a motion choice instead of a button over the sky')
+})
+
+test('the details and the Needs you dialog put the ask first, keep rare actions in More, and the dialog steps through who needs you', async () => {
+  const app = await readUi('app.js'), html = await readUi('index.html')
+  const panel = between(app, 'function detailPanel()', '\nfunction typedForm()')
+  const at = (x) => panel.indexOf(x)
+  assert.ok(at('${askBlock(s)}') > 0 && at('${askBlock(s)}') < at('${explainBlock(s, needsYou(s))}') && at('${explainBlock(s, needsYou(s))}') < at('class="panel-last"') && at('class="panel-last"') < at('class="facts-fold"'), 'the ask, then the explanation, then the last message, then the rest folded')
+  const row = between(panel, '<div class="row-actions">', '</div>')
+  assert.ok(row.includes('Go to tab') && row.includes('${WRITE}') && row.includes("moreMenu(s, 'panel'") && !row.includes('Close session') && !row.includes('Copy resume'), 'two buttons and a More menu')
+  const more = between(app, 'function moreMenu(', '\n}')
+  for (const b of ['Close session', 'Copy resume', 'Summon for this session']) assert.ok(more.includes(b), b)
+  assert.ok(/if \(el\._sid !== s\.id\) \{ el\.scrollTop = 0/.test(panel), 'a new session starts at the top of the panel')
+  assert.ok(/<details class="explain-fold"/.test(app) && /-webkit-line-clamp: 3/.test(await readUi('tower.css')), 'the explanation folds to three lines under the ask')
+  const view = between(app, 'function needsHtml(', '\nfunction renderNeeds(')
+  assert.ok(view.includes('that need you') && view.includes('data-needs-step="-1"') && view.includes('data-needs-step="1"'), '"2 of 6 that need you" with Previous and Next')
+  assert.ok(/Next: \$\{esc\(label\(next\)\)\}/.test(view) && /ui\.needsAnswered\.has\(s\.id\) && !open\.length/.test(view), 'a Next button once its items are answered')
+  assert.ok(/logged\.get\(a\.key\)/.test(view) && view.includes('Answered already'), 'each answer from the decision log, not only the question')
+  assert.ok(/e\.key === 'ArrowRight' \|\| e\.key === 'ArrowLeft'\) \{ e\.preventDefault\(\); stepNeeds/.test(app) && /left \/ right/.test(html), 'the arrow keys step, and the keys list says so')
+})
+
+test('the top bar keeps its counts, shows the limit in amber when it warns, and keeps the rest in one Settings menu', async () => {
+  const { limitLine, limitForecast, LIMIT_WARN } = await import('../src/ui/decisions.js')
+  const now = Date.now()
+  const lim = (pct, week = 40, resetsAt = now + 3 * 3600e3) => ({ five: { pct, resetsAt }, week: { pct: week } })
+  assert.equal(LIMIT_WARN, 80)
+  assert.deepEqual(limitLine(lim(64), [], { now }), { text: '5-hour limit 64% · week 40%', warn: false })
+  assert.equal(limitLine(lim(93), [], { now }).warn, true, 'from 80% it warns')
+  assert.equal(limitLine(lim(20, 85), [], { now }).warn, true, 'the week limit too')
+  const rising = [{ at: now - 20 * 60e3, pct: 40 }, { at: now - 60e3, pct: 64 }]
+  const full = limitForecast(rising, now)
+  assert.ok(full > now && full < now + 3600e3, 'at this pace it reaches 100% within the hour')
+  const warn = limitLine(lim(64), rising, { now, clock: () => '15:40' })
+  assert.deepEqual(warn, { text: '5-hour limit 64%, 100% at 15:40 at this pace · week 40%', warn: true }, 'the forecast before the reset warns, and says when')
+  assert.equal(limitLine(lim(64, 40, now + 10 * 60e3), rising, { now }).warn, false, 'a reset before 100% does not warn')
+  assert.equal(limitForecast([{ at: now - 60e3, pct: 64 }], now), null, 'one reading is no pace')
+  const html = await readUi('index.html'), css = await readUi('tower.css'), app = await readUi('app.js')
+  const bar = between(html, '<header class="bar">', '</header>')
+  const menu = between(bar, '<details class="settings"', '</details>')
+  for (const id of ['summaries', 'notify', 'motion']) assert.ok(menu.includes(`id="${id}"`), `${id} is in the Settings menu`)
+  assert.ok(menu.includes('href="/v2"') && !between(bar, '<div class="bar-right">', '<details').includes('/v2'), 'the experimental board is an entry in the menu')
+  assert.ok(bar.indexOf('id="counts"') < bar.indexOf('id="limit"') && bar.indexOf('id="limit"') < bar.indexOf('class="bar-right"'), 'the counts first, the limit beside them')
+  assert.ok(/\.counts \{ flex: none; overflow: visible;/.test(css) && /\.limit\.warn \{/.test(css), 'the counts never shrink away; the limit has a warning color')
+  assert.ok(/classList\.toggle\('warn', line\.warn\)/.test(app))
+})
+
+test('one word list: the header, floors, plates, notes, details and dialogs name each state and action the same way', async () => {
+  const { STATE, FLOOR, WRITE, stateWord, headerCounts, forYou, KIND } = await import('../src/ui/words.js')
+  assert.equal(stateWord({ state: 'parked' }), 'Idle')
+  assert.equal(stateWord({ state: 'parked' }, { open: 2 }), 'Idle, waits for you', 'an idle session with open items says so')
+  assert.equal(stateWord({ state: 'background' }, { inline: true }), 'waiting on its own work')
+  assert.equal(FLOOR.brewing, STATE.background, 'the floor and the plate use the same words')
+  assert.equal(FLOOR.parked, 'Idle')
+  assert.equal(WRITE, 'Write a message')
+  assert.equal(forYou(2), '2 for you', 'a plate counts things for you, which may mix decisions and tasks')
+  assert.deepEqual(KIND, { decision: 'Decision', task: 'Task' })
+  assert.deepEqual(headerCounts({ decisions: 1, needYou: 2, working: 3, idle: 1 }).map((c) => `${c.n} ${c.word}`), ['1 decision', '2 need you', '3 working', '1 idle'])
+  const { decisionBoard, itemRow } = await import('../src/ui/decisions.js')
+  const s = { id: 'a', name: 'shop-api', state: 'yourturn', terminal: { app: 'Terminal' }, foreground: true, actions: [item('Give the signing key'), item('Say whether to merge')] }
+  const board = decisionBoard([s])
+  assert.ok(board.includes('>Write a message</button>') && !board.includes('>Reply<'), 'the note says Write a message, as the details do')
+  assert.match(itemRow(s, s.actions[0], 'board'), /<span class="ask-kind">Task<\/span>/)
+  assert.match(itemRow(s, s.actions[1], 'board'), /<span class="ask-kind">Decision<\/span>/)
+  const app = await readUi('app.js'), dec = await readUi('decisions.js'), html = await readUi('index.html')
+  for (const old of ['Idle for hours', 'aits for its own work', 'Waits for its background work', '>Reply<', "'decision' : 'decisions'"]) {
+    assert.ok(!app.includes(old) && !dec.includes(old), `an old word is left: ${old}`)
+  }
+  assert.ok(/working: f\.working\.length, idle: f\.parked\.length/.test(app), 'the header counts only working sessions as working, as the floor does')
+  assert.ok(!/\bReply\b/.test(between(html, '<dialog id="help">', '</dialog>')), 'the keys list uses the same words')
+})
+
+test('after Log it the board says the session still waits, offers Tell it now, and the plate says Not sent yet until it moves on', async () => {
+  const { stillUnsent, unsentLine } = await import('../src/ui/decisions.js')
+  const entry = { text: 'Yes <b>', at: 1000, lastAt: 500, state: 'asks' }
+  assert.equal(stillUnsent(entry, { state: 'asks', lastAt: 500 }), true, 'nothing new: it still waits for the answer')
+  assert.equal(stillUnsent(entry, { state: 'yourturn', lastAt: 900 }), false, 'it did something new: it moved on')
+  assert.equal(stillUnsent(entry, { state: 'working', lastAt: 500 }), false, 'it works again')
+  assert.equal(stillUnsent(entry, { state: 'ended', lastAt: 500 }), false)
+  assert.equal(stillUnsent(entry, undefined), false, 'it left the board')
+  assert.match(unsentLine(entry), /You decided: Yes &lt;b&gt;\. Not sent yet/)
+  assert.equal(unsentLine(null), '')
+  const app = await readUi('app.js')
+  const ans = between(app, 'async function answer(', '\n}')
+  assert.ok(/action === 'decide' && !r\.sent/.test(ans) && ans.includes('still waits for an answer') && ans.includes("label: 'Tell it now', run: () => tellNow(sid)"), 'Log it says the session still waits, with Tell it now')
+  const tell = between(app, 'async function tellNow(', '\n}')
+  assert.ok(tell.indexOf('confirm(') > 0 && tell.indexOf('confirm(') < tell.indexOf('sendNudge('), 'the same confirm before anything is typed')
+  assert.ok(tell.includes('decisionMessage(u.ask, u.text)'), 'the same text as Log and tell the session')
+  assert.ok(between(app, 'function room(s)', '\nfunction fitHints()').includes('unsentLine(ui.unsent.get(s.id))'), 'the plate says Not sent yet')
+  assert.ok(/stillUnsent\(u, b\.sessions/.test(app), 'until the session moves on')
+})
+
 test('the board says the account on code.widal.com is not connected while this computer is not linked to it', async () => {
   const { account } = await import('../src/ui.mjs')
   assert.deepEqual(account(), { connected: false })
