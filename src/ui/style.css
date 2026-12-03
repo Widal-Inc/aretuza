@@ -219,15 +219,23 @@ a.pr.good span { color: var(--muted); }
 .runrow .ag { text-align: right; }
 @media (max-width: 760px) { .runrow { grid-template-columns: 64px minmax(0, 1fr) 70px; } .runrow .wf, .runrow .br { display: none; } }
 
-/* What a session needs from the person, as items to tick off: in its details and in the Needs you dialog */
-.todo label { display: flex; gap: 10px; align-items: flex-start; flex: 1; min-width: 0; cursor: pointer; }
-.todo input[type="checkbox"] { margin-top: 3px; accent-color: var(--amber); }
-.todo-text { font-family: var(--serif); font-size: 15.5px; line-height: 1.4; }
-.todo.small { list-style: none; margin: 4px 0 10px; padding: 0 0 0 62px; }
-.todo.small li { padding: 2px 0; }
-.todo.small .todo-text { font-size: 14.5px; }
-.todo li.done .todo-text { text-decoration: line-through; color: var(--faint); }
-@media (max-width: 760px) { .todo.small { padding-left: 0; } }
+/* What a session asks of the person, each with Decide and Dismiss (Done and Dismiss for a plain thing to do),
+   and the small form that opens under it: in its details, the Needs you dialog and the decision board (tower.css). */
+.ask-list { list-style: none; margin: 4px 0 12px; padding: 0; }
+.ask-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 7px 0; border-top: 1px solid var(--rule); }
+.ask-item:first-child { border-top: 0; padding-top: 2px; }
+.ask-text { flex: 1 1 220px; min-width: 0; font: 15.5px/1.4 var(--serif); overflow-wrap: anywhere; }
+.ask-acts { display: flex; flex: none; gap: 6px; }
+.ask-acts button { padding: 2px 10px; font-size: 13px; }
+.ask-acts button[aria-expanded="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.ask-acts button:disabled, .ask-buttons button:disabled { opacity: 0.5; cursor: not-allowed; }
+.ask-form { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 2px; padding: 10px 12px; border: 1px solid var(--amber-edge); border-radius: 8px; background: var(--amber-bg); }
+.ask-label { flex-basis: 100%; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.ask-form input { flex: 1 1 100%; min-width: 0; padding: 7px 10px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); }
+.ask-choices { display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; }
+.ask-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.ask-list.small .ask-text { font-size: 14.5px; }
+.ask-list.big .ask-text { font-size: 17px; line-height: 1.45; }
 
 /* Requests: what the person asked a session, in the Requests tab of its details */
 .threads { list-style: none; margin: 0; padding: 0; }

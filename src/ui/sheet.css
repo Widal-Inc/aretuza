@@ -43,10 +43,8 @@
 .sheet-body h3 .n { font-weight: 400; color: var(--faint); margin-left: 6px; }
 .sheet-note { color: var(--faint); font-size: 12.5px; margin: 6px 0 0; }
 .needs-asks { margin: 0 0 18px; }
-.needs-asks .todo { list-style: none; margin: 0; padding: 0; }
-.needs-asks .todo li { padding: 8px 0; border-top: 1px solid var(--rule); }
-.needs-asks .todo li:first-child { border-top: 0; padding-top: 2px; }
-.needs-asks .todo-text { font-size: 17px; line-height: 1.45; }
+.needs-asks .ask-list { margin: 0; }
+.needs-asks .ask-item { padding: 8px 0; }
 .needs-qs { margin: 0; padding-left: 20px; font: 17px/1.45 var(--serif); }
 .needs-qs li { margin: 4px 0; }
 .sheet .explain { margin: 0 0 18px; }
@@ -60,6 +58,36 @@
 .sheet-acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .sheet-acts .key { color: var(--faint); font-size: 12px; margin-left: 6px; }
 .sheet-acts button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* The decision log: every answer, newest first, grouped by day; and a session's last answers in its details. */
+.log-sheet { width: min(780px, calc(100vw - 32px)); }
+.log-sheet .sheet-head h2 .n { margin-left: 6px; font-weight: 400; font-size: 15px; color: var(--muted); }
+.log-day { margin: 0 0 18px; }
+.log-day h3 { padding-bottom: 6px; border-bottom: 1px solid var(--rule); }
+.log-list { list-style: none; margin: 0; padding: 0; }
+.log-line { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; gap: 2px 12px; padding: 9px 0; border-top: 1px solid var(--rule); }
+.log-line:first-child { border-top: 0; }
+.log-time { padding-top: 1px; color: var(--faint); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.log-ask { margin: 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.log-ask b { color: var(--ink); font-weight: 650; }
+.log-what { margin: 3px 0 0; font: 16px/1.4 var(--serif); overflow-wrap: anywhere; }
+.log-what b { margin-right: 8px; font: 650 12.5px/1.4 var(--sans); color: var(--amber); }
+.log-line.a-dismiss .log-what b, .log-mini .a-dismiss .log-what b { color: var(--muted); }
+.log-line.a-done .log-what b, .log-mini .a-done .log-what b { color: var(--codex); }
+.log-text.quiet { color: var(--faint); font-style: italic; }
+.log-sent { padding-top: 1px; color: var(--faint); font-size: 12px; white-space: nowrap; }
+.log-sent.yes { color: var(--codex); font-weight: 600; }
+.log-empty { color: var(--muted); font-size: 14px; }
+.log-mini { list-style: none; margin: 4px 0 14px; padding: 0; }
+.log-mini li { padding: 5px 0; border-top: 1px solid var(--rule); }
+.log-mini li:first-child { border-top: 0; padding-top: 0; }
+.log-mini .log-what { margin: 0; font-size: 14.5px; }
+.log-mini .log-ask { margin-top: 1px; font-size: 12.5px; }
+.log-meta { color: var(--faint); white-space: nowrap; }
+@media (max-width: 640px) {
+  .log-line { grid-template-columns: 40px minmax(0, 1fr); }
+  .log-sent { grid-column: 2; }
+}
 
 /* A long text scrolls in its own box, in the details panel and in a dialog. */
 .msg-box { max-height: 55vh; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--rule); border-radius: 8px; padding: 10px 14px; background: var(--desk); }

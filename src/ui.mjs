@@ -10,7 +10,7 @@
 import { createServer } from 'node:http'
 import { execFile } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { extname, join, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
@@ -347,10 +347,10 @@ function detail(id) {
   for (const [file, entry] of logs) {
     if (file.endsWith(`${id}.jsonl`)) {
       const s = entry.state
-      return { id, steps: s.steps.slice(-200), files: [...s.files.values()].sort((a, b) => b.last - a.last), partial: s.partial, lastPrompt: s.lastPrompt, lastText: s.lastText }
+      return { id, steps: s.steps.slice(-200), files: [...s.files.values()].sort((a, b) => b.last - a.last), partial: s.partial, lastPrompt: s.lastPrompt, lastText: s.lastText, decisions: readDecisions({ id, limit: 3 }).decisions }
     }
   }
-  return { id, steps: [], files: [] }
+  return { id, steps: [], files: [], decisions: readDecisions({ id, limit: 3 }).decisions }
 }
 
 // ---- actions on a terminal tab. The tab is found by the process's tty, never by a title.
@@ -691,9 +691,11 @@ async function summarize(s, key) {
 }
 
 // ---- Action items: what the sessions need from the person, from each summary's "asks", or, without a
-// summary, from a line of the session's last message such as "Waiting on you: ...". A person marks
-// one done on the page; that mark is kept in <tool folder>/ui-actions.json and an item goes away on
-// its own when the session's newest summary no longer names it.
+// summary, from a line of the session's last message such as "Waiting on you: ...". The person answers
+// one on the page (see the decision log below), and the item is then marked handled in
+// <tool folder>/ui-actions.json. An item also goes away on its own when the session's newest summary no
+// longer names it. Marks from the tick boxes the board had before December 2026 have the same form, so
+// items ticked then stay handled.
 const ASK_LINE = /^\s*(?:\d+[.)]\s*)?(?:[-*]\s*)?\**\s*(?:waiting on you|needs? from you|what i need from you|for you to do|your turn|blocked on you)\s*\**\s*[:-]\s*\**\s*(.+)$/im
 /** The things a message asks the person for, from its "Waiting on you: a, b, and c" line; [] when it has none. */
 export function asksFromText(text) {
@@ -704,16 +706,29 @@ export function asksFromText(text) {
 const itemKey = (text) => createHash('sha1').update(String(text).toLowerCase().replace(/\W+/g, ' ').trim()).digest('hex').slice(0, 12)
 /** A thread keeps its key when a new summary words its title another way: the key comes from its oldest request. */
 export const threadKey = (t) => itemKey(t.requests?.[0] || t.title)
+const marksFile = () => join(home(), 'ui-actions.json')
 let marks = null
-const actionMarks = () => (marks ??= readJson(join(home(), 'ui-actions.json')) || {})
+let marksAt = null
+/** The marks of handled items, read again when the file changes (another board, or an older one, may write it). */
+function actionMarks() {
+  let at = null
+  try { at = statSync(marksFile()).mtimeMs } catch {}
+  if (!marks || at !== marksAt) { marks = readJson(marksFile()) || {}; marksAt = at }
+  return marks
+}
+function saveMarks(m) {
+  mkdirSync(home(), { recursive: true })
+  writeFileSync(marksFile(), JSON.stringify(m))
+  try { marksAt = statSync(marksFile()).mtimeMs } catch {}
+}
+// Board v2 (src/ui/v2) still ticks items with this; the board at / answers them with /api/decision.
 function markAction(id, key, done) {
   if (!SESSION_ID.test(String(id)) || !/^[0-9a-f]{12}$/.test(String(key))) throw new Error('That is not an action item.')
   const m = actionMarks()
   m[id] = m[id] || {}
   if (done) m[id][key] = { done: true, at: Date.now() }
   else delete m[id][key]
-  mkdirSync(home(), { recursive: true })
-  writeFileSync(join(home(), 'ui-actions.json'), JSON.stringify(m))
+  saveMarks(m)
   return { id, key, done: !!done }
 }
 /** The action items of one session: from its summary, or from its last message. */
@@ -722,6 +737,82 @@ function actionsOf(s) {
   const texts = Array.isArray(s.asks) ? s.asks : s.summary?.asks?.length ? s.summary.asks : Array.isArray(s.summary?.asks) ? [] : asksFromText(s.lastText)
   const m = actionMarks()[s.id] || {}
   return texts.map((text) => { const key = itemKey(text); return { key, text, done: !!m[key]?.done } })
+}
+
+// ---- The decision log: every answer to a thing a session asks, one JSON line each in
+// <tool folder>/decisions.jsonl: when, the session (id, name, project), the ask, the answer (decide, dismiss
+// or done), what the person decided or why they dropped it, and whether it was sent to the session. The
+// file stays on this computer; the board only shows it on its page.
+/** The longest decision the board writes down and sends, and the longest reason for a dismissal or a note on done. */
+export const DECISION_MAX = 1000
+export const REASON_MAX = 300
+export const DECISION_ACTIONS = ['decide', 'dismiss', 'done']
+/** The most lines GET /api/decisions returns. */
+export const LOG_MAX = 200
+const decisionFile = () => join(home(), 'decisions.jsonl')
+const oneLine = (t) => String(t ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim()
+/** The message that tells a session what the person decided. The page shows the same text before it is sent (decisions.js). */
+export function decisionMessage(ask, text) {
+  return `Decision on "${oneLine(ask)}": ${oneLine(text)}`
+}
+let logRead = { size: -1, at: -1, list: [] }
+/** The log, newest first: all of it, or one session's lines, at most `limit`. Read again only when the file changed. */
+export function readDecisions({ id = null, limit = LOG_MAX } = {}) {
+  let st
+  try { st = statSync(decisionFile()) } catch { return { decisions: [], total: 0 } }
+  if (st.size !== logRead.size || st.mtimeMs !== logRead.at) {
+    const list = []
+    for (const line of readFileSync(decisionFile(), 'utf8').split('\n')) {
+      if (!line.trim()) continue
+      try { const e = JSON.parse(line); if (e && typeof e === 'object' && Number.isFinite(e.at) && DECISION_ACTIONS.includes(e.action)) list.push(e) } catch { /* a broken line is skipped */ }
+    }
+    logRead = { size: st.size, at: st.mtimeMs, list: list.sort((a, b) => b.at - a.at) }
+  }
+  const all = id ? logRead.list.filter((e) => e.id === id) : logRead.list
+  return { decisions: all.slice(0, limit), total: all.length }
+}
+/**
+ * Answers one thing a session asks: checks it, sends a decision to the session when `send` is true (through
+ * the same path as Write a message, which types only into a tab where the agent is the program in front),
+ * writes the line in the decision log, and marks the item handled so it leaves the board. When sending fails,
+ * nothing is logged and the item stays. `tell` stands in for the message path in the tests.
+ */
+export async function recordDecision(input, { tell = nudge } = {}) {
+  const b = input && typeof input === 'object' ? input : {}
+  const id = String(b.id ?? '')
+  const key = String(b.key ?? '')
+  const action = String(b.action ?? '')
+  if (!SESSION_ID.test(id)) throw new Error('That is not a session on the board.')
+  if (!/^[0-9a-f]{12}$/.test(key)) throw new Error('That is not a thing a session asks.')
+  if (!DECISION_ACTIONS.includes(action)) throw new Error('The answer is decide, dismiss or done.')
+  if (b.text != null && typeof b.text !== 'string') throw new Error('The text must be plain text.')
+  if (b.send != null && typeof b.send !== 'boolean') throw new Error('Send is true or false.')
+  const text = oneLine(b.text)
+  if (action === 'decide' && !text) throw new Error('Write what you decided first.')
+  const max = action === 'decide' ? DECISION_MAX : REASON_MAX
+  if (text.length > max) throw new Error(`That text is ${text.length} characters long; at most ${max} fit.`)
+  const send = b.send === true
+  if (send && action !== 'decide') throw new Error('Only a decision is sent to the session.')
+  const s = (await board()).sessions.find((x) => x.id === id)
+  if (!s || s.hub) throw new Error('That session is not on the board.')
+  // The items are read again here, also for a session that started to work since the page was drawn.
+  const item = actionsOf(s).find((a) => a.key === key)
+  if (!item) throw new Error('That is not one of the things this session asks.')
+  if (item.done) throw new Error('That one is answered already.')
+  let sent = false
+  if (send) {
+    if (!s.pid || s.state === 'ended') throw new Error('The session does not run, so nothing was sent or logged. Use Log it to write it down only.')
+    try { await tell(s.pid, decisionMessage(item.text, text)) } catch (e) { throw new Error(`${e.message} Nothing was logged: use Log it to write it down without sending.`) }
+    sent = true
+  }
+  const entry = { at: Date.now(), id, name: s.name || null, project: s.project || null, title: s.title || null, key, ask: item.text, action, text, sent }
+  mkdirSync(home(), { recursive: true })
+  appendFileSync(decisionFile(), JSON.stringify(entry) + '\n', { mode: 0o600 })
+  const m = actionMarks()
+  m[id] = m[id] || {}
+  m[id][key] = { done: true, at: entry.at, action }
+  saveMarks(m)
+  return entry
 }
 
 // ---- Starting a session: a new terminal tab in a folder runs Claude Code with the given flags and an
@@ -932,6 +1023,7 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       if (url.pathname.startsWith('/api/session/')) return send(res, 200, detail(decodeURIComponent(url.pathname.slice(13))))
       if (url.pathname === '/api/library') return send(res, 200, library())
       if (url.pathname === '/api/account') return send(res, 200, account())
+      if (url.pathname === '/api/decisions') return send(res, 200, readDecisions())
       if (url.pathname.startsWith('/api/library/shelf/')) {
         const item = shelfItem(decodeURIComponent(url.pathname.slice(19)))
         return item ? send(res, 200, item) : send(res, 404, { error: 'That is not an item on your shelf.' })
@@ -944,6 +1036,7 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       if (req.method === 'POST' && url.pathname === '/api/nudge') { const b = await body(req); return send(res, 200, await nudge(b.pid, b.text)) }
       if (req.method === 'POST' && url.pathname === '/api/split') { const b = await body(req); return send(res, 200, await split(b.id, b.key, { model: b.model || null, effort: b.effort || null })) }
       if (req.method === 'POST' && url.pathname === '/api/action') { const b = await body(req); return send(res, 200, markAction(b.id, b.key, b.done)) }
+      if (req.method === 'POST' && url.pathname === '/api/decision') return send(res, 200, await recordDecision(await body(req)))
       if (req.method === 'POST' && url.pathname === '/api/summaries') return send(res, 200, setSummaries((await body(req)).on))
       if (req.method === 'POST' && url.pathname === '/api/summarize') {
         const id = (await body(req)).id
