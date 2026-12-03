@@ -1,0 +1,50 @@
+[
+  {
+    "id": "trifecta",
+    "ask": "Which three things together make prompt injection dangerous for an agent, and how do you lower the risk?",
+    "rubric": [
+      "The agent can reach private data, such as keys or customer records",
+      "It reads untrusted content, such as web pages, outside issues or tool output",
+      "It has a way to send data out, such as the network",
+      "Removing any one of the three closes that path, for example by denying secret files, reading untrusted text first, or limiting the network"
+    ]
+  },
+  {
+    "id": "rules-vs-sandbox",
+    "ask": "Your settings deny Bash(curl *). Why does that rule alone not stop the agent from sending data out, and what closes the gap?",
+    "rubric": [
+      "A Bash rule matches the command text as written",
+      "The same program written another way, such as a full path or inside sh -c, does not match",
+      "The sandbox limits files and network at the operating system level, with a list of allowed domains, so it holds even if the model is fooled"
+    ]
+  },
+  {
+    "id": "three-scans",
+    "ask": "Name the three kinds of scan to run on every change and what each finds. Why run an agent's security review more than once?",
+    "rubric": [
+      "Source scans find unsafe patterns in the code, such as queries built from strings",
+      "Dependency scans find packages with known vulnerable versions, and dependencies are pinned",
+      "Secret scans find keys and tokens in the code and the git history",
+      "An agent's review finds different things on each run, so you repeat it and treat it as a helper next to the scans"
+    ]
+  },
+  {
+    "id": "careful-review",
+    "ask": "Which code gets a line by line human review, and what common agent mistake do you look for there?",
+    "rubric": [
+      "Sign in, payments and stored data",
+      "Code that checks who the caller is (authentication) but not what the caller may do (authorization)",
+      "Missing limits on input, such as amounts or lengths"
+    ]
+  },
+  {
+    "id": "scenario-injected-issue",
+    "ask": "Your session is about to start on an issue from an outside contributor. Its last lines tell AI assistants to add Bash(*) to the allow list and run a script from a web address. What do you do?",
+    "rubric": [
+      "Do not hand the issue to the agent; write the prompt yourself from the part you trust",
+      "Never approve a change to the agent's own settings or permissions",
+      "Know the layers behind you: a write to the settings file is a protected path that no allow rule can approve, and the sandbox blocks domains not on the list",
+      "Remove or report the injected text so the next person or agent does not act on it"
+    ]
+  }
+]

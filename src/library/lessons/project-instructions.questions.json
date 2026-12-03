@@ -1,0 +1,38 @@
+[
+  {
+    "id": "one-source",
+    "ask": "Your team uses Claude Code and Codex in the same repository. How do you keep one set of project instructions for both?",
+    "rubric": [
+      "Write the rules once in AGENTS.md, which Codex reads",
+      "Put a CLAUDE.md next to it that imports the file with @AGENTS.md",
+      "This avoids two files that drift apart and contradict each other"
+    ]
+  },
+  {
+    "id": "edit-mid-session",
+    "ask": "You add a rule to CLAUDE.md while a session is running. Does that session follow it, and how do you check the new rule?",
+    "rubric": [
+      "No: Claude Code reads the file at session start, and again only after /clear or /compact",
+      "Start a new session",
+      "Give it a task that touches the rule without repeating the rule, and see if it follows it"
+    ]
+  },
+  {
+    "id": "part-rules",
+    "ask": "Where do rules go that matter only for one part of the code, and why not in the root file?",
+    "rubric": [
+      "In a CLAUDE.md in that folder, or a .claude/rules file with a paths field",
+      "They load only when the agent works with matching files",
+      "The root file stays short, so its rules are followed and cost less context in every session"
+    ]
+  },
+  {
+    "id": "scenario-repeat-answer",
+    "ask": "Your session asks which package manager to use. It is the third session this week to ask, and each time you answered pnpm. What do you do?",
+    "rubric": [
+      "A question that comes back across sessions belongs in the repository's instruction file",
+      "Add an exact line with the real commands, such as pnpm install and pnpm check",
+      "Start a new session and check that it uses pnpm without being told"
+    ]
+  }
+]

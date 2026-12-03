@@ -188,6 +188,9 @@
   .summon-door:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .lanes { padding-bottom: 28px; }
 
+  /* ---- The Library's tutorials: the marks of the parts read are small rings drawn with the pen. */
+  .lib-toc-mark { border: var(--dt-pen) solid var(--dt-line); }
+
   @media (max-width: 640px) {
     .scene { padding: 12px 16px 0; }
     .floor { padding: 16px 14px 20px; }

@@ -52,7 +52,7 @@ const USAGE = `aretuza: your AI coding agents on one board, what they spend, and
   aretuza top [--once]           every agent session on this computer now, drawn again every 2 seconds (q ends it)
   aretuza ui [--no-open]         the sessions board in your browser: what waits for you, each session's tab (--port to change 4777);
                                  its Settings page (/settings) connects the Team dashboard, a hub and Linear, and sets its notifications;
-                                 the Library at /library has lessons whose questions your own Claude Code grades;
+                                 the Library at /library has lessons with in-depth tutorials, and questions your own Claude Code grades;
                                  /prs, a page of its own, lists your pull requests on GitHub, each with your job (through your own gh);
                                  notifications come from the menu bar app on macOS (scripts/build-macos-app.sh)
   aretuza start <task>           a new session in a new terminal tab with your task: --agent claude (the default), codex or gemini

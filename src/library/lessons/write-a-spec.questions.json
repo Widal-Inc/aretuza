@@ -1,0 +1,38 @@
+[
+  {
+    "id": "gaps-first",
+    "ask": "Before the agent builds anything from your spec, what should you ask it to do, and where do your answers go?",
+    "rubric": [
+      "Ask it to read the spec and list the gaps and open questions, without writing code yet",
+      "Ask for its default choice for each question, so a silent guess becomes a visible one",
+      "Write every answer into the spec file, not only into the chat, because the next session will not see the chat"
+    ]
+  },
+  {
+    "id": "checkable-criteria",
+    "ask": "What makes an acceptance criterion good, and how do you use the criteria when the work is done?",
+    "rubric": [
+      "It can be checked by a test, a command or something you can see, unlike words such as fast or easy to use",
+      "At the end, the agent goes through each criterion and shows the test or command that proves it",
+      "A criterion that is not met is said plainly, and then fixed in the spec or the code"
+    ]
+  },
+  {
+    "id": "checkpoint",
+    "ask": "What is a checkpoint in a spec, and where would you put one?",
+    "rubric": [
+      "A point where the agent stops and waits for your answer before it builds further",
+      "At the riskiest decision that later work builds on, such as the data model or a public API",
+      "A wrong choice there is cheap to fix before other code depends on it"
+    ]
+  },
+  {
+    "id": "scenario-spec-conflict",
+    "ask": "Your session reports that one acceptance criterion is not met, because meeting it would break a limit in the same spec. What do you do?",
+    "rubric": [
+      "See it as a problem in the spec, not in the code",
+      "Decide which one wins and change the criterion or the limit in the spec file",
+      "Then let the agent finish against the corrected spec, instead of patching the code by hand"
+    ]
+  }
+]

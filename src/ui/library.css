@@ -394,7 +394,11 @@
 }
 
 /* A part or a question that an address or a button scrolls to stands below the sticky top bar. */
-.lib-part-title, .lib-quiz, .lib-q, .lib-cheer, .lib-explain, .lib-lesson-title { scroll-margin-top: 76px; }
+.lib-part-title, .lib-quiz, .lib-q, .lib-cheer, .lib-explain, .lib-lesson-title, .lib-part { scroll-margin-top: 76px; }
+@media (max-width: 760px) {
+  /* On a phone the top bar has two rows. */
+  .lib-part-title, .lib-quiz, .lib-q, .lib-cheer, .lib-explain, .lib-lesson-title, .lib-part { scroll-margin-top: 112px; }
+}
 
 /* ---- how far each track is */
 .lib-track-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 4px 0 8px; font-size: 13px; color: var(--muted); }
@@ -413,9 +417,11 @@
   background: var(--lib-plate); color: var(--lib-plate-ink);
   border: 1px solid var(--lib-plate-edge); border-left: 4px solid var(--brass);
 }
-.lib-quiz h4 { margin: 0 0 4px; font: 700 17px/1.3 var(--sans); color: inherit; }
-.lib-quiz h4:focus { outline: none; }
-.lib-quiz h4 span { margin-left: 8px; font-weight: 500; font-size: 13px; opacity: 0.75; }
+.lib-quiz h3, .lib-quiz h4 { margin: 0 0 4px; font: 700 17px/1.3 var(--sans); color: inherit; }
+.lib-quiz h3 { font-size: 20px; }
+.lib-quiz h3:focus { outline: none; }
+.lib-quiz h3 span, .lib-quiz h4 span { margin-left: 8px; font-weight: 500; font-size: 13px; opacity: 0.75; }
+.lib-deeper { margin: 20px 0 0; padding: 14px 0 0; border-top: 2px dashed var(--lib-plate-edge); }
 .lib-quiz-lead { margin: 0 0 12px; max-width: 72ch; font-size: 13.5px; line-height: 1.45; opacity: 0.88; }
 .lib-qs { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
 .lib-q { padding: 12px 0 0; border-top: 1px solid var(--lib-plate-edge); }
@@ -504,6 +510,8 @@ body[data-motion="off"] .lib-cheer, body[data-motion="off"] .lib-cheer-stars svg
 }
 @media (max-width: 640px) {
   .lib-ask { padding-left: 16px; padding-right: 16px; }
+  /* On a phone the bar's note shows while the person asks, so it does not cover the text they read. */
+  .lib-ask:not(:focus-within) .ask-note { display: none; }
   .lib-quiz { padding: 14px 14px 12px; }
   .lib-standing { font-size: 12.5px; gap: 4px 10px; }
 }

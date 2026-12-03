@@ -1,0 +1,49 @@
+[
+  {
+    "id": "evaluator-sees",
+    "ask": "In Claude Code, what decides that a /goal is met, and why must the condition name a command whose output shows in the conversation?",
+    "rubric": [
+      "A separate small, fast model checks the condition after each turn",
+      "It does not run commands or read files; it judges only what Claude has shown in the conversation",
+      "So the condition names a check such as npm test exits 0, and Claude shows the output"
+    ]
+  },
+  {
+    "id": "goal-parts",
+    "ask": "Write the parts of a goal for replacing an old function everywhere in a codebase. What must it contain?",
+    "rubric": [
+      "A measurable end state, such as a search that prints nothing",
+      "Named check commands whose output Claude shows, such as the type check and tests",
+      "Constraints on what must not change, such as the tests",
+      "A stop rule for being stuck and a limit on turns or money"
+    ]
+  },
+  {
+    "id": "goal-or-loop",
+    "ask": "When do you use /goal and when /loop?",
+    "rubric": [
+      "/goal is for work with a finish line: the next turn starts when the last ends, until the condition holds",
+      "/loop runs a prompt on a time interval, for watching something such as CI",
+      "A /loop keeps firing until you cancel it or it expires, so you stop it when you are done"
+    ]
+  },
+  {
+    "id": "loop-cost",
+    "ask": "A loop keeps its cache warm. Why does it still cost money, and where do you check what it spent?",
+    "rubric": [
+      "Every turn sends the whole conversation again, and the conversation keeps growing",
+      "The cache only lowers the price of the repeated part, and the evaluator's tokens are billed on top",
+      "Check /usage or the /goal status, or the cost today on the board; in print mode set --max-budget-usd"
+    ]
+  },
+  {
+    "id": "scenario-stuck-goal",
+    "ask": "Your session has worked on a goal for forty minutes. On the board its cost today keeps rising, its card says May be stuck, and /goal shows the same test failing for the last eight turns. What do you do?",
+    "rubric": [
+      "Stop the loop, for example with /goal clear",
+      "Read what it tried and ask it to report the cause it suspects",
+      "Fix the setup: a stop rule after three failed tries, a turn limit, or a clearer check",
+      "Decide whether a person should take this part, and ask for the problems it put off"
+    ]
+  }
+]

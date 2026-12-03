@@ -1,7 +1,9 @@
 // The Library's learning by answering, for the sessions board (src/ui.mjs). Each lesson has 2 to 4 questions,
 // each with a short list of the key points a good answer covers (its rubric), and a list of the lesson's key
-// points for "Explain it back" (src/library/curriculum.json). The page shows the questions only: the rubric and
-// the key points stay on this server until the person has answered.
+// points for "Explain it back" (src/library/curriculum.json). Its tutorial adds 3 to 5 more questions that go
+// deeper (`deeper`, from src/library/lessons/<id>.questions.json), graded the same way; only the lesson's own
+// questions count for learned. The page shows the questions only: the rubric and the key points stay on this
+// server until the person has answered.
 //
 // An answer is graded by the person's own Claude Code with Claude Haiku (`claude -p`), as the summaries and the
 // Ask bar are: the prompt holds the lesson, the question, its rubric and the answer, and nothing else, and goes to
@@ -44,6 +46,9 @@ export function said(message, status = 400) {
 export function lessonsIn(curriculum) {
   return (curriculum?.tracks || []).flatMap((t) => (t.lessons || []).map((l) => ({ ...l, trackId: t.id })))
 }
+const asksOf = (qs) => (qs || []).map((q) => ({ id: q.id, ask: q.ask }))
+/** A question of a lesson by its id: one of its own, or one of its tutorial's that go deeper. */
+export const questionOf = (lesson, id) => (lesson?.questions || []).find((q) => q.id === id) || (lesson?.deeper || []).find((q) => q.id === id) || null
 /**
  * The lessons as the page reads them: each question with its id and text only, and no key points. The rubric
  * and the key points are what the grader looks for, so the person does not see them before they answer.
@@ -53,7 +58,7 @@ export function publicCurriculum(curriculum) {
     ...curriculum,
     tracks: (curriculum?.tracks || []).map((t) => ({
       ...t,
-      lessons: (t.lessons || []).map(({ keyPoints, questions, ...l }) => ({ ...l, questions: (questions || []).map((q) => ({ id: q.id, ask: q.ask })), explain: Array.isArray(keyPoints) && keyPoints.length > 0 })),
+      lessons: (t.lessons || []).map(({ keyPoints, questions, deeper, ...l }) => ({ ...l, questions: asksOf(questions), deeper: asksOf(deeper), explain: Array.isArray(keyPoints) && keyPoints.length > 0 })),
     })),
   }
 }
@@ -78,7 +83,7 @@ export function answerInput(body, curriculum, canOpen = () => true) {
     if (!Array.isArray(lesson.keyPoints) || !lesson.keyPoints.length) throw said('This lesson has no key points to explain back.')
     question = { id: EXPLAIN, ask: `Explain the lesson "${lesson.title}" in your own words, as you would to a colleague.`, rubric: lesson.keyPoints }
   } else {
-    question = typeof qid === 'string' ? (lesson.questions || []).find((q) => q.id === qid) : null
+    question = typeof qid === 'string' ? questionOf(lesson, qid) : null
     if (!question) throw said('That is not a question of this lesson.')
   }
   if (typeof body?.answer !== 'string') throw said('Write an answer first.')
@@ -151,12 +156,12 @@ export function parseGrade(stdout) {
   return { score, right: listOf(o.right), missing: listOf(o.missing), hint: score === TOP_SCORE ? '' : short(typeof o.hint === 'string' ? o.hint : '', 300), next: short(typeof o.next === 'string' ? o.next : '', 300), cost }
 }
 
-/** Whether a lesson is learned by its questions: each one's last score is PASS_SCORE or more. */
+/** Whether a lesson is learned by its questions: each of its own questions has a last score of PASS_SCORE or more. */
 export function lessonPassed(lesson, results = {}) {
   const qs = lesson?.questions || []
   return qs.length > 0 && qs.every((q) => (results?.[q.id]?.score ?? -1) >= PASS_SCORE)
 }
-/** How many of a lesson's questions are passed. */
+/** How many of a lesson's own questions are passed. */
 export function passedCount(lesson, results = {}) {
   return (lesson?.questions || []).filter((q) => (results?.[q.id]?.score ?? -1) >= PASS_SCORE).length
 }
@@ -335,7 +340,7 @@ export class LibraryTutor {
   }
 
   /**
-   * Grades one checked answer (answerInput) and keeps its result as the question's last one. Gives the result
+   * Grades one checked answer (answerInput) and keeps its result as the question's last one, under its lesson. Gives the result
    * with the rubric (`points`, shown once the person has answered), whether the lesson is passed now, whether
    * it was passed before this answer, and today's calls and cost.
    */
@@ -348,7 +353,9 @@ export class LibraryTutor {
     d.results[lesson.id] = { ...(d.results[lesson.id] || {}), [question.id]: Object.fromEntries(RESULT_KEYS.map((k) => [k, kept[k]])) }
     this.save()
     const passed = lessonPassed(lesson, d.results[lesson.id])
-    return { lesson: lesson.id, question: question.id, ...kept, cost: g.cost, points: question.rubric, passed, was, passedCount: passedCount(lesson, d.results[lesson.id]), of: (lesson.questions || []).length, today: this.today(), left: this.left() }
+    // `deeper`: a question of the tutorial, which does not count for learned.
+    const deeper = (lesson.deeper || []).some((q) => q.id === question.id)
+    return { lesson: lesson.id, question: question.id, ...kept, cost: g.cost, points: question.rubric, passed, was, passedCount: passedCount(lesson, d.results[lesson.id]), of: (lesson.questions || []).length, deeper, today: this.today(), left: this.left() }
   }
 
   /** "Ask the Library": an answer from the lessons given and the reading list, with what it cites. */

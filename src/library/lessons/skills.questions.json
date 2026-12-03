@@ -1,0 +1,38 @@
+[
+  {
+    "id": "description-trigger",
+    "ask": "Why does a skill's description matter so much, and what should it say?",
+    "rubric": [
+      "The agent sees only the descriptions until a task needs a skill, and picks a skill from its description",
+      "It says what the skill does and when to use it, in the words people actually type",
+      "A line on when not to use it keeps the skill from firing in the wrong tasks"
+    ]
+  },
+  {
+    "id": "skill-or-file",
+    "ask": "How do you decide whether some knowledge belongs in the instruction file, in a skill or in a script?",
+    "rubric": [
+      "The instruction file holds facts the agent needs in nearly every session, such as commands and rules",
+      "A skill holds a procedure that is needed only sometimes",
+      "A script holds a step that must come out exactly the same every time, and the skill tells the agent to run it"
+    ]
+  },
+  {
+    "id": "share-agents",
+    "ask": "How can one skill serve Claude Code, Codex and Antigravity CLI in the same repository?",
+    "rubric": [
+      "Skills use the open Agent Skills format: a folder with a SKILL.md",
+      "Keep it in .agents/skills, which Codex and Antigravity CLI read",
+      "Link the folder into .claude/skills so Claude Code finds it too"
+    ]
+  },
+  {
+    "id": "scenario-skill-ignored",
+    "ask": "Your session added an endpoint without loading your add-endpoint skill, and it forgot the OpenAPI entry again. What do you do?",
+    "rubric": [
+      "Call the skill by name for jobs that matter, such as /add-endpoint, or $add-endpoint in Codex",
+      "Sharpen the description with the words you use when you ask for this job",
+      "Make the forgotten step harder to miss: move it up, or check it with a script"
+    ]
+  }
+]

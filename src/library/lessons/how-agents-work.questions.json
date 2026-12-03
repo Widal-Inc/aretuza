@@ -1,0 +1,38 @@
+[
+  {
+    "id": "loop-stops",
+    "ask": "When does the inner loop of a coding agent end, and why does that alone not prove the work is correct?",
+    "rubric": [
+      "The loop ends when the model answers without asking for any tool, and control comes back to you",
+      "That only means the model believes it is done, not that anything was checked",
+      "Give it a check to run, such as a test command, and read the diff and run the check yourself"
+    ]
+  },
+  {
+    "id": "before-you-type",
+    "ask": "What is already in the context before you type your first message, and how do you see it in Claude Code?",
+    "rubric": [
+      "The harness's system prompt and the definitions of its tools",
+      "The project instructions file such as CLAUDE.md or AGENTS.md, saved notes, skill descriptions and MCP tool names",
+      "The /context command shows how much room each part takes"
+    ]
+  },
+  {
+    "id": "refused-call",
+    "ask": "The model asks to run a command and the harness refuses it. What happens next, and why does the agent then often try something else?",
+    "rubric": [
+      "The harness does not run the command and adds the refusal, with its reason, to the conversation as the tool result",
+      "On the next turn the model reads that result like any other context",
+      "So it often looks for another way to reach the goal, which is why it seems to try something else"
+    ]
+  },
+  {
+    "id": "scenario-failed-test",
+    "ask": "Your session in Manual mode ran npm test, a test failed, and on the next turns the agent changed the code and ran the tests again without you asking. A teammate says the model ran the tests twice on its own. What actually happened, and what do you do before you accept the change?",
+    "rubric": [
+      "The harness ran each call, and asked you first because the session was in Manual mode; the model only asked for the calls",
+      "The failure output went back into the conversation as a tool result, and the model read it on the next turn and asked for an edit and a new test run",
+      "Before accepting, read the diff and run the test yourself, because the final message is only the model's own account"
+    ]
+  }
+]

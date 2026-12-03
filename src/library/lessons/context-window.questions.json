@@ -1,0 +1,37 @@
+[
+  {
+    "id": "compaction-keeps",
+    "ask": "After Claude Code compacts a conversation, what does it load again, and what can be lost?",
+    "rubric": [
+      "A summary replaces the conversation history",
+      "CLAUDE.md and the saved notes are loaded again from disk, and a few recently changed files are read again",
+      "Detailed instructions from early in the conversation can be lost, so rules that must last belong in CLAUDE.md or AGENTS.md"
+    ]
+  },
+  {
+    "id": "handoff-note",
+    "ask": "What goes into a handoff note, and why does a fresh session started from it often do better than one more correction?",
+    "rubric": [
+      "The goal, what is done and tested, what was learned, what is still open, the files to read and to change, and the command that checks the work",
+      "A fresh session from the note has the useful knowledge but none of the failed attempts in its context",
+      "A further correction only adds another failed attempt for the model to read on every turn"
+    ]
+  },
+  {
+    "id": "big-outputs",
+    "ask": "How do you keep a long log or a large file read from filling the main session's context?",
+    "rubric": [
+      "Ask only for the lines you need, such as the failing lines or the end of the output",
+      "Or let a subagent do the large read or search in its own context and send back a short summary"
+    ]
+  },
+  {
+    "id": "scenario-currency-symbol",
+    "ask": "Your session keeps adding a dollar sign to the totals in a CSV export, even after you corrected it twice. What do you do?",
+    "rubric": [
+      "Do not correct it a third time in the same conversation",
+      "If the wrong turn is recent, rewind to the message before it and send a clearer version",
+      "Otherwise ask for a short handoff note that records the rule and why, read and correct it, clear, and start a fresh session from it"
+    ]
+  }
+]

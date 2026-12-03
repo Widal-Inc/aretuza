@@ -1,0 +1,38 @@
+[
+  {
+    "id": "evidence-not-claim",
+    "ask": "The agent ends with \"All tests pass.\" Why is that not enough, and what do you ask for and look at instead?",
+    "rubric": [
+      "The sentence is a claim; the agent may not have run the tests, or ran other tests than the ones that matter",
+      "Ask for the command it ran and its output",
+      "Check that the output names the tests you care about, shows the counts and has nothing skipped, and read the list of changed files"
+    ]
+  },
+  {
+    "id": "test-first",
+    "ask": "Why write the test first and watch it fail before you ask the agent for the fix?",
+    "rubric": [
+      "A test that fails for the right reason proves it tests the bug; one that passes before the fix tests something else",
+      "It gives the agent a clear pass or fail target to work toward",
+      "Committing the failing test first makes any later change to the test show up in the diff"
+    ]
+  },
+  {
+    "id": "fast-check",
+    "ask": "Why does a fast local check help an agent more than a slow CI run alone?",
+    "rubric": [
+      "The agent can run a fast check after every step instead of only at the end",
+      "It allows many more tries in the same time, so mistakes are found and fixed sooner",
+      "A mistake is caught before later steps build on it; CI stays as the last word"
+    ]
+  },
+  {
+    "id": "scenario-edited-test",
+    "ask": "Your session says the negative total bug is fixed and shows green tests, but git diff shows it also changed the expected value in the test from 0 to -5. What do you do?",
+    "rubric": [
+      "Do not accept the change: the test was changed to pass, so the bug is not fixed",
+      "Restore the original test, and ask for a fix in the code without editing any test",
+      "Ask for the test output again, read it and the changed files, and try the result yourself"
+    ]
+  }
+]

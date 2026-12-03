@@ -1,0 +1,38 @@
+[
+  {
+    "id": "cli-or-mcp",
+    "ask": "When is a command line tool the model already knows better than an MCP server, and when is a server the better choice?",
+    "rubric": [
+      "A known command line tool such as gh needs no tool definitions, and the model already knows its flags",
+      "A server fits when no good command line tool exists or the sign-in is a browser login",
+      "A server also fits when you want to offer a narrow, safe set of actions, or the provider runs an official one"
+    ]
+  },
+  {
+    "id": "tool-results",
+    "ask": "Why do tool results matter for the context and the cost, and how should a good tool shape its answer?",
+    "rubric": [
+      "Every result enters the context and is read again on every later turn",
+      "A good answer is short and uses readable names instead of long ids",
+      "An optional argument lets the agent ask for more detail when it needs it"
+    ]
+  },
+  {
+    "id": "keys-and-trust",
+    "ask": "How do you keep your keys and your data safe when you connect an MCP server?",
+    "rubric": [
+      "Keep keys out of the repository: use the browser sign-in, or an environment variable that the config refers to",
+      "Connect only servers you trust, because content written by others can carry instructions (prompt injection)",
+      "Give each server the least access that does the job, such as a read-only database user"
+    ]
+  },
+  {
+    "id": "scenario-many-calls",
+    "ask": "Your session shows a large Context and a high cost today on the sessions board, and its Steps tab shows dozens of calls to a database tool that each return hundreds of rows. What do you do?",
+    "rubric": [
+      "Check what the tools and their results take, for example with /context, and turn off servers the task does not need",
+      "Replace the tool with one that does the whole job in one call and returns a short, readable answer",
+      "Give the tool an optional argument for more detail, so its normal answer stays short"
+    ]
+  }
+]

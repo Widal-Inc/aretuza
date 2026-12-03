@@ -1,0 +1,48 @@
+[
+  {
+    "id": "what-risk-means",
+    "ask": "What two things make a change risky, and why does where a change lands matter more than how big it is?",
+    "rubric": [
+      "How bad it is if the change is wrong, and how likely the checks are to miss it",
+      "A small change in a sensitive place, such as a permission check or payment code, can be high risk",
+      "So sort by the paths a change touches first, and by its size second"
+    ]
+  },
+  {
+    "id": "high-risk-order",
+    "ask": "In what order do you read a high risk change, and what do you ask the agent for along the way?",
+    "rubric": [
+      "First the design, then the risks, then the details line by line",
+      "Ask for an explanation of the change with file:line for each claim",
+      "Ask for evidence such as test output, and check the claims against the code itself"
+    ]
+  },
+  {
+    "id": "skip-list",
+    "ask": "Why tell an AI reviewer what not to report, and what belongs on that list?",
+    "rubric": [
+      "A reviewer asked to find problems always finds something, and noise makes people stop reading its comments",
+      "Skip what CI already checks, style and naming, generated files, and risks that need unlikely conditions",
+      "Ask instead for file:line and the input that shows each problem"
+    ]
+  },
+  {
+    "id": "keep-score",
+    "ask": "How do you find out whether your AI reviewer is worth what it costs in attention?",
+    "rubric": [
+      "Count how often its comments lead to a change in the code",
+      "Turn off the kinds of comment that never do",
+      "Turn comments that people write twice into rules in the instruction file, linter rules or tests"
+    ]
+  },
+  {
+    "id": "third-round",
+    "ask": "An agent changed the sign-in code, a reviewer agent on another model has gone back and forth with it for three rounds, each round finding something new, and CI is green. What do you do?",
+    "rubric": [
+      "Stop the loop: after about three rounds a person decides",
+      "Read the remaining findings and judge whether they are real, or whether the approach itself is wrong",
+      "Because it is sign-in code, give it a careful human read whatever the checks say: design, risks, then details",
+      "Green checks prove only what they test"
+    ]
+  }
+]

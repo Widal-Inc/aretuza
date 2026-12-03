@@ -223,8 +223,94 @@
   .lib-cheer svg.icon { color: var(--lib-good); }
   .lib-cheer button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 
+  /* ---- A lesson with its tutorial. In short first, on the desk's tone; then the seven parts in a column of about 70
+     characters, with clear headings and code that scrolls sideways inside its own box; then Read more and the
+     questions. On a wide screen the list of the parts stands beside them and stays in view, with how far the
+     questions are; on a narrow one it folds under the title. The marks of the parts read are each look's own
+     (quiet-pixel.css, drawn.css). */
+  --lib-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  .lib-lesson.has-tutorial { grid-template-columns: minmax(0, 35rem) minmax(220px, 260px); justify-content: space-between; gap: 0 48px; }
+  .lib-lesson.has-tutorial .lib-side { top: 20px; padding-top: 56px; }
+  .lib-short { margin: 6px 0 0; padding: 16px 20px 18px; background: var(--desk); border-radius: var(--card-r); }
+  .lib-short-title { margin: 0 0 6px; font: 650 var(--t-sm)/1.3 var(--sans); color: var(--muted); }
+  .lib-short .lib-summary { margin: 0; font: 17px/1.65 var(--sans); }
+  .lib-short h4 { margin-top: 18px; }
+  .lib-short .lib-board { margin-top: 18px; }
+  .lib-tut-wait { margin-top: 32px; }
+  .lib-part { margin: 44px 0 0; }
+  .lib-part + .lib-part { padding-top: 36px; border-top: 1px solid var(--rule); }
+  .lib-part-kicker { margin: 0 0 4px; color: var(--muted); font: 600 var(--t-xs)/1.4 var(--sans); }
+  .lib-part-h { margin: 0 0 16px; color: var(--ink); font: 700 25px/1.25 var(--sans); letter-spacing: -0.015em; }
+  .lib-part-h:focus { outline: none; }
+  .lib-prose { color: var(--ink); font: 17px/1.7 var(--sans); overflow-wrap: break-word; }
+  .lib-prose > * { margin: 0 0 16px; }
+  .lib-prose > :last-child { margin-bottom: 0; }
+  .lib-prose h4 { margin: 32px 0 10px; color: var(--ink); font: 650 18.5px/1.35 var(--sans); letter-spacing: -0.005em; }
+  .lib-prose ul, .lib-prose ol { padding-left: 1.35em; }
+  .lib-prose li { margin: 0 0 8px; padding-left: 3px; }
+  .lib-prose li::marker { color: var(--muted); }
+  .lib-prose strong { font-weight: 650; }
+  .lib-prose a { color: var(--link); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--link) 45%, transparent); text-underline-offset: 3px; }
+  .lib-prose a:hover { text-decoration-color: currentColor; }
+  .lib-prose code { padding: 1px 5px; border-radius: 4px; background: var(--desk); font: 0.86em/1.5 var(--lib-mono); overflow-wrap: anywhere; }
+  .lib-pre { min-width: 0; overflow: hidden; border: 1px solid var(--rule); border-radius: var(--card-r); background: var(--desk); }
+  .lib-pre-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 6px 4px 14px; border-bottom: 1px solid var(--rule); color: var(--muted); font: 600 var(--t-xs)/1.5 var(--sans); }
+  .lib-pre-copy { padding: 1px 10px; color: var(--ink); font: 500 var(--t-xs)/1.6 var(--sans); }
+  .lib-pre pre { margin: 0; padding: 12px 14px 14px; overflow-x: auto; color: var(--ink); font: 13px/1.6 var(--lib-mono); white-space: pre; tab-size: 2; }
+  .lib-pre pre code { padding: 0; border-radius: 0; background: none; font: inherit; overflow-wrap: normal; }
+  .lib-pre pre:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .lib-more { margin: 44px 0 0; padding-top: 22px; border-top: 1px solid var(--rule); }
+  .lib-more h4 { margin-top: 0; }
+
+  /* The list of the parts. */
+  .lib-toc-rail { margin: 0 0 20px; }
+  .lib-toc-head { display: grid; gap: 2px; margin: 0 0 8px; }
+  .lib-toc-head b { color: var(--ink); font: 650 var(--t-md)/1.3 var(--sans); }
+  .lib-toc-head > span, .lib-toc-fold summary > span { color: var(--muted); font-size: var(--t-xs); }
+  .lib-toc-list { list-style: none; margin: 0; padding: 0; }
+  .lib-toc-list a {
+    display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; gap: 10px;
+    margin: 0 -8px; padding: 6px 8px; border-radius: var(--btn-r); color: var(--ink); text-decoration: none; font: var(--t-sm)/1.35 var(--sans);
+  }
+  .lib-toc-list a:hover { background: var(--desk); }
+  .lib-toc-list a[aria-current] { background: var(--desk); font-weight: 650; }
+  .lib-toc-mark { width: 10px; height: 10px; border: 1.5px solid var(--faint); border-radius: 50%; }
+  .lib-toc-list .is-read .lib-toc-mark { border-color: var(--lib-good); background: var(--lib-good); }
+  .lib-toc-min { color: var(--muted); font-size: var(--t-xs); font-variant-numeric: tabular-nums; }
+  .lib-toc-quiz { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 8px 0 0; padding: 10px 0 0; border-top: 1px solid var(--rule); color: var(--link); font: 600 var(--t-sm)/1.35 var(--sans); text-decoration: none; }
+  .lib-toc-quiz:hover { text-decoration: underline; }
+  .lib-toc-quiz span { color: var(--muted); font-weight: 400; font-size: var(--t-xs); }
+  .lib-toc-fold { display: none; }
+  /* A screen too short for the list and the questions' box to stay in view keeps them in place. */
+  @media (max-height: 700px) { .lib-lesson.has-tutorial .lib-side { position: static; } }
+  @media (max-width: 1000px) {
+    .lib-lesson.has-tutorial { grid-template-columns: minmax(0, 35rem); }
+    .lib-lesson.has-tutorial .lib-side { position: static; padding-top: 24px; }
+    .lib-toc-rail { display: none; }
+    .lib-toc-fold { display: block; margin: 0 0 18px; border: 1px solid var(--rule); border-radius: var(--card-r); background: var(--paper); }
+    .lib-toc-fold summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 10px 38px 10px 14px; position: relative; cursor: pointer; font-size: var(--t-md); list-style: none; }
+    .lib-toc-fold summary::-webkit-details-marker { display: none; }
+    /* A small chevron says the list opens; it points up while open. */
+    .lib-toc-fold summary::after {
+      content: ""; position: absolute; right: 16px; top: 50%; width: 7px; height: 7px; margin-top: -6px;
+      border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg);
+    }
+    .lib-toc-fold[open] summary::after { margin-top: -2px; transform: rotate(-135deg); }
+    .lib-toc-fold summary b { color: var(--ink); font-weight: 650; }
+    .lib-toc-fold[open] summary { border-bottom: 1px solid var(--rule); }
+    .lib-toc-fold .lib-toc-list { padding: 6px 14px; }
+    .lib-toc-fold .lib-toc-quiz { margin: 0 14px; padding: 10px 0 12px; }
+  }
 
   @media (max-width: 640px) {
+    .lib-short { padding: 14px 14px 16px; }
+    .lib-short .lib-summary { font-size: 16.5px; }
+    .lib-part { margin-top: 36px; }
+    .lib-part + .lib-part { padding-top: 28px; }
+    .lib-part-h { font-size: 22px; }
+    .lib-prose { font-size: 16px; line-height: 1.65; }
+    .lib-prose h4 { font-size: 17.5px; }
+    .lib-pre pre { padding: 10px 12px 12px; font-size: 12.5px; }
     .note { padding: 12px; }
     .lib-rewards { grid-template-columns: minmax(0, 1fr); }
     .lib-card { grid-template-columns: 28px minmax(0, 1fr); }

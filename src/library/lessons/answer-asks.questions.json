@@ -1,0 +1,38 @@
+[
+  {
+    "id": "who-asks",
+    "ask": "An agent can stop you with a question from the model or with a permission prompt from the harness. What is the difference, and how do you reduce each kind?",
+    "rubric": [
+      "A question means the agent lacks information; a permission prompt means no rule or mode decides whether an action may run",
+      "Questions get fewer when you give the missing information in the request, the answer or the instruction file",
+      "Permission prompts get fewer with allow rules for routine commands, or a mode that asks less, while risky actions keep an ask or deny rule"
+    ]
+  },
+  {
+    "id": "rule-scope",
+    "ask": "To stop the prompts, someone allowed Bash(git *) in the settings. What is wrong with that rule, and what would you write instead?",
+    "rubric": [
+      "It allows every git command, including risky ones such as git push or git reset --hard",
+      "Put the * after the subcommand, such as Bash(git diff *), so only that command is allowed",
+      "Keep an ask rule for push, or a deny rule for what must never run"
+    ]
+  },
+  {
+    "id": "wait-cost",
+    "ask": "Why can a session that waits two hours for your answer cost more than one you answer within a few minutes?",
+    "rubric": [
+      "Every turn sends the whole conversation to the model again",
+      "The prompt cache makes the repeated part cheaper only while it is warm, and it expires after a time without requests",
+      "After it expires, the next turn reads the whole conversation at the full rate, which matters most for a long session"
+    ]
+  },
+  {
+    "id": "scenario-risky-prompt",
+    "ask": "Your session asks to run a command that deletes rows in the shared test database, and you notice you have approved about twenty prompts in the last hour without reading them. What do you do?",
+    "rubric": [
+      "Stop and read this prompt, then say no with the reason and a safe way instead, such as loading test data from fixtures",
+      "Add allow rules for the routine commands you approved, so the prompts that remain are rare enough to read",
+      "Add a deny or ask rule for database commands, or keep the credentials out of the agent's reach, and write the decision into the instruction file"
+    ]
+  }
+]

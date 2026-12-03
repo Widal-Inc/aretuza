@@ -1,0 +1,39 @@
+[
+  {
+    "id": "what-job",
+    "ask": "How do you tell whether a new request belongs to the current session's job or is a new job?",
+    "rubric": [
+      "A job is one outcome you can say in one sentence and review as one change, such as one diff or one pull request",
+      "A request that touches the same files or depends on decisions made in the session belongs to the same job",
+      "A request you would describe to a colleague as a separate task is a new job and goes to a new session or onto a list"
+    ]
+  },
+  {
+    "id": "stay-or-split",
+    "ask": "When do you stay in the session, compact it, clear it, or split a job out with a hand over?",
+    "rubric": [
+      "Stay when the next request is part of the same job, so the agent keeps the choices already made",
+      "Compact at a natural break in one long job, to replace old detail with a summary",
+      "Clear when the next request is a new job that needs nothing from this conversation",
+      "Split with a hand over when a new job grew inside the session and needs some of what was decided there"
+    ]
+  },
+  {
+    "id": "handover-decisions",
+    "ask": "Why should a hand over note list the decisions made, with their reasons, and not only what is done and what is left?",
+    "rubric": [
+      "The new session does not see the old conversation, only the note and the repository",
+      "Without the decisions it may undo or redo them, for example build what was ruled out",
+      "The reasons let it apply the decisions to cases the note does not list"
+    ]
+  },
+  {
+    "id": "scenario-long-session",
+    "ask": "Your session started as a fix for tax rounding. Hours later it has also answered a logging question, been asked for a library upgrade it has not started, and half built a refund endpoint, and its answers about refunds mix in tax details. What do you do?",
+    "rubric": [
+      "Ask it, without changing anything, to list every request with its state, or read its threads in the Requests tab",
+      "Move the refund work to a new named session with a hand over: what was asked, decisions, what is done, what is left, files that matter, how to check (or use Split off)",
+      "Give the library upgrade its own session later, and rename and close the old session since its own job is done"
+    ]
+  }
+]

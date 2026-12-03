@@ -1,0 +1,47 @@
+[
+  {
+    "id": "fresh-worktree",
+    "ask": "A new git worktree is a fresh checkout. What is missing in it at first, and how do you take care of that?",
+    "rubric": [
+      "Installed dependencies and ignored files such as .env are missing",
+      "A .worktreeinclude file at the repository root lists ignored files to copy into each new worktree",
+      "The setup command in the instruction file tells the agent how to install what it needs"
+    ]
+  },
+  {
+    "id": "shared-beyond-files",
+    "ask": "Sessions in separate worktrees have separate files. What do they still share, and what do you do about it?",
+    "rubric": [
+      "They still share things outside the files, such as ports, a local database, caches and outside services",
+      "Give each session its own port, and its own database where tests write data",
+      "They also share your attention and your plan limits"
+    ]
+  },
+  {
+    "id": "first-in-line",
+    "ask": "With two sessions running, how do you decide which one to answer, and how do you know when one needs you?",
+    "rubric": [
+      "Keep one job first in line and answer it first when it needs you; the other gets your time while the first one runs",
+      "Use a notice that tells you when a session needs you, instead of checking tabs on a timer"
+    ]
+  },
+  {
+    "id": "linked-halves",
+    "ask": "Which work should you not split across two parallel sessions, and why?",
+    "rubric": [
+      "Two halves of one tightly linked change, such as both sides of one interface or data format",
+      "They can come back with two different ideas of the same thing that do not work together",
+      "Split only jobs that are separate, with their own files and their own check for done"
+    ]
+  },
+  {
+    "id": "reverted-by-neighbor",
+    "ask": "You run two sessions in the same folder, each on its own job. Session B says the tests broke and that it fixed them by reverting a file that session A had just changed. What do you do?",
+    "rubric": [
+      "Stop B, check what it reverted, and restore A's change if it was right",
+      "See the cause: in one folder each session sees the other's half-finished edits",
+      "Give each session its own git worktree or clone with its own branch",
+      "Check that the jobs do not touch the same files, or give each shared file one owner"
+    ]
+  }
+]
