@@ -400,3 +400,22 @@ body[data-motion="off"] .bubble, body[data-motion="off"] .room.arrived { animati
 .ask-form .no-type { flex-basis: 100%; margin: 0; }
 .sheet-foot .no-type { margin: 0 0 8px; }
 .note .no-type { margin: 6px 0 0; color: var(--ink-soft); font-size: 12px; }
+
+/* ---- Since you looked (since.js): one line at the top of the tower after the person was away 30 minutes or more.
+   Parchment, like the search note, so it reads the same in both themes. Each name shows that session. */
+.since-line {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px;
+  margin: 0 0 12px; padding: 6px 12px;
+  background: var(--parchment); color: var(--ink-dark); font: 13.5px/1.4 var(--sans); overflow-wrap: anywhere;
+  box-shadow: 0 0 0 2px #2b2118, 3px 3px 0 2px rgba(0, 0, 0, 0.35);
+  color-scheme: light;
+}
+.since-line .since-text { flex: 1 1 260px; min-width: 0; }
+.since-line b { font-weight: 650; }
+.since-line button.link { padding: 0; font: inherit; font-weight: 650; color: var(--ink-dark); text-decoration: underline; text-underline-offset: 2px; }
+.since-line .since-hide { padding: 2px 10px; font-size: 12.5px; color: var(--ink-dark); border-color: #8a6a3a; border-radius: 0; }
+
+/* The item that the keys 1 to 4 picked: e, x and c act on it (board-keys.js). On the parchment of a note the
+   outline is in ink; in the details and the dialogs it is the page's focus color. */
+.ask-item.picked { outline: 2px solid var(--focus); outline-offset: 2px; }
+.note .ask-item.picked { outline-color: var(--ink-dark); }

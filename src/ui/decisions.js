@@ -281,15 +281,17 @@ function dismissForm(s, a, where, draft) {
 /**
  * One thing a session asks: its text, and Decide and Dismiss, or Done and Dismiss for a plain thing to do.
  * `where` names the place on the page (board, sheet, needs, detail), so the form opens only where it was asked
- * for; `ask` is { open: { sid, key, mode, where }, draft } for the form that is open.
+ * for; `ask` is { open: { sid, key, mode, where }, draft, picked: { sid, key } } for the form that is open and the
+ * item that the keys 1 to 4 picked (board-keys.js), which is outlined.
  */
 export function itemRow(s, a, where, ask = {}) {
   const open = sameAsk(ask.open, s, a, where) ? ask.open.mode : null
+  const picked = !!ask.picked && ask.picked.sid === s.id && ask.picked.key === a.key
   const kind = kindOf(a.text)
   const off = s.hub ? ' disabled title="Answer it on the hub"' : ''
   const button = (act, text) => `<button type="button" data-ask="${act}" data-sid="${esc(s.id)}" data-key="${esc(a.key)}" data-where="${esc(where)}"${act === 'done' ? '' : ` aria-expanded="${open === act}"`}${off}>${text}</button>`
   const acts = kind === 'decision' ? button('decide', 'Decide') + button('dismiss', 'Dismiss') : button('done', 'Done') + button('dismiss', 'Dismiss')
-  return `<li class="ask-item k-${kind}${open ? ' open' : ''}"><span class="ask-text">${esc(a.text)}</span><span class="ask-acts"><span class="ask-kind">${KIND[kind]}</span>${acts}</span>${open === 'decide' ? decideForm(s, a, where, ask.draft || '') : open === 'dismiss' ? dismissForm(s, a, where, ask.draft || '') : ''}</li>`
+  return `<li class="ask-item k-${kind}${open ? ' open' : ''}${picked ? ' picked' : ''}"><span class="ask-text">${esc(a.text)}</span><span class="ask-acts"><span class="ask-kind">${KIND[kind]}</span>${acts}</span>${open === 'decide' ? decideForm(s, a, where, ask.draft || '') : open === 'dismiss' ? dismissForm(s, a, where, ask.draft || '') : ''}</li>`
 }
 /** The open things of a session as a list, each with its answers. */
 export function itemList(s, items, where, ask = {}, cls = 'ask-list') {

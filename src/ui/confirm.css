@@ -1,6 +1,6 @@
 /* The board's own confirm dialog (confirm.js): a small card over the page, with the question, what happens,
    the exact text that will be typed in a box, and two buttons. Each page that asks links this file. It has
-   fallbacks for every colour, so it reads on the board, on v2 and on the Settings page. */
+   fallbacks for every colour, so it reads on every page of the board. */
 .confirm-sheet {
   width: min(520px, calc(100vw - 32px));
   max-height: calc(100vh - 48px);
