@@ -82,11 +82,12 @@
   .board-link:hover { background: none; text-decoration: underline; text-underline-offset: 2px; }
   .bubble {
     order: 3; position: static; margin: 5px 0 2px; padding: 8px 10px;
-    background: var(--amber-bg); color: var(--ink); border: 1px solid var(--amber-edge); border-radius: var(--btn-r); box-shadow: none;
+    background: var(--amber-bg); color: var(--ink); border: 1px solid transparent; border-radius: var(--btn-r); box-shadow: none;
     font: var(--t-sm)/1.45 var(--sans); cursor: pointer;
   }
   .bubble > span:first-child { -webkit-line-clamp: 6; }
   .bubble-more { display: block !important; margin-top: 4px; color: var(--link); font-weight: 600; font-size: var(--t-xs); }
+  .bubble:hover { border-color: var(--amber-edge); }
   .room.arrived .bubble { animation: none; }
   .plate .cache, .plate .unsent { order: 4; }
   .plate .cache { color: var(--amber); font-size: var(--t-xs); }
@@ -100,7 +101,7 @@
     padding: 0 7px; border: 1px solid var(--amber-edge); border-radius: 999px;
     background: var(--amber-bg); color: var(--amber); font: 600 var(--t-xs)/1.5 var(--sans);
   }
-  .room.st-ended .plate-title, .room.st-parked .plate-title { color: var(--muted); font-weight: 500; }
+  .room.st-ended .plate-title, .room.st-parked:not(.wants) .plate-title { color: var(--muted); font-weight: 500; }
   .room.arrived { animation: none; }
   @media (prefers-reduced-motion: no-preference) {
     .room.arrived { animation: clean-arrive 1.2s ease-in-out 2; }
@@ -126,6 +127,7 @@
   .note-cache { margin: 2px 0 0; }
   .note-cache .cache { color: var(--amber); font-size: var(--t-xs); }
   .note-cache .cache.soon { color: var(--red); }
+  .note-cache .cache.soon::before { background: var(--red); border-radius: 50%; }
   .ask-list.note-items { margin: 4px 0 0; }
   .note-items .ask-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 8px 0; border-top: 1px solid var(--rule); }
   .note-items .ask-item:first-child { border-top: 0; padding-top: 4px; }

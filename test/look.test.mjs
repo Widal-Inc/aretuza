@@ -131,7 +131,7 @@ test('each icon is our own line drawing with a label: 20 by 20, a line of 1.5 in
   for (const n of ['terminal', 'edit', 'read', 'search', 'helper', 'web', 'background', 'needs', 'question', 'decision', 'idle', 'ended', 'pr', 'checks-fail', 'checks-pass', 'merge', 'library', 'lesson', 'practice', 'summon', 'scout', 'builder', 'judge', 'warden', 'tester', 'scribe', 'enricher', 'settings', 'hub', 'team', 'notification', 'stuck', 'shared']) assert.ok(ICONS[n], `an icon for ${n}`)
   for (const n of ICON_NAMES) {
     const i = ICONS[n]
-    assert.ok(typeof i.label === 'string' && i.label.length > 2 && !/[–—]/.test(i.label), `${n} has a label in plain words`)
+    assert.ok(typeof i.label === 'string' && i.label.length > 2 && !/[\u2013\u2014]/.test(i.label), `${n} has a label in plain words`)
     assert.doesNotMatch(i.svg, /<(image|text|use|script|foreignObject)|href=|fill="(?!none)|stroke="#|style=/, `${n} is plain lines only`)
     const svg = icon(n)
     assert.match(svg, /^<svg class="icon i-[a-z-]+" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1\.5" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="[^"]+" focusable="false"><title>[^<]+<\/title>/, n)
