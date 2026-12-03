@@ -50,13 +50,20 @@ Rules for anyone who changes this repo, people and coding agents alike.
   board's own dialog (`src/ui/confirm.js`). A test fails when one is left in `src/ui`.
 - **Class sessions load no settings files.** Summon starts a class with `--setting-sources ""`, so neither
   the person's settings, nor the project's, nor the local ones load in its session, and the class's own
-  rules are the only allow rules. A file can add deny rules and never take one away. A repository's own
+  rules are the only allow rules. Only the sign-in values of the person's own user settings (an
+  `apiKeyHelper`, `awsAuthRefresh`, `awsCredentialExport` and the `env` variables for Bedrock, Vertex AI or
+  Foundry, listed in `src/agents.mjs`) pass, with `--settings` and a file readable by the person only. Never
+  permissions, hooks or any other setting, and never values from a repository's settings. A file can add deny rules and never take one away. A repository's own
   class files are used only after the person trusts them, and the board asks again when a file changes.
 - The page answers only under 127.0.0.1 or localhost, and refuses calls from other web pages. What a session
   wrote is shown as text, never run as part of the page.
-- A key or a token (the team board's, the hub's, the Linear key) is never shown again and never printed in
-  full, and goes only to the service it belongs to. On macOS the board keeps the hub's token and the Linear
-  key in the login keychain.
+- A key or a token (the team board's, the hub's, the Linear key, the agents' keys) is never shown again and
+  never printed in full, and goes only to the service it belongs to. On macOS the board keeps the hub's
+  token, the Linear key and the agents' keys in the login keychain. An agent's key reaches only the sessions
+  started with that agent, read from the keychain by the command of the new tab, never on a command line.
+- **Other agents never get looser.** Codex never runs a class with `danger-full-access` or a bypass, and a
+  class that reads only runs there in the read-only sandbox. Antigravity CLI never runs in `auto` mode or
+  with a bypass, and never runs a class that reads only, because it has no read-only mode the board can set.
 - The tool keeps no text of prompts, answers, tool results or files. The board's model calls go through the
   person's own `claude -p` with Claude Haiku and no tools, one at a time and with a limit per hour. The
   Library sends the person's answer or question to `claude -p` on its standard input, never as an argument of

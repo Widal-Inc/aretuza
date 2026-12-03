@@ -21,12 +21,19 @@
 // over every allow rule. The board adds the ALWAYS rules to every class after the files are merged, and no
 // file removes them.
 //
+// A class can also run on Codex (agents.codex: model, effort, sandbox, approval, search) and, when it edits
+// files, on Antigravity CLI (agents.gemini: model, effort, mode). Neither has rules per path, so on those agents
+// the class's instructions name the files it may change, and the card says so. Antigravity CLI has no read-only
+// mode the board can set, so a class that reads only never runs on it. On Codex a class that reads only always
+// runs in the read-only sandbox.
+//
 // No rule may hold "!" at the start of its pattern. Claude Code does not read "Edit(!docs/**)" after
 // "Edit(**)" in a deny list as an exception: tried on 3 Dec 2026 (Claude Code 2.1.335), that pair refused the
 // edits inside docs/ too.
 import { createHash, randomBytes } from 'node:crypto'
 import { mkdirSync, readFileSync, readdirSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { CODEX_MODEL, GEMINI_LEVELS, GEMINI_MODEL, LEVELS } from './agents.mjs'
 import { ROOT } from './app.mjs'
 import { home } from './paths.mjs'
 
@@ -43,6 +50,11 @@ export const ALWAYS = [
 export const CLASS_ID = /^[a-z][a-z0-9-]{0,30}$/
 const MODEL_NAME = /^(haiku|sonnet|opus|fable|claude-[a-z0-9][a-z0-9.-]{0,60})$/
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
+/** Codex's sandboxes and approvals a class may use: never danger-full-access, never a bypass. */
+export const CODEX_SANDBOXES = ['read-only', 'workspace-write']
+export const CODEX_APPROVALS = ['on-request', 'never']
+/** Antigravity CLI's modes a class may use: never auto, which runs commands without asking, and never a bypass. */
+export const GEMINI_MODES = ['accept-edits', 'plan']
 /** The permission modes a class may use. Never bypassPermissions: a class always has a fence. */
 export const MODES = ['default', 'acceptEdits', 'plan', 'dontAsk', 'auto']
 // A permission rule as Claude Code writes it: a tool name (with * in an MCP name), and a pattern in brackets.
@@ -148,6 +160,7 @@ export function mergeClass(lower, upper) {
       out.agents = { ...(out.agents || {}) }
       if (v?.claude) out.agents.claude = mergeClaude(out.agents.claude, v.claude)
       if (v?.codex) out.agents.codex = { ...(out.agents.codex || {}), ...v.codex }
+      if (v?.gemini) out.agents.gemini = { ...(out.agents.gemini || {}), ...v.gemini }
     } else if (k === 'inputs') out.inputs = mergeInputs(out.inputs, v)
     else if (k === 'look') out.look = { ...(out.look || {}), ...v }
     else out[k] = clone(v)
@@ -161,6 +174,7 @@ export function familyOf(model) {
   const m = String(model || '').toLowerCase()
   for (const f of PRICE_ORDER) if (m.includes(f)) return f
   if (/(^|[^a-z])(gpt|codex|o\d)/.test(m)) return 'openai'
+  if (/gemini/.test(m)) return 'gemini'
   return null
 }
 const dearer = (a, b) => PRICE_ORDER.indexOf(familyOf(a)) > PRICE_ORDER.indexOf(familyOf(b))
@@ -274,10 +288,12 @@ export function teamChanges(before, file, { mine = null } = {}) {
     if (['allow', 'allowWhenWeb', 'deny', 'model', 'effort', 'permissionMode', 'modelRule'].includes(k) || same(w[k], c[k])) continue
     unknown.push(`"${k}" for Claude Code (now ${brief(c[k])})`)
   }
-  const x = after.agents?.codex || {}, wx = was.agents?.codex || {}
-  const codex = Object.keys({ ...wx, ...x }).filter((k) => !same(wx[k], x[k]))
-  if (codex.length) out.push(`It changes the settings for Codex (${codex.map((k) => `${k}: ${brief(x[k])}`).join(', ')}). Summon starts Claude Code only for now.`)
-  for (const k of Object.keys({ ...(was.agents || {}), ...(after.agents || {}) })) if (!['claude', 'codex'].includes(k) && !same(was.agents?.[k], after.agents?.[k])) unknown.push(`"agents.${k}"`)
+  for (const [k, label] of [['codex', 'Codex'], ['gemini', 'Antigravity CLI (Gemini)']]) {
+    const x = after.agents?.[k] || {}, wx = was.agents?.[k] || {}
+    const changed = Object.keys({ ...wx, ...x }).filter((f) => !same(wx[f], x[f]))
+    if (changed.length) out.push(`It changes the settings for ${label} (${changed.map((f) => `${f}: ${brief(x[f])}`).join(', ')}).`)
+  }
+  for (const k of Object.keys({ ...(was.agents || {}), ...(after.agents || {}) })) if (!['claude', 'codex', 'gemini'].includes(k) && !same(was.agents?.[k], after.agents?.[k])) unknown.push(`"agents.${k}"`)
 
   // The inputs: a default value goes into the rules that hold its placeholder.
   const wasInputs = new Map((Array.isArray(was.inputs) ? was.inputs : []).map((i) => [i?.name, i]))
@@ -310,7 +326,8 @@ export function teamChanges(before, file, { mine = null } = {}) {
     else if (k === 'disabled') {
       if (after.disabled) out.push(`This repo hides the ${name}.`)
       else if (was.disabled) out.push(`This repo shows the ${name} again${mine?.disabled ? ', but your own file keeps it hidden' : ''}.`)
-    } else if (k === 'maxRounds') out.push(`It allows ${brief(after.maxRounds)} rounds${was.maxRounds ? ` instead of ${was.maxRounds}` : ''}.`)
+    } else if (k === 'agent') out.push(`It starts on ${AGENT_NAMES[after.agent] || brief(after.agent)}${was.agent ? ` instead of ${AGENT_NAMES[was.agent] || brief(was.agent)}` : ' instead of Claude Code'} unless you pick another agent.`)
+    else if (k === 'maxRounds') out.push(`It allows ${brief(after.maxRounds)} rounds${was.maxRounds ? ` instead of ${was.maxRounds}` : ''}.`)
     else if (k === 'systemPrompt') out.push(fresh ? 'It has its own instructions, shown below.' : `It replaces the ${name}'s instructions with its own, shown below.`)
     else if (k === 'firstPrompt') out.push(fresh ? 'It has its own first prompt, shown below.' : `It replaces the ${name}'s first prompt with its own, shown below.`)
     else if (ABOUT[k]) about.push(ABOUT[k])
@@ -379,6 +396,27 @@ export function checkClass(c) {
     if (bad !== undefined) no(`the default of its input "${i.name}" holds "${bad.slice(0, 60)}", which is not a command rule that starts with the name of a program`)
   }
   if (cl.modelRule?.order && !(Array.isArray(cl.modelRule.order) && cl.modelRule.order.every((m) => MODEL_NAME.test(String(m))))) no('its model order names something that is not a model')
+  if (c.agent != null && !['claude', 'codex', 'gemini'].includes(c.agent)) no('its agent is not one of claude, codex, gemini')
+  if (c.agent && c.agent !== 'claude' && !c.agents?.[c.agent]) no(`it starts on ${c.agent} but has no settings for it`)
+  // Codex and Antigravity CLI: known values only, never a mode that skips the person's approval or the sandbox.
+  const x = c.agents?.codex
+  if (x != null) {
+    if (typeof x !== 'object' || Array.isArray(x)) no('its settings for Codex are not an object')
+    if (!CODEX_MODEL.test(String(x.model))) no('its Codex model is not an OpenAI model name such as gpt-5.6-sol')
+    if (x.effort != null && !LEVELS.includes(x.effort)) no(`its Codex effort is not one of ${LEVELS.join(', ')}`)
+    if (!CODEX_SANDBOXES.includes(x.sandbox)) no(`its Codex sandbox is not one of ${CODEX_SANDBOXES.join(', ')}`)
+    if (!CODEX_APPROVALS.includes(x.approval)) no(`its Codex approval is not one of ${CODEX_APPROVALS.join(', ')}`)
+    if (readsOnly(c) && x.sandbox !== 'read-only') no('it reads only, so on Codex its sandbox must be read-only')
+  }
+  const g = c.agents?.gemini
+  if (g != null) {
+    if (typeof g !== 'object' || Array.isArray(g)) no('its settings for Antigravity CLI are not an object')
+    if (readsOnly(c)) no('it reads only, and Antigravity CLI has no read-only mode the board can set')
+    if (!GEMINI_MODEL.test(String(g.model))) no('its Gemini model is not a model name such as gemini-4-neon')
+    const levels = GEMINI_LEVELS[g.model] || LEVELS
+    if (g.effort != null && !levels.includes(g.effort)) no(`its Gemini effort is not one of ${levels.join(', ')}`)
+    if (!GEMINI_MODES.includes(g.mode)) no(`its Antigravity CLI mode is not one of ${GEMINI_MODES.join(', ')}`)
+  }
   if (!textOk(c.systemPrompt, 12000)) no('it has no system prompt of at most 12,000 characters')
   if (!textOk(c.firstPrompt, 8000)) no('it has no first prompt of at most 8,000 characters')
   if (c.maxRounds != null && !(Number.isInteger(c.maxRounds) && c.maxRounds >= 1 && c.maxRounds <= 9)) no('its rounds are not a number from 1 to 9')
@@ -527,13 +565,17 @@ export function rulesOf(c, values = {}, { web = values.web !== false } = {}) {
  * The flags that start a class in Claude Code, in the order the design checked. They start with
  * --setting-sources "" (an empty value), so that no settings file of the person or the project loads: the
  * class's own rules are the only allow rules, and the person's hooks and settings do not apply inside a class
- * session, on purpose. They always end with --permission-mode <mode>, an option that takes one value, so the
+ * session, on purpose; only the sign-in values of the person's own settings come back, with --settings and a
+ * file of their own (settingsFile). They always end with --permission-mode <mode>, an option that takes one value, so the
  * first prompt that follows can never be read as one more item of --allowedTools or --disallowedTools, which
  * take a list.
  */
-export function classArgs(c, { sessionId, name, model, effort, runFile, values = {}, web = values.web !== false }) {
+export function classArgs(c, { sessionId, name, model, effort, runFile, settingsFile = null, values = {}, web = values.web !== false }) {
   const { allow, deny } = rulesOf(c, values, { web })
-  const args = ['--setting-sources', '', '--session-id', sessionId, '-n', name, '--model', model]
+  const args = ['--setting-sources', '']
+  // The sign-in values of the person's own settings, and nothing else (signInSettings in agents.mjs).
+  if (settingsFile) args.push('--settings', settingsFile)
+  args.push('--session-id', sessionId, '-n', name, '--model', model)
   const e = effortFor(model, effort)
   if (e) args.push('--effort', e)
   args.push('--append-system-prompt-file', runFile)
@@ -597,6 +639,12 @@ export function plainRules(c, rules) {
 }
 /** The paths of the Edit and Write rules of an allow list, such as docs/** for Edit(docs/**). */
 const editPaths = (allow) => union((allow || []).map((r) => String(r).match(/^(?:Edit|Write)\((.+)\)$/)?.[1]))
+/** Whether a class reads only: it may not edit, or it never asks and has no paths it may edit. */
+export function readsOnly(c) {
+  const cl = c?.agents?.claude || {}
+  const deny = cl.deny || []
+  return deny.includes('Edit') || deny.includes('Write') || (cl.permissionMode === 'dontAsk' && !editPaths(cl.allow).length)
+}
 /** One short line for the class picker, such as "Reads only" or "Edits test files only". */
 export function shortMay(c) {
   const cl = c.agents.claude
@@ -642,7 +690,7 @@ export function cleanRunFiles(liveIds = new Set()) {
   let n = 0
   const old = Date.now() - 7 * 864e5
   for (const name of names) {
-    const id = name.replace(/\.md$/, '')
+    const id = name.replace(/\.(md|settings\.json)$/, '')
     if (liveIds.has(id)) continue
     const f = join(runDir(), name)
     try { if (statSync(f).mtimeMs < old) { unlinkSync(f); n++ } } catch {}
@@ -654,3 +702,129 @@ export function realDir(dir) {
   try { const r = realpathSync(dir); return statSync(r).isDirectory() ? r : null } catch { return null }
 }
 export const isFile = (f) => { try { return statSync(f).isFile() } catch { return false } }
+
+/** The record of a session the board started under a name it gave, for a Codex or Antigravity CLI session whose own id the board does not choose. */
+export function recordByName(name) {
+  if (!/^[a-z][a-z0-9-]{0,60}$/.test(String(name || ''))) return null
+  for (const [id, r] of Object.entries(classRecords())) if (r?.sessionName === name) return { id, ...r }
+  return null
+}
+/** The file that holds the sign-in settings of a class session of Claude Code, readable by the person only. */
+export const settingsFileOf = (id) => join(runDir(), `${id}.settings.json`)
+export function writeSettingsFile(id, settings) {
+  mkdirSync(runDir(), { recursive: true, mode: 0o700 })
+  const f = settingsFileOf(id)
+  writeFileSync(f, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 })
+  return f
+}
+
+// ---- the other agents
+const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Antigravity CLI' }
+/**
+ * Whether a class can run on an agent: { ok, why }. Claude Code runs every class. Codex runs a class with
+ * settings for it. Antigravity CLI runs a class with settings for it that edits files, never one that reads only.
+ */
+export function canRun(c, agent) {
+  if (agent === 'claude') return { ok: true, why: null }
+  if (agent === 'gemini' && readsOnly(c)) return { ok: false, why: `Antigravity CLI has no read-only mode the board can set, and the ${c.name} reads only, so it does not run on Gemini.` }
+  if (!c.agents?.[agent]) return { ok: false, why: `The ${c.name} has no settings for ${AGENT_NAMES[agent]}.` }
+  return { ok: true, why: null }
+}
+/** The family of the agent of a session on the board: claude, openai or gemini, from its agent or its model. */
+export function vendorOf(target) {
+  if (!target) return null
+  if (target.agent === 'Codex') return 'openai'
+  if (target.agent === 'Antigravity CLI') return 'gemini'
+  const f = familyOf(target.model)
+  if (f === 'openai' || f === 'gemini') return f
+  return target.agent === 'Claude Code' || f ? 'claude' : null
+}
+/**
+ * The agent a class starts on: { agent, reason }. The person's pick wins. A reviewer (modelRule.differentFromTarget,
+ * with offerCodex) of a change that Claude wrote runs on Codex when Codex is installed and not signed out, so a
+ * model of another family reviews; of a change that Codex or Gemini wrote, it runs on Claude Code. Every other
+ * class starts on its own default agent (`agent` in its file), which is Claude Code unless the file says otherwise.
+ * `ready(agent)` says whether an agent can start (installed and not signed out).
+ */
+export function pickAgent(c, target, chosen = null, ready = () => true) {
+  if (chosen) return { agent: chosen, reason: 'You picked this agent.' }
+  const own = ['claude', 'codex', 'gemini'].includes(c.agent) && canRun(c, c.agent).ok ? c.agent : 'claude'
+  const rule = c.agents?.claude?.modelRule
+  if (rule?.differentFromTarget) {
+    const v = vendorOf(target)
+    if (v === 'claude' && rule.offerCodex && canRun(c, 'codex').ok && ready('codex')) return { agent: 'codex', reason: `The author ran on Claude, so the ${c.name} runs on Codex, a model of another family.` }
+    if (v === 'openai' || v === 'gemini') return { agent: 'claude', reason: `The author ran on ${v === 'openai' ? 'Codex' : 'Gemini'}, so the ${c.name} runs on Claude Code.` }
+  }
+  return { agent: own, reason: own === 'claude' ? null : `The ${c.name} starts on ${AGENT_NAMES[own]} unless you pick another agent.` }
+}
+
+/**
+ * The flags that start a class in Codex, before the first prompt: the folder, the model, the effort, the class's
+ * instructions added to Codex's own (developer_instructions, read from the shell variable `di`, which holds them
+ * as a TOML string), the sandbox and when it asks. The Scout adds Codex's web search when web access is on. A
+ * flag given as { var, pre } is "<pre>$<var>" in the shell.
+ */
+export function codexClassArgs(c, { dir, model, effort, web = true }) {
+  const x = c.agents.codex
+  const args = ['-C', dir, '-m', model]
+  if (effort) args.push('-c', `model_reasoning_effort="${effort}"`)
+  args.push('-c', { var: 'di', pre: 'developer_instructions=' })
+  args.push('-s', x.sandbox, '-a', x.approval)
+  if (x.search && web) args.push('--search')
+  return args
+}
+/**
+ * The commands no class may run on Antigravity CLI, as its permission rules (command(<start of the command>)):
+ * the same as ALWAYS in Claude Code for pushes, merges, releases, cloud tools and deletes in bulk. agy reads them
+ * from --settings for this session only, and its documentation says that deny rules apply in every mode.
+ */
+export const GEMINI_DENY = [
+  'git push', 'git reset --hard', 'git clean', 'rm -rf', 'rm -fr', 'gh pr merge', 'gh pr checkout', 'gh release', 'gh secret',
+  'gh workflow run', 'gh repo delete', 'npm publish', 'aws', 'gcloud', 'az', 'kubectl', 'terraform', 'tofu', 'vercel',
+].map((cmd) => `command(${cmd})`)
+/**
+ * The settings of a class session of Antigravity CLI, for --settings: the person's own permission rules (from
+ * agy's settings.json, `mine`) with GEMINI_DENY added to their deny rules, and modelProvider "gemini" when a
+ * Gemini key is saved.
+ */
+export function geminiSettings(mine = {}, { keyed = false } = {}) {
+  const p = mine?.permissions && typeof mine.permissions === 'object' && !Array.isArray(mine.permissions) ? mine.permissions : {}
+  const list = (v) => (Array.isArray(v) ? v.filter((r) => typeof r === 'string' && r.length <= 300) : [])
+  const permissions = { ...(list(p.allow).length ? { allow: list(p.allow) } : {}), ...(list(p.ask).length ? { ask: list(p.ask) } : {}), deny: union(list(p.deny), GEMINI_DENY) }
+  return { permissions, ...(keyed ? { modelProvider: 'gemini' } : {}) }
+}
+/** The flags that start a class in Antigravity CLI, before the first prompt: the model with its level, the mode and the settings. */
+export function geminiClassArgs(c, { model, settings }) {
+  return ['--model', model, '--mode', c.agents.gemini.mode, '--settings', JSON.stringify(settings)]
+}
+/**
+ * The first prompt of a class on Antigravity CLI, which takes no added instructions: the marker line, then the
+ * class's instructions, then the first prompt without its marker line.
+ */
+export function geminiFirstPrompt(marker, systemPrompt, first) {
+  const rest = String(first).startsWith(`${marker}\n`) ? String(first).slice(marker.length + 1) : String(first) === marker ? '' : String(first)
+  return `${marker}\nYour role for this session, and its rules (Antigravity CLI takes no added instructions, so they come with this first message):\n\n${systemPrompt}\n\n---\n\n${rest}`.trimEnd()
+}
+/** What a class may and may not do on Codex or Antigravity CLI, in plain words. */
+export function plainRulesOn(c, agent, { web = true } = {}) {
+  const may = [], mayNot = []
+  const paths = editPaths(c.agents.claude.allow)
+  const only = paths.length ? ` Codex and Antigravity CLI have no rules per path: its instructions tell it to change only ${paths.join(', ')}.` : ''
+  if (agent === 'codex') {
+    const x = c.agents.codex
+    if (x.sandbox === 'read-only') {
+      may.push('read the files in the folder and run commands that change nothing')
+      mayNot.push('edit or write any file', 'use the network, so it cannot push')
+    } else {
+      may.push(`edit any file in the folder, and run commands there.${only}`.replace(/\.\s*$/, ''))
+      mayNot.push('write outside the folder', 'use the network, so it cannot push, unless you approve a command that asks to leave the sandbox')
+    }
+    if (x.search && web) may.push('search the web with Codex\'s own web search')
+    may.push(x.approval === 'never' ? 'anything the sandbox blocks fails without asking you' : 'it asks you before a command that needs more than the sandbox gives')
+  } else {
+    may.push(`edit files in the folder without asking (mode ${c.agents.gemini.mode}).${only}`.replace(/\.\s*$/, ''))
+    may.push('run commands when your Antigravity CLI settings allow them or you approve them')
+    mayNot.push('push, merge, release or publish', 'use cloud command line tools (AWS, Google Cloud, Azure, Kubernetes, Terraform, Vercel)', 'delete in bulk (git reset --hard, git clean, rm -rf)')
+  }
+  return { may, mayNot }
+}

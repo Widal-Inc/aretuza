@@ -1,4 +1,6 @@
-// Summon: start a session with a fixed role (a class, such as a Judge or an Enricher) in a new terminal tab.
+// Summon: start a session with a fixed role (a class, such as a Judge or an Enricher) in a new terminal tab, on
+// Claude Code, Codex or Antigravity CLI (Gemini). The card says which agents are installed and signed in, and
+// which can run the class: Antigravity CLI has no read-only mode, so it never runs a class that reads only.
 // Three steps in one dialog: pick a class from cards with its art; say what it works on (a session on the
 // board, a folder, a question); then check a card with the command it will run, its first prompt, which can
 // be edited, and what it may and may not do. Nothing starts before the person clicks Summon on that card,
@@ -11,7 +13,7 @@
 import { esc } from './dom.js'
 import { learned, openLessonPage } from './library.js'
 
-const S = { step: 'pick', classes: null, folder: null, team: null, errors: [], cls: null, target: null, dir: null, plan: null, request: null, busy: false, error: null, edited: false, hooks: {}, places: null, where: 'mac', result: null }
+const S = { step: 'pick', classes: null, folder: null, team: null, errors: [], cls: null, target: null, dir: null, plan: null, request: null, busy: false, error: null, edited: false, hooks: {}, places: null, where: 'mac', result: null, agents: null }
 const dialog = () => document.getElementById('summon')
 const inner = () => document.getElementById('summon-in')
 const MODELS = [['haiku', 'Haiku'], ['sonnet', 'Sonnet'], ['opus', 'Opus'], ['fable', 'Fable']]
@@ -19,6 +21,18 @@ const cap = (t) => String(t || '').charAt(0).toUpperCase() + String(t || '').sli
 const an = (name) => `${/^[AEIOU]/i.test(String(name)) ? 'an' : 'a'} ${name}`
 const VERB = { judge: 'review', warden: 'review for security', tester: 'test', scribe: 'document', builder: 'build from' }
 const modelLine = (c) => `${cap(c.model)}${c.effort ? `, ${c.effort} effort` : ''}`
+const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Antigravity CLI' }
+// The other agents a class also runs on, for its card: "also on Codex and Antigravity CLI".
+const alsoOn = (c) => { const o = ['codex', 'gemini'].filter((a) => c.agents?.[a]?.ok).map((a) => AGENT_NAMES[a]); return o.length ? `also on ${o.join(' and ')}` : '' }
+// An agent's state in words, for the Agent choice: installed, signed in and how, or why not.
+function agentWords(a) {
+  if (a.ok === false) return 'not for this class'
+  if (a.installed === false) return 'not installed'
+  if (a.signedIn === false) return 'not signed in'
+  if (a.signedIn === true) return `signed in${a.how ? ` with ${a.how}` : ''}`
+  return a.how ? `sign-in not known: ${a.how}` : 'installed'
+}
+const agentUsable = (a) => a.ok !== false && a.installed !== false && a.signedIn !== false
 const sessions = () => (S.hooks.sessions?.() || []).filter((s) => !s.hub && s.cwd)
 const home = (p) => String(p || '').replace(/^\/Users\/[^/]+/, '~')
 // A class that waits for a lesson is suggested once the lesson is learned; it can always be summoned.
@@ -65,7 +79,7 @@ function cards() {
         <span class="sum-text">
           <b class="sum-name">${esc(c.name)}${c.source === 'team' ? ' <span class="sum-tag">From this repo</span>' : c.source === 'person' ? ' <span class="sum-tag">Your own</span>' : ''}</b>
           <span class="sum-purpose">${esc(c.purpose)}</span>
-          <span class="sum-model">${esc(modelLine(c))} · ${esc(c.short)}</span>
+          <span class="sum-model">${esc(modelLine(c))}${alsoOn(c) ? `, ${esc(alsoOn(c))}` : ''} · ${esc(c.short)}</span>
         </span>
       </button>
       ${wait.length ? `<p class="sum-later">Suggested after the lesson <button type="button" class="ghost link" data-summon-lesson="${esc(wait[0].id)}">${esc(wait[0].title)}</button></p>` : ''}
@@ -73,7 +87,7 @@ function cards() {
   }).join('')}</ul>`
 }
 function pickView() {
-  return `${head('Summon an agent', 'Pick a class', 'A new terminal tab opens with Claude Code set up for the role and given its first prompt. You check what it may do before it starts.')}
+  return `${head('Summon an agent', 'Pick a class', 'A new terminal tab opens with Claude Code, Codex or Antigravity CLI set up for the role and given its first prompt. You pick the agent and check what it may do before it starts.')}
     <div class="sheet-body" data-scroll="summon-pick">
       ${S.error ? `<p class="sum-error" role="alert">${esc(S.error)}</p>` : ''}
       ${cards()}
@@ -123,7 +137,8 @@ function formView() {
         <div>
           ${c.useWhen?.length ? `<p><b>Use it when</b></p><ul>${c.useWhen.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
           ${c.notFor?.length ? `<p><b>Not for</b> ${c.notFor.map(esc).join(' ')}</p>` : ''}
-          <p><b>Runs on</b> ${esc(modelLine(c))}${c.reviewer ? ', or another model than the one that wrote the change' : ''}. ${esc(c.short)}.</p>
+          <p><b>Runs on</b> Claude Code, ${esc(modelLine(c))}${c.reviewer ? ', or another model than the one that wrote the change' : ''}${alsoOn(c) ? `; ${esc(alsoOn(c))}` : ''}. ${esc(c.short)}.</p>
+          ${c.readsOnly ? '<p class="hint">It reads only, so it does not run on Antigravity CLI, which has no read-only mode the board can set.</p>' : ''}
           ${lesson}
         </div>
       </div>
@@ -204,24 +219,34 @@ function doneView() {
 function confirmView() {
   const c = S.cls, p = S.plan
   if (p.where === 'hub') return hubView()
+  const agent = p.agent || 'claude'
+  const modeWords = agent === 'codex' ? `Sandbox ${p.mode}` : agent === 'gemini' ? (p.mode === 'accept-edits' ? 'accept-edits: edits files in the folder without asking, asks before commands your settings do not allow' : p.mode)
+    : p.mode === 'dontAsk' ? 'dontAsk: anything outside its rules is refused, it never stops to ask' : p.mode === 'acceptEdits' ? 'acceptEdits: edits files without asking, asks before other commands' : p.mode
   const facts = [
     ['Folder', `${p.folder}${p.branch ? `, branch ${p.branch}` : ''}`],
-    p.target && ['Works on', `${p.target.name}${p.target.branch ? ` on ${p.target.branch}` : ''}${p.target.model ? `, written with ${String(p.target.model).replace(/^claude-/, '')}` : ''}`],
+    p.target && ['Works on', `${p.target.name}${p.target.branch ? ` on ${p.target.branch}` : ''}${p.target.model ? `, written with ${String(p.target.model).replace(/^claude-/, '')}` : p.target.agent && p.target.agent !== 'Claude Code' ? `, written with ${p.target.agent}` : ''}`],
     p.pr && ['Pull request', p.pr],
     p.base && ['Compared with', p.base],
     p.round && ['Round', `${p.round} of ${p.maxRounds}`],
     ['Effort', p.effort || 'the model\'s default'],
-    ['Permission mode', p.mode === 'dontAsk' ? 'dontAsk: anything outside its rules is refused, it never stops to ask' : p.mode === 'acceptEdits' ? 'acceptEdits: edits files without asking, asks before other commands' : p.mode],
-    ['Your settings', 'Not loaded: only the rules below count, and your hooks do not run in this session'],
+    [agent === 'codex' ? 'Sandbox' : 'Permission mode', agent === 'codex' ? p.mode : modeWords],
+    ['Your settings', p.yourSettings || 'Not loaded: only the rules below count, and your hooks do not run in this session'],
+    p.key && ['Sign-in', `Your saved ${p.key.name} ${p.key.kind}, ending in ${p.key.last4}, in its environment only`],
     ['Session name', p.name],
   ].filter(Boolean)
+  const agents = p.agents || [{ id: 'claude', name: 'Claude Code', ok: true }]
+  const models = p.models || MODELS
+  const notHere = agents.filter((a) => a.id !== agent && !agentUsable(a))
   return `${head('Check before it starts', `Summon ${an(c.name)}`, `In a new terminal tab, in ${p.folder}.`)}
     <div class="sheet-body" data-scroll="summon-confirm">
       ${S.error ? `<p class="sum-error" role="alert">${esc(S.error)}</p>` : ''}
       ${(p.warnings || []).map((w) => `<p class="sum-warn">${esc(w)}</p>`).join('')}
       ${teamNotice(p.team, p.dir)}
       <dl class="facts sum-facts">
-        <dt>Model</dt><dd><select data-summon-model aria-label="Model">${MODELS.map(([v, n]) => `<option value="${v}" ${p.model === v ? 'selected' : ''}>${n}</option>`).join('')}${MODELS.some(([v]) => v === p.model) ? '' : `<option value="${esc(p.model)}" selected>${esc(p.model)}</option>`}</select> <span class="hint">${esc(p.modelReason)}</span></dd>
+        <dt>Agent</dt><dd><select data-summon-agent aria-label="Agent">${agents.map((a) => `<option value="${esc(a.id)}" ${a.id === agent ? 'selected' : ''} ${agentUsable(a) || a.id === agent ? '' : 'disabled'}>${esc(a.name)} (${esc(a.maker || '')}) · ${esc(agentWords(a))}</option>`).join('')}</select>
+          ${p.agentReason ? `<span class="hint">${esc(p.agentReason)}</span>` : ''}
+          ${notHere.length ? `<ul class="sum-agents-off">${notHere.map((a) => `<li>${esc(a.ok === false ? a.why : `${a.name}: ${agentWords(a)}`)}</li>`).join('')}</ul>` : ''}</dd>
+        <dt>Model</dt><dd><select data-summon-model aria-label="Model">${models.map(([v, n]) => `<option value="${esc(v)}" ${String(p.model).startsWith(v) ? 'selected' : ''}>${esc(n)}</option>`).join('')}${models.some(([v]) => String(p.model).startsWith(v)) ? '' : `<option value="${esc(p.model)}" selected>${esc(p.model)}</option>`}</select> <span class="hint">${esc(p.modelReason)}</span></dd>
         ${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}
       </dl>
       <div class="sum-rules">
@@ -230,12 +255,12 @@ function confirmView() {
       </div>
       <label class="sum-first" for="sum-first"><b>Its first prompt</b> <span class="hint">You can change it before it starts.</span></label>
       <textarea id="sum-first" class="sum-first-text" rows="9" spellcheck="false">${esc(S.edited ? S.firstPrompt : p.firstPrompt)}</textarea>
-      <details class="sum-more" data-open-key="summon-command"><summary>The command it runs</summary><pre class="sum-cmd" tabindex="0">${esc(p.command)}</pre><p class="sheet-note">$p is the first prompt above. It goes through a file only you can read, which is deleted before Claude Code starts.</p></details>
-      <details class="sum-more" data-open-key="summon-system"><summary>The instructions it gets on top of Claude Code's own</summary><pre class="sum-cmd" tabindex="0">${esc(p.systemPrompt)}</pre></details>
+      <details class="sum-more" data-open-key="summon-command"><summary>The command it runs</summary><pre class="sum-cmd" tabindex="0">${esc(p.command)}</pre><p class="sheet-note">$p is the first prompt above${agent === 'codex' ? ', and $di the class\'s instructions as one TOML string. Both go' : '. It goes'} through a file only you can read, which is deleted before ${esc(p.agentName || 'Claude Code')} starts.${p.key ? ` ${esc(p.key.env)} is read from ${p.key.place || 'your keychain'} where the agent starts, so the key is on no command line.` : ''}</p></details>
+      <details class="sum-more" data-open-key="summon-system"><summary>${agent === 'gemini' ? 'Its instructions (Antigravity CLI takes none on top of its own, so they are at the top of the first prompt)' : agent === 'codex' ? 'The instructions it gets on top of Codex\'s own' : 'The instructions it gets on top of Claude Code\'s own'}</summary><pre class="sum-cmd" tabindex="0">${esc(p.systemPrompt)}</pre></details>
     </div>
     <footer class="sheet-foot"><div class="sheet-acts">
       <button type="button" class="ghost" data-summon-edit>Back</button>
-      <button type="button" class="primary" data-summon-go ${S.busy ? 'disabled' : ''}>${S.busy ? 'Starting…' : `Summon the ${esc(c.name)}`}</button>
+      <button type="button" class="primary" data-summon-go ${S.busy || !agentUsable(agents.find((a) => a.id === agent) || {}) ? 'disabled' : ''}>${S.busy ? 'Starting…' : `Summon the ${esc(c.name)}${agent === 'claude' ? '' : ` on ${esc(p.agentName)}`}`}</button>
     </div></footer>`
 }
 
@@ -304,12 +329,15 @@ async function post(body) {
   if (!r.ok) throw new Error(j.error || 'failed')
   return j
 }
-async function preview(model) {
+async function preview(model, agent) {
   S.busy = true
   try {
+    // A new agent starts from the class's model for it, and from its own first prompt.
+    if (agent) { S.request.agent = agent; S.request.model = null; S.edited = false }
     const body = { ...S.request, model: model || S.request.model || undefined, dry: true }
     S.plan = await post(body)
     S.request.model = model || S.request.model || null
+    S.request.agent = S.plan.agent || S.request.agent || null
     S.error = null
     S.step = 'confirm'
   } catch (e) { S.error = e.message } finally { S.busy = false }
@@ -370,14 +398,15 @@ export function initSummon(hooks = {}) {
       S.busy = true; render(null)
       const first = inner().querySelector('#sum-first')?.value
       try {
-        const r = await post({ ...S.request, model: S.plan.model, firstPrompt: first })
-        hooks.toast?.(`Summoned ${an(r.class)} in a new ${r.app} tab, as ${r.name}`)
+        const r = await post({ ...S.request, agent: S.plan.agent, model: S.plan.model, firstPrompt: first })
+        hooks.toast?.(`Summoned ${an(r.class)}${r.agent && r.agent !== 'claude' ? ` on ${r.agentName}` : ''} in a new ${r.app} tab, as ${r.name}`)
         dlg.close()
         hooks.refresh?.()
       } catch (err) { S.error = err.message; S.busy = false; render('.sum-error') }
     }
   })
   dlg.addEventListener('change', (e) => {
+    if (e.target.matches('[data-summon-agent]')) return preview(null, e.target.value)
     if (e.target.matches('[data-summon-model]')) { S.firstPrompt = inner().querySelector('#sum-first')?.value; return preview(e.target.value) }
     // A session picked as the target brings its own folder, so the folder field hides.
     if (e.target.matches('#sum-target')) { const f = inner().querySelector('[data-folder-field]'); if (f) f.hidden = !!e.target.value }

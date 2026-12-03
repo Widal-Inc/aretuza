@@ -35,7 +35,9 @@ import { LibrarySync } from './library-sync.mjs'
 import { LibraryCourses, readingList } from './library-courses.mjs'
 import { BoardConnect } from './board-connect.mjs'
 import { EXPLAIN, LibraryTutor, answerInput, askInput, lessonsIn, publicCurriculum, said } from './library-learn.mjs'
-import { CLASS_ID, classArgs, classRecords, cleanRunFiles, effortFor, fillTemplate, isCheckRule, loadClasses, pickModel, plainRules, realDir, rulesOf, runFileOf, saveRecord, sessionName, shortMay, slugOf, trusted, trustTeam, writeRunFile } from './classes.mjs'
+import { CLASS_ID, canRun, classArgs, classRecords, cleanRunFiles, codexClassArgs, effortFor, fillTemplate, geminiClassArgs, geminiFirstPrompt, geminiSettings, isCheckRule, loadClasses, pickAgent, pickModel, plainRules, plainRulesOn, readsOnly, realDir, recordByName, rulesOf, runFileOf, saveRecord, sessionName, settingsFileOf, shortMay, slugOf, trusted, trustTeam, writeRunFile, writeSettingsFile } from './classes.mjs'
+import { AGENTS, AGENT_IDS, CODEX_KEY_ARGS, GEMINI_LEVELS, LEVELS, MODELS, agentId, agentStatus, agentsStatus, forgetStatus, levelsOf, needAgent, pickModelFor, promptFlagOf, readyOrThrow, signInSettings, startArgs } from './agents.mjs'
+import { keyEntry, keyEnv, keysPlace, listKeys, providerOf, removeKey, saveKey } from './keys.mjs'
 import { keysIn } from './check-log.mjs'
 import { encodeIco, encodePng } from './png.mjs'
 import { PR_ACTIONS, PR_KEY, PullRequests, autoTellable, checksOf, prSettingsOf } from './prs.mjs'
@@ -504,15 +506,175 @@ async function codexSessions(procs, termMap) {
   for (const p of codexProcs) {
     let cwd = null
     try { const { stdout } = await run('lsof', ['-a', '-p', String(p.pid), '-d', 'cwd', '-Fn']); cwd = stdout.split('\n').find((l) => l.startsWith('n'))?.slice(1) } catch {}
-    const newest = files.map((f) => ({ f, m: statSync(f).mtimeMs })).sort((a, b) => b.m - a.m).find(({ f }) => !cwd || readFileSync(f, 'utf8').slice(0, 4000).includes(cwd))
+    const k = classOfCommand(`codex-${p.pid}`, p.command)
+    // A session the board started has its name in its first prompt, so its own log is the one that holds it.
+    const newest = files.map((f) => ({ f, m: statSync(f).mtimeMs })).sort((a, b) => b.m - a.m).find(({ f }) => (k.name ? readHead(f).includes(k.name) : !cwd || readHead(f, 4000).includes(cwd)))
     const mt = newest?.m || null
     const term = p.tty !== '??' ? termMap.get(p.tty) : null
+    const own = newest ? codexMeta(newest.f) : null
+    const rec = k.recordId ? classRecords()[k.recordId] : null
     out.push({
-      id: `codex-${p.pid}`, agent: 'Codex', pid: p.pid, name: null, cwd, project: cwd ? cwd.split('/').slice(-1)[0] : 'Codex',
+      id: `codex-${p.pid}`, agent: 'Codex', pid: p.pid, name: k.name, cwd, project: cwd ? cwd.split('/').slice(-1)[0] : 'Codex',
       title: null, state: mt && Date.now() - mt < 60e3 ? 'working' : 'yourturn', since: mt, lastAt: mt,
-      branch: null, ticket: null, model: null, costToday: null, files: [], filesCount: 0, prs: [], steps: [],
+      branch: rec?.branch || null, ticket: null, model: rec?.model || own?.model || null, costToday: null, files: [], filesCount: 0, prs: [], steps: [],
       tty: p.tty !== '??' ? p.tty : null, terminal: term ? { app: term.app, title: term.title, tab: term.tab } : null, foreground: /\+/.test(p.stat),
-      resume: 'codex resume', cls: classOf(`codex-${p.pid}`, { marker: (p.command.match(/(?:aretuza|widal)-class: ([a-z][a-z0-9-]{0,30})/) || [])[1] }),
+      resume: own?.id ? `codex resume ${own.id}` : 'codex resume', cls: k.cls, recordId: k.recordId,
+    })
+  }
+  return out
+}
+
+/**
+ * The class of a Codex or Antigravity CLI session from its command line, where its first prompt is: the record of
+ * the session the board started under the name in its marker line ("aretuza-class: judge judge-repo-3f2a"),
+ * else the class the marker names. Returns { cls, recordId, name }.
+ */
+export function classOfCommand(id, command) {
+  const c = String(command || '')
+  const name = (c.match(/(?:aretuza|widal)-class: [a-z][a-z0-9-]{0,30} ([a-z][a-z0-9-]{1,60})/) || [])[1] || null
+  const rec = name ? recordByName(name) : null
+  if (rec && CLASS_ID.test(String(rec.class))) return { cls: classOf(rec.id), recordId: rec.id, name }
+  return { cls: classOf(id, { marker: (c.match(/(?:aretuza|widal)-class: ([a-z][a-z0-9-]{0,30})/) || [])[1] }), recordId: null, name }
+}
+/** The first bytes of a file as text, or "" (64 KB by default): enough for the first prompt of a session. */
+function readHead(file, n = 65536) {
+  try {
+    const fd = openSync(file, 'r')
+    try { const buf = Buffer.alloc(n); const got = readSync(fd, buf, 0, n, 0); return buf.toString('utf8', 0, got) } finally { closeSync(fd) }
+  } catch { return '' }
+}
+/** The id, folder, kind and model of a Codex session, from the first lines of its log. */
+function codexMeta(file) {
+  try {
+    let meta = null, model = null
+    for (const line of readHead(file).split('\n')) {
+      let j = null
+      try { j = JSON.parse(line) } catch { continue }
+      if (j?.type === 'session_meta' && !meta) meta = j.payload || {}
+      if (j?.type === 'turn_context' && typeof j.payload?.model === 'string') { model = j.payload.model; break }
+    }
+    if (!meta || !SESSION_ID.test(String(meta.id || ''))) return null
+    return { id: meta.id, cwd: typeof meta.cwd === 'string' ? meta.cwd : null, exec: meta.source === 'exec' || /exec/.test(String(meta.originator || '')), model }
+  } catch { return null }
+}
+
+// Antigravity CLI (agy): a running agy in a terminal tab is a session. Its subcommands (agy models, agy mcp) and
+// its print runs (agy -p) are not. What Aretuza.Code records from agy's status line (antigravity.mjs) gives its
+// conversation id, model, branch and the time of its last answer, matched by its folder.
+const AGY_SUBCOMMANDS = new Set(['acp', 'agent', 'agents', 'changelog', 'conversations', 'help', 'install', 'mcp', 'mic-serve', 'models', 'plugin', 'plugins', 'remote-control', 'update'])
+const AGY_VALUE = new Set(['--add-dir', '--agent', '--conversation', '--effort', '--input-format', '--json-schema', '--log-file', '--mode', '--model', '--output-format', '--print-timeout', '--project', '--resume', '-r', '--settings'])
+/** Whether a command line is an interactive session of agy, read from its options until the first prompt. */
+export function isAgySession(command) {
+  const words = String(command || '').trim().split(/\s+/)
+  if (!/(^|\/)agy$/.test(words[0] || '')) return false
+  if (words[1] && AGY_SUBCOMMANDS.has(words[1])) return false
+  for (let i = 1; i < words.length; i++) {
+    const w = words[i]
+    if (!w.startsWith('-')) return true
+    if (/^--?(prompt-interactive|i)(=|$)/.test(w)) return true
+    if (/^(-p|--print|--prompt)(=|$)/.test(w)) return false
+    if (AGY_VALUE.has(w)) i++
+  }
+  return true
+}
+const agyRecords = () => join(home(), 'antigravity')
+/** The newest line that Aretuza.Code recorded of an agy conversation in a folder: { conv, m, br, ts }, or null. */
+function agyNewest(cwd) {
+  let best = null
+  try {
+    for (const f of readdirSync(agyRecords())) {
+      if (!f.endsWith('.jsonl')) continue
+      const file = join(agyRecords(), f)
+      const st = statSync(file)
+      if (best && st.mtimeMs <= best.mtime) continue
+      const text = readFileSync(file, 'utf8').trimEnd()
+      let last = null
+      try { last = JSON.parse(text.slice(text.lastIndexOf('\n') + 1)) } catch {}
+      if (last?.cwd === cwd) best = { ...last, mtime: st.mtimeMs }
+    }
+  } catch {}
+  return best
+}
+async function agySessions(procs, termMap) {
+  const out = []
+  for (const p of procs.values()) {
+    if (p.tty === '??' || !isAgySession(p.command)) continue
+    // A helper that agy starts runs the same program under it: only the agy that a shell started counts.
+    if (/(^|\/)agy( |$)/.test(procs.get(p.ppid)?.command || '')) continue
+    let cwd = null
+    try { const { stdout } = await run('lsof', ['-a', '-p', String(p.pid), '-d', 'cwd', '-Fn']); cwd = stdout.split('\n').find((l) => l.startsWith('n'))?.slice(1) } catch {}
+    const last = cwd ? agyNewest(cwd) : null
+    const mt = last?.mtime || null
+    const term = termMap.get(p.tty)
+    const k = classOfCommand(`agy-${p.pid}`, p.command)
+    const rec = k.recordId ? classRecords()[k.recordId] : null
+    out.push({
+      id: `agy-${p.pid}`, agent: 'Antigravity CLI', pid: p.pid, name: k.name, cwd, project: cwd ? cwd.split('/').slice(-1)[0] : 'Antigravity CLI',
+      title: null, state: mt && Date.now() - mt < 60e3 ? 'working' : 'yourturn', since: mt || p.started, lastAt: mt,
+      branch: last?.br || rec?.branch || null, ticket: null, model: last?.m || rec?.model || null, costToday: null, files: [], filesCount: 0, prs: [], steps: [],
+      tty: p.tty, terminal: term ? { app: term.app, title: term.title, tab: term.tab } : null, foreground: /\+/.test(p.stat),
+      resume: last?.conv ? `agy --conversation ${last.conv}` : 'agy --continue', cls: k.cls, recordId: k.recordId,
+    })
+  }
+  return out
+}
+
+// A class session the board started on Codex or Antigravity CLI that ended today: found by the name in its first
+// prompt, in Codex's logs or agy's transcripts, so that Resume can start it again on the same agent.
+const owned = new Map() // session name -> { ownId, at } once found
+const missed = new Map() // session name -> when it was last looked for and not found
+function ownLogOf(rec) {
+  const name = rec.sessionName
+  if (owned.has(name)) return owned.get(name)
+  // A log not found yet is looked for again after 30 seconds, not at every read of the board.
+  if (Date.now() - (missed.get(name) || 0) < 30e3) return null
+  missed.set(name, Date.now())
+  const since = (rec.at || 0) - 60e3
+  const holds = (f) => readHead(f).includes(name)
+  let hit = null
+  if (rec.agent === 'codex') {
+    for (let back = -1; back < 2 && !hit; back++) {
+      const d = new Date((rec.at || Date.now()) + back * 864e5)
+      const dir = join(codexDir(), 'sessions', String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'))
+      let names = []
+      try { names = readdirSync(dir).filter((f) => f.endsWith('.jsonl')) } catch {}
+      for (const f of names) {
+        const file = join(dir, f)
+        try { if (statSync(file).mtimeMs < since) continue } catch { continue }
+        if (!holds(file)) continue
+        const m = codexMeta(file)
+        if (m) { hit = { ownId: m.id, at: statSync(file).mtimeMs }; break }
+      }
+    }
+  } else if (rec.agent === 'gemini') {
+    const brain = join(HOME(), '.gemini', 'antigravity-cli', 'brain')
+    let dirs = []
+    try { dirs = readdirSync(brain) } catch {}
+    for (const conv of dirs) {
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(conv)) continue
+      const file = join(brain, conv, '.system_generated', 'logs', 'transcript.jsonl')
+      try { if (statSync(file).mtimeMs < since) continue } catch { continue }
+      if (holds(file)) { hit = { ownId: conv, at: statSync(file).mtimeMs }; break }
+    }
+  }
+  if (hit) owned.set(name, hit)
+  return hit
+}
+function endedOtherClasses(live) {
+  const running = new Set(live.map((s) => s.recordId).filter(Boolean))
+  const out = []
+  const day = Date.now() - 24 * 3600e3
+  for (const [id, r] of Object.entries(classRecords())) {
+    if (!['codex', 'gemini'].includes(r?.agent) || !r.sessionName || running.has(id) || !(r.at > day)) continue
+    const own = ownLogOf(r)
+    if (!own) continue
+    const cwd = typeof r.folder === 'string' ? r.folder : null
+    out.push({
+      cls: classOf(id), id, agent: AGENTS[r.agent].name, name: r.sessionName, state: 'ended', since: own.at, lastAt: own.at, cwd,
+      project: cwd ? cwd.split('/').slice(-1)[0] : null, title: null, branch: r.branch || null, ticket: null, model: r.model || null, costToday: null,
+      files: [], filesCount: 0, prs: [], ownId: own.ownId, recordId: id,
+      resume: r.agent === 'codex' ? `codex resume ${own.ownId}` : `agy --conversation ${own.ownId}`,
+      resumable: process.platform === 'darwin' && !!cwd && existsSync(cwd),
     })
   }
   return out
@@ -569,8 +731,8 @@ let lastBoard = null
 export async function board() {
   const procs = await processes()
   const termMap = await terminals(procs)
-  const live = [...await claudeSessions(procs, termMap), ...await codexSessions(procs, termMap)]
-  const ended = endedToday(new Set(live.map((s) => s.id)))
+  const live = [...await claudeSessions(procs, termMap), ...await codexSessions(procs, termMap), ...await agySessions(procs, termMap)]
+  const ended = [...endedToday(new Set(live.map((s) => s.id))), ...endedOtherClasses(live)]
   const limits = readJson(join(home(), 'limits.json'))
   // The person's sessions on a Widal.Factory hub, when this computer is connected to one (hub.mjs).
   const hub = envSetting('UI_HUB') === '0' ? { connected: false, sessions: [] } : hubView()
@@ -1180,27 +1342,61 @@ export function endOptions(args) {
   }
   return rest.length ? [...lists, ...rest] : [...lists, '--']
 }
-/**
- * The command a new tab runs: cd into the folder, then claude with the flags, and the first prompt from a file
- * that only the person can read and that is deleted before Claude Code starts. Returns { command, file }.
- */
-export function launchCommand({ cwd, args = [], prompt = null }) {
-  const flags = prompt ? endOptions(args) : args.map(String)
-  if (!prompt) return { command: `cd ${sh(cwd)} && claude ${flags.map(word).join(' ')}`.trim(), file: null }
-  const file = join(tmpdir(), `aretuza-start-${randomBytes(8).toString('hex')}.txt`)
-  writeFileSync(file, String(prompt), { mode: 0o600 })
-  return { command: `cd ${sh(cwd)} && p="$(cat ${sh(file)})" && rm -f ${sh(file)} && claude ${flags.map(word).join(' ')} "$p"`, file }
+// A flag that a shell variable fills, such as { var: 'di', pre: 'developer_instructions=' } for Codex's added
+// instructions: "<pre>$<var>" in the command, with the variable read from a file like the prompt.
+const VAR_NAME = /^[a-z]{1,10}$/
+const VAR_PRE = /^[A-Za-z0-9_.=-]{0,60}$/
+const ENV_NAME = /^[A-Z_][A-Z0-9_]{0,60}$/
+const PROGRAMS = new Set(['claude', 'codex', 'agy'])
+function flagWord(a) {
+  if (a && typeof a === 'object') {
+    if (!VAR_NAME.test(String(a.var)) || a.var === 'p' || !VAR_PRE.test(String(a.pre ?? ''))) throw new Error('A flag of the launch is not right.')
+    return `"${a.pre ?? ''}$${a.var}"`
+  }
+  return word(a)
 }
-export async function launch({ cwd, args = [], prompt = null, procs = null }) {
+/**
+ * The words of a command a new tab runs, from the program on: the key variables (keys.mjs), the program, its
+ * flags, and the first prompt as "$p" (after the flags, or as --prompt-interactive="$p" for Antigravity CLI).
+ * An env value is a shell expression that reads a key where the agent starts, never a key.
+ */
+export function programLine({ program = 'claude', args = [], prompt = false, promptFlag = null, env = {} }) {
+  if (!PROGRAMS.has(program)) throw new Error('That is not an agent\'s program.')
+  const flags = prompt && program === 'claude' ? endOptions(args) : args
+  const vars = Object.entries(env || {}).map(([k, v]) => {
+    if (!ENV_NAME.test(k) || !/^\$\((security find-generic-password -s [a-z-]+ -a [a-z]+ -w|cat '[^']+') 2>\/dev\/null\)$/.test(String(v))) throw new Error('A key of the launch is not right.')
+    return `${k}="${v}"`
+  })
+  const tail = prompt ? [promptFlag ? `"${promptFlag}$p"` : '"$p"'] : []
+  return [...vars, program, ...flags.map(flagWord), ...tail].join(' ')
+}
+/**
+ * The command a new tab runs: cd into the folder, then the agent's program with the flags, and the first prompt
+ * from a file that only the person can read and that is deleted before the agent starts. `vars` are more texts
+ * that go the same way, such as Codex's added instructions ({ di: text }). Returns { command, file, files }.
+ */
+export function launchCommand({ cwd, program = 'claude', args = [], prompt = null, promptFlag = null, vars = {}, env = {} }) {
+  const line = programLine({ program, args, prompt: !!prompt, promptFlag, env })
+  const texts = Object.entries(vars || {})
+  if (!prompt && !texts.length) return { command: `cd ${sh(cwd)} && ${line}`.trim(), file: null, files: [] }
+  const files = []
+  const put = (text) => { const f = join(tmpdir(), `aretuza-start-${randomBytes(8).toString('hex')}.txt`); writeFileSync(f, String(text), { mode: 0o600 }); files.push(f); return f }
+  const reads = []
+  if (prompt) reads.push(`p="$(cat ${sh(put(prompt))})"`)
+  for (const [k, text] of texts) { if (!VAR_NAME.test(k) || k === 'p') throw new Error('A text of the launch is not right.'); reads.push(`${k}="$(cat ${sh(put(text))})"`) }
+  return { command: `cd ${sh(cwd)} && ${reads.join(' && ')} && rm -f ${files.map(sh).join(' ')} && ${line}`, file: prompt ? files[0] : null, files }
+}
+export async function launch({ cwd, program = 'claude', args = [], prompt = null, promptFlag = null, vars = {}, env = {}, procs = null }) {
   // ARETUZA_UI_DRY_LAUNCH=1 (for tests) builds the command and opens no tab.
   const dry = envSetting('UI_DRY_LAUNCH') === '1'
   if (!dry && process.platform !== 'darwin') throw new Error('Starting a session in a new tab needs macOS for now.')
   if (!cwd || !existsSync(cwd)) throw new Error('That folder is not there.')
-  if (dry) { const { command, file } = launchCommand({ cwd, args, prompt }); if (file) try { unlinkSync(file) } catch {} ; return { app: 'none (dry run)', command } }
+  const plan = { cwd, program, args, prompt, promptFlag, vars, env }
+  if (dry) { const { command, files } = launchCommand(plan); for (const f of files) try { unlinkSync(f) } catch {} ; return { app: 'none (dry run)', command } }
   procs = procs || await processes()
   const apps = new Set([...procs.values()].map((p) => (p.command.match(/\/(Terminal|iTerm)\.app\//) || [])[1]).filter(Boolean))
   const app = apps.has('Terminal') || !apps.has('iTerm') ? 'Terminal' : 'iTerm2'
-  const { command } = launchCommand({ cwd, args, prompt })
+  const { command } = launchCommand(plan)
   const script = app === 'Terminal'
     ? 'on run argv\ntell application "Terminal"\ndo script (item 1 of argv)\nactivate\nend tell\nreturn "ok"\nend run'
     : 'on run argv\ntell application "iTerm2"\nset w to (create window with default profile)\ntell current session of w to write text (item 1 of argv)\nactivate\nend tell\nreturn "ok"\nend run'
@@ -1208,15 +1404,92 @@ export async function launch({ cwd, args = [], prompt = null, procs = null }) {
   return { app }
 }
 
-// ---- Resume a session whose process has ended: `claude --resume` in a new tab in its folder.
+// ---- Starting an agent: Claude Code, Codex or Antigravity CLI (agents.mjs), with the key the person saved for it.
+/**
+ * Whether the board checks that an agent is installed and signed in before it starts one. Always, except in a
+ * dry launch (ARETUZA_UI_DRY_LAUNCH=1) without ARETUZA_AGENT_PATH: a test that builds a command only, on a
+ * computer where the agents may not be.
+ */
+const checksAgents = () => envSetting('UI_DRY_LAUNCH') !== '1' || !!envSetting('AGENT_PATH')
+async function ready(agent) {
+  if (checksAgents()) readyOrThrow(await agentStatus(agent))
+}
+/** What a new tab sets for an agent's key, and whether a key is saved: { env, keyed }. */
+function keyFor(agent) {
+  const provider = providerOf(agent)
+  return { env: keyEnv(provider), keyed: !!keyEntry(provider)?.saved }
+}
+/**
+ * Starts a plain session of an agent in a new tab, with no class: `aretuza start`, and Split off. `carried` are
+ * flags of a running Claude Code to keep (carriedFlags), for Claude Code only.
+ */
+export async function startAgent({ agent = 'claude', cwd, model = null, effort = null, prompt = null, carried = [], procs = null }) {
+  const a = needAgent(agent)
+  await ready(a)
+  const { env, keyed } = keyFor(a)
+  const p = pickModelFor(a, { model, effort })
+  const args = a === 'claude' ? [...carried, ...startArgs(a, { model, effort })] : startArgs(a, { model, effort, dir: cwd, keyed })
+  const r = await launch({ cwd, program: AGENTS[a].program, args, prompt, promptFlag: promptFlagOf(a), env, procs })
+  return { ...r, agent: a, agentName: AGENTS[a].name, model: p.model, effort: p.effort, keyed }
+}
+
+// ---- Resume a session whose process has ended, on its own agent, in a new tab in its folder: `claude --resume`
+// for Claude Code, `codex resume` and `agy --conversation` for a class session the board started on those agents.
 async function resume(id) {
   if (!SESSION_ID.test(String(id))) throw new Error('That is not a session id.')
   const s = (await board()).sessions.find((x) => x.id === id)
   if (!s) throw new Error('That session is not on the board.')
   if (s.state !== 'ended') throw new Error('That session still runs: use Go to tab.')
   if (!s.cwd || !existsSync(s.cwd)) throw new Error('The folder the session ran in is not there any more.')
-  return launch({ cwd: s.cwd, args: ['--resume', id, ...resumeFlags(id)] })
+  const plan = resumePlan(s)
+  await ready(plan.agent)
+  return { ...await launch({ cwd: s.cwd, ...plan }), agent: plan.agent }
 }
+/**
+ * How a session starts again, always on the agent it ran on: { agent, program, args, vars, env }. A class session
+ * gets its class's flags again, with the key saved for its agent now; one of Claude Code also gets the sign-in
+ * values of the person's settings again.
+ */
+export function resumePlan(s) {
+  const agent = agentId(s.agent) || 'claude'
+  const r = classRecords()[s.recordId || s.id]
+  const { env, keyed } = keyFor(agent)
+  if (agent === 'codex') {
+    if (!s.ownId) throw new Error('The board does not know this Codex session\'s own id: use codex resume in its folder.')
+    const args = ['resume']
+    const vars = {}
+    for (let i = 0; Array.isArray(r?.args) && i < r.args.length; i++) {
+      const a = r.args[i]
+      if (a && typeof a === 'object') {
+        // The class's instructions come again from its file, while it is kept.
+        const f = runFileOf(s.recordId || s.id)
+        if (a.var === 'di' && existsSync(f)) { vars.di = JSON.stringify(readFileSync(f, 'utf8')); args.push(a) } else args.pop()
+        continue
+      }
+      args.push(String(a))
+    }
+    if (keyed) args.push(...CODEX_KEY_ARGS)
+    args.push(s.ownId)
+    return { agent, program: 'codex', args, vars, env }
+  }
+  if (agent === 'gemini') {
+    if (!s.ownId) throw new Error('The board does not know this Antigravity CLI conversation: use agy --continue in its folder.')
+    const args = ['--conversation', s.ownId]
+    if (r?.model) args.push('--model', r.model)
+    if (r?.mode) args.push('--mode', r.mode)
+    if (r?.class) args.push('--settings', JSON.stringify(geminiSettings(agySettings(), { keyed })))
+    else if (keyed) args.push('--settings', JSON.stringify({ modelProvider: 'gemini' }))
+    return { agent, program: 'agy', args, vars: {}, env }
+  }
+  const flags = resumeFlags(s.id)
+  if (r?.class) {
+    const signIn = signInSettings()
+    if (signIn) flags.splice(flags.indexOf('--setting-sources') + 2, 0, '--settings', writeSettingsFile(s.id, signIn))
+  }
+  return { agent, program: 'claude', args: ['--resume', s.id, ...flags], vars: {}, env }
+}
+/** Antigravity CLI's own settings (read only), for a class session's permission rules. */
+const agySettings = () => readJson(join(HOME(), '.gemini', 'antigravity-cli', 'settings.json')) || {}
 /**
  * The flags a session the board started as a class gets again when it is resumed: its model, effort, rules and
  * permission mode, and its system prompt while the file is kept. Claude Code reuses the recorded system prompt
@@ -1230,7 +1503,8 @@ export function resumeFlags(id) {
   const out = r.args.map(String).includes('--setting-sources') ? [] : ['--setting-sources', '']
   for (let i = 0; i < r.args.length; i++) {
     const a = String(r.args[i])
-    if (a === '--session-id' || a === '-n' || a === '--name') { i++; continue }
+    // The sign-in settings file is written again at each start, from the person's settings as they are then.
+    if (a === '--session-id' || a === '-n' || a === '--name' || a === '--settings') { i++; continue }
     if (a === '--append-system-prompt-file') { const f = r.args[i + 1]; i++; if (f === runFileOf(id) && existsSync(f)) out.push(a, f); continue }
     out.push(a)
   }
@@ -1243,7 +1517,7 @@ const splitMarks = () => (splits ??= readJson(join(home(), 'ui-threads.json')) |
 /** The first prompt of a session that takes over one thread of another. */
 export function handoff(s, t) {
   const lines = [
-    `You take over one thread of the Claude Code session "${s.name || s.project}" (folder ${s.cwd}${s.branch ? `, branch ${s.branch}` : ''}). It was split off with Aretuza.Code's sessions board, so that each session keeps one job. Work only on this thread.`,
+    `You take over one thread of the ${s.agent || 'Claude Code'} session "${s.name || s.project}" (folder ${s.cwd}${s.branch ? `, branch ${s.branch}` : ''}). It was split off with Aretuza.Code's sessions board, so that each session keeps one job. Work only on this thread.`,
     '',
     `Thread: ${t.title}`,
     `State: ${t.status.replace(/_/g, ' ')}${t.next ? `; left: ${t.next}` : ''}`,
@@ -1257,6 +1531,11 @@ export function handoff(s, t) {
   lines.push('', 'Read what you need first, then say in two lines what you will do.')
   return lines.join('\n')
 }
+/**
+ * Split off a thread into a new session, on the agent the person picks (the session's own when none is picked).
+ * A new Claude Code session keeps how the old one asked for permission and its extra folders; another agent
+ * starts with its own settings.
+ */
 async function split(id, key, pick = {}) {
   if (!SESSION_ID.test(String(id))) throw new Error('That is not a session id.')
   const procs = await processes()
@@ -1264,12 +1543,13 @@ async function split(id, key, pick = {}) {
   if (!s) throw new Error('That session is not on the board.')
   const t = (s.threads || []).find((x) => x.key === key)
   if (!t) throw new Error('That thread is not in the session\'s summary any more.')
+  const agent = pick.agent ? needAgent(pick.agent) : agentId(s.agent) || 'claude'
   const p = s.pid ? procs.get(s.pid) : null
-  const args = withPick(p ? carriedFlags(p.command) : [], pick)
-  const r = await launch({ cwd: s.cwd, args, prompt: handoff(s, t), procs })
+  const carried = agent === 'claude' && agentId(s.agent) === 'claude' && p ? carriedFlags(p.command) : []
+  const r = await startAgent({ agent, cwd: s.cwd, model: pick.model || null, effort: pick.effort || null, prompt: handoff(s, t), carried, procs })
   const m = splitMarks()
   m[id] = m[id] || {}
-  m[id][key] = { at: Date.now(), model: pick.model || null, effort: pick.effort || null }
+  m[id][key] = { at: Date.now(), agent, model: pick.model || null, effort: pick.effort || null }
   mkdirSync(home(), { recursive: true })
   writeFileSync(join(home(), 'ui-threads.json'), JSON.stringify(m))
   return { ...r, title: t.title }
@@ -1307,7 +1587,13 @@ export async function classesView(dir = null) {
   const rank = (id) => (ORDER.includes(id) ? ORDER.indexOf(id) : 99)
   const list = [...classes.values()].sort((a, b) => rank(a.id) - rank(b.id) || a.id.localeCompare(b.id)).map((c) => ({
     id: c.id, name: c.name, purpose: c.purpose || '', useWhen: c.useWhen || [], notFor: c.notFor || [], source: c.source, version: c.version,
-    model: c.agents.claude.model, effort: effortFor(c.agents.claude.model, c.agents.claude.effort), mode: c.agents.claude.permissionMode, short: shortMay(c),
+    model: c.agents.claude.model, effort: effortFor(c.agents.claude.model, c.agents.claude.effort), mode: c.agents.claude.permissionMode, short: shortMay(c), readsOnly: readsOnly(c),
+    agent: ['codex', 'gemini'].includes(c.agent) && canRun(c, c.agent).ok ? c.agent : 'claude',
+    agents: Object.fromEntries(AGENT_IDS.map((a) => {
+      const k = canRun(c, a)
+      const own = a === 'claude' ? { model: c.agents.claude.model, effort: effortFor(c.agents.claude.model, c.agents.claude.effort) } : k.ok ? { model: c.agents[a].model, effort: c.agents[a].effort || null } : {}
+      return [a, { ok: k.ok, why: k.why, ...own }]
+    })),
     reviewer: !!c.agents.claude.modelRule?.differentFromTarget, maxRounds: c.maxRounds || null,
     lesson: c.lesson?.id ? { id: c.lesson.id, title: lessonTitle(c.lesson.id), why: c.lesson.why || '' } : null,
     unlock: (c.unlock?.lessons || []).map((id) => ({ id, title: lessonTitle(id) || id })), target: c.target?.kind || 'none',
@@ -1433,44 +1719,96 @@ export async function summonPlan(body = {}, { sessions = null } = {}) {
   }
   const head = values.target_branch ? (await gitOut(dir, ['rev-parse', '--short=12', values.target_branch])) || null : null
 
-  // The model, and the effort it takes.
-  const chosen = filled(body.model) ? String(body.model) : null
-  if (chosen && !MODEL_NAME.test(chosen)) throw new Error('That is not a model name, such as sonnet, opus or claude-haiku-5-5.')
+  // The agent: the person's pick, else the class's default, or for a reviewer another family than the author's.
+  const chosenAgent = filled(body.agent) ? needAgent(body.agent) : null
+  const statuses = new Map((await agentsStatus()).map((x) => [x.id, x]))
+  const startable = (a) => !!statuses.get(a)?.installed && statuses.get(a)?.signedIn !== false
+  const choice = pickAgent(c, target, chosenAgent, startable)
+  const agent = choice.agent
+  const can = canRun(c, agent)
+  if (!can.ok) throw new Error(can.why)
+
+  // The model, and the effort it takes, for that agent.
+  const chosen = filled(body.model) ? String(body.model).trim() : null
   if (filled(body.effort) && !EFFORT_LEVELS.includes(body.effort)) throw new Error(`The effort is one of ${EFFORT_LEVELS.join(', ')}.`)
-  const pick = pickModel(c, target?.model, chosen)
-  const effort = effortFor(pick.model, filled(body.effort) ? body.effort : c.agents.claude.effort)
+  let pick, effort
+  if (agent === 'claude') {
+    if (chosen && !MODEL_NAME.test(chosen)) throw new Error('That is not a model name for Claude Code, such as sonnet, opus or claude-haiku-5-5.')
+    pick = pickModel(c, target?.model, chosen)
+    effort = effortFor(pick.model, filled(body.effort) ? body.effort : c.agents.claude.effort)
+  } else {
+    const own = c.agents[agent]
+    const m = pickModelFor(agent, { model: chosen || own.model, effort: filled(body.effort) ? body.effort : own.effort || null })
+    const label = (MODELS[agent].find(([v]) => m.model.startsWith(v)) || [])[1] || m.model
+    pick = { model: m.model, reason: chosen ? 'You picked this model.' : `The ${c.name} runs on ${label} on ${AGENTS[agent].name} unless you pick another model.`, ask: false }
+    effort = m.effort
+  }
   values.model = pick.model
 
-  // The prompts, filled; the person may have edited the first one on the card.
+  // The prompts, filled; the person may have edited the first one on the card. On Codex and Antigravity CLI the
+  // marker line also names the session, because the board does not choose their session ids.
+  const sessionId = randomUUID()
+  const name = sessionName(id, basename(dir))
   const systemPrompt = fillTemplate(c.systemPrompt, values)
-  const marker = `aretuza-class: ${id}`
-  let first = fillTemplate(c.firstPrompt, values)
+  const marker = agent === 'claude' ? `aretuza-class: ${id}` : `aretuza-class: ${id} ${name}`
+  let first = fillTemplate(c.firstPrompt, values).replace(/^(?:aretuza|widal)-class: [a-z][a-z0-9-]{0,30}[^\n]*\n?/, '')
+  first = first ? `${marker}\n${first}` : marker
+  if (agent === 'gemini') first = geminiFirstPrompt(marker, systemPrompt, first)
   if (filled(body.firstPrompt)) {
-    first = cleanText(body.firstPrompt, 30000, 'The first prompt')
-    if (!first.startsWith(`${marker}\n`) && first !== marker) first = `${marker}\n${first}`
+    first = cleanText(body.firstPrompt, 30000, 'The first prompt').replace(/^(?:aretuza|widal)-class: [a-z][a-z0-9-]{0,30}[^\n]*\n?/, '')
+    first = first ? `${marker}\n${first}` : marker
   }
   const keys = [...keysIn(systemPrompt + '\n' + first).keys()]
   if (keys.length) throw new Error(`The prompt holds what looks like a secret (${keys.join(', ')}). Take it out first.`)
 
-  const sessionId = randomUUID()
-  const name = sessionName(id, basename(dir))
   const runFile = runFileOf(sessionId)
   const web = values.web !== false
-  const args = classArgs(c, { sessionId, name, model: pick.model, effort, runFile, values, web })
+  const { env, keyed } = keyFor(agent)
   const rules = rulesOf(c, values, { web })
-  // No warning about the person's own allow rules: a class starts with --setting-sources "", so no settings
-  // file of the person or the project loads in its session, and only the class's own rules count.
+  const signIn = agent === 'claude' ? signInSettings() : null
+  let args, recordArgs = null, vars = {}, mode, words
+  if (agent === 'claude') {
+    args = classArgs(c, { sessionId, name, model: pick.model, effort, runFile, settingsFile: signIn ? settingsFileOf(sessionId) : null, values, web })
+    mode = c.agents.claude.permissionMode
+    words = plainRules(c, rules)
+  } else if (agent === 'codex') {
+    recordArgs = codexClassArgs(c, { dir, model: pick.model, effort, web })
+    args = [...recordArgs, ...(keyed ? CODEX_KEY_ARGS : [])]
+    vars = { di: JSON.stringify(systemPrompt) }
+    mode = `${c.agents.codex.sandbox}, ${c.agents.codex.approval === 'never' ? 'never asks' : 'asks when it needs more'}`
+    words = plainRulesOn(c, 'codex', { web })
+  } else {
+    args = geminiClassArgs(c, { model: pick.model, settings: geminiSettings(agySettings(), { keyed }) })
+    mode = c.agents.gemini.mode
+    words = plainRulesOn(c, 'gemini', { web })
+  }
+  const program = AGENTS[agent].program
+  const promptFlag = promptFlagOf(agent)
+  // No warning about the person's own allow rules: a class of Claude Code starts with --setting-sources "", so no
+  // settings file of the person or the project loads in its session, and only the class's own rules count.
   const warnings = []
   if (pick.ask) warnings.push(pick.reason)
+  // The note of a class that edits on an agent without rules per path says what it could change there.
+  if (agent !== 'claude' && c.agents[agent].note && !readsOnly(c)) warnings.push(c.agents[agent].note)
+  const st = statuses.get(agent)
+  if (st && !st.installed) warnings.push(`${AGENTS[agent].name} is not on this computer, so the ${c.name} cannot start on it. Pick another agent.`)
+  else if (st?.signedIn === false) warnings.push(`${AGENTS[agent].name} is not signed in. Sign in first, or save a key in Settings, Keys.`)
+  else if (st && st.signedIn == null && agent === 'gemini') warnings.push(`The board cannot see whether Antigravity CLI is signed in with Google. If it is not, it asks you in the new tab.`)
+  const yourSettings = agent === 'claude'
+    ? `Not loaded: only the rules below count, and your hooks do not run in this session.${signIn ? ` Only your sign-in comes along: ${[...Object.keys(signIn).filter((k) => k !== 'env'), ...Object.keys(signIn.env || {})].join(', ')}.` : ''}`
+    : agent === 'codex' ? 'Your Codex settings load as usual; the flags below win over them.' : 'Your Antigravity CLI settings load as usual; the rules below are added to your deny rules for this session only.'
   return {
-    c, dir, facts, target, values, round, head, sessionId, name, runFile, args, systemPrompt, firstPrompt: first, effort, pick, rules, web, warnings, team,
+    c, dir, facts, target, values, round, head, sessionId, name, runFile, args, recordArgs: recordArgs || args, vars, env, program, promptFlag, agent, signIn, systemPrompt, firstPrompt: first, effort, pick, rules, web, warnings, team, mode,
     view: {
       class: { id: c.id, name: c.name, source: c.source, lesson: c.lesson?.id ? { id: c.lesson.id, title: lessonTitle(c.lesson.id) } : null },
       folder: shortPath(dir), dir, branch: facts.branch, base: values.base || null, pr: values.pr || null,
-      target: target ? { id: target.id, name: values.target_session, branch: target.branch || null, model: target.model || null } : null,
-      model: pick.model, modelReason: pick.reason, modelAsk: pick.ask, effort, mode: c.agents.claude.permissionMode, round, maxRounds: c.maxRounds || null,
-      ...plainRules(c, rules), warnings, name,
-      command: `cd ${sh(dir)} && claude ${endOptions(args).map(word).join(' ')} "$p"`,
+      target: target ? { id: target.id, name: values.target_session, agent: target.agent || null, branch: target.branch || null, model: target.model || null } : null,
+      agent, agentName: AGENTS[agent].name, agentReason: choice.reason,
+      agents: AGENT_IDS.map((a) => ({ id: a, name: AGENTS[a].name, maker: AGENTS[a].maker, ...canRun(c, a), installed: statuses.get(a)?.installed ?? null, signedIn: statuses.get(a)?.signedIn ?? null, how: statuses.get(a)?.how || null })),
+      models: MODELS[agent], levels: levelsOf(agent, pick.model),
+      model: pick.model, modelReason: pick.reason, modelAsk: pick.ask, effort, mode, round, maxRounds: c.maxRounds || null,
+      ...words, warnings, name, yourSettings, key: keyed ? { ...keyEntry(providerOf(agent)), place: keysPlace() } : null,
+      command: `cd ${sh(dir)} && ${programLine({ program, args, prompt: true, promptFlag, env })}`,
       firstPrompt: first, systemPrompt, team: { pending: pendingView(team) },
     },
   }
@@ -1485,7 +1823,8 @@ export async function summonPlan(body = {}, { sessions = null } = {}) {
 export async function summonHub(body = {}, { create = createHubTicket } = {}) {
   const hub = readHub()
   if (!hub) throw new Error('Connect your hub in Settings first.')
-  const plan = await summonPlan(body)
+  // The hub's coder works with the hub's own agent: the plan is the class on Claude Code, for its texts.
+  const plan = await summonPlan({ ...body, agent: 'claude', model: null })
   const repo = await repoOf(plan.dir)
   const ticket = hubTicket({ className: plan.c.name, classId: plan.c.id, purpose: plan.c.purpose, task: plan.values.task, firstPrompt: plan.firstPrompt, systemPrompt: plan.systemPrompt, may: plan.view.may, mayNot: plan.view.mayNot, repo, branch: plan.values.target_branch || plan.facts.branch, base: plan.values.base || null, pr: plan.values.pr || null, folder: plan.dir })
   if (body.dry) return { ...plan.view, where: 'hub', repo, ticket, linear: linearView(), hub: { url: hub.url } }
@@ -1501,22 +1840,27 @@ export async function summon(body = {}) {
   if (body.where === 'hub') return summonHub(body)
   const plan = await summonPlan(body)
   if (body.dry) return plan.view
-  const { c, dir, facts, target, values, sessionId, name, runFile, args, systemPrompt, firstPrompt: first, effort, pick, round, head } = plan
+  const { c, dir, facts, target, values, sessionId, name, runFile, args, recordArgs, vars, env, program, promptFlag, agent, signIn, systemPrompt, firstPrompt: first, effort, pick, round, head, mode } = plan
+  await ready(agent)
   writeRunFile(sessionId, systemPrompt)
+  if (signIn) writeSettingsFile(sessionId, signIn)
   saveRecord(sessionId, {
     class: c.id, className: c.name, source: c.source, version: c.version, sessionName: name, folder: dir, repoKey: facts.repoKey,
-    branch: facts.branch, targetBranch: values.target_branch || null, target: target ? { id: target.id, name: values.target_session, branch: target.branch || null, model: target.model || null } : null,
-    pr: values.pr || null, round, maxRounds: c.maxRounds || null, head, model: pick.model, effort, mode: c.agents.claude.permissionMode,
-    args, runFile, look: c.look ? { ...c.look, id: c.id } : null, lesson: c.lesson?.id || null, at: Date.now(),
+    branch: facts.branch, targetBranch: values.target_branch || null, target: target ? { id: target.id, name: values.target_session, agent: target.agent || null, branch: target.branch || null, model: target.model || null } : null,
+    pr: values.pr || null, round, maxRounds: c.maxRounds || null, head, agent, model: pick.model, effort,
+    mode: agent === 'claude' ? c.agents.claude.permissionMode : agent === 'gemini' ? c.agents.gemini.mode : mode,
+    // The flags without the key's: Resume adds the key that is saved then.
+    args: recordArgs,
+    runFile, look: c.look ? { ...c.look, id: c.id } : null, lesson: c.lesson?.id || null, at: Date.now(),
   })
   try { cleanRunFiles(new Set([sessionId])) } catch {}
   known.at = 0
-  const r = await launch({ cwd: dir, args, prompt: first })
+  const r = await launch({ cwd: dir, program, args, prompt: first, promptFlag, vars, env })
   // Summoned from a pull request on the /prs page: the decision log says so.
   if (body.fromPr && PR_KEY.test(String(body.fromPr)) && prBoard) {
     try { const p = prBoard.find(String(body.fromPr), lastBoard?.sessions || []); logPrLine(prBoard.logEntry(p, { action: 'summon', text: `${c.name}, as ${name}` })) } catch {}
   }
-  return { ...r, sessionId, name, class: c.name }
+  return { ...r, sessionId, name, class: c.name, agent, agentName: AGENTS[agent].name }
 }
 
 // ---- Ask: the person's own Claude Code answers from a summary of the board. A few cents per question.
@@ -2038,10 +2382,28 @@ export function hubDisconnect() {
   resetHubView()
   return { connected: false, place: tokenPlace(), forgot: had?.url || null }
 }
+/** The agents a session can start with, and whether each is installed and signed in. Never a key. */
+export async function agentsView({ fresh = false } = {}) {
+  return { agents: await agentsStatus({ fresh }), models: MODELS, levels: LEVELS, geminiLevels: GEMINI_LEVELS }
+}
+/** The keys saved for the agents (provider, kind, when, last 4 characters), never a key. */
+export const keysView = () => ({ keys: listKeys(), place: keysPlace() })
+/** Saves a key the page sent once; answers with the keys as keysView shows them, never with the key. */
+export function keyAdd(b = {}) {
+  saveKey(String(b.provider ?? ''), b.key)
+  forgetStatus()
+  return keysView()
+}
+export function keyRemove(b = {}) {
+  removeKey(String(b.provider ?? ''))
+  forgetStatus()
+  return keysView()
+}
 /** Everything the Settings page shows, in one read. No token and no key is ever in it. */
 export async function settingsView() {
   return {
     platform: process.platform,
+    keys: keysView(),
     team: { connect: connector().view(), account: account() },
     hub: await hubSettings(),
     linear: linearView(),
@@ -2115,6 +2477,10 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       if (req.method === 'POST' && url.pathname === '/api/linear/team') return send(res, 200, chooseTeam((await body(req)).id))
       if (req.method === 'POST' && url.pathname === '/api/linear/check') return send(res, 200, await checkLinear())
       if (req.method === 'POST' && url.pathname === '/api/linear/disconnect') return send(res, 200, forgetLinear())
+      // The agents and their keys: the page sends a key once, and never gets one back.
+      if (url.pathname === '/api/agents') return send(res, 200, await agentsView({ fresh: url.searchParams.get('fresh') === '1' }))
+      if (req.method === 'POST' && url.pathname === '/api/keys/add') return send(res, 200, keyAdd(await body(req)))
+      if (req.method === 'POST' && url.pathname === '/api/keys/remove') return send(res, 200, keyRemove(await body(req)))
       // Learning by answering: the questions, Explain it back, Ask the Library and Did I do it?
       if (url.pathname === '/api/library/answers') return send(res, 200, answersView())
       if (req.method === 'POST' && url.pathname === '/api/library/answer') return send(res, 200, await answerFromPage(await body(req)))
@@ -2137,7 +2503,7 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       }
       if (req.method === 'POST' && url.pathname === '/api/focus') return send(res, 200, await focus((await body(req)).pid))
       if (req.method === 'POST' && url.pathname === '/api/nudge') { const b = await body(req); return send(res, 200, await nudge(b.pid, b.text)) }
-      if (req.method === 'POST' && url.pathname === '/api/split') { const b = await body(req); return send(res, 200, await split(b.id, b.key, { model: b.model || null, effort: b.effort || null })) }
+      if (req.method === 'POST' && url.pathname === '/api/split') { const b = await body(req); return send(res, 200, await split(b.id, b.key, { agent: b.agent || null, model: b.model || null, effort: b.effort || null })) }
       if (req.method === 'POST' && url.pathname === '/api/action') { const b = await body(req); return send(res, 200, markAction(b.id, b.key, b.done)) }
       if (req.method === 'POST' && url.pathname === '/api/decision') return send(res, 200, await recordDecision(await body(req)))
       if (req.method === 'POST' && url.pathname === '/api/summaries') return send(res, 200, setSummaries((await body(req)).on))

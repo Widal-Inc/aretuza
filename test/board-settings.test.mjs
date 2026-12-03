@@ -24,6 +24,8 @@ process.env.ARETUZA_BOARD_ADDRESS = 'http://127.0.0.1:9'
 // Keys and tokens go to a file in the made-up tool folder, never to the person's keychain.
 process.env.ARETUZA_KEY_FILE_STORE = '1'
 process.env.ARETUZA_HUB_FILE_STORE = '1'
+// No real agent is ever asked: the board looks for claude, codex and agy only in this empty folder.
+process.env.ARETUZA_AGENT_PATH = join(dir, 'no-agents')
 assert.ok(!process.env.ARETUZA_HOME.startsWith(join(homedir(), '.aretuza')) && !process.env.ARETUZA_HOME.startsWith(join(homedir(), '.widal')), 'never the real tool folder')
 
 const ui = (f) => readFileSync(new URL(`../src/ui/${f}`, import.meta.url), 'utf8')

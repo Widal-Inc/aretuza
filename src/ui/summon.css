@@ -68,6 +68,12 @@
 .sum-where .sum-warn { margin: 4px 0 0; }
 .sum-where a, .sum-warn a { color: #7a3d00; }
 .summon-sheet .button-link { margin-right: 8px; }
+/* The Agent choice: each agent with whether it is installed and signed in; the ones that cannot run the class, and why. */
+.summon-sheet .facts.sum-facts { grid-template-columns: auto minmax(0, 1fr); }
+.summon-sheet .facts.sum-facts dd { min-width: 0; overflow-wrap: anywhere; }
+.sum-facts select { max-width: 100%; text-overflow: ellipsis; }
+.sum-facts dd > .hint { display: block; margin-top: 3px; }
+.sum-agents-off { margin: 4px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--ink-soft); }
 @media (max-width: 640px) {
   .sum-rules { grid-template-columns: 1fr; }
   .sum-hero { flex-direction: column; }
