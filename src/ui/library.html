@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="/tower.css">
 <link rel="stylesheet" href="/sheet.css">
 <link rel="stylesheet" href="/library.css">
+<link rel="stylesheet" href="/clean.css">
 </head>
 <body class="lib-page-body">
 <header class="bar">
@@ -20,13 +21,13 @@
     <nav class="views" aria-label="View"><a id="tower-view" href="/" title="Your sessions as a tower, what needs you at the top (t)">Tower</a><a id="library-open" href="/library" aria-current="page" title="Lessons on working with coding agents with questions to answer, things to practice on your sessions, courses and reading, and field notes">Library</a><a class="view-link" id="prs-open" href="/prs" title="Your pull requests on GitHub, grouped by your job (p)">Pull requests <b hidden></b></a></nav>
     <a class="summon-open" id="summon-open" href="/#summon" title="Start a session with a fixed role, such as a Judge or a Tester, in a new terminal tab or on your hub"><span class="summon-long">Summon an agent</span><span class="summon-short">Summon</span></a>
     <details class="settings" id="settings">
-      <summary title="Summaries, browser notices, motion, all settings and the experimental board">Settings</summary>
+      <summary title="Summaries, browser notices, the look, motion and all settings">Settings</summary>
       <div class="settings-menu">
         <button type="button" class="set-row" id="summaries" aria-pressed="false" title="Three lines per session from Claude Haiku: the goal, what is done, what it does or needs now. They also give the practice cards"><span>Summaries</span><b>Off</b></button>
         <button type="button" class="set-row" id="notify" aria-pressed="false" title="A notice from this browser when a session starts to need you, while the board is open in a tab. For notices with the board closed, use the Aretuza.Code menu bar app (All settings, Notifications)"><span>Browser notices</span><b>Off</b></button>
+        <label class="set-row look-pick" title="How the board looks: clean cards with small icons, or the tower in pixel art. Saved for every browser"><span>Look</span><select id="look"><option value="clean">Clean</option><option value="pixel">Pixel art</option></select></label>
         <label class="set-row motion-pick" title="What moves: on the tower, and the celebration when a lesson is learned"><span>Motion</span><select id="motion"><option value="needs">Needs you only</option><option value="all">All</option><option value="off">Off</option></select></label>
         <a class="set-row" href="/settings" title="The Team dashboard, the hub, Linear, the default agents, notifications, pull requests and the Library"><span>All settings</span><b aria-hidden="true">›</b></a>
-        <a class="set-row" href="/v2" title="An experimental board with new ideas"><span>Board v2</span><b>experiment</b></a>
       </div>
     </details>
   </div>

@@ -1,7 +1,7 @@
 // The Library's own page (/library, library.html). The Library itself is drawn by library.js; this script
 // wires the top bar, which is the same as the tower's: the logo, the views Tower, Library and Pull requests (with
 // how many need the person), Summon an agent (a link to the tower, which opens the Summon dialog), the counts of
-// what waits for the person, the limit, and Settings (Summaries, Browser notices, Motion, All settings, Board v2).
+// what waits for the person, the limit, and Settings (Summaries, Browser notices, Look, Motion, All settings).
 // It reads the board every 5 seconds for the counts, for Go to tab on a practice card, and for the browser's own
 // notice when a session starts to need the person while they read (notices.js; a click opens the session on the
 // tower). The notices that also come while the board is closed are the menu bar app's.
@@ -11,6 +11,7 @@ import { browserNoticesOn, sessionNotice, setBrowserNotices } from './notices.js
 import { counts, floorsOf, label, limitLine, needsYou, openItems } from './decisions.js'
 import { headerCounts } from './words.js'
 import { initLibraryPage, redrawLibrary } from './library.js'
+import { chooseLook, pageLook, showLook, watchLook } from './look.js'
 
 const $ = (s) => document.querySelector(s)
 function localGet(k) { try { return localStorage.getItem(k) } catch { return null } }
@@ -72,6 +73,8 @@ async function refresh() {
     // the board: it is drawn again when either changes.
     const seen = `${!!b.summaries?.on}|${(b.sessions || []).map((s) => s.id).join(',')}`
     page.board = b
+    // A look chosen on another page or in another browser shows here at the next read.
+    if (b.look && !page.choosingLook && showLook(b.look)) relook()
     header()
     if (seen !== page.seen) { page.seen = seen; redrawLibrary() }
   } catch { /* the server restarts; try again on the next tick */ }
@@ -88,6 +91,14 @@ if (mark) paintBoardMark(mark)
 document.body.dataset.motion = page.motion
 $('#motion').value = page.motion
 $('#motion').addEventListener('change', (e) => { page.motion = MOTIONS.includes(e.target.value) ? e.target.value : 'needs'; localSet('motion', page.motion); document.body.dataset.motion = page.motion })
+// The look: Clean or Pixel art, kept by the board's server for every browser (look.js). The Library is drawn again.
+function relook() { $('#look').value = pageLook(); redrawLibrary() }
+$('#look').value = pageLook()
+$('#look').addEventListener('change', async (e) => {
+  page.choosingLook = true
+  try { await chooseLook(e.target.value); relook() } catch (err) { toast(err.message, true); $('#look').value = pageLook() } finally { page.choosingLook = false }
+})
+watchLook(relook)
 $('#summaries').addEventListener('click', async () => {
   const on = !(page.board?.summaries?.on)
   try { await post('/api/summaries', { on }); toast(on ? 'Summaries on: each session gets three lines from Claude Haiku, at most 60 an hour' : 'Summaries off'); refresh() } catch (e) { toast(e.message, true) }

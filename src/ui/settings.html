@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/confirm.css">
 <link rel="stylesheet" href="/settings.css">
+<link rel="stylesheet" href="/clean.css">
 </head>
 <body class="settings-page">
 <header class="bar">
@@ -22,18 +23,30 @@
 <main class="set-page" id="main">
   <h1 id="settings-title" tabindex="-1">Settings</h1>
   <p class="set-lead">Everything here is kept on this computer. Keys and tokens you paste go to the board running on this Mac only, and are never shown again.</p>
-  <nav class="set-toc" aria-label="Parts of the settings">
-    <a href="#team">Team dashboard</a><a href="#hub">Hub</a><a href="#linear">Linear</a><a href="#keys">Keys</a><a href="#agents">Default agents</a><a href="#notifications">Notifications</a><a href="#prs">Pull requests</a><a href="#board">The board</a><a href="#library">Library</a>
-  </nav>
-  <section class="set-card" id="team" aria-labelledby="team-title"><p class="set-wait">Reading…</p></section>
-  <section class="set-card" id="hub" aria-labelledby="hub-title"></section>
-  <section class="set-card" id="linear" aria-labelledby="linear-title"></section>
-  <section class="set-card" id="keys" aria-labelledby="keys-title"></section>
-  <section class="set-card" id="agents" aria-labelledby="agents-title"></section>
-  <section class="set-card" id="notifications" aria-labelledby="notifications-title"></section>
-  <section class="set-card" id="prs" aria-labelledby="prs-title"></section>
-  <section class="set-card" id="board" aria-labelledby="board-title"></section>
-  <section class="set-card" id="library" aria-labelledby="library-title"></section>
+  <div class="set-tabs" role="tablist" aria-label="Parts of the settings">
+    <button type="button" role="tab" id="tab-connections" aria-controls="panel-connections" aria-selected="true">Connections</button><button type="button" role="tab" id="tab-agents" aria-controls="panel-agents" aria-selected="false" tabindex="-1">Agents</button><button type="button" role="tab" id="tab-notifications" aria-controls="panel-notifications" aria-selected="false" tabindex="-1">Notifications</button><button type="button" role="tab" id="tab-prs" aria-controls="panel-prs" aria-selected="false" tabindex="-1">Pull requests</button><button type="button" role="tab" id="tab-board" aria-controls="panel-board" aria-selected="false" tabindex="-1">Board</button><button type="button" role="tab" id="tab-library" aria-controls="panel-library" aria-selected="false" tabindex="-1">Library</button>
+  </div>
+  <div class="set-panel" role="tabpanel" id="panel-connections" aria-labelledby="tab-connections">
+    <section class="set-card" id="team" aria-labelledby="team-title"><p class="set-wait">Reading…</p></section>
+    <section class="set-card" id="hub" aria-labelledby="hub-title"></section>
+    <section class="set-card" id="linear" aria-labelledby="linear-title"></section>
+  </div>
+  <div class="set-panel" role="tabpanel" id="panel-agents" aria-labelledby="tab-agents" hidden>
+    <section class="set-card" id="keys" aria-labelledby="keys-title"></section>
+    <section class="set-card" id="agents" aria-labelledby="agents-title"></section>
+  </div>
+  <div class="set-panel" role="tabpanel" id="panel-notifications" aria-labelledby="tab-notifications" hidden>
+    <section class="set-card" id="notifications" aria-labelledby="notifications-title"></section>
+  </div>
+  <div class="set-panel" role="tabpanel" id="panel-prs" aria-labelledby="tab-prs" hidden>
+    <section class="set-card" id="prs" aria-labelledby="prs-title"></section>
+  </div>
+  <div class="set-panel" role="tabpanel" id="panel-board" aria-labelledby="tab-board" hidden>
+    <section class="set-card" id="board" aria-labelledby="board-title"></section>
+  </div>
+  <div class="set-panel" role="tabpanel" id="panel-library" aria-labelledby="tab-library" hidden>
+    <section class="set-card" id="library" aria-labelledby="library-title"></section>
+  </div>
 </main>
 
 <div class="toast" id="toast" role="status" hidden></div>

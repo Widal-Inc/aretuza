@@ -10,6 +10,7 @@ import { notifyPrEvents, post, prAction } from './prs-actions.js'
 import { initSummon, openSummon } from './summon.js'
 import { confirmOpen } from './confirm.js'
 import { browserNoticesOn } from './notices.js'
+import { watchLook } from './look.js'
 
 const $ = (s) => document.querySelector(s)
 function localGet(k) { try { return localStorage.getItem(k) } catch { return null } }
@@ -103,5 +104,7 @@ window.addEventListener('hashchange', () => { S.jumped = false; draw() })
 const mark = $('.brand .mark')
 if (mark) paintBoardMark(mark)
 initSummon({ sessions: () => S.view?.sessions || [], toast, refresh: () => load() })
+// A look chosen in another tab of the board shows here at once: the list has the clean look's icons, or none.
+watchLook(() => draw())
 load()
 setInterval(load, 10000)

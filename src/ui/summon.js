@@ -12,6 +12,7 @@
 // person's own Linear key (Settings, Linear). A direct start of a session on the hub comes later.
 import { esc } from './dom.js'
 import { learned, openLessonPage } from './library.js'
+import { classIcon, cleanIcon } from './icons.js'
 
 const S = { step: 'pick', classes: null, folder: null, team: null, errors: [], cls: null, target: null, dir: null, plan: null, request: null, busy: false, error: null, edited: false, hooks: {}, places: null, where: 'mac', result: null, agents: null }
 const dialog = () => document.getElementById('summon')
@@ -75,7 +76,7 @@ function cards() {
     const wait = waitsFor(c)
     return `<li class="sum-card${wait.length ? ' is-later' : ''}">
       <button type="button" class="sum-pick" data-summon-class="${esc(c.id)}">
-        <canvas data-class-art="${esc(c.id)}" width="40" height="46" aria-hidden="true"></canvas>
+        <canvas data-class-art="${esc(c.id)}" width="40" height="46" aria-hidden="true"></canvas>${cleanIcon(classIcon(c.id), { size: 24, hidden: true, cls: 'sum-icon' })}
         <span class="sum-text">
           <b class="sum-name">${esc(c.name)}${c.source === 'team' ? ' <span class="sum-tag">From this repo</span>' : c.source === 'person' ? ' <span class="sum-tag">Your own</span>' : ''}</b>
           <span class="sum-purpose">${esc(c.purpose)}</span>
@@ -133,7 +134,7 @@ function formView() {
   return `${head(`Summon ${an(c.name)}`, c.name, c.purpose)}
     <div class="sheet-body" data-scroll="summon-form">
       <div class="sum-hero">
-        <canvas data-class-art="${esc(c.id)}" width="40" height="46" aria-hidden="true"></canvas>
+        <canvas data-class-art="${esc(c.id)}" width="40" height="46" aria-hidden="true"></canvas>${cleanIcon(classIcon(c.id), { size: 24, hidden: true, cls: 'sum-icon' })}
         <div>
           ${c.useWhen?.length ? `<p><b>Use it when</b></p><ul>${c.useWhen.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
           ${c.notFor?.length ? `<p><b>Not for</b> ${c.notFor.map(esc).join(' ')}</p>` : ''}

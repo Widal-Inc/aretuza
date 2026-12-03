@@ -154,7 +154,7 @@ test('the experimental board v2 is served at /v2, and no path under it reads out
       assert.equal(r.status, 404, path)
       assert.doesNotMatch(r.text, /"name": "@widal|createServer/, path)
     }
-    assert.match((await get('/')).text, /href="\/v2"/, 'the board at / links to v2')
+    assert.doesNotMatch((await get('/')).text, /href="\/v2"/, 'the board at / no longer links to v2: the page stays, with no way to it from the menus')
   } finally { server.close() }
   // v2 offers Close session in the same states as the board at /, and the server checks them again.
   const { CLOSABLE } = await import('../src/ui.mjs')
@@ -941,7 +941,8 @@ test('the top bar keeps its counts, shows the limit in amber when it warns, and 
   const bar = between(html, '<header class="bar">', '</header>')
   const menu = between(bar, '<details class="settings"', '</details>')
   for (const id of ['summaries', 'notify', 'motion']) assert.ok(menu.includes(`id="${id}"`), `${id} is in the Settings menu`)
-  assert.ok(menu.includes('href="/v2"') && !between(bar, '<div class="bar-right">', '<details').includes('/v2'), 'the experimental board is an entry in the menu')
+  assert.ok(!bar.includes('/v2'), 'the experimental board is no longer in the menu or the bar')
+  assert.ok(menu.includes('id="look"'), 'the look is in the Settings menu')
   assert.ok(bar.indexOf('id="counts"') < bar.indexOf('id="limit"') && bar.indexOf('id="limit"') < bar.indexOf('class="bar-right"'), 'the counts first, the limit beside them')
   assert.ok(/\.counts \{ flex: none; overflow: visible;/.test(css) && /\.limit\.warn \{/.test(css), 'the counts never shrink away; the limit has a warning color')
   assert.ok(/classList\.toggle\('warn', line\.warn\)/.test(app))

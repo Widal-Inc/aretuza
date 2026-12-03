@@ -18,9 +18,17 @@ body.settings-page { padding-bottom: 48px; }
 .set-page h1 { margin: 0 0 6px; font-size: 26px; letter-spacing: -0.015em; }
 .set-page h1:focus { outline: none; }
 .set-lead { margin: 0 0 14px; color: var(--muted); max-width: 64ch; }
-.set-toc { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 20px; padding: 0 0 14px; border-bottom: 1px solid var(--rule); }
-.set-toc a { color: var(--link); text-decoration: none; font-size: 13.5px; }
-.set-toc a:hover { text-decoration: underline; }
+/* The tabs: Connections, Agents, Notifications, Pull requests, Board and Library, with a line under the chosen
+   one. On a phone they wrap onto a second row, so the page never scrolls sideways. */
+.set-tabs { display: flex; flex-wrap: wrap; gap: 0 22px; margin: 0 0 20px; border-bottom: 1px solid var(--rule); }
+.set-tabs [role="tab"] {
+  margin: 0 0 -1px; padding: 9px 0 8px; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
+  background: none; color: var(--muted); font-weight: 600; white-space: nowrap;
+}
+.set-tabs [role="tab"]:hover { color: var(--ink); }
+.set-tabs [role="tab"][aria-selected="true"] { color: var(--ink); border-bottom-color: var(--link); }
+.set-tabs [role="tab"]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.set-panel[hidden] { display: none; }
 
 .set-card {
   margin: 0 0 16px; padding: 18px 20px 16px;
@@ -89,6 +97,7 @@ body.settings-page { padding-bottom: 48px; }
 
 @media (max-width: 640px) {
   .set-page { padding: 20px 16px 0; }
+  .set-tabs { gap: 0 16px; }
   .set-card { padding: 14px 14px 12px; }
   .set-row { flex-wrap: wrap; }
   .set-agent { display: grid; grid-template-columns: 60px minmax(0, 1fr); align-items: start; }

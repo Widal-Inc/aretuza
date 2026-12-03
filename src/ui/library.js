@@ -33,7 +33,13 @@
 // (GET /api/connect), and never sees the token. "aretuza board login" in a terminal is the second way.
 import { esc, keep, mdToHtml } from './dom.js'
 import { rankOf, TOP_LEVEL } from './rank.js'
-import { badgesOf, dayKey, pixelIcon, streakOf } from './rewards.js'
+import { badgesOf, dayKey, pixelIcon as pixelArt, streakOf } from './rewards.js'
+import { cleanIcon, icon } from './icons.js'
+import { isClean } from './look.js'
+
+// The Library's small pictures: pixel art in the pixel look (rewards.js), the board's line icons in the clean look.
+const LINE_ICON = { book: 'lesson', lock: 'lock', star: 'passed', flame: 'streak', hat: 'library', medal1: 'rank', medal2: 'rank', medal3: 'rank', lantern: 'decision', quill: 'note' }
+const pixelIcon = (name, scale = 2) => (isClean() ? icon(LINE_ICON[name], { size: scale >= 2 ? 20 : 16, hidden: true }) : pixelArt(name, scale))
 
 const COURSE = { course: 'CS146S: The Modern Software Developer', school: 'Stanford University', instructor: 'Mihail Eric', edition: 'Fall 2026', url: 'https://themodernsoftware.dev' }
 const KINDS = { workshop: 'Workshops', resource: 'Resources', newsletter: 'Newsletters', method: 'Methods', prompt: 'Prompts', lesson: 'Lessons', talk: 'Talks' }
@@ -411,9 +417,9 @@ export function libraryFloor() {
   const tries = practiceItems().length
   const pct = all.length ? Math.round((n / all.length) * 100) : 0
   const meta = all.length ? [connected() ? currentRank().name : '', `${n} of ${all.length} learned`, tries ? `${tries} to practice` : '', `${notes} field ${notes === 1 ? 'note' : 'notes'}`].filter(Boolean).join(' · ') : 'Lessons, practice on your work and field notes'
-  const art = S.painter ? '<canvas class="lib-art" data-library width="96" height="36" aria-hidden="true"></canvas>' : '<span class="lib-shelves" aria-hidden="true"><i></i><i></i><i></i></span>'
+  const art = isClean() ? `<span class="lib-room-icon">${icon('lesson', { size: 22, hidden: true })}</span>` : S.painter ? '<canvas class="lib-art" data-library width="96" height="36" aria-hidden="true"></canvas>' : '<span class="lib-shelves" aria-hidden="true"><i></i><i></i><i></i></span>'
   return `<section class="floor f-library">
-    <h2 class="sign">Library${all.length ? ` <b>${n} of ${all.length}</b>` : ''}</h2>
+    <h2 class="sign">${cleanIcon('library', { hidden: true })}Library${all.length ? ` <b>${n} of ${all.length}</b>` : ''}</h2>
     <a class="lib-room" href="/library" aria-label="${esc(`Open the Library. ${meta}.${next ? ` Next lesson: ${next.title}.` : ''}`)}">
       ${art}
       <span class="lib-plate">
@@ -586,11 +592,11 @@ function rewardsStrip(all, done) {
   const pct = Math.round(rank.part * 100)
   const streakSay = streak.days ? `${streak.days === 1 ? 'day' : 'days'} in a row${streak.today ? '' : '. Learn a lesson or answer a decision today to keep it'}` : 'days in a row. Learn a lesson or answer a decision to start one'
   return `<section class="lib-rewards" aria-label="Your rank, streak and badges">
-    ${S.portrait ? `<canvas class="lib-mage" data-mage width="38" height="42" aria-hidden="true"></canvas>` : `<span class="lib-mage">${pixelIcon('hat', 4)}</span>`}
+    ${isClean() ? '' : S.portrait ? `<canvas class="lib-mage" data-mage width="38" height="42" aria-hidden="true"></canvas>` : `<span class="lib-mage">${pixelIcon('hat', 4)}</span>`}
     <div class="lib-rank">
-      <p class="lib-rank-name"><b>${esc(rank.name)}</b> <span>rank ${rank.level} of ${TOP_LEVEL}</span></p>
+      <p class="lib-rank-name">${cleanIcon('rank', { hidden: true })}<b>${esc(rank.name)}</b> <span>rank ${rank.level} of ${TOP_LEVEL}</span></p>
       <span class="lib-bar" role="progressbar" aria-label="${esc(rank.next ? `Lessons to ${rank.next.name}` : 'Top rank')}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></span>
-      <p class="lib-rank-next">${rank.next ? `${rank.toNext} more ${rank.toNext === 1 ? 'lesson' : 'lessons'} to ${esc(rank.next.name)}. Your mages in the tower grow with your rank.` : 'The top rank: every lesson learned.'}</p>
+      <p class="lib-rank-next">${rank.next ? `${rank.toNext} more ${rank.toNext === 1 ? 'lesson' : 'lessons'} to ${esc(rank.next.name)}.${isClean() ? '' : ' Your mages in the tower grow with your rank.'}` : 'The top rank: every lesson learned.'}</p>
       ${go}
     </div>
     <p class="lib-streak${streak.days ? ' is-on' : ''}" title="${esc(`${streak.days} ${streakSay}`)}">${pixelIcon('flame')}<b>${streak.days}</b><span>${esc(streakSay)}</span></p>
@@ -804,7 +810,7 @@ export function cheer(l, all, done, account = S.account, rankBefore = S.cheerRan
   const up = account?.connected === true && rankBefore != null && rank.level > rankBefore
   const next = nextLesson(openLessons(all), done)
   return `<div class="lib-cheer" role="status">
-      <span class="lib-cheer-stars" aria-hidden="true">${pixelIcon('star', 2)}${pixelIcon('star', 1.5)}${pixelIcon('star', 2)}</span>
+      <span class="lib-cheer-stars" aria-hidden="true">${isClean() ? icon('passed', { size: 22, hidden: true }) : `${pixelIcon('star', 2)}${pixelIcon('star', 1.5)}${pixelIcon('star', 2)}`}</span>
       <p><b>Lesson learned.</b> Every question passed. ${n} of ${all.length} lessons learned${up ? `, and you are now ${esc(rank.name)}` : ''}.</p>
       ${next ? `<button type="button" class="primary" data-lesson="${esc(next.id)}">Next: ${esc(next.title)}</button>` : ''}
     </div>`

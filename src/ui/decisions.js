@@ -7,6 +7,7 @@
 import { ago, esc } from './dom.js'
 import { ANSWERED, FLOOR, KIND, WRITE, stateWord } from './words.js'
 import { PR_DONE } from './prs-view.js'
+import { cleanIcon } from './icons.js'
 
 /** The states in which a session waits for its person: it asks a question, or it finished its turn. */
 export const NEEDS = new Set(['asks', 'yourturn'])
@@ -325,7 +326,7 @@ export function decisionBoard(sessions, { limit = BOARD_SIZE, searching = false,
       </div>`
     : `<p class="floor-empty">${searching ? 'No decision matches the search.' : 'Nothing to decide. When a session asks you for something, it is pinned here.'} ${logButton('board-all small')}</p>`
   return `<section class="floor f-decide" aria-labelledby="decide-sign">
-    <h2 class="sign" id="decide-sign">${FLOOR.decide} <b>${total}</b></h2>
+    <h2 class="sign" id="decide-sign">${cleanIcon('decision', { hidden: true })}${FLOOR.decide} <b>${total}</b></h2>
     ${body}
   </section>`
 }

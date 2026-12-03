@@ -4,6 +4,7 @@
 // file only shows them. Everything GitHub or a session wrote is escaped, never shown as markup.
 import { ago, esc } from './dom.js'
 import { STATE, lower } from './words.js'
+import { JOB_ICON, cleanIcon } from './icons.js'
 
 /** The jobs in the order the board ranks them, with the word for a group heading. The server gives the same ids. */
 export const JOBS = [
@@ -146,8 +147,8 @@ export function prRow(p) {
       <a class="pr-title" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.title)}</a>
       ${p.draft ? '<span class="pr-tag">Draft</span>' : ''}${(p.labels || []).slice(0, 4).map((l) => `<span class="pr-label">${esc(l)}</span>`).join('')}
     </div>
-    <p class="pr-job"><b class="pr-job-name">${esc(job.label || JOB_WORD[job.id] || '')}</b> <span class="pr-why">${esc(job.why || '')}</span></p>
-    ${failing.length ? `<p class="pr-failing">Failing: ${failing.map((c) => c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${esc(c.name)}</a>` : esc(c.name)).join(', ')}${(p.checks.failing.length > 4) ? `, and ${p.checks.failing.length - 4} more` : ''}</p>` : ''}
+    <p class="pr-job"><b class="pr-job-name">${cleanIcon(JOB_ICON[job.id] || 'pr', { hidden: true })}${esc(job.label || JOB_WORD[job.id] || '')}</b> <span class="pr-why">${esc(job.why || '')}</span></p>
+    ${failing.length ? `<p class="pr-failing">${cleanIcon('checks-fail', { hidden: true })}Failing: ${failing.map((c) => c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${esc(c.name)}</a>` : esc(c.name)).join(', ')}${(p.checks.failing.length > 4) ? `, and ${p.checks.failing.length - 4} more` : ''}</p>` : ''}
     <p class="pr-facts">${factsOf(p).map((x) => `<span>${esc(x)}</span>`).join('')}${p.owner ? `<span class="pr-owner">${esc(ownerWords(p.owner))}</span>` : ''}</p>
     ${rowActions(p)}
   </li>`
@@ -214,7 +215,7 @@ export function floorAction(p) {
 }
 function floorNote(p) {
   return `<li class="note pr-note j-${esc(p.job?.id)}" data-pr-row="${esc(p.key)}">
-    <p class="pr-note-job">${esc(p.job?.label || '')}</p>
+    <p class="pr-note-job">${cleanIcon(JOB_ICON[p.job?.id] || 'pr', { hidden: true })}${esc(p.job?.label || '')}</p>
     <div class="note-head"><a class="note-name" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" title="${esc(p.title)}">${esc(prName(p))}</a></div>
     <p class="pr-note-title">${esc(p.title)}</p>
     <p class="pr-note-why">${esc(p.job?.why || '')}</p>
@@ -229,7 +230,7 @@ function floorNote(p) {
 export function prFloor(v, { search = '' } = {}) {
   if (!v || v.state === 'off') return ''
   const open = v.counts?.open || 0
-  if (v.state === 'error' && !open) return `<section class="floor f-prs"><h2 class="sign">Pull requests</h2><p class="floor-empty">${esc(v.error || 'GitHub could not be read.')} <a class="pr-all-link" href="/prs">Pull requests</a></p></section>`
+  if (v.state === 'error' && !open) return `<section class="floor f-prs"><h2 class="sign">${cleanIcon('pr', { hidden: true })}Pull requests</h2><p class="floor-empty">${esc(v.error || 'GitHub could not be read.')} <a class="pr-all-link" href="/prs">Pull requests</a></p></section>`
   if (!open && v.state !== 'ok' && v.state !== 'partial') return ''
   const needs = filterPrs(v.needs || [], { q: search })
   const total = search ? needs.length : v.counts?.needs || 0
@@ -238,7 +239,7 @@ export function prFloor(v, { search = '' } = {}) {
         <div class="board-foot"><span>${total > FLOOR_SIZE ? `The ${FLOOR_SIZE} most urgent of ${total}. ` : ''}Your job for each, from GitHub.</span><span class="board-buttons"><a class="board-all" href="/prs">All pull requests (${open})</a></span></div></div>`
     : `<p class="floor-empty">${search ? 'No pull request that needs you matches the search.' : `No pull request needs you.${open ? ` ${open} ${open === 1 ? 'is' : 'are'} open.` : ''}`} <a class="board-all small" href="/prs">All pull requests</a></p>`
   return `<section class="floor f-prs" aria-labelledby="prs-sign">
-    <h2 class="sign" id="prs-sign">Pull requests <b>${total}</b></h2>
+    <h2 class="sign" id="prs-sign">${cleanIcon('pr', { hidden: true })}Pull requests <b>${total}</b></h2>
     ${body}
   </section>`
 }
