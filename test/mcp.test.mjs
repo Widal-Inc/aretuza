@@ -556,7 +556,7 @@ test('the build makes the extension with exactly its files, which runs once unpa
   const mcpb = zipEntries(join(out, 'widal-code.mcpb'))
   // Hidden files, such as .DS_Store on a Mac, stay out of the extension.
   const visible = (folder) => readdirSync(join(ROOT, folder)).filter((f) => !f.startsWith('.')).map((f) => `${folder}/${f}`)
-  const expected = ['manifest.json', 'icon.png', 'package.json', ...visible('cli'), ...visible('src').filter((f) => f !== 'src/ui')].sort()
+  const expected = ['manifest.json', 'icon.png', 'package.json', ...visible('cli'), ...visible('src').filter((f) => f !== 'src/ui' && f !== 'src/library')].sort()
   assert.deepEqual(mcpb.names, expected)
   const content = (name) => mcpb.content(mcpb.entries.find((e) => e.name === name))
   assert.ok(content('icon.png').equals(readFileSync(join(ROOT, 'assets', 'widal-code-512.png'))))
