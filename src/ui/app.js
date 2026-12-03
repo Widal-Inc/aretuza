@@ -1,9 +1,10 @@
 // The board: polls /api/board every 3 seconds and draws the tower. Everything a session wrote is
 // treated as text, never as markup. The board has two views: the tower, and the Library in its dialog.
-import { mountTower, paintSpire } from './tower.js'
+import { mountTower, paintDoor, paintSpire, setClassLooks } from './tower.js'
 import { ago, esc, keep, mdToHtml } from './dom.js'
 import { counts, decisionBoard, decisionLogSheet, decisionMessage, decisionsSheet, floorsOf, itemList, label, logButton, needsYou, openItems, recentLog } from './decisions.js'
-import { currentRank, initLibrary, libraryFloor, noteDecision, openLibrary, paintLibraryRooms } from './library.js'
+import { currentRank, initLibrary, libraryFloor, noteDecision, openLessonPage, openLibrary, paintLibraryRooms } from './library.js'
+import { initSummon, openSummon } from './summon.js'
 const $ = (s) => document.querySelector(s)
 
 const ui = {
@@ -166,10 +167,10 @@ function room(s) {
   const need = needsYou(s)
   const open = openItems(s).length
   const word = need && s.state === 'parked' ? 'idle, waits for you' : WAIT_WORD[s.state] || s.state
-  const meta = [`${WAIT_WORD[s.state] || s.state} ${ago(s.since || s.lastAt)}`, money(s) && `${money(s)} today`, s.state !== 'ended' && cacheLeft(s)].filter(Boolean).join(' · ')
-  return `<article class="room st-${esc(s.state)}${need ? ' wants' : ''}${ui.selected === s.id ? ' sel' : ''}${ui.arrived.has(s.id) ? ' arrived' : ''}" data-id="${esc(s.id)}" data-agent="${esc(s.agent)}" tabindex="-1" aria-label="${esc(`${label(s)}: ${word}. ${roomWhat(s)}`)}">
+  const meta = [s.cls?.name, `${WAIT_WORD[s.state] || s.state} ${ago(s.since || s.lastAt)}`, money(s) && `${money(s)} today`, s.state !== 'ended' && cacheLeft(s)].filter(Boolean).join(' · ')
+  return `<article class="room st-${esc(s.state)}${need ? ' wants' : ''}${s.cls ? ` cls-${esc(s.cls.id)}` : ''}${ui.selected === s.id ? ' sel' : ''}${ui.arrived.has(s.id) ? ' arrived' : ''}" data-id="${esc(s.id)}" data-agent="${esc(s.agent)}" tabindex="-1" aria-label="${esc(`${label(s)}: ${word}. ${roomWhat(s)}`)}">
     ${need ? `<p class="bubble"><span>${esc(bubbleOf(s))}</span><span class="bubble-more">Read it all</span></p>` : ''}
-    <canvas data-room data-state="${esc(s.state)}" data-agent="${esc(s.agent)}" data-seed="${esc(s.id)}" data-cache="${cacheMinutes(s)}" data-level="${ui.level}" width="48" height="36" aria-hidden="true"></canvas>
+    <canvas data-room data-state="${esc(s.state)}" data-agent="${esc(s.agent)}" data-seed="${esc(s.id)}" data-cache="${cacheMinutes(s)}" data-level="${ui.level}"${s.cls?.look ? ` data-class="${esc(s.cls.id)}"` : ''} width="48" height="36" aria-hidden="true"></canvas>
     <div class="plate">
       <b class="plate-title">${esc(cleanTitle(s.title) || label(s))}</b>
       <span class="what">${esc(roomWhat(s))}</span>
@@ -213,7 +214,7 @@ function towerView() {
   ui.order = [...f.needs, ...f.working, ...f.brewing, ...f.parked, ...f.ended].map((s) => s.id)
   // The mages look stronger with the person's rank in the Library.
   ui.level = currentRank().level
-  if (!sessions.length) return '<p class="lane-empty">No agent session runs on this Mac. Start Claude Code or Codex in a terminal and it appears here within a few seconds.</p>'
+  if (!sessions.length) return `<p class="lane-empty">No agent session runs on this Mac. Start Claude Code or Codex in a terminal and it appears here within a few seconds, or <button type="button" class="ghost link" data-summon>summon an agent</button> with a fixed role.</p>`
   return `<div class="scene">
     <button class="motion ghost" data-motion-toggle aria-pressed="${!ui.motion}">${ui.motion ? 'Pause motion' : 'Play motion'}</button>
     <canvas class="spire" width="120" height="44" aria-hidden="true"></canvas>
@@ -228,9 +229,26 @@ function towerView() {
         ${part('Waits for its own work', f.brewing)}${part('Idle for hours', f.parked)}${part('Ended today', f.ended)}
       </div></section>` : ''}
       ${ciFloor()}
-      <div class="ground" aria-hidden="true"></div>
+      <div class="ground">${summonDoor()}</div>
     </div>
   </div>`
+}
+
+// The Summon door at the foot of the tower: it starts a session with a fixed role, such as a Judge, in a new tab.
+function summonDoor() {
+  return `<button type="button" class="summon-door" data-summon title="Start a session with a fixed role, such as a Judge or an Enricher, in a new terminal tab (s)">
+    <canvas class="door-art" width="44" height="36" aria-hidden="true"></canvas><span class="sign door-sign">Summon an agent</span>
+  </button>`
+}
+// What the details say about a session's class: the round and what it works on when the board started it,
+// else only the name, because the board did not start it and cannot vouch for its rules.
+const CLASS_VERB = { judge: 'reviewing', warden: 'reviewing for security', tester: 'testing', scribe: 'documenting', builder: 'building for' }
+function classLine(s) {
+  const c = s.cls
+  if (!c) return ''
+  if (c.how !== 'record') return `Named as ${/^[AEIOU]/i.test(c.name) ? 'an' : 'a'} ${c.name}`
+  const target = c.target?.name ? `${CLASS_VERB[c.id] || 'working on'} ${c.target.name}${c.target.branch ? ` on ${c.target.branch}` : ''}` : c.pr ? `${CLASS_VERB[c.id] || 'working on'} pull request ${c.pr}` : ''
+  return [c.name, c.round && c.maxRounds ? `round ${c.round} of ${c.maxRounds}` : '', target].filter(Boolean).join(', ')
 }
 
 // The top bar: one number for the decisions on the board, one for the sessions on the Needs you floor.
@@ -282,6 +300,7 @@ function detailPanel() {
   const d = ui.detail?.id === s.id ? ui.detail : null
   if (ui.tab === 'requests' && !(s.threads || []).length && !s.summary) ui.tab = 'timeline'
   const facts = [
+    ['Class', classLine(s)],
     ['Agent', `${s.agent}${s.model ? `, ${s.model.replace('claude-', '')}` : ''}`],
     ['State', { asks: 'Asks you', yourturn: 'Your turn', working: 'Working', background: 'Waits for its background work', parked: needsYou(s) ? 'Idle for hours, waits for you' : 'Idle for hours', ended: 'Ended' }[s.state] + (s.since ? `, ${ago(s.since)}` : '')],
     ['Background', (s.background || []).join('; ')],
@@ -322,6 +341,7 @@ function detailPanel() {
       <button data-act="nudge" data-id="${esc(s.id)}" ${s.terminal && s.foreground ? '' : 'disabled'}>Write a message</button>
       ${closable(s) ? `<button data-act="end" data-id="${esc(s.id)}" title="Ends this session in its tab; Resume starts it again">Close session</button>` : ''}`}
       ${s.hub ? '' : `<button data-act="copy" data-id="${esc(s.id)}" class="ghost" title="${esc(s.resume || '')}">Copy resume</button>`}
+      ${s.hub || !s.cwd ? '' : `<button data-act="summon" data-id="${esc(s.id)}" class="ghost" title="Start a Judge, Tester or another class that works on this session's folder and branch">Summon for this session</button>`}
     </div>
     ${nudgeBox(s)}
     ${sentNote(s)}
@@ -329,7 +349,7 @@ function detailPanel() {
     ${s.summary ? `${summaryBlock(s)}<p class="sum-meta">Summary ${esc(ago(s.summary.at))} ago, $${(s.summary.cost || 0).toFixed(4)} <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it again</button></p>` : (s.agent === 'Claude Code' && ui.board?.summaries?.on ? `<p class="sum-meta">The summary comes within a minute. <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it now</button></p>` : '')}
     ${openItems(s).length ? `<p class="msg-label">Decisions for you${needLink}</p>${cardAsks(s)}` : needLink ? `<p class="msg-label">Waits for you${needLink}</p>` : ''}
     ${d?.decisions?.length ? `<p class="msg-label">Logged for this session ${logButton('ghost link')}</p>${recentLog(d.decisions)}` : ''}
-    <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}${(s.prs || []).length ? `<dt>Pull requests</dt><dd class="prs">${s.prs.map(prLink).join(' ')}</dd>` : ''}</dl>
+    <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}${k === 'Class' && s.cls?.lesson ? ` <button class="ghost link" data-act="lesson" data-lesson-id="${esc(s.cls.lesson.id)}">Lesson: ${esc(s.cls.lesson.title || s.cls.lesson.id)}</button>` : ''}</dd>`).join('')}${(s.prs || []).length ? `<dt>Pull requests</dt><dd class="prs">${s.prs.map(prLink).join(' ')}</dd>` : ''}</dl>
     <div class="tabs" role="tablist">${[['requests', `Requests${openThreads ? ` <b title="not done yet">${openThreads}</b>` : ''}`], ['timeline', 'Steps'], ['files', 'Files'], ['messages', 'Messages']].map(([k, v]) => `<button role="tab" data-tab="${k}" aria-selected="${ui.tab === k}">${v}</button>`).join('')}</div>
     ${d?.partial || s.partial ? '<p class="partial">Long log: only its newest part is read, so older steps and files are not shown.</p>' : ''}
     ${body}`
@@ -531,7 +551,10 @@ function draw() {
     const lanes = $('#lanes')
     keep(lanes, () => { lanes.innerHTML = html })
     ui.towerHtml = html
+    // The looks of the classes of the sessions on the board, for the rooms of the sessions started as a class.
+    setClassLooks(Object.fromEntries((ui.board?.sessions || []).filter((s) => s.cls?.look).map((s) => [s.cls.id, s.cls.look])))
     mountTower(lanes, { paused: !ui.motion }); fitHints(); const sp = $('.spire'); if (sp) paintSpire(sp); paintLibraryRooms(lanes, { paused: !ui.motion })
+    const door = $('.door-art'); if (door) paintDoor(door)
   }
   document.body.dataset.motion = ui.motion ? 'on' : 'off'
   markViews()
@@ -641,6 +664,7 @@ document.addEventListener('click', (e) => {
   // The Library's room opens the Library where it was left; its Try now line opens the practice cards.
   const lib = e.target.closest('[data-library-open]')
   if (lib) { openLibrary(lib.dataset.libraryOpen || undefined); markViews(); return }
+  if (e.target.closest('[data-summon]')) { openSummon(); return }
   if (e.target.closest('[data-decisions-all]')) { openDecisions(); return }
   if (e.target.closest('[data-decision-log]')) { openLog(); return }
   // Decide, Dismiss and Done on a thing a session asks; a quick choice fills the box; Cancel closes the form.
@@ -675,6 +699,8 @@ document.addEventListener('click', (e) => {
     if (a === 'needs') openNeeds(id)
     if (a === 'close') { ui.selected = null; ui.nudgeOpen = null; draw() }
     if (a === 'copy') { navigator.clipboard?.writeText(byId(id)?.resume || ''); toast('Resume command copied') }
+    if (a === 'summon') openSummon({ target: id })
+    if (a === 'lesson') { openLessonPage(act.dataset.lessonId); markViews() }
     return
   }
   if (card && !e.target.closest('form, a, summary, label, input')) select(card.dataset.id, true)
@@ -734,6 +760,8 @@ initLibrary({
   toast,
 })
 
+initSummon({ sessions: () => ui.board?.sessions || [], toast, refresh: () => refresh() })
+
 $('#search').addEventListener('input', (e) => { ui.search = e.target.value; draw() })
 $('#summaries').addEventListener('click', async () => {
   const on = !(ui.board?.summaries?.on)
@@ -786,6 +814,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'o' && ui.selected) { const s = byId(ui.selected); if (needsYou(s) || openItems(s).length) openNeeds(ui.selected); else toast('This session does not wait for you') }
   else if (e.key === 'd') { e.preventDefault(); openDecisions() }
   else if (e.key === 'l') { e.preventDefault(); openLibrary(); markViews() }
+  else if (e.key === 's') { e.preventDefault(); openSummon() }
   else if (e.key === 'g' && ui.selected) focusTab(ui.selected)
   else if (e.key === 'm' && ui.selected) { e.preventDefault(); ui.nudgeOpen = ui.selected; draw() }
   else if (e.key === '/') { e.preventDefault(); $('#search').focus() }

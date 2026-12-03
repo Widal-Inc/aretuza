@@ -1,0 +1,296 @@
+// Summon: start a session with a fixed role (a class, such as a Judge or an Enricher) in a new terminal tab.
+// Three steps in one dialog: pick a class from cards with its art; say what it works on (a session on the
+// board, a folder, a question); then check a card with the command it will run, its first prompt, which can
+// be edited, and what it may and may not do. Nothing starts before the person clicks Summon on that card,
+// and nothing is ever typed into a tab that is open already. The server checks every field again.
+import { esc } from './dom.js'
+import { learned, openLessonPage } from './library.js'
+
+const S = { step: 'pick', classes: null, folder: null, team: null, errors: [], cls: null, target: null, dir: null, plan: null, request: null, busy: false, error: null, edited: false, hooks: {} }
+const dialog = () => document.getElementById('summon')
+const inner = () => document.getElementById('summon-in')
+const MODELS = [['haiku', 'Haiku'], ['sonnet', 'Sonnet'], ['opus', 'Opus'], ['fable', 'Fable']]
+const cap = (t) => String(t || '').charAt(0).toUpperCase() + String(t || '').slice(1)
+const an = (name) => `${/^[AEIOU]/i.test(String(name)) ? 'an' : 'a'} ${name}`
+const VERB = { judge: 'review', warden: 'review for security', tester: 'test', scribe: 'document', builder: 'build from' }
+const modelLine = (c) => `${cap(c.model)}${c.effort ? `, ${c.effort} effort` : ''}`
+const sessions = () => (S.hooks.sessions?.() || []).filter((s) => !s.hub && s.cwd)
+const home = (p) => String(p || '').replace(/^\/Users\/[^/]+/, '~')
+// A class that waits for a lesson is suggested once the lesson is learned; it can always be summoned.
+const waitsFor = (c) => { const done = learned(); return (c.unlock || []).filter((l) => !done.has(l.id)) }
+
+let painter = null
+import('./tower.js').then((m) => { if (typeof m.paintClassCard === 'function') { painter = m.paintClassCard; paintArt() } }).catch(() => {})
+function paintArt() {
+  if (!painter || !S.classes) return
+  for (const cv of inner()?.querySelectorAll('canvas[data-class-art]') || []) {
+    const c = S.classes.find((x) => x.id === cv.dataset.classArt)
+    if (c?.look) try { painter(cv, c.look) } catch {}
+  }
+}
+
+function head(kicker, title, sub) {
+  return `<header class="sheet-head summon-head">
+    <p class="sheet-kicker">${esc(kicker)}</p>
+    <h2 id="summon-title" tabindex="-1">${esc(title)}</h2>
+    ${sub ? `<p class="sheet-sub">${esc(sub)}</p>` : ''}
+    <button type="button" class="ghost sheet-close" data-summon-close aria-label="Close" title="Close (Esc)">×</button>
+  </header>`
+}
+function teamNotice() {
+  const p = S.team?.pending || []
+  if (!p.length) return ''
+  return `<section class="sum-team"><h3>This repo has classes of its own</h3>
+    <ul>${p.flatMap((x) => x.changes).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+    <p class="sheet-note">Until you trust them, the board uses your own and the built-in classes. A change to these files asks again.</p>
+    <button type="button" data-summon-trust>Trust this repo's classes</button></section>`
+}
+function cards() {
+  if (!S.classes) return '<p class="sheet-note">Reading the classes…</p>'
+  return `<ul class="sum-classes">${S.classes.map((c) => {
+    const wait = waitsFor(c)
+    return `<li class="sum-card${wait.length ? ' is-later' : ''}">
+      <button type="button" class="sum-pick" data-summon-class="${esc(c.id)}">
+        <canvas data-class-art="${esc(c.id)}" width="40" height="46" aria-hidden="true"></canvas>
+        <span class="sum-text">
+          <b class="sum-name">${esc(c.name)}${c.source === 'team' ? ' <span class="sum-tag">From this repo</span>' : c.source === 'person' ? ' <span class="sum-tag">Your own</span>' : ''}</b>
+          <span class="sum-purpose">${esc(c.purpose)}</span>
+          <span class="sum-model">${esc(modelLine(c))} · ${esc(c.short)}</span>
+        </span>
+      </button>
+      ${wait.length ? `<p class="sum-later">Suggested after the lesson <button type="button" class="ghost link" data-summon-lesson="${esc(wait[0].id)}">${esc(wait[0].title)}</button></p>` : ''}
+    </li>`
+  }).join('')}</ul>`
+}
+function pickView() {
+  return `${head('Summon an agent', 'Pick a class', 'A new terminal tab opens with Claude Code set up for the role and given its first prompt. You check what it may do before it starts.')}
+    <div class="sheet-body" data-scroll="summon-pick">
+      ${S.error ? `<p class="sum-error" role="alert">${esc(S.error)}</p>` : ''}
+      ${cards()}
+      ${teamNotice()}
+      ${(S.errors || []).length ? `<p class="sheet-note">Not used: ${S.errors.map((e) => `${esc(e.file)} (${esc(e.error)})`).join('; ')}</p>` : ''}
+    </div>`
+}
+
+// ---- step 2: what the class works on
+function sessionOption(s, picked) {
+  const bits = [s.branch, { asks: 'asks you', yourturn: 'your turn', working: 'working', background: 'waits', parked: 'idle', ended: 'ended' }[s.state] || s.state, s.model ? String(s.model).replace(/^claude-/, '') : null].filter(Boolean)
+  return `<option value="${esc(s.id)}" ${picked === s.id ? 'selected' : ''}>${esc(s.name || s.title || s.project)} · ${esc(bits.join(' · '))}</option>`
+}
+function folderField(c, hidden) {
+  const known = [...new Set(sessions().map((s) => s.cwd))]
+  const dir = S.dir || ''
+  return `<div class="sum-field" data-folder-field ${hidden ? 'hidden' : ''}>
+    <label for="sum-dir">Folder</label>
+    <input id="sum-dir" name="dir" list="sum-dirs" value="${esc(dir)}" placeholder="/Users/you/project" autocomplete="off" spellcheck="false">
+    <datalist id="sum-dirs">${known.map((d) => `<option value="${esc(d)}">${esc(home(d))}</option>`).join('')}</datalist>
+    <span class="hint">The folder the ${esc(c.name)} works in. Its current branch is used.</span>
+  </div>`
+}
+function inputField(c, i) {
+  const id = `sum-${i.name}`
+  const value = S.request?.inputs?.[i.name] ?? (typeof i.default === 'string' && !i.default.includes('{') ? i.default : Array.isArray(i.default) ? i.default.join('\n') : '')
+  const label = `${esc(i.label)}${i.required ? '' : ' <span class="opt">(optional)</span>'}`
+  const hint = i.hint ? `<span class="hint">${esc(i.hint)}</span>` : typeof i.default === 'string' && i.default.includes('{') ? `<span class="hint">Leave it empty for ${esc(i.default.replace('{default_branch}', 'the default branch').replace('{spec_dir}/{slug}.md', 'a file named after the request'))}.</span>` : ''
+  if (i.type === 'boolean') return `<div class="sum-field sum-check"><label><input type="checkbox" name="${esc(i.name)}" ${(S.request?.inputs?.[i.name] ?? i.default) ? 'checked' : ''}> ${esc(i.label)}</label></div>`
+  const big = ['task', 'report'].includes(i.name) || i.type === 'list'
+  const field = big
+    ? `<textarea id="${id}" name="${esc(i.name)}" rows="${i.name === 'report' ? 6 : 3}" ${i.required ? 'required' : ''} placeholder="${esc(i.type === 'list' ? 'One per line, such as Bash(npm run check *)' : '')}">${esc(value)}</textarea>`
+    : `<input id="${id}" name="${esc(i.name)}" value="${esc(value)}" ${i.required ? 'required' : ''} autocomplete="off" spellcheck="false">`
+  return `<div class="sum-field"><label for="${id}">${label}</label>${field}${hint}</div>`
+}
+function formView() {
+  const c = S.cls
+  const targetInput = c.inputs.find((i) => i.name === 'target_session')
+  const picked = S.request?.target ?? S.target ?? ''
+  const pickedSession = sessions().find((s) => s.id === picked)
+  const lesson = c.lesson ? `<p><b>Its lesson</b> <button type="button" class="ghost link" data-summon-lesson="${esc(c.lesson.id)}">${esc(c.lesson.title || c.lesson.id)}</button>${c.lesson.why ? `: ${esc(c.lesson.why)}` : ''}</p>` : ''
+  return `${head(`Summon ${an(c.name)}`, c.name, c.purpose)}
+    <div class="sheet-body" data-scroll="summon-form">
+      <div class="sum-hero">
+        <canvas data-class-art="${esc(c.id)}" width="40" height="46" aria-hidden="true"></canvas>
+        <div>
+          ${c.useWhen?.length ? `<p><b>Use it when</b></p><ul>${c.useWhen.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
+          ${c.notFor?.length ? `<p><b>Not for</b> ${c.notFor.map(esc).join(' ')}</p>` : ''}
+          <p><b>Runs on</b> ${esc(modelLine(c))}${c.reviewer ? ', or another model than the one that wrote the change' : ''}. ${esc(c.short)}.</p>
+          ${lesson}
+        </div>
+      </div>
+      ${S.error ? `<p class="sum-error" role="alert">${esc(S.error)}</p>` : ''}
+      <form class="sum-form" data-summon-form novalidate>
+        ${targetInput ? `<div class="sum-field">
+          <label for="sum-target">${esc(targetInput.label)}${targetInput.required ? '' : ' <span class="opt">(optional)</span>'}</label>
+          <select id="sum-target" name="target">
+            <option value="">${targetInput.required ? 'A pull request instead (give its number below)' : 'No session'}</option>
+            ${sessions().map((s) => sessionOption(s, picked)).join('')}
+          </select>
+          <span class="hint">${esc(targetInput.hint || 'A session on the board: the class works in its folder and on its branch.')}</span>
+        </div>` : ''}
+        ${folderField(c, !!pickedSession)}
+        ${c.inputs.filter((i) => i.name !== 'target_session').map((i) => inputField(c, i)).join('')}
+        <div class="sum-acts">
+          <button type="button" class="ghost" data-summon-back>Back to the classes</button>
+          <button type="submit" class="primary">Check what it will run</button>
+        </div>
+      </form>
+    </div>`
+}
+
+// ---- step 3: the card to check before it starts
+function confirmView() {
+  const c = S.cls, p = S.plan
+  const facts = [
+    ['Folder', `${p.folder}${p.branch ? `, branch ${p.branch}` : ''}`],
+    p.target && ['Works on', `${p.target.name}${p.target.branch ? ` on ${p.target.branch}` : ''}${p.target.model ? `, written with ${String(p.target.model).replace(/^claude-/, '')}` : ''}`],
+    p.pr && ['Pull request', p.pr],
+    p.base && ['Compared with', p.base],
+    p.round && ['Round', `${p.round} of ${p.maxRounds}`],
+    ['Effort', p.effort || 'the model\'s default'],
+    ['Permission mode', p.mode === 'dontAsk' ? 'dontAsk: anything outside its rules is refused, it never stops to ask' : p.mode === 'acceptEdits' ? 'acceptEdits: edits files without asking, asks before other commands' : p.mode],
+    ['Session name', p.name],
+  ].filter(Boolean)
+  return `${head('Check before it starts', `Summon ${an(c.name)}`, `In a new terminal tab, in ${p.folder}.`)}
+    <div class="sheet-body" data-scroll="summon-confirm">
+      ${S.error ? `<p class="sum-error" role="alert">${esc(S.error)}</p>` : ''}
+      ${(p.warnings || []).map((w) => `<p class="sum-warn">${esc(w)}</p>`).join('')}
+      ${p.team?.pending?.length ? teamNotice() : ''}
+      <dl class="facts sum-facts">
+        <dt>Model</dt><dd><select data-summon-model aria-label="Model">${MODELS.map(([v, n]) => `<option value="${v}" ${p.model === v ? 'selected' : ''}>${n}</option>`).join('')}${MODELS.some(([v]) => v === p.model) ? '' : `<option value="${esc(p.model)}" selected>${esc(p.model)}</option>`}</select> <span class="hint">${esc(p.modelReason)}</span></dd>
+        ${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}
+      </dl>
+      <div class="sum-rules">
+        <section><h3>It may</h3><ul>${p.may.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></section>
+        <section><h3>It may not</h3><ul>${p.mayNot.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></section>
+      </div>
+      <label class="sum-first" for="sum-first"><b>Its first prompt</b> <span class="hint">You can change it before it starts.</span></label>
+      <textarea id="sum-first" class="sum-first-text" rows="9" spellcheck="false">${esc(S.edited ? S.firstPrompt : p.firstPrompt)}</textarea>
+      <details class="sum-more" data-open-key="summon-command"><summary>The command it runs</summary><pre class="sum-cmd" tabindex="0">${esc(p.command)}</pre><p class="sheet-note">$p is the first prompt above. It goes through a file only you can read, which is deleted before Claude Code starts.</p></details>
+      <details class="sum-more" data-open-key="summon-system"><summary>The instructions it gets on top of Claude Code's own</summary><pre class="sum-cmd" tabindex="0">${esc(p.systemPrompt)}</pre></details>
+    </div>
+    <footer class="sheet-foot"><div class="sheet-acts">
+      <button type="button" class="ghost" data-summon-edit>Back</button>
+      <button type="button" class="primary" data-summon-go ${S.busy ? 'disabled' : ''}>${S.busy ? 'Starting…' : `Summon the ${esc(c.name)}`}</button>
+    </div></footer>`
+}
+
+function render(focus = '#summon-title') {
+  const el = inner()
+  if (!el) return
+  el.innerHTML = S.step === 'pick' ? pickView() : S.step === 'form' ? formView() : confirmView()
+  paintArt()
+  if (focus) el.querySelector(focus)?.focus({ preventScroll: true })
+}
+async function loadClasses() {
+  try {
+    const r = await fetch(`/api/classes${S.dir ? `?dir=${encodeURIComponent(S.dir)}` : ''}`)
+    const j = await r.json()
+    if (!r.ok) throw new Error(j.error || 'The classes could not be read.')
+    S.classes = j.classes; S.team = j.team; S.folder = j.folder; S.errors = j.errors || []
+    if (S.cls) S.cls = S.classes.find((c) => c.id === S.cls.id) || S.cls
+  } catch (e) { S.error = e.message }
+}
+
+/** Opens the Summon dialog. `target` is a session id to preset as what the class works on. */
+export async function openSummon({ target = null } = {}) {
+  const dlg = dialog()
+  if (!dlg) return
+  const t = target ? sessions().find((s) => s.id === target) : null
+  Object.assign(S, { step: 'pick', cls: null, plan: null, request: null, error: null, busy: false, edited: false, target: t ? t.id : null, dir: t?.cwd || null })
+  if (!dlg.open) { S.opener = document.activeElement; dlg.showModal() }
+  render()
+  await loadClasses()
+  if (S.step === 'pick') render(null)
+}
+
+function requestFrom(form) {
+  const c = S.cls
+  const inputs = {}
+  for (const i of c.inputs) {
+    if (i.name === 'target_session') continue
+    const el = form.elements[i.name]
+    if (!el) continue
+    if (i.type === 'boolean') inputs[i.name] = el.checked
+    else if (i.type === 'list') inputs[i.name] = el.value.split('\n').map((x) => x.trim()).filter(Boolean)
+    else if (el.value.trim()) inputs[i.name] = el.value.trim()
+  }
+  const target = form.elements.target?.value || null
+  if (target) inputs.target_session = target
+  const dir = target ? null : form.elements.dir?.value.trim() || null
+  return { class: c.id, dir, target, inputs }
+}
+async function post(body) {
+  const r = await fetch('/api/summon', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const j = await r.json()
+  if (!r.ok) throw new Error(j.error || 'failed')
+  return j
+}
+async function preview(model) {
+  S.busy = true
+  try {
+    const body = { ...S.request, model: model || S.request.model || undefined, dry: true }
+    S.plan = await post(body)
+    S.request.model = model || S.request.model || null
+    S.error = null
+    S.step = 'confirm'
+  } catch (e) { S.error = e.message } finally { S.busy = false }
+  render(S.step === 'confirm' ? '#summon-title' : '.sum-error')
+}
+
+/** Wires the dialog to the page. `hooks`: sessions(), toast(text, bad), refresh(). */
+export function initSummon(hooks = {}) {
+  S.hooks = hooks
+  const dlg = dialog()
+  if (!dlg) return
+  dlg.addEventListener('click', async (e) => {
+    const t = e.target
+    if (t === dlg || t.closest('[data-summon-close]')) { dlg.close(); return }
+    const pick = t.closest('[data-summon-class]')
+    if (pick) { S.cls = S.classes.find((c) => c.id === pick.dataset.summonClass); S.request = S.target ? { target: S.target, inputs: {} } : null; S.error = null; S.step = 'form'; render(); return }
+    const lesson = t.closest('[data-summon-lesson]')
+    if (lesson) { dlg.close(); openLessonPage(lesson.dataset.summonLesson); return }
+    if (t.closest('[data-summon-back]')) { S.step = 'pick'; S.error = null; render(); return }
+    if (t.closest('[data-summon-edit]')) { S.step = 'form'; S.error = null; render(); return }
+    if (t.closest('[data-summon-trust]')) {
+      const dir = S.plan?.dir || S.dir
+      try {
+        const r = await fetch('/api/classes/trust', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ dir }) })
+        const j = await r.json()
+        if (!r.ok) throw new Error(j.error || 'failed')
+        S.classes = j.classes; S.team = j.team
+        hooks.toast?.('Trusted this repo\'s classes')
+        if (S.step === 'confirm') return preview()
+        render(null)
+      } catch (err) { S.error = err.message; render(null) }
+      return
+    }
+    if (t.closest('[data-summon-go]')) {
+      if (S.busy) return
+      S.busy = true; render(null)
+      const first = inner().querySelector('#sum-first')?.value
+      try {
+        const r = await post({ ...S.request, model: S.plan.model, firstPrompt: first })
+        hooks.toast?.(`Summoned ${an(r.class)} in a new ${r.app} tab, as ${r.name}`)
+        dlg.close()
+        hooks.refresh?.()
+      } catch (err) { S.error = err.message; S.busy = false; render('.sum-error') }
+    }
+  })
+  dlg.addEventListener('change', (e) => {
+    if (e.target.matches('[data-summon-model]')) { S.firstPrompt = inner().querySelector('#sum-first')?.value; return preview(e.target.value) }
+    // A session picked as the target brings its own folder, so the folder field hides.
+    if (e.target.matches('#sum-target')) { const f = inner().querySelector('[data-folder-field]'); if (f) f.hidden = !!e.target.value }
+  })
+  dlg.addEventListener('input', (e) => { if (e.target.matches('#sum-first')) { S.edited = true; S.firstPrompt = e.target.value } })
+  dlg.addEventListener('submit', (e) => {
+    if (!e.target.matches('[data-summon-form]')) return
+    e.preventDefault()
+    S.request = requestFrom(e.target)
+    S.edited = false
+    preview()
+  })
+  dlg.addEventListener('close', () => {
+    S.busy = false
+    const back = S.opener?.isConnected ? S.opener : document.querySelector('[data-summon]')
+    back?.focus?.({ preventScroll: true })
+  })
+}

@@ -627,6 +627,12 @@ export function openLibrary(view) {
   loadAccount()
 }
 
+/** Opens the Library at one lesson, for a link from outside it, such as a class's lesson on the Summon card. */
+export function openLessonPage(id) {
+  openLibrary('lessons')
+  openLesson(String(id))
+}
+
 /** Wires the Library to the page. `hooks`: changed() redraws the tower, openSession(id), hasSession(id), focusTab(id), summariesOn(), toast(text). */
 export function initLibrary(hooks = {}) {
   S.hooks = hooks

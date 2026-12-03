@@ -1,0 +1,269 @@
+{
+  "schema": "widal-class/1",
+  "id": "tester",
+  "name": "Tester",
+  "version": 1,
+  "purpose": "Writes and runs tests for a change another session made, lists what the tests do not cover, and reports failing tests as findings. Edits test files only.",
+  "useWhen": [
+    "A session finished a change and you want tests from someone who did not write it.",
+    "You want to know what a change leaves untested."
+  ],
+  "notFor": [
+    "Fixing the code under test (hand its findings to a Builder)."
+  ],
+  "lesson": {
+    "id": "prove-it-works",
+    "why": "Give the agent a check, and check the change from outside."
+  },
+  "alsoLessons": [
+    "agent-ready-repo"
+  ],
+  "unlock": {
+    "lessons": []
+  },
+  "target": {
+    "kind": "session-or-branch"
+  },
+  "inputs": [
+    {
+      "name": "target_session",
+      "label": "Change to test",
+      "required": true,
+      "hint": "A session on the board, or a branch."
+    },
+    {
+      "name": "base",
+      "label": "Compare with",
+      "default": "{default_branch}"
+    },
+    {
+      "name": "task",
+      "label": "What to focus on",
+      "required": false
+    }
+  ],
+  "agents": {
+    "claude": {
+      "model": "sonnet",
+      "effort": "medium",
+      "permissionMode": "dontAsk",
+      "allow": [
+        "Bash(npm test *)",
+        "Bash(npm run test *)",
+        "Bash(node --test *)",
+        "Bash(npx vitest *)",
+        "Bash(npx jest *)",
+        "Bash(npx playwright test *)",
+        "Bash(pytest *)",
+        "Bash(python -m pytest *)",
+        "Bash(go test *)",
+        "Bash(cargo test *)",
+        "{checks}",
+        "Edit(**/test/**)",
+        "Edit(**/tests/**)",
+        "Edit(**/__tests__/**)",
+        "Edit(**/*.test.*)",
+        "Edit(**/*.spec.*)",
+        "Edit(**/*_test.*)",
+        "Edit(**/test_*.py)",
+        "Edit(**/testdata/**)",
+        "Edit(**/fixtures/**)",
+        "Bash(git log *)",
+        "Bash(git show *)",
+        "Bash(git diff *)",
+        "Bash(git blame *)",
+        "Bash(git merge-base *)",
+        "Bash(git rev-parse *)",
+        "Bash(git status *)"
+      ],
+      "deny": [
+        "Bash(git push *)",
+        "Bash(git reset --hard *)",
+        "Bash(git clean *)",
+        "Bash(rm -rf *)",
+        "Bash(rm -fr *)",
+        "Bash(gh pr merge *)",
+        "Bash(gh pr checkout *)",
+        "Bash(gh release *)",
+        "Bash(gh secret *)",
+        "Bash(gh workflow run *)",
+        "Bash(gh repo delete *)",
+        "Bash(npm publish *)",
+        "Bash(aws *)",
+        "Bash(gcloud *)",
+        "Bash(az *)",
+        "Bash(kubectl *)",
+        "Bash(terraform *)",
+        "Bash(tofu *)",
+        "Bash(vercel *)",
+        "Read(**/.env)",
+        "Read(**/.env.*)",
+        "Read(!**/.env.example)",
+        "Read(**/*.pem)",
+        "Read(**/*.key)",
+        "Read(**/id_rsa*)",
+        "Read(**/id_ed25519*)",
+        "Read(~/.aws/**)",
+        "Read(~/.ssh/**)",
+        "Read(~/.config/gh/**)",
+        "Read(~/.netrc)",
+        "Read(~/.npmrc)",
+        "Read(~/.widal/**)",
+        "Edit(**)",
+        "Edit(!**/test/**)",
+        "Edit(!**/tests/**)",
+        "Edit(!**/__tests__/**)",
+        "Edit(!**/*.test.*)",
+        "Edit(!**/*.spec.*)",
+        "Edit(!**/*_test.*)",
+        "Edit(!**/test_*.py)",
+        "Edit(!**/testdata/**)",
+        "Edit(!**/fixtures/**)",
+        "NotebookEdit",
+        "Bash(npm install *)",
+        "Bash(npm i *)",
+        "Bash(npm ci *)",
+        "Bash(npm uninstall *)",
+        "Bash(pnpm add *)",
+        "Bash(yarn add *)",
+        "Bash(pip install *)",
+        "Bash(uv add *)",
+        "Bash(git commit *)",
+        "Bash(git checkout *)",
+        "Bash(git switch *)",
+        "Bash(git restore *)",
+        "Bash(git rebase *)",
+        "Bash(git merge *)",
+        "Bash(git stash *)",
+        "Bash(git tag *)",
+        "Bash(git apply *)",
+        "Bash(git am *)",
+        "Bash(git cherry-pick *)",
+        "Bash(git revert *)",
+        "Bash(git branch -d *)",
+        "Bash(git branch -D *)",
+        "Bash(git branch -m *)",
+        "Bash(git worktree *)",
+        "Bash(git config *)",
+        "Bash(gh pr create *)",
+        "Bash(gh pr comment *)",
+        "Bash(gh pr review *)",
+        "Bash(gh pr edit *)",
+        "Bash(gh pr close *)",
+        "Bash(gh pr reopen *)",
+        "Bash(gh pr ready *)",
+        "Bash(gh issue create *)",
+        "Bash(gh issue comment *)",
+        "Bash(gh issue edit *)",
+        "Bash(gh issue close *)",
+        "Bash(gh issue reopen *)",
+        "Bash(gh issue delete *)",
+        "Bash(gh api *)",
+        "Bash(gh repo *)",
+        "Bash(gh run rerun *)",
+        "Bash(gh run cancel *)",
+        "Bash(gh label *)",
+        "Bash(gh gist *)",
+        "Bash(gh auth *)",
+        "mcp__*__save_*",
+        "mcp__*__create_*",
+        "mcp__*__update_*",
+        "mcp__*__delete_*",
+        "mcp__*__send_*",
+        "mcp__*__post_*",
+        "mcp__*__merge_*",
+        "mcp__*__write_*",
+        "Bash(curl *)",
+        "Bash(wget *)",
+        "Bash(nc *)",
+        "Bash(ssh *)",
+        "Bash(scp *)",
+        "Bash(rsync *)"
+      ]
+    },
+    "codex": {
+      "model": "gpt-5.6-terra",
+      "effort": "medium",
+      "sandbox": "workspace-write",
+      "approval": "on-request",
+      "note": "Codex has no per-path edit rules, so on Codex the Tester could edit code too. The prompt still limits it to test files."
+    }
+  },
+  "systemPrompt": "You are a Tester, started from the Widal.Code sessions board. You write and run tests for a change someone else made, and you find what the tests do not cover. You may only create or edit test files. You cannot change the code under test.\n\nHow to work:\n1. Find the change: git diff {base}...{target_branch}, or the files the other session changed. Read the changed code and the tests that already cover it.\n2. List the behaviours the change adds or alters, one line each, with their edge cases: empty input, missing files, errors from outside services, limits, wrong types, and what happens on a second run.\n3. For each behaviour, say whether a test covers it today, with the test's name.\n4. Write tests for the most important gaps first, in the project's own test style and folder. A few clear tests that each check one thing are worth more than many shallow ones. Do not mock the code under test.\n5. Run the tests and show the command and the result. A new test that fails is a finding. Keep it, mark it with the test runner's skip or todo marker and a comment that says what fails, and report it.\n\nIf a gap cannot be tested without changing the code, write it down as a finding with the reason. If a test command needs a tool you cannot run, say which one.\n\nMake one pass. Do not retry a failing test more than three times.\n\nEnd with a report: the behaviours and what covers them (a short table), the tests you added with their files, the command and its output, failing tests that show a bug (what you expected and what happened), and the gaps you could not test. Then stop and wait. Do not fix the code.",
+  "firstPrompt": "widal-class: tester\nFolder: {folder}\nBranch: {branch}\nChange to test: the work of the session \"{target_session}\" on branch {target_branch}, compared with {base}.\nFiles it changed: {target_files}\nWhat to focus on: {task}\nList the behaviours and what covers them, then write and run tests for the gaps.",
+  "handsBack": "New or changed test files (not committed) and a report: coverage table, tests added, output, failing tests that show bugs, gaps.",
+  "ends": "Ends its turn after one pass and the report.",
+  "look": {
+    "robe": [
+      "#c9a227",
+      "#8e7116",
+      "#fff0b3"
+    ],
+    "hat": {
+      "shape": "flat dark beret with goggles pushed up on the brow",
+      "colors": {
+        "H": "#3a3f4a",
+        "h": "#262a32",
+        "G": "#8fe3ff",
+        "g": "#5a3a22"
+      },
+      "rows": [
+        "..................",
+        "..................",
+        "..................",
+        "..................",
+        ".........H........",
+        "......jHHHHh......",
+        "....jHHHHHHHHh....",
+        "...jHHHHHHHHHHh...",
+        "....gGGGgGGGg.....",
+        "....AAAAAAAAA....."
+      ]
+    },
+    "item": {
+      "name": "a glass flask with green liquid",
+      "grip": [
+        2,
+        2
+      ],
+      "front": false,
+      "colors": {
+        "c": "#a8744a",
+        "g": "#cfeff2",
+        "L": "#5fe08a",
+        "l": "#c8ffd8"
+      },
+      "rows": [
+        ".ccc.",
+        "..g..",
+        "..g..",
+        ".gLg.",
+        "gLLLg",
+        "gLlLg",
+        ".ggg."
+      ]
+    },
+    "emblem": {
+      "name": "a check mark",
+      "rows": [
+        ".....X",
+        "....XX",
+        "...XX.",
+        "X.XX..",
+        "XXX...",
+        ".X....",
+        "......"
+      ]
+    },
+    "deskProp": {
+      "name": "a rack of test tubes",
+      "description": "A wooden rack, 12 by 8 pixels, with three tubes: two green and one red. A tube turns red while a test fails.",
+      "colors": [
+        "#7a5232",
+        "#cfeff2",
+        "#5fe08a",
+        "#e0604a"
+      ]
+    }
+  }
+}

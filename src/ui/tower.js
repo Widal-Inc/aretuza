@@ -15,6 +15,11 @@
 //   1 a gold trim on the robe's hem   2 a belt with a small gem   3 a glowing staff tip
 //   4 a cat beside the mage           5 a faint starry pattern on the robe and a calm glow around it
 // None of it moves on its own: it moves only with a room that already moves.
+//
+// A session the board started as a class (a Judge, a Builder and so on) wears its class's look instead of
+// its agent's robe: the class's robe, hat and hair, the item it holds in place of the staff, the emblem on
+// its banner and the prop on its desk. The agent still shows as the color of the belt buckle. While such a
+// session works, the step's prop keeps the desk and the class's prop moves to the bookcase.
 import { TOP_LEVEL } from './rank.js'
 
 export const W = 96, H = 72
@@ -62,15 +67,42 @@ function rng(seed) {
   let s = hash(seed) || 1
   return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296 }
 }
-export function lookOf(seed, agent) {
+const HAT_LETTERS = 'Hhjb'
+/**
+ * The look of a session's mage: its robe by agent, its hat, hair and skin by its id. With `cls`, the look of a
+ * class (from its file): the class's robe, hat rows and colors, hair, held item, banner emblem and desk prop.
+ */
+export function lookOf(seed, agent, cls = null) {
   const h = hash(seed)
-  return {
-    robe: ROBES[agent] || ROBES['Claude Code'],
+  const robe = ROBES[agent] || ROBES['Claude Code']
+  const look = {
+    robe,
     hat: HATS[h % HATS.length], band: BANDS[(h >>> 3) % BANDS.length],
     hair: HAIR[(h >>> 6) % HAIR.length], skin: SKIN[(h >>> 9) % SKIN.length],
     style: (h >>> 12) % 4, // 0 short hair, 1 long hair, 2 beard, 3 braid
     flip: ((h >>> 15) & 1) === 1,
   }
+  if (!cls?.robe) return look
+  look.cls = cls.id || 'class'
+  look.robe = cls.robe
+  look.buckle = robe[2]
+  if (cls.hair) look.hair = cls.hair
+  // A beard or a braid would hide the class's look less than long hair does; a class keeps short hair or a beard.
+  look.style = look.style === 2 ? 2 : 0
+  if (cls.hat?.rows?.length === 10) {
+    const colors = cls.hat.colors || {}
+    look.hat = [colors.H || look.hat[0], colors.h || colors.H || look.hat[1]]
+    look.band = colors.b || colors.H || look.band
+    // The hat's own letters (a feather, goggles) get digits, so they never take the colors of the mage's letters.
+    const extra = {}
+    let n = 1
+    for (const k of Object.keys(colors)) if (!HAT_LETTERS.includes(k) && k !== 'A' && n <= 9) extra[k] = String(n++)
+    look.hatRows = cls.hat.rows.map((r) => r.split('').map((c) => extra[c] || c).join(''))
+    look.hatColors = Object.fromEntries(Object.entries(extra).map(([k, d]) => [d, colors[k]]))
+  }
+  if (cls.item?.rows?.length) look.item = cls.item
+  if (cls.emblem?.rows?.length === 7) look.emblem = cls.emblem.rows
+  return look
 }
 
 // ---- drawing helpers. Every rectangle is cut to the canvas, so nothing is drawn outside it.
@@ -275,9 +307,26 @@ function ranked(g, level, pose) {
 function paletteOf(look) {
   return {
     H: look.hat[0], h: look.hat[1], j: tint(look.hat[0], 0.22), b: look.band, A: look.hair, S: look.skin[0], s: look.skin[1], M: look.skin[0],
-    W: '#f4f0e8', E: '#1a1420', R: look.robe[0], r: look.robe[1], B: look.robe[2], Y: '#3a2a1c', y: C.brass, K: '#2a2024',
-    G: C.brassHi, g: C.brass, Z: '#ff4f6a', T: tint(look.robe[0], 0.42),
+    W: '#f4f0e8', E: '#1a1420', R: look.robe[0], r: look.robe[1], B: look.robe[2], Y: '#3a2a1c', y: look.buckle || C.brass, K: '#2a2024',
+    G: C.brassHi, g: C.brass, Z: '#ff4f6a', T: tint(look.robe[0], 0.42), ...(look.hatColors || {}),
   }
+}
+// A class's hat in place of the mage's: rows 0 to 9 of a standing or casting mage (a casting mage keeps its
+// raised hand in row 9), and rows 0 to 7 of a sitting one, whose head is two rows higher.
+function hatted(pose, look) {
+  if (!look.hatRows) return pose
+  const rows = [...pose]
+  if (pose === SIT) { for (let y = 0; y < 8; y++) rows[y] = look.hatRows[y + 2]; return rows }
+  for (let y = 0; y < 10; y++) rows[y] = look.hatRows[y]
+  if (pose === CAST) rows[9] = look.hatRows[9].slice(0, 15) + 'M' + look.hatRows[9].slice(16)
+  return rows
+}
+// The item a class holds in place of the staff, with its grip cell in the mage's hand. From rank 3 it glows
+// softly in the color of the step, as the staff's gem does.
+function heldItem(ctx, item, x, y, gem, level) {
+  const w = item.rows[0].length
+  if (level >= 3) glow(ctx, x + Math.floor(w / 2), y + 1, gem, [[7, 0.05], [5, 0.08], [3, 0.14]])
+  sprite(ctx, grid(item.rows), x, y, item.colors)
 }
 
 // Draws a grid of letters with a dark outline around it, so the figure stands out from the room.
@@ -319,8 +368,13 @@ function aura(ctx, cx, cy, look) {
 function mage(ctx, look, pose, x0, y0, gem, level = 0) {
   const lifted = pose === CAST
   if (level >= 5) aura(ctx, x0 + 8, y0 + 18, look)
-  staff(ctx, x0 + 15, lifted ? y0 - 6 : y0 + 2, lifted ? y0 + 21 : y0 + 34, gem, level)
-  sprite(ctx, ranked(styled(pose, look.style), level, pose), x0, y0, paletteOf(look))
+  const item = look.item
+  // The hand is in column 15: row 20 when the mage stands, row 9 when it lifts its arm.
+  const ix = item ? x0 + 15 - item.grip[0] : 0, iy = item ? y0 + (lifted ? 9 : 20) - item.grip[1] : 0
+  if (!item) staff(ctx, x0 + 15, lifted ? y0 - 6 : y0 + 2, lifted ? y0 + 21 : y0 + 34, gem, level)
+  else if (!item.front) heldItem(ctx, item, ix, iy, gem, level)
+  sprite(ctx, ranked(styled(hatted(pose, look), look.style), level, pose), x0, y0, paletteOf(look))
+  if (item?.front) heldItem(ctx, item, ix, iy, gem, level)
   if (level >= 4) sprite(ctx, grid(CAT), x0 - 13, y0 + 22, CAT_COLORS)
 }
 
@@ -391,15 +445,28 @@ function starMap(ctx, x, y, r) {
   px(ctx, x + 1, y, '#a8423a'); px(ctx, x + 11, y, '#a8423a')
 }
 
-// A banner in the color of the agent's robes.
-function banner(ctx, x, y, robe) {
+// A banner in the color of the agent's robes, or of the class's robe with the class's emblem.
+function banner(ctx, x, y, robe, emblem = null) {
   px(ctx, x - 2, y, C.woodDark, 14, 1); px(ctx, x - 3, y, C.brass); px(ctx, x + 12, y, C.brass)
   px(ctx, x, y + 1, robe[0], 10, 15)
   px(ctx, x, y + 1, tint(robe[0], 0.15), 1, 15); px(ctx, x + 9, y + 1, robe[1], 1, 15)
   px(ctx, x, y + 2, robe[2], 10, 1); px(ctx, x, y + 14, robe[2], 10, 1)
   for (let i = 0; i < 4; i++) { px(ctx, x, y + 16 + i, robe[0], 4 - i, 1); px(ctx, x + 6 + i, y + 16 + i, robe[1], 4 - i, 1) }
+  if (emblem) { pixels(ctx, emblem, x + 2, y + 5, { X: robe[2] }); return }
   const cx = x + 4, cy = y + 8
   px(ctx, cx, cy - 3, robe[2], 2, 7); px(ctx, cx - 2, cy, robe[2], 6, 1); px(ctx, cx - 1, cy - 1, robe[2], 4, 3)
+}
+// A grid of letters drawn as it is, without an outline: small things on a desk or a shelf.
+function pixels(ctx, rows, x0, y0, pal) {
+  for (let y = 0; y < rows.length; y++) {
+    for (let x = 0; x < rows[y].length;) {
+      const k = rows[y][x]
+      let n = 1
+      while (x + n < rows[y].length && rows[y][x + n] === k) n++
+      if (k !== '.' && pal[k]) px(ctx, x0 + x, y0 + y, pal[k], n, 1)
+      x += n
+    }
+  }
 }
 
 // A small round bottle on a shelf or desk.
@@ -573,6 +640,51 @@ function scrollAndBooks(ctx, x, b) {
 
 const PROPS = { command: terminal, edit: quillAndPage, read: openBook, search: scryingOrb, subagent: familiar, web: skyMirror, tool: gears, none: scrollAndBooks }
 
+// ---- the prop of each class: on its desk while it waits for the person, on the bookcase while it works or
+// rests. Each sits with its bottom row on the surface. `lit` is false when the session is not working.
+const CLASS_PROPS = {
+  // An unrolled map with a dotted path and a red pin, and a small brass compass beside it.
+  scout: { rows: ['......R.......', 'QpppppkppQ....', 'QpgpppppgQ.yyy', 'QppgpgpgpQ.yRy', 'QpppppppgQ.yyy', 'QQQQQQQQQQ....'],
+    colors: { p: '#efe3c2', Q: '#cdbb92', g: '#4f8f5a', R: '#c0392b', k: '#3a2c22', y: '#c9a24a' } },
+  // A slanted board with a blue plan pinned on it, and brass dividers in front.
+  enricher: { rows: ['.....wwwwwww', '....wbbbbbbw', '....wbLLbLbw', '...wbbbbbbbw', '...wbLbLLbbw', '..wbbbbbbbbw', '..wwwwwwwwww', '..W..y...W..', '..W.y.y..W..'],
+    colors: { w: '#7a5232', b: '#2f5fa8', L: '#cfe3ff', W: '#5a3a22', y: '#c9a24a' } },
+  // A dark iron anvil with a bar on it that glows while the session works.
+  builder: { rows: ['...oooooo...', 'aaaaaaaaaaa.', '.aAAAAAAAAA.', '....AAAAA...', '....AAAAA...', '...dddddddd.', '..dddddddddd'],
+    colors: (lit) => ({ a: '#8a929c', A: '#5a616b', d: '#3a3f47', o: lit ? '#ffd27a' : '#9a6a3a' }) },
+  // A wooden rack with three tubes: two green and one red.
+  tester: { rows: ['.cc..cc..cc.', 'wccwwccwwccw', '.LL..LL..RR.', '.LL..LL..RR.', '.LL..LL..RR.', '.ll..ll..rr.', 'wwwwwwwwwwww', 'w..........w'],
+    colors: { c: '#cfeff2', w: '#7a5232', L: '#5fe08a', l: '#3fae6a', R: '#e0604a', r: '#a8402f' } },
+  // A gavel on a round block, beside a short stack of papers with red marks.
+  judge: { rows: ['.HHH......ppp', '.HHHhhhh..pRp', '.HHH......ppp', 'bbbbbbb...pRp', 'BBBBBBB...ppp'],
+    colors: { H: '#5a3a22', h: '#956640', b: '#956640', B: '#5a3a22', p: '#efe3c2', R: '#c0392b' } },
+  // An iron-bound box with a brass padlock on the front.
+  warden: { rows: ['.kkkkkkkkk.', 'kwwwwwwwwwk', 'kkkkkkkkkkk', 'kwwwy.ywwwk', 'kwwyyyyywwk', 'kwwyyYyywwk', 'kkkkkkkkkkk'],
+    colors: { k: '#9aa3ad', w: '#5a3a22', y: '#c9a24a', Y: '#3a2a1c' } },
+  // A round black inkwell, and a scroll that hangs over the front edge of the desk.
+  scribe: { rows: ['.kk..........', 'kKKk.........', 'kKKk.pppppppp', 'kkkk.PPPPPPPP'],
+    hang: ['pppppppp', 'plllllpp', 'pppppppp', 'pllllppp', 'pppppppp', '.PPPPPP.'],
+    colors: { k: '#1a1420', K: '#3a2c5a', p: '#efe3c2', P: '#cdbb92', l: '#3a2c22' } },
+}
+/** The prop of a class drawn with its bottom row just above `base`; on a desk, a hanging part goes over its front edge. */
+function classProp(ctx, id, x, base, { lit = false, desk = false } = {}) {
+  const p = CLASS_PROPS[id]
+  if (!p) return
+  const pal = typeof p.colors === 'function' ? p.colors(lit) : p.colors
+  if (id === 'builder' && lit) glow(ctx, x + 6, base - p.rows.length, '#ffd27a', [[6, 0.06], [4, 0.1]])
+  pixels(ctx, p.rows, x, base - p.rows.length, pal)
+  if (desk && p.hang) pixels(ctx, p.hang, x + 5, base, pal)
+}
+// The bookcase's third shelf, cleared of its books, holds the class's prop while the session works or rests.
+function shelfProp(ctx, id, lit) {
+  const p = CLASS_PROPS[id]
+  if (!p) return
+  px(ctx, 78, 29, '#1e130b', 14, 9)
+  px(ctx, 78, 29, 'rgba(0, 0, 0, 0.35)', 14, 1)
+  const w = p.rows[0].length
+  classProp(ctx, id, 78 + Math.max(0, Math.floor((14 - w) / 2)), 38, { lit })
+}
+
 function runes(ctx, cx, cy, frame, color) {
   for (let i = 0; i < 16; i++) {
     const a = (i / 16) * Math.PI * 2 + frame * 0.06
@@ -670,26 +782,28 @@ function letter(ctx, x, b) {
 // ---- one room for one session. The back layer never moves, so the loop below draws it once per
 // room and keeps a copy; the front layer is drawn on every frame.
 function back(ctx, room) {
-  const look = lookOf(room.seed, room.agent)
+  const look = lookOf(room.seed, room.agent, room.cls)
   const r = rng(`${room.seed}:room`)
   const state = room.state
   const level = levelOf(room.level)
   wall(ctx)
   skyWindow(ctx, 3, 8, r)
   starMap(ctx, 26, 8, r)
-  banner(ctx, 56, 4, look.robe)
+  banner(ctx, 56, 4, look.robe, look.emblem)
   bookcase(ctx, 76, 8, 18, 44, r)
+  const onDesk = look.cls && (state === 'asks' || state === 'yourturn')
+  if (look.cls && !onDesk) shelfProp(ctx, look.cls, state === 'working')
   rug(ctx, 14, 59, 44, 9, RUGS[Math.floor(r() * RUGS.length)])
   if (state === 'parked' || state === 'ended') {
     hearth(ctx, state === 'parked')
     armchair(ctx, 12, 34)
     if (state === 'parked') {
       if (level >= 5) aura(ctx, 27, 46, look)
-      sprite(ctx, ranked(styled(SIT, look.style, -2), level, SIT), 19, 30, paletteOf(look), true)
+      sprite(ctx, ranked(styled(hatted(SIT, look), look.style, -2), level, SIT), 19, 30, paletteOf(look), true)
     }
     armchair(ctx, 12, 34, true)
     // A dozing mage of rank 3 or more leans the staff by the chair, and its cat sleeps by the fire.
-    if (state === 'parked' && level >= 3) staff(ctx, 46, 30, 58, GLOW.none, level)
+    if (state === 'parked' && level >= 3 && !look.item) staff(ctx, 46, 30, 58, GLOW.none, level)
     if (state === 'parked' && level >= 4) sprite(ctx, grid(CAT_ASLEEP), 48, 57, CAT_COLORS)
     candle(ctx, 70, 24, state === 'parked' ? room.cache : 0, 0)
     if (state === 'parked') { ctx.fillStyle = 'rgba(8, 10, 30, 0.32)'; ctx.fillRect(0, 0, W, H); glow(ctx, 60, 48, '#ff8c3c', [[12, 0.06], [7, 0.08]]); zzz(ctx, 38, 22) }
@@ -700,15 +814,18 @@ function back(ctx, room) {
     return
   }
   if (state === 'background') return
-  desk(ctx)
+  // A class that waits for the person has a longer desk: its prop on the left, then the letter, then the candle.
+  if (onDesk) desk(ctx, 42, 38)
+  else desk(ctx)
   if (state !== 'working') {
-    letter(ctx, 57, DESK + 2)
+    if (onDesk) { classProp(ctx, look.cls, 45, DESK + 2, { desk: true }); letter(ctx, 60, DESK + 2) }
+    else letter(ctx, 57, DESK + 2)
     ctx.fillStyle = 'rgba(255, 179, 71, 0.07)'; ctx.fillRect(0, 0, W, H)
   }
 }
 
 function front(ctx, room, frame) {
-  const look = lookOf(room.seed, room.agent)
+  const look = lookOf(room.seed, room.agent, room.cls)
   const state = room.state
   const level = levelOf(room.level)
   const f = room.still ? 0 : frame
@@ -730,19 +847,26 @@ function front(ctx, room, frame) {
     return
   }
   if (state === 'asks' || state === 'yourturn') {
-    candle(ctx, 72, DESK + 2, room.cache, f)
+    candle(ctx, look.cls ? 76 : 72, DESK + 2, room.cache, f)
     // A question pulses the lantern and makes it sway; a finished turn keeps it steady.
     const pulse = state === 'asks' && !room.still
     const sway = pulse && frame % 8 >= 4 ? 1 : 0
-    mage(ctx, look, CAST, 28, 29, '#ffcf6b', level)
-    px(ctx, 43, 23, '#8a5a32', 4, 1)
+    if (look.item) {
+      // A class holds its item, so its lantern hangs from an iron bracket on the wall beside it.
+      mage(ctx, look, STAND, 28, 29, '#ffcf6b', level)
+      px(ctx, 50, 20, '#2a2024', 2, 6); px(ctx, 46, 22, '#2a2024', 5, 1); px(ctx, 47, 23, '#2a2024', 1, 1)
+    } else {
+      mage(ctx, look, CAST, 28, 29, '#ffcf6b', level)
+      px(ctx, 43, 23, '#8a5a32', 4, 1)
+    }
     lantern(ctx, 45, 24 + sway, pulse && frame % 8 < 4)
   }
 }
 
 /**
- * Paints one room for one session at one frame. `room.step` is the kind of step a working session is on, and
- * `room.level` the person's rank level from 0 to 5, which makes the mage look stronger.
+ * Paints one room for one session at one frame. `room.step` is the kind of step a working session is on,
+ * `room.level` the person's rank level from 0 to 5, which makes the mage look stronger, and `room.cls` the look
+ * of the session's class, when the board started it as one.
  */
 export function paintRoom(ctx, room, frame) {
   CW = W; CH = H
@@ -824,12 +948,20 @@ function stepOf(c) {
   return KINDS.find(([, re]) => re.test(text))?.[0] || 'none'
 }
 
+// The looks of the classes on the board, by class id: the page gives them with setClassLooks, and a room's
+// canvas names its class with data-class.
+let looks = new Map()
+/** Tells the tower the looks of the classes, as { id: look } from the class files. */
+export function setClassLooks(map = {}) {
+  looks = new Map(Object.entries(map || {}).filter(([, l]) => l && Array.isArray(l.robe)))
+}
 function roomsIn(root) {
   return [...root.querySelectorAll('canvas[data-room]')].map((c) => {
     if (c.width !== W) c.width = W
     if (c.height !== H) c.height = H
     const ctx = c.getContext('2d')
-    const room = { state: c.dataset.state, agent: c.dataset.agent, seed: c.dataset.seed, cache: Number(c.dataset.cache) || 0, level: levelOf(c.dataset.level) }
+    const cls = c.dataset.class ? looks.get(c.dataset.class) : null
+    const room = { state: c.dataset.state, agent: c.dataset.agent, seed: c.dataset.seed, cache: Number(c.dataset.cache) || 0, level: levelOf(c.dataset.level), cls: cls ? { ...cls, id: cls.id || c.dataset.class } : null }
     if (room.state === 'working') room.step = stepOf(c)
     return { ctx, room, back: null }
   })
@@ -881,6 +1013,59 @@ export function paintMage(canvas, { level = 0, seed = 'library', agent = 'Claude
   CW = MAGE_W; CH = MAGE_H
   ctx.clearRect(0, 0, MAGE_W, MAGE_H)
   mage(ctx, lookOf(seed, agent), STAND, 15, 6, gem, levelOf(level))
+}
+
+/** The size of a class's picture on its card in the Summon picker. */
+export const CARD_W = 40, CARD_H = 46
+/**
+ * Paints a class for its card: its mage standing in front of its banner, holding its item, on a strip of floor,
+ * on a canvas of CARD_W by CARD_H pixels. `look` is the class's look from its file. Nothing moves.
+ */
+export function paintClassCard(canvas, look, { agent = 'Claude Code', level = 0, id = look?.id } = {}) {
+  if (canvas.width !== CARD_W) canvas.width = CARD_W
+  if (canvas.height !== CARD_H) canvas.height = CARD_H
+  const ctx = canvas.getContext('2d')
+  CW = CARD_W; CH = CARD_H
+  ctx.clearRect(0, 0, CARD_W, CARD_H)
+  px(ctx, 0, 0, C.mortar, CARD_W, CARD_H)
+  for (let row = 0, y = 0; y < 40; row++, y += 6) for (let x = row % 2 ? -6 : 0, i = 0; x < CARD_W; i++, x += 12) { px(ctx, x + 1, y + 1, C.stone[(row + i) % C.stone.length], 11, 5); px(ctx, x + 1, y + 1, C.stoneHi, 10, 1) }
+  px(ctx, 0, 40, C.plank[0], CARD_W, 6); px(ctx, 0, 40, C.seam, CARD_W, 1); px(ctx, 0, 41, C.plankHi, CARD_W, 1)
+  const l = lookOf(id || 'class', agent, look ? { ...look, id } : null)
+  banner(ctx, 25, 1, l.robe, l.emblem)
+  mage(ctx, l, STAND, 5, 7, GLOW.none, levelOf(level))
+}
+
+/**
+ * Paints the Summon door at the foot of the tower on a 44 by 36 canvas: a wooden door with iron bands in a
+ * stone arch, a brass star on the keystone, a torch on each side and warm light under the door. Nothing moves.
+ */
+export function paintDoor(canvas) {
+  const DW = 44, DH = 36
+  if (canvas.width !== DW) canvas.width = DW
+  if (canvas.height !== DH) canvas.height = DH
+  const ctx = canvas.getContext('2d')
+  CW = DW; CH = DH
+  ctx.clearRect(0, 0, DW, DH)
+  // The stone arch, its blocks and the keystone with a brass star.
+  arch(ctx, 6, 2, 32, 34, 16, C.line)
+  arch(ctx, 7, 3, 30, 33, 15, C.frameLo)
+  for (let y = 4; y < DH; y += 5) { px(ctx, 7, y, C.frameHi, 3, 1); px(ctx, 34, y, C.frameHi, 3, 1) }
+  px(ctx, 19, 1, C.frame, 6, 5); px(ctx, 19, 1, C.frameHi, 6, 1)
+  px(ctx, 21, 2, C.brassHi, 2, 3); px(ctx, 20, 3, C.brass, 4, 1)
+  // The door: planks, two iron bands with studs, a ring and the light under it.
+  arch(ctx, 11, 7, 22, 29, 11, '#4a2e17')
+  arch(ctx, 12, 8, 20, 28, 10, '#6b4423')
+  for (let x = 16; x < 32; x += 4) px(ctx, x, 9, '#4f3119', 1, 26)
+  for (const y of [15, 27]) { px(ctx, 12, y, '#2a2024', 20, 2); for (let x = 14; x < 32; x += 4) px(ctx, x, y, '#8a929c') }
+  px(ctx, 13, 9, 'rgba(255, 255, 255, 0.10)', 1, 26)
+  disc(ctx, 27, 22, 2, C.brassLo); px(ctx, 27, 22, '#6b4423'); px(ctx, 26, 20, C.brassHi)
+  px(ctx, 12, 34, '#ffcf6b', 20, 1); px(ctx, 12, 35, 'rgba(255, 207, 107, 0.45)', 20, 1)
+  // A torch on each side, on an iron bracket.
+  for (const tx of [2, 40]) {
+    glow(ctx, tx + 1, 12, '#ffb347', [[6, 0.07], [3, 0.12]])
+    px(ctx, tx, 14, '#5a3a22', 2, 6); px(ctx, tx - 1, 19, '#2a2024', 4, 1)
+    px(ctx, tx, 11, C.flame, 2, 3); px(ctx, tx, 10, '#ff7a3a', 1, 1); px(ctx, tx + 1, 12, C.flameHi)
+  }
 }
 
 /** Paints the spire on top of the tower: slate tiles, a lit window, the moon and stars, on a 180 by 66 canvas. */

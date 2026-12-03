@@ -50,9 +50,9 @@ copyFileSync(join(ROOT, 'desktop', 'manifest.json'), join(bundle, 'manifest.json
 copyFileSync(join(ROOT, 'assets', 'widal-code-512.png'), join(bundle, 'icon.png'))
 copyFileSync(join(ROOT, 'package.json'), join(bundle, 'package.json'))
 // Hidden files, such as .DS_Store on a Mac, stay out.
-// The page of the sessions board (src/ui/) and its Library (src/library/) are not part of the extension: only
-// `widal ui` serves them.
-const boardOnly = new Set([join(ROOT, 'src', 'ui'), join(ROOT, 'src', 'library')])
+// The page of the sessions board (src/ui/), its Library (src/library/) and its classes (src/classes/) are not part
+// of the extension: only `widal ui` serves them.
+const boardOnly = new Set([join(ROOT, 'src', 'ui'), join(ROOT, 'src', 'library'), join(ROOT, 'src', 'classes')])
 for (const dir of ['cli', 'src']) cpSync(join(ROOT, dir), join(bundle, dir), { recursive: true, filter: (path) => !basename(path).startsWith('.') && !boardOnly.has(path) })
 zip(join(stage, 'widal-code.mcpb'), bundle, ['.'])
 zip(join(stage, 'widal-code-skill.zip'), join(ROOT, 'desktop', 'skill'), ['widal-code'])

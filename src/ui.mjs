@@ -12,15 +12,17 @@
 // logs, `ps` for each process's terminal, and AppleScript for the Terminal or iTerm2 tab that owns it.
 import { createServer } from 'node:http'
 import { execFile } from 'node:child_process'
-import { createHash, randomBytes } from 'node:crypto'
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { extname, join, resolve, sep } from 'node:path'
+import { basename, extname, join, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { ROOT } from './app.mjs'
 import { claudeDir, codexDir, home, shortPath } from './paths.mjs'
 import { hubView } from './hub.mjs'
 import { LibrarySync } from './library-sync.mjs'
+import { CLASS_ID, classArgs, classRecords, cleanRunFiles, effortFor, fillTemplate, loadClasses, pickModel, plainRules, realDir, rulesOf, runFileOf, saveRecord, sessionName, shortMay, slugOf, trustTeam, writeRunFile } from './classes.mjs'
+import { keysIn } from './check-log.mjs'
 
 const run = promisify(execFile)
 const PUBLIC = join(ROOT, 'src', 'ui')
@@ -226,6 +228,81 @@ export function stateOf(cc, log, now) {
   return { state: asks ? 'asks' : 'yourturn', since }
 }
 
+// ---- classes: which sessions the board started as a class (see classes.mjs). Three signals, trusted in this
+// order: the board's own record, kept by the session id it chose with --session-id; the session's name, when
+// the person gave it (nameSource "user") and it starts with a known class id and a hyphen, so a project
+// folder called "builder" is not taken for a Builder; and the marker "widal-class: <id>" on the first line of
+// the first prompt. Only a session found by its record claims the class's rules: the board started it.
+let known = { at: 0, classes: new Map() }
+function knownClasses() {
+  if (Date.now() - known.at > 30e3) { try { known = { at: Date.now(), classes: loadClasses().classes } } catch { known = { at: Date.now(), classes: new Map() } } }
+  return known.classes
+}
+const markers = new Map() // session id -> the class id on the first line of its first prompt, or null
+function markerOf(id, logFile) {
+  if (markers.has(id)) return markers.get(id)
+  if (!logFile || !existsSync(logFile)) return null
+  const first = firstPrompt(logFile)
+  const m = String(first || '').match(/^widal-class: ([a-z][a-z0-9-]{0,30})\s*(\n|$)/)
+  // A log without a first prompt yet is read again on a later call.
+  if (first != null) markers.set(id, m ? m[1] : null)
+  return m ? m[1] : null
+}
+function lessonTitle(id) {
+  try { return libraryCurriculum().tracks.flatMap((t) => t.lessons || []).find((l) => l.id === id)?.title || null } catch { return null }
+}
+/** The class of a session, or null: { id, name, how: record, name or marker, ... }. */
+export function classOf(id, { name = null, nameSource = null, logFile = null, marker = null } = {}) {
+  const r = classRecords()[id]
+  const k = knownClasses()
+  if (r && CLASS_ID.test(String(r.class))) {
+    const c = k.get(r.class)
+    const lesson = r.lesson || c?.lesson?.id || null
+    return { id: r.class, name: r.className || c?.name || r.class, how: 'record', source: r.source || null, round: r.round || null, maxRounds: r.maxRounds || null,
+      target: r.target ? { name: r.target.name || null, branch: r.target.branch || null } : null, targetBranch: r.targetBranch || null, pr: r.pr || null, model: r.model || null,
+      lesson: lesson ? { id: lesson, title: lessonTitle(lesson) } : null, look: r.look || c?.look || null }
+  }
+  let found = null, how = null
+  const named = String(name || '').match(/^([a-z][a-z0-9-]{0,30}?)-/)
+  if (nameSource === 'user' && named) {
+    // The longest known id that the name starts with, so "judge-x" is a Judge even if a class "judge-x" is unknown.
+    const ids = [...k.keys()].filter((c) => String(name).startsWith(`${c}-`)).sort((a, b) => b.length - a.length)
+    if (ids.length) { found = ids[0]; how = 'name' }
+  }
+  if (!found) { const m = marker || markerOf(id, logFile); if (m && k.has(m)) { found = m; how = 'marker' } }
+  if (!found) return null
+  const c = k.get(found)
+  return { id: found, name: c.name, how, source: c.source, lesson: c.lesson?.id ? { id: c.lesson.id, title: lessonTitle(c.lesson.id) } : null, look: c.look || null }
+}
+
+// The options of Claude Code that take a value, so the word after them is that value and not the prompt.
+// A list option (<items...> in `claude --help`) takes every word up to the next option.
+const TAKES_VALUE = new Set(['--model', '--effort', '--permission-mode', '--session-id', '-n', '--name', '--append-system-prompt', '--append-system-prompt-file', '--system-prompt', '--system-prompt-file', '--output-format', '--input-format', '--settings', '--setting-sources', '--fallback-model', '--agent', '--agents', '--max-turns', '--max-budget-usd', '--json-schema', '--plugin-dir', '--plugin-url', '--debug-file', '--permission-prompt-tool', '--permission-prompts', '--autocompact', '--environment', '--remote-control-session-name-prefix', '--system-prompt-snapshot'])
+const TAKES_LIST = new Set(['--add-dir', '--allowedTools', '--allowed-tools', '--disallowedTools', '--disallowed-tools', '--tools', '--mcp-config', '--betas', '--file'])
+/**
+ * Whether a command line is a run of `claude -p` (print mode), read from its options only. The first word that
+ * is no option and no option's value starts the prompt, and nothing in the prompt counts: a session started
+ * with a task such as "why does mkdir -p fail" stays on the board.
+ */
+export function isPrintRun(command) {
+  const words = String(command || '').trim().split(/\s+/)
+  let i = words.findIndex((w) => /(^|\/)(claude|cli\.m?js)$/.test(w))
+  i = i < 0 ? 1 : i + 1
+  for (; i < words.length; i++) {
+    const w = words[i]
+    if (w === '--') return false
+    if (!w.startsWith('-')) return false
+    if (w === '-p' || w === '--print' || /^-[a-zA-Z]*p[a-zA-Z]*$/.test(w) && !w.startsWith('--')) return true
+    const name = w.split('=')[0]
+    if (w.includes('=')) continue
+    if (TAKES_VALUE.has(name)) { i++; continue }
+    if (TAKES_LIST.has(name)) { while (words[i + 1] && !words[i + 1].startsWith('-')) i++; continue }
+    // --resume and -r take a session id when one follows; alone they open the list of sessions.
+    if ((name === '--resume' || name === '-r') && /^[0-9a-f][0-9a-f-]{7,}$/.test(words[i + 1] || '')) i++
+  }
+  return false
+}
+
 async function claudeSessions(procs, termMap) {
   const dir = join(claudeDir(), 'sessions')
   if (!existsSync(dir)) return []
@@ -238,14 +315,16 @@ async function claudeSessions(procs, termMap) {
     if (cc.kind && cc.kind !== 'interactive') continue
     const proc = procs.get(Number(cc.pid))
     // A run of `claude -p` (a summary or an Ask answer being written, or a script) is no session to show.
-    if (proc && /\s(-p|--print)(\s|$)/.test(proc.command)) continue
+    if (proc && isPrintRun(proc.command)) continue
     const log = readLog(join(projectDir(cc.cwd), `${cc.sessionId}.jsonl`))
     const w = widalRecord(cc.sessionId)
     const st = stateOf(cc, log, now)
     const term = proc && proc.tty !== '??' ? termMap.get(proc.tty) : null
     const fg = proc && /\+/.test(proc.stat)
     const task = currentTask(cc.sessionId)
+    const logFile = join(projectDir(cc.cwd), `${cc.sessionId}.jsonl`)
     out.push({
+      cls: classOf(cc.sessionId, { name: cc.name, nameSource: cc.nameSource, logFile }),
       id: cc.sessionId, agent: 'Claude Code', pid: Number(cc.pid), name: cc.name || null, cwd: cc.cwd,
       project: cc.cwd.split('/').slice(-1)[0], title: log?.title || null,
       ...st, lastAt: log?.lastAt || null, startedAt: Number(cc.startedAt) || proc?.started || null,
@@ -289,7 +368,7 @@ async function codexSessions(procs, termMap) {
       title: null, state: mt && Date.now() - mt < 60e3 ? 'working' : 'yourturn', since: mt, lastAt: mt,
       branch: null, ticket: null, model: null, costToday: null, files: [], filesCount: 0, prs: [], steps: [],
       tty: p.tty !== '??' ? p.tty : null, terminal: term ? { app: term.app, title: term.title, tab: term.tab } : null, foreground: /\+/.test(p.stat),
-      resume: 'codex resume',
+      resume: 'codex resume', cls: classOf(`codex-${p.pid}`, { marker: (p.command.match(/widal-class: ([a-z][a-z0-9-]{0,30})/) || [])[1] }),
     })
   }
   return out
@@ -332,7 +411,7 @@ function endedToday(liveIds) {
     const file = logOf(id)
     const log = file ? readLog(file) : null
     const cwd = cwdOf(file)
-    out.push({ id, agent: 'Claude Code', state: 'ended', since: w.callAt || w.at, lastAt: w.callAt || w.at, cwd, project: cwd ? cwd.split('/').slice(-1)[0] : w.project?.split('/').slice(-1)[0], title: log?.title || null, branch: w.branch, ticket: w.ticket, model: w.model, costToday: costToday(w), billing: w.billing, lastPrompt: short(log?.lastPrompt, 300), lastText: short(log?.lastText, 600), files: [...(log?.files.values() || [])].sort((a, b) => b.last - a.last).slice(0, 40), filesCount: log?.files.size || 0, prs: [...(log?.prs.values() || [])].slice(-3), resume: `claude --resume ${id}`, resumable: process.platform === 'darwin' && !!cwd && existsSync(cwd) })
+    out.push({ cls: classOf(id, { logFile: file }), id, agent: 'Claude Code', state: 'ended', since: w.callAt || w.at, lastAt: w.callAt || w.at, cwd, project: cwd ? cwd.split('/').slice(-1)[0] : w.project?.split('/').slice(-1)[0], title: log?.title || null, branch: w.branch, ticket: w.ticket, model: w.model, costToday: costToday(w), billing: w.billing, lastPrompt: short(log?.lastPrompt, 300), lastText: short(log?.lastText, 600), files: [...(log?.files.values() || [])].sort((a, b) => b.last - a.last).slice(0, 40), filesCount: log?.files.size || 0, prs: [...(log?.prs.values() || [])].slice(-3), resume: `claude --resume ${id}`, resumable: process.platform === 'darwin' && !!cwd && existsSync(cwd) })
   }
   return out
 }
@@ -853,6 +932,8 @@ export const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 export const MODEL_NAME = /^(haiku|sonnet|opus|fable|claude-[a-z0-9][a-z0-9.-]{0,60})$/
 export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max']
 const sh = (v) => `'${String(v).replace(/'/g, `'\\''`)}'`
+// A word of a command line, quoted only when it holds a character the shell would read: the same command, easier to read on the card.
+const word = (v) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(String(v)) ? String(v) : sh(v))
 /** The flags of a running Claude Code that a new session of the same person keeps: how it asks for permission, and its extra folders. Never a prompt, a model or --resume. */
 export function carriedFlags(command) {
   const words = String(command || '').split(/\s+/)
@@ -871,18 +952,50 @@ export function withPick(flags, { model, effort } = {}) {
   if (effort) { if (!EFFORT_LEVELS.includes(effort)) throw new Error(`The effort is one of ${EFFORT_LEVELS.join(', ')}.`); out.push('--effort', effort) }
   return out
 }
+// Options that take a list of values (<items...> in `claude --help`): a word after them that is no option is read
+// as one more item, so a first prompt right after such a list would be swallowed by it.
+const LIST_OPTIONS = new Set(['--add-dir', '--allowedTools', '--allowed-tools', '--disallowedTools', '--disallowed-tools', '--tools', '--mcp-config', '--betas', '--file', '--plugin-url'])
+/**
+ * The flags in an order in which the prompt that follows them cannot be read as part of a list option: when
+ * the last option takes a list, the list options move to the front, before the other flags. When there are
+ * only list options, "--" ends the options. Flags that already end with another option stay as they are.
+ */
+export function endOptions(args) {
+  args = args.map(String)
+  let last = -1
+  for (let i = 0; i < args.length; i++) if (args[i].startsWith('-')) last = i
+  if (last < 0 || !LIST_OPTIONS.has(args[last])) return args
+  const lists = [], rest = []
+  for (let i = 0; i < args.length; i++) {
+    if (LIST_OPTIONS.has(args[i])) {
+      const group = [args[i]]
+      while (i + 1 < args.length && !args[i + 1].startsWith('-')) group.push(args[++i])
+      lists.push(...group)
+    } else rest.push(args[i])
+  }
+  return rest.length ? [...lists, ...rest] : [...lists, '--']
+}
+/**
+ * The command a new tab runs: cd into the folder, then claude with the flags, and the first prompt from a file
+ * that only the person can read and that is deleted before Claude Code starts. Returns { command, file }.
+ */
+export function launchCommand({ cwd, args = [], prompt = null }) {
+  const flags = prompt ? endOptions(args) : args.map(String)
+  if (!prompt) return { command: `cd ${sh(cwd)} && claude ${flags.map(word).join(' ')}`.trim(), file: null }
+  const file = join(tmpdir(), `widal-start-${randomBytes(8).toString('hex')}.txt`)
+  writeFileSync(file, String(prompt), { mode: 0o600 })
+  return { command: `cd ${sh(cwd)} && p="$(cat ${sh(file)})" && rm -f ${sh(file)} && claude ${flags.map(word).join(' ')} "$p"`, file }
+}
 export async function launch({ cwd, args = [], prompt = null, procs = null }) {
-  if (process.platform !== 'darwin') throw new Error('Starting a session in a new tab needs macOS for now.')
+  // WIDAL_UI_DRY_LAUNCH=1 (for tests) builds the command and opens no tab.
+  const dry = process.env.WIDAL_UI_DRY_LAUNCH === '1'
+  if (!dry && process.platform !== 'darwin') throw new Error('Starting a session in a new tab needs macOS for now.')
   if (!cwd || !existsSync(cwd)) throw new Error('That folder is not there.')
+  if (dry) { const { command, file } = launchCommand({ cwd, args, prompt }); if (file) try { unlinkSync(file) } catch {} ; return { app: 'none (dry run)', command } }
   procs = procs || await processes()
   const apps = new Set([...procs.values()].map((p) => (p.command.match(/\/(Terminal|iTerm)\.app\//) || [])[1]).filter(Boolean))
   const app = apps.has('Terminal') || !apps.has('iTerm') ? 'Terminal' : 'iTerm2'
-  let command = `cd ${sh(cwd)} && claude ${args.map(sh).join(' ')}`.trim()
-  if (prompt) {
-    const file = join(tmpdir(), `widal-start-${randomBytes(8).toString('hex')}.txt`)
-    writeFileSync(file, String(prompt), { mode: 0o600 })
-    command = `cd ${sh(cwd)} && p="$(cat ${sh(file)})" && rm -f ${sh(file)} && claude ${args.map(sh).join(' ')} "$p"`
-  }
+  const { command } = launchCommand({ cwd, args, prompt })
   const script = app === 'Terminal'
     ? 'on run argv\ntell application "Terminal"\ndo script (item 1 of argv)\nactivate\nend tell\nreturn "ok"\nend run'
     : 'on run argv\ntell application "iTerm2"\nset w to (create window with default profile)\ntell current session of w to write text (item 1 of argv)\nactivate\nend tell\nreturn "ok"\nend run'
@@ -897,7 +1010,24 @@ async function resume(id) {
   if (!s) throw new Error('That session is not on the board.')
   if (s.state !== 'ended') throw new Error('That session still runs: use Go to tab.')
   if (!s.cwd || !existsSync(s.cwd)) throw new Error('The folder the session ran in is not there any more.')
-  return launch({ cwd: s.cwd, args: ['--resume', id] })
+  return launch({ cwd: s.cwd, args: ['--resume', id, ...resumeFlags(id)] })
+}
+/**
+ * The flags a session the board started as a class gets again when it is resumed: its model, effort, rules and
+ * permission mode, and its system prompt while the file is kept. Claude Code reuses the recorded system prompt
+ * after --resume only until the conversation is compacted; after that the flags of the new start apply.
+ */
+export function resumeFlags(id) {
+  const r = classRecords()[id]
+  if (!r || !Array.isArray(r.args)) return []
+  const out = []
+  for (let i = 0; i < r.args.length; i++) {
+    const a = String(r.args[i])
+    if (a === '--session-id' || a === '-n' || a === '--name') { i++; continue }
+    if (a === '--append-system-prompt-file') { const f = r.args[i + 1]; i++; if (f === runFileOf(id) && existsSync(f)) out.push(a, f); continue }
+    out.push(a)
+  }
+  return out
 }
 
 // ---- Split off: one thread of a session goes into a new session of its own, with a handoff prompt.
@@ -936,6 +1066,212 @@ async function split(id, key, pick = {}) {
   mkdirSync(home(), { recursive: true })
   writeFileSync(join(home(), 'ui-threads.json'), JSON.stringify(m))
   return { ...r, title: t.title }
+}
+
+// ---- Summon: start a class (classes.mjs) in a new terminal tab. The page first asks for a plan (dry), shows
+// the person the command, the first prompt and what the class may and may not do, and starts it only when they
+// click Summon on that card. Nothing is ever typed into a tab that is open already.
+const CODEX_SESSION = /^codex-\d+$/
+const REL_PATH = /^(?![/-])(?!.*(^|\/)\.\.(\/|$))[A-Za-z0-9._/-]{1,160}$/
+const GIT_REF = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,120}$/
+const PR_REF = /^(\d{1,7}|https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d{1,7})$/
+const CHECK_RULE = /^Bash\((?!\*?\)$)[^()\n\r\u0000]{1,200}\)$/
+const ORDER = ['scout', 'enricher', 'builder', 'tester', 'judge', 'warden', 'scribe']
+const filled = (v) => (Array.isArray(v) ? v.length > 0 : v != null && String(v).trim() !== '')
+const cleanText = (v, n, what) => {
+  const t = String(v ?? '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').trim()
+  if (t.length > n) throw new Error(`${what} is ${t.length} characters long; at most ${n} fit.`)
+  return t
+}
+async function gitOut(cwd, args) { try { return (await run('git', ['-C', cwd, ...args], { timeout: 4000 })).stdout.trim() } catch { return '' } }
+/** What git says about a folder: its top folder, the repo it belongs to (the same for all its worktrees), the branch and the default branch. */
+async function repoFacts(dir) {
+  const top = await gitOut(dir, ['rev-parse', '--show-toplevel'])
+  const common = await gitOut(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
+  const branch = await gitOut(dir, ['rev-parse', '--abbrev-ref', 'HEAD'])
+  let def = (await gitOut(dir, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])).replace(/^origin\//, '')
+  if (!def && top) def = (await gitOut(dir, ['rev-parse', '--verify', '--quiet', 'refs/heads/main'])) ? 'main' : (await gitOut(dir, ['rev-parse', '--verify', '--quiet', 'refs/heads/master'])) ? 'master' : ''
+  return { top: top || null, repoKey: common || top || dir, branch: branch && branch !== 'HEAD' ? branch : null, defaultBranch: def || 'main' }
+}
+/** The classes the page offers, for a folder when one is given (then a trusted team's classes count too). */
+export async function classesView(dir = null) {
+  const real = dir ? realDir(String(dir)) : null
+  const facts = real ? await repoFacts(real) : { top: null }
+  const { classes, team, errors } = loadClasses({ repo: facts.top })
+  const rank = (id) => (ORDER.includes(id) ? ORDER.indexOf(id) : 99)
+  const list = [...classes.values()].sort((a, b) => rank(a.id) - rank(b.id) || a.id.localeCompare(b.id)).map((c) => ({
+    id: c.id, name: c.name, purpose: c.purpose || '', useWhen: c.useWhen || [], notFor: c.notFor || [], source: c.source, version: c.version,
+    model: c.agents.claude.model, effort: effortFor(c.agents.claude.model, c.agents.claude.effort), mode: c.agents.claude.permissionMode, short: shortMay(c),
+    reviewer: !!c.agents.claude.modelRule?.differentFromTarget, maxRounds: c.maxRounds || null,
+    lesson: c.lesson?.id ? { id: c.lesson.id, title: lessonTitle(c.lesson.id), why: c.lesson.why || '' } : null,
+    unlock: (c.unlock?.lessons || []).map((id) => ({ id, title: lessonTitle(id) || id })), target: c.target?.kind || 'none',
+    inputs: c.inputs.map((i) => ({ name: i.name, label: String(i.label || i.name), hint: String(i.hint || ''), required: !!i.required, type: i.type || null, default: i.default ?? null })),
+    look: c.look ? { ...c.look, id: c.id } : null,
+  }))
+  return { classes: list, folder: real ? shortPath(real) : null, team: { repo: facts.top ? shortPath(facts.top) : null, pending: team.pending.map((p) => ({ id: p.id, name: p.name, changes: p.changes })) }, errors: errors.map((e) => ({ file: e.file ? shortPath(e.file) : e.id, error: e.error })) }
+}
+/** Trusts every class file of the repo of a folder, as it is now. */
+export async function trustClasses(dir) {
+  const real = realDir(String(dir || ''))
+  if (!real) throw new Error('That folder is not there.')
+  const facts = await repoFacts(real)
+  if (!facts.top) throw new Error('That folder is not in a git repository, so it has no classes of its own.')
+  const { team } = loadClasses({ repo: facts.top })
+  trustTeam(facts.top, team.pending)
+  known.at = 0
+  return classesView(real)
+}
+// The person's own settings that allow any shell command: no deny list of a class can fence that.
+function openShellIn(dir) {
+  const files = [join(claudeDir(), 'settings.json'), join(dir, '.claude', 'settings.json'), join(dir, '.claude', 'settings.local.json')]
+  return files.filter((f) => (readJson(f)?.permissions?.allow || []).some((r) => ['Bash', 'Bash(*)', 'Bash(**)', '*'].includes(r))).map(shortPath)
+}
+/**
+ * Checks what the page sends to start a class and works out everything the launch needs: the folder, the
+ * target, the values of the placeholders, the model, the filled prompts and the flags. Throws a plain error
+ * for anything that is not right. Writes nothing.
+ */
+export async function summonPlan(body = {}, { sessions = null } = {}) {
+  const id = String(body.class ?? '')
+  if (!CLASS_ID.test(id)) throw new Error('That is not a class.')
+  const given = body.inputs && typeof body.inputs === 'object' && !Array.isArray(body.inputs) ? body.inputs : {}
+  // The target: a session on this computer's board.
+  const tid = given.target_session ?? body.target ?? null
+  let target = null
+  if (filled(tid)) {
+    if (!SESSION_ID.test(String(tid)) && !CODEX_SESSION.test(String(tid))) throw new Error('That is not a session id.')
+    sessions = sessions || (await board()).sessions
+    target = sessions.find((x) => x.id === tid && !x.hub)
+    if (!target) throw new Error('That session is not on the board.')
+  }
+  const asked = filled(body.dir) ? String(body.dir) : target?.cwd
+  if (!asked) throw new Error('Pick the folder the class works in.')
+  if (/[\u0000-\u001f]/.test(asked) || !asked.startsWith('/')) throw new Error('The folder is a full path, such as /Users/you/project.')
+  const dir = realDir(asked)
+  if (!dir) throw new Error('That folder is not there.')
+  const facts = await repoFacts(dir)
+  const { classes, team } = loadClasses({ repo: facts.top })
+  const c = classes.get(id)
+  if (!c) throw new Error(team.pending.some((p) => p.id === id) ? `The class "${id}" comes from this repo and waits until you trust its classes.` : `There is no class "${id}".`)
+  const has = (n) => c.inputs.some((i) => i.name === n)
+  const targetInput = c.inputs.find((i) => i.name === 'target_session')
+  if (targetInput?.required && !target && !filled(given.pr)) throw new Error(`Pick what the ${c.name} works on: a session on the board, or a pull request.`)
+
+  const values = {
+    folder: dir, branch: facts.branch || 'no branch', default_branch: facts.defaultBranch,
+    target_session: target ? target.name || target.title || target.project : null, target_branch: target?.branch || facts.branch,
+    target_files: target ? (target.files || []).slice(0, 12).map((f) => String(f.file).replace(`${target.cwd}/`, '')).join(', ') : null,
+    target_goal: target?.summary?.goal || target?.title || null, target_model: target?.model || null,
+  }
+  // Each input of the class: what the page sent, else its default; checked by its kind.
+  for (const input of c.inputs) {
+    const n = input.name
+    if (n === 'target_session') continue
+    let v = given[n]
+    if (!filled(v) && input.default != null) v = typeof input.default === 'string' ? fillTemplate(input.default, { ...values, slug: slugOf(values.task) }, '') : input.default
+    if (n === 'web' || input.type === 'boolean') { values[n] = v === true || v === 'true' || v === 'on'; continue }
+    if (n === 'checks' || input.type === 'list') {
+      const list = (Array.isArray(v) ? v : String(v ?? '').split('\n')).map((x) => String(x).trim()).filter(Boolean)
+      if (list.length > 12) throw new Error('At most 12 commands may run without asking.')
+      for (const r of list) if (!CHECK_RULE.test(r)) throw new Error(`"${r.slice(0, 80)}" is not a command rule such as Bash(npm run check *).`)
+      values[n] = list
+      continue
+    }
+    if (!filled(v)) { if (input.required) throw new Error(`${input.label || n} is needed.`); values[n] = null; continue }
+    if (n === 'task') values.task = cleanText(v, 8000, input.label || 'The task')
+    else if (n === 'report' || n === 'last_report') values[n] = cleanText(v, 20000, 'The report')
+    else if (n === 'base') { if (!GIT_REF.test(String(v))) throw new Error('Compare with a branch name, such as main.'); values.base = String(v) }
+    else if (n === 'pr') { if (!PR_REF.test(String(v).trim())) throw new Error('A pull request is its number, or its address on github.com.'); values.pr = String(v).trim() }
+    else if (['plan_file', 'spec_dir', 'spec_file'].includes(n)) {
+      if (!REL_PATH.test(String(v))) throw new Error(`${input.label || n} is a path inside the folder, such as docs/specs/login.md.`)
+      if (n === 'plan_file') {
+        let real = null
+        try { real = realpathSync(resolve(dir, String(v))) } catch {}
+        if (!real || !real.startsWith(dir + sep) || !statSync(real).isFile()) throw new Error('That plan file is not in the folder.')
+      }
+      values[n] = String(v)
+    } else if (n === 'slice') values.slice = cleanText(v, 200, 'The slice').replace(/\n/g, ' ')
+    else values[n] = cleanText(v, 4000, input.label || n)
+    if (n === 'task') values.slug = slugOf(values.task)
+  }
+  if (has('spec_file') && !values.slug) values.slug = slugOf(values.task)
+  if (c.target?.kind === 'plan' && !filled(values.plan_file) && !filled(values.report)) throw new Error(`The ${c.name} needs a plan file, or a report to fix.`)
+
+  // Review rounds: the Judge counts its rounds per branch, and offers no round after the last.
+  let round = null, previous = null
+  if (c.maxRounds) {
+    const rounds = Object.entries(classRecords()).filter(([, r]) => r.class === id && r.repoKey === facts.repoKey && r.targetBranch === values.target_branch).sort((a, b) => a[1].at - b[1].at)
+    round = rounds.length + 1
+    if (round > c.maxRounds) throw new Error(`${c.maxRounds} rounds of the ${c.name} are done on ${values.target_branch || 'this branch'}. Rethink the approach with an Enricher.`)
+    previous = rounds.at(-1) || null
+    if (previous) {
+      values.since = previous[1].head || null
+      const f = logOf(previous[0])
+      const text = f ? readLog(f)?.lastText : null
+      if (text) values.last_report = String(text).slice(0, 6000)
+    }
+    values.round = round
+  }
+  const head = values.target_branch ? (await gitOut(dir, ['rev-parse', '--short=12', values.target_branch])) || null : null
+
+  // The model, and the effort it takes.
+  const chosen = filled(body.model) ? String(body.model) : null
+  if (chosen && !MODEL_NAME.test(chosen)) throw new Error('That is not a model name, such as sonnet, opus or claude-haiku-5-5.')
+  if (filled(body.effort) && !EFFORT_LEVELS.includes(body.effort)) throw new Error(`The effort is one of ${EFFORT_LEVELS.join(', ')}.`)
+  const pick = pickModel(c, target?.model, chosen)
+  const effort = effortFor(pick.model, filled(body.effort) ? body.effort : c.agents.claude.effort)
+  values.model = pick.model
+
+  // The prompts, filled; the person may have edited the first one on the card.
+  const systemPrompt = fillTemplate(c.systemPrompt, values)
+  const marker = `widal-class: ${id}`
+  let first = fillTemplate(c.firstPrompt, values)
+  if (filled(body.firstPrompt)) {
+    first = cleanText(body.firstPrompt, 30000, 'The first prompt')
+    if (!first.startsWith(`${marker}\n`) && first !== marker) first = `${marker}\n${first}`
+  }
+  const keys = [...keysIn(systemPrompt + '\n' + first).keys()]
+  if (keys.length) throw new Error(`The prompt holds what looks like a secret (${keys.join(', ')}). Take it out first.`)
+
+  const sessionId = randomUUID()
+  const name = sessionName(id, basename(dir))
+  const runFile = runFileOf(sessionId)
+  const web = values.web !== false
+  const args = classArgs(c, { sessionId, name, model: pick.model, effort, runFile, values, web })
+  const rules = rulesOf(c, values, { web })
+  const warnings = []
+  if (pick.ask) warnings.push(pick.reason)
+  const open = openShellIn(dir)
+  if (open.length) warnings.push(`Your settings allow any shell command (${open.join(', ')}), so the class's rules cannot fence the shell. Its deny rules still hold for the commands they name.`)
+  return {
+    c, dir, facts, target, values, round, head, sessionId, name, runFile, args, systemPrompt, firstPrompt: first, effort, pick, rules, web, warnings, team,
+    view: {
+      class: { id: c.id, name: c.name, source: c.source, lesson: c.lesson?.id ? { id: c.lesson.id, title: lessonTitle(c.lesson.id) } : null },
+      folder: shortPath(dir), dir, branch: facts.branch, base: values.base || null, pr: values.pr || null,
+      target: target ? { id: target.id, name: values.target_session, branch: target.branch || null, model: target.model || null } : null,
+      model: pick.model, modelReason: pick.reason, modelAsk: pick.ask, effort, mode: c.agents.claude.permissionMode, round, maxRounds: c.maxRounds || null,
+      ...plainRules(c, rules), warnings, name,
+      command: `cd ${sh(dir)} && claude ${endOptions(args).map(word).join(' ')} "$p"`,
+      firstPrompt: first, systemPrompt, team: { pending: team.pending.map((p) => ({ id: p.id, name: p.name, changes: p.changes })) },
+    },
+  }
+}
+/** Starts a class: writes its system prompt file and its record, then opens the tab. With `dry`, only says what it would do. */
+export async function summon(body = {}) {
+  const plan = await summonPlan(body)
+  if (body.dry) return plan.view
+  const { c, dir, facts, target, values, sessionId, name, runFile, args, systemPrompt, firstPrompt: first, effort, pick, round, head } = plan
+  writeRunFile(sessionId, systemPrompt)
+  saveRecord(sessionId, {
+    class: c.id, className: c.name, source: c.source, version: c.version, sessionName: name, folder: dir, repoKey: facts.repoKey,
+    branch: facts.branch, targetBranch: values.target_branch || null, target: target ? { id: target.id, name: values.target_session, branch: target.branch || null, model: target.model || null } : null,
+    pr: values.pr || null, round, maxRounds: c.maxRounds || null, head, model: pick.model, effort, mode: c.agents.claude.permissionMode,
+    args, runFile, look: c.look ? { ...c.look, id: c.id } : null, lesson: c.lesson?.id || null, at: Date.now(),
+  })
+  try { cleanRunFiles(new Set([sessionId])) } catch {}
+  known.at = 0
+  const r = await launch({ cwd: dir, args, prompt: first })
+  return { ...r, sessionId, name, class: c.name }
 }
 
 // ---- Ask: the person's own Claude Code answers from a summary of the board. A few cents per question.
@@ -1233,6 +1569,7 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       if (url.pathname === '/api/account') return send(res, 200, account())
       if (req.method === 'POST' && url.pathname === '/api/library/learned') return send(res, 200, learnedFromPage(await body(req)))
       if (url.pathname === '/api/decisions') return send(res, 200, readDecisions())
+      if (url.pathname === '/api/classes') return send(res, 200, await classesView(url.searchParams.get('dir')))
       if (url.pathname.startsWith('/api/library/shelf/')) {
         const item = shelfItem(decodeURIComponent(url.pathname.slice(19)))
         return item ? send(res, 200, item) : send(res, 404, { error: 'That is not an item on your shelf.' })
@@ -1253,6 +1590,8 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
         if (!s) throw new Error('That session is not on the board.')
         return send(res, 200, await summarize(s, summaryKey(s)))
       }
+      if (req.method === 'POST' && url.pathname === '/api/summon') return send(res, 200, await summon(await body(req)))
+      if (req.method === 'POST' && url.pathname === '/api/classes/trust') return send(res, 200, await trustClasses((await body(req)).dir))
       if (req.method === 'POST' && url.pathname === '/api/resume') return send(res, 200, await resume((await body(req)).id))
       if (req.method === 'POST' && url.pathname === '/api/close') return send(res, 200, await closeSession((await body(req)).pid))
       if (req.method === 'POST' && url.pathname === '/api/ask') return send(res, 200, await ask((await body(req)).question))
