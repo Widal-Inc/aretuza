@@ -12,7 +12,7 @@ import { execFile } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { extname, join } from 'node:path'
+import { extname, join, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { ROOT } from './app.mjs'
 import { claudeDir, codexDir, home } from './paths.mjs'
@@ -856,8 +856,10 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       if (req.method === 'POST' && url.pathname === '/api/resume') return send(res, 200, await resume((await body(req)).id))
       if (req.method === 'POST' && url.pathname === '/api/close') return send(res, 200, await closeSession((await body(req)).pid))
       if (req.method === 'POST' && url.pathname === '/api/ask') return send(res, 200, await ask((await body(req)).question))
-      const file = join(PUBLIC, url.pathname === '/' ? 'index.html' : url.pathname.replace(/\.\./g, ''))
-      if (existsSync(file) && statSync(file).isFile()) { res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'text/plain' }); return res.end(readFileSync(file)) }
+      // The experimental board v2 is at /v2, with its files under src/ui/v2.
+      const page = url.pathname === '/' ? 'index.html' : url.pathname === '/v2' || url.pathname === '/v2/' ? 'v2/index.html' : url.pathname.replace(/\.\./g, '')
+      const file = resolve(PUBLIC, `.${page.startsWith('/') ? '' : '/'}${page}`)
+      if (file.startsWith(PUBLIC + sep) && existsSync(file) && statSync(file).isFile()) { res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'text/plain' }); return res.end(readFileSync(file)) }
       send(res, 404, { error: 'not found' })
     } catch (e) {
       send(res, 400, { error: e.message })
