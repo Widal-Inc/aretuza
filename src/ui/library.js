@@ -306,24 +306,25 @@ export function paintLibraryRooms(root, options = {}) {
 }
 
 // ---- the dialog
+// The credit for the course the lessons follow: one line at the foot of the lessons, with a link to the course site.
 function credit() {
   const c = { ...COURSE, ...(S.data?.curriculum?.source || {}) }
   const url = safeUrl(c.url) || COURSE.url
-  return `Built on <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(c.course)}</a>, ${esc(c.instructor)}'s course at ${esc(c.school)} (${esc(c.edition)}), with thanks to him. The lessons follow its topics and order in our own short words; they are not course material. His lectures and readings are on <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">the course site</a>.`
+  return `The lessons follow <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(c.course)}</a>, ${esc(c.instructor)}'s course at ${esc(c.school)} (${esc(c.edition)}), in our own words, with thanks to him.`
 }
 function head() {
   const all = lessonsOf(S.data?.curriculum)
   const done = learned()
   const n = all.filter((l) => done.has(l.id)).length
-  const tab = (key, text, count, extra = '') => `<button type="button" role="tab" id="lib-tab-${key}" data-lib-view="${key}" aria-controls="lib-body" aria-selected="${S.view === key}" tabindex="${S.view === key ? 0 : -1}">${text}${count == null ? '' : ` <b>${count}</b>`}${extra}</button>`
+  // `short` is the name on a phone, where the three tabs share one row.
+  const tab = (key, text, count, short = '') => `<button type="button" role="tab" id="lib-tab-${key}" data-lib-view="${key}" aria-controls="lib-body" aria-selected="${S.view === key}" tabindex="${S.view === key ? 0 : -1}">${short ? `<span class="lib-tab-long">${text}</span><span class="lib-tab-short">${short}</span>` : text}${count == null ? '' : ` <b>${count}</b>`}</button>`
   return `<header class="lib-head">
     <div class="lib-top">
       <div><h2 id="library-title" tabindex="-1">Library</h2><p class="lib-tag">Learn to build software with AI coding agents, from the basics to running many at once.</p></div>
       <button type="button" class="lib-close" data-lib="close" aria-label="Close the Library" title="Close (Esc)">×</button>
     </div>
-    <p class="lib-credit">${credit()}</p>
     <div class="lib-nav" role="tablist" aria-label="Parts of the Library">
-      ${tab('lessons', 'Lessons', all.length ? `${n} of ${all.length}` : null)}${tab('shelf', 'Practice on your work', S.data ? practiceItems().length : null)}${tab('notes', 'Field notes', S.data ? S.data.fieldNotes?.length || 0 : null)}
+      ${tab('lessons', 'Lessons', all.length ? `${n} of ${all.length}` : null)}${tab('shelf', 'Practice on your work', S.data ? practiceItems().length : null, 'Practice')}${tab('notes', 'Field notes', S.data ? S.data.fieldNotes?.length || 0 : null)}
     </div>
   </header>`
 }
@@ -340,7 +341,8 @@ export function lessonCard(l, all, done, next, account = S.account) {
   }
   const lock = lockedBy(l, done, all)
   const state = done.has(l.id) ? 'learned' : lock.length ? 'locked' : 'open'
-  const note = state === 'learned' ? 'Learned' : state === 'locked' ? `Locked until you learn ${words(lock)}` : next?.id === l.id ? 'Take this one next' : 'Open'
+  // A lesson that waits for others can be read anyway, so its line is a suggestion, not a lock.
+  const note = state === 'learned' ? 'Learned' : state === 'locked' ? `Best after ${words(lock)}` : next?.id === l.id ? 'Take this one next' : 'Open'
   return `<li><button type="button" class="lib-card is-${state}${next?.id === l.id ? ' is-next' : ''}" data-lesson="${esc(l.id)}">
     <span class="lib-num" aria-hidden="true">${state === 'learned' ? '' : l.n}</span>
     <span class="lib-card-title">${esc(l.title)}</span>
@@ -365,8 +367,14 @@ export function registerSteps(account = S.account, lead = 'Register free on code
       </div>`
 }
 
+/** The button to the next lesson, or nothing when every open lesson is learned. */
+function nextButton(next, n) {
+  return next ? `<button type="button" class="primary lib-go" data-lesson="${esc(next.id)}">${n ? 'Go on with' : 'Start with'}: ${esc(next.title)}</button>` : ''
+}
 // The rewards strip at the top of the lessons, for a person with the account: the rank and how far to the
-// next one, the streak, and the badges. A click on a badge says how it is earned, in the line below them.
+// next one with the button to the next lesson, the streak, and the badges. A click on a badge says how it is
+// earned, in the line below them. Until the first thing is earned it is one quiet line, not a strip of zeros.
+// It is the one progress line of the lessons: the line below it shows only without the account.
 function rewardsStrip(all, done) {
   const n = all.filter((l) => done.has(l.id)).length
   const rank = currentRank()
@@ -374,6 +382,10 @@ function rewardsStrip(all, done) {
   const streak = streakOf(days)
   const badges = badgesOf({ curriculum: S.data?.curriculum, learned: done, days, decisions: decisions(), notesRead: localGet('library-notes-read') === '1' })
   const got = badges.filter((b) => b.earned).length
+  const go = nextButton(nextLesson(openLessons(all), done), n)
+  if (!n && !streak.days && !got && !rank.level) {
+    return `<section class="lib-progress lib-rewards-quiet" aria-label="Your streak">${pixelIcon('flame')}<span>Learn a lesson or answer a decision to start a streak. Kept on your account on ${esc(S.account.board || 'code.widal.com')}.</span>${go}</section>`
+  }
   const shown = badges.find((b) => b.id === S.badge)
   const goal = badges.find((b) => !b.earned)
   const say = shown ? `<b>${esc(shown.title)}.</b> ${shown.earned ? 'Earned.' : esc(shown.how)}` : goal ? `${got} of ${badges.length} badges. Next: <b>${esc(goal.title)}.</b> ${esc(goal.how)}` : `All ${badges.length} badges earned.`
@@ -385,6 +397,7 @@ function rewardsStrip(all, done) {
       <p class="lib-rank-name"><b>${esc(rank.name)}</b> <span>rank ${rank.level} of ${TOP_LEVEL}</span></p>
       <span class="lib-bar" role="progressbar" aria-label="${esc(rank.next ? `Lessons to ${rank.next.name}` : 'Top rank')}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></span>
       <p class="lib-rank-next">${rank.next ? `${rank.toNext} more ${rank.toNext === 1 ? 'lesson' : 'lessons'} to ${esc(rank.next.name)}. Your mages in the tower grow with your rank.` : 'The top rank: every lesson learned.'}</p>
+      ${go}
     </div>
     <p class="lib-streak${streak.days ? ' is-on' : ''}" title="${esc(`${streak.days} ${streakSay}`)}">${pixelIcon('flame')}<b>${streak.days}</b><span>${esc(streakSay)}</span></p>
     <div class="lib-badges-box">
@@ -399,13 +412,14 @@ function lessonsList() {
   const done = learned()
   const n = all.filter((l) => done.has(l.id)).length
   const next = nextLesson(openLessons(all), done)
-  // With the account the rewards strip shows the rank's bar, so the line under it has no bar of its own.
-  return `${connected() ? rewardsStrip(all, done) : ''}<div class="lib-progress">
-      ${connected() ? '' : `<span class="lib-bar big" aria-hidden="true"><i style="width:${Math.round((n / all.length) * 100)}%"></i></span>`}
-      <span>${n} of ${all.length} lessons learned.${connected() ? ` Kept on your account on ${esc(S.account.board || 'code.widal.com')}, on every computer you link.` : S.account?.linked ? ' Kept on this computer until the board answers.' : ' Your progress is kept on this computer only.'}</span>
-      ${next ? `<button type="button" class="primary" data-lesson="${esc(next.id)}">${n ? 'Go on with' : 'Start with'}: ${esc(next.title)}</button>` : ''}
-      ${connected() ? '' : registerSteps()}
-    </div>
+  // One progress line: with the account the rewards strip is that line; without it, this box with the two
+  // steps to the account.
+  return `${connected() ? rewardsStrip(all, done) : ''}${connected() ? '' : `<div class="lib-progress">
+      ${n ? `<span class="lib-bar big" aria-hidden="true"><i style="width:${Math.round((n / all.length) * 100)}%"></i></span>` : ''}
+      <span>${n} of ${all.length} lessons learned.${S.account?.linked ? ' Kept on this computer until the board answers.' : ' Your progress is kept on this computer only.'}</span>
+      ${nextButton(next, n)}
+      ${registerSteps()}
+    </div>`}
     ${(S.data.curriculum.tracks || []).map((t) => `<section class="lib-track">
       <h3>${esc(t.title)} <span>${t.lessons.length} lessons, about ${t.lessons.reduce((a, l) => a + (l.minutes || 0), 0)} min</span></h3>
       <p class="lib-intro">${esc(t.intro)}</p>
@@ -455,7 +469,7 @@ export function lessonPage(l, all, done, account = S.account, back = 'lessons') 
       ${backButton(back)}
       <p class="lib-crumb">${esc(l.track.title)} · lesson ${l.n} of ${l.of}${l.minutes ? ` · about ${l.minutes} min` : ''}${done.has(l.id) ? ' · <b class="lib-ok">learned</b>' : ''}</p>
       <h3 class="lib-lesson-title" tabindex="-1">${esc(l.title)}</h3>
-      ${lock.length ? `<p class="lib-locked"><b>Locked</b> until you learn ${esc(words(lock))}. You can still read it now; it makes more sense after those.</p>` : ''}
+      ${lock.length ? `<p class="lib-locked"><b>Best after</b> ${esc(words(lock))}. You can read it now; it makes more sense after ${lock.length === 1 ? 'that one' : 'those'}.</p>` : ''}
       <p class="lib-summary">${esc(l.summary)}</p>
       ${(l.steps || []).length ? `<h4>Try it</h4><ol class="lib-steps">${l.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}
     </div>
@@ -537,7 +551,9 @@ function docView() {
 function body() {
   if (S.view === 'notes') return notesView()
   if (S.view === 'shelf') return S.shelf ? docView() : practiceView()
-  return S.lesson ? lessonView(S.lesson) : lessonsList()
+  // The credit for the course stands at the foot of the lessons and of each lesson.
+  const foot = S.data?.curriculum ? `<p class="lib-foot">${credit()}</p>` : ''
+  return `${S.lesson ? lessonView(S.lesson) : lessonsList()}${foot}`
 }
 function render() {
   const dlg = dialog()
