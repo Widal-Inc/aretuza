@@ -1,23 +1,23 @@
-// The changes that Widal.Code makes on its own, without "widal advise" and "widal apply".
+// The changes that Aretuza.Code makes on its own, without "aretuza advise" and "aretuza apply".
 //
 // A change becomes a default only after a stage of the benchmark proved it: it saved money with a
 // 95% interval that excludes no saving, and kept the solved tasks within the margin set before the
 // stage (bench/PREREGISTRATION.md). DEFAULTS lists each one with the stage that proved it.
 //
-// Once a day, the hook at the start of a session starts a run in the background ("widal defaults
+// Once a day, the hook at the start of a session starts a run in the background ("aretuza defaults
 // run"). For each default the run does one of these:
-//   - It applies the change when the person's own sessions show that it fits: "widal advise" would
-//     propose it, from the last 30 days. The change is applied with "widal apply", so "widal undo"
-//     takes it back, and "widal doctor" lists it.
-//   - Once applied, it measures the change as "widal measure" does: the calls that the change acts
+//   - It applies the change when the person's own sessions show that it fits: "aretuza advise" would
+//     propose it, from the last 30 days. The change is applied with "aretuza apply", so "aretuza undo"
+//     takes it back, and "aretuza doctor" lists it.
+//   - Once applied, it measures the change as "aretuza measure" does: the calls that the change acts
 //     on, in the 14 days before and since. When there is enough after it, a change that made those
-//     calls 10% or more costlier, or whose signs of the work rose past the rule of "widal measure",
+//     calls 10% or more costlier, or whose signs of the work rose past the rule of "aretuza measure",
 //     is taken back. A change that is cheaper and keeps the work the same is kept, and is not
 //     measured again.
 //   - A change that the person took back, or applied by hand, is theirs: the run leaves it alone.
 // What a run did is told once, at the start of the next session, as a message to the person.
 //
-// "widal defaults off" takes back what the defaults applied and stops them.
+// "aretuza defaults off" takes back what the defaults applied and stops them.
 import { spawn } from 'node:child_process'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -33,9 +33,9 @@ import { home } from './paths.mjs'
  * same. A change gets in here only after its own stage, never on an estimate.
  *
  * `tools`, for a change that leaves out tools: the only tools that the default may leave out, the
- * ones its stage proved. "widal advise" also offers tools that no stage proved yet (its proposal
+ * ones its stage proved. "aretuza advise" also offers tools that no stage proved yet (its proposal
  * "tools-unused-unproven"). The default never applies those: only the person does, with
- * "widal apply".
+ * "aretuza apply".
  */
 export const DEFAULTS = {
   'tools-unused': {
@@ -62,19 +62,19 @@ export function defaultArgs(id, proposal) {
 // A run at most once a day. The sessions of the last 30 days decide whether a change fits.
 const RUN_EVERY = 86400e3
 const PROPOSAL_DAYS = 30
-// Measured on the 14 days before a change (as "widal measure").
+// Measured on the 14 days before a change (as "aretuza measure").
 const BEFORE_DAYS = 14
 // The calls that the change acts on costing this much more is a reason to take it back. It is above
-// the 5% that "widal measure" calls cheaper, so that noise in a person's own work does not undo a
+// the 5% that "aretuza measure" calls cheaper, so that noise in a person's own work does not undo a
 // proven change.
 const COSTLIER = 0.1
 // A rise in errors or rounds of fixing past this part is a reason to take it back: the rule of
-// "widal measure" for "the work looks worse".
+// "aretuza measure" for "the work looks worse".
 const WORSE = 0.25
 
 const stateFile = () => join(home(), 'defaults.json')
 // The command file that the background run starts, as the board's sync does.
-const COMMAND = fileURLToPath(new URL('../cli/widal.mjs', import.meta.url))
+const COMMAND = fileURLToPath(new URL('../cli/aretuza.mjs', import.meta.url))
 
 /** What the defaults did: { lastRun, changes: { id: { status, at, checked, words } }, notes: [] }. */
 export function defaultsState() {
@@ -93,7 +93,7 @@ function saveState(state) {
   renameSync(tmp, stateFile())
 }
 
-/** True unless the person turned the defaults off with "widal defaults off". */
+/** True unless the person turned the defaults off with "aretuza defaults off". */
 export const defaultsOn = () => config().defaults !== false
 
 /**
@@ -153,7 +153,7 @@ export function runDefaults(records, { bin, now = Date.now(), proposalsOf = prop
       const args = proposal && defaultArgs(id, proposal)
       if (!args) continue
       apply(id, bin, now, args)
-      const words = `Widal.Code applied "${id}": ${proposal.title.charAt(0).toLowerCase()}${proposal.title.slice(1)}. A benchmark stage proved it. It is measured on your own sessions and taken back if it does not help. Take it back yourself with: widal undo ${id}`
+      const words = `Aretuza.Code applied "${id}": ${proposal.title.charAt(0).toLowerCase()}${proposal.title.slice(1)}. A benchmark stage proved it. It is measured on your own sessions and taken back if it does not help. Take it back yourself with: aretuza undo ${id}`
       state.changes[id] = { status: 'applied', at: now, checked: now }
       done.push(words)
       continue
@@ -168,7 +168,7 @@ export function runDefaults(records, { bin, now = Date.now(), proposalsOf = prop
       undo(id, bin)
       const why = worse > WORSE + 1e-9 ? 'the signs of the work got worse' : `the calls it acts on cost ${Math.round(-cheaper * 100)}% more`
       state.changes[id] = { ...state.changes[id], status: 'taken back', words: why }
-      done.push(`Widal.Code took back "${id}", which it applied on ${day(mine.at)}: on your sessions since then, ${why}. It stays off. See what was measured with: widal defaults`)
+      done.push(`Aretuza.Code took back "${id}", which it applied on ${day(mine.at)}: on your sessions since then, ${why}. It stays off. See what was measured with: aretuza defaults`)
     } else if (verdict === 'cheaper') {
       state.changes[id] = { ...state.changes[id], status: 'kept', words: `${Math.round(cheaper * 100)}% cheaper on your sessions, and the work looks the same` }
     }
@@ -194,26 +194,26 @@ const STATUS = {
   'by hand': () => 'applied by you, so the defaults leave it alone',
 }
 
-/** One row per default: its id and what happened to it. For "widal defaults" and "widal doctor". */
+/** One row per default: its id and what happened to it. For "aretuza defaults" and "aretuza doctor". */
 export function defaultsRows() {
   const state = defaultsState()
   return Object.keys(DEFAULTS).map((id) => {
     const c = state.changes[id]
-    if (!defaultsOn()) return [id, 'off (turn on with: widal defaults on)']
+    if (!defaultsOn()) return [id, 'off (turn on with: aretuza defaults on)']
     return [id, c ? STATUS[c.status]?.(c) ?? c.status : 'not applied: your sessions do not show yet that it fits']
   })
 }
 
-/** "widal defaults": what each default is, the stage that proved it, and what happened to it here. */
+/** "aretuza defaults": what each default is, the stage that proved it, and what happened to it here. */
 export function defaultsReport() {
   const rows = defaultsRows()
-  const out = ['Changes that Widal.Code makes on its own, after a benchmark stage proved them:', '']
+  const out = ['Changes that Aretuza.Code makes on its own, after a benchmark stage proved them:', '']
   for (const [id, status] of rows) out.push(`${id}: ${DEFAULTS[id].what}.`, `  Here: ${status}.`, `  Proof: ${DEFAULTS[id].proof}`, '')
-  out.push(defaultsOn() ? 'Turn them off, and take back what they applied, with: widal defaults off' : 'Turn them on with: widal defaults on')
+  out.push(defaultsOn() ? 'Turn them off, and take back what they applied, with: aretuza defaults off' : 'Turn them on with: aretuza defaults on')
   return out.join('\n')
 }
 
-/** "widal defaults off": takes back what the defaults applied and still hold, and stops them. "on" starts them again. */
+/** "aretuza defaults off": takes back what the defaults applied and still hold, and stops them. "on" starts them again. */
 export function setDefaults(on, bin) {
   saveConfig({ ...config(), defaults: on })
   if (on) return ['The default changes are on. The next session start checks your sessions.']
@@ -226,5 +226,5 @@ export function setDefaults(on, bin) {
     }
   }
   saveState(state)
-  return [...out, 'The default changes are off. Widal.Code makes no change on its own until: widal defaults on']
+  return [...out, 'The default changes are off. Aretuza.Code makes no change on its own until: aretuza defaults on']
 }

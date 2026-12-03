@@ -4,43 +4,60 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 /** The name of this tool's command. */
-export const NAME = 'widal'
+export const NAME = 'aretuza'
 
 /**
- * The names this tool had before it was called Widal.Code: agent-spend until 13 Nov 2026, then
- * Kestrel until 17 Nov 2026. Its command and its folder had those names. The command "kestrel"
- * keeps working for one release.
+ * The names this tool had before it was called Aretuza.Code: agent-spend until 13 Nov 2026, Kestrel
+ * until 17 Nov 2026, then Widal.Code until 3 Dec 2026. Its command and its folder had those names.
+ * The command "widal" keeps working for one release, and so do "kestrel" and "agent-spend".
  */
 export const OLD_NAME = 'agent-spend'
 export const KESTREL_NAME = 'kestrel'
+export const WIDAL_NAME = 'widal'
+
+/** The names before this one, the newest first. */
+export const OLD_NAMES = [WIDAL_NAME, KESTREL_NAME, OLD_NAME]
 
 /** This tool's folder in a person's home folder, and the folders it had under its old names. */
-export const newHome = () => join(homedir(), '.widal')
+export const newHome = () => join(homedir(), `.${NAME}`)
+export const widalHome = () => join(homedir(), `.${WIDAL_NAME}`)
 export const kestrelHome = () => join(homedir(), `.${KESTREL_NAME}`)
 export const oldHome = () => join(homedir(), `.${OLD_NAME}`)
 
-/**
- * A setting from the environment: WIDAL_<name>, else KESTREL_<name>. The names with KESTREL_
- * are read for one release after the change of name, so that a setting made before it keeps
- * working. An empty value counts as not set.
- */
-export const envSetting = (name, env = process.env) => env[`WIDAL_${name}`] || env[`KESTREL_${name}`] || undefined
+/** The folders of the old names, the newest first: ~/.widal, ~/.kestrel, ~/.agent-spend. */
+export const oldHomes = () => [widalHome(), kestrelHome(), oldHome()]
 
-// Whether this process has seen the folder ~/.widal. Once it is there it stays, so the disk is
+/** The prefixes of the settings in the environment: the new one first, then those of the old names. */
+export const ENV_PREFIXES = ['ARETUZA_', 'WIDAL_', 'KESTREL_']
+
+/**
+ * A setting from the environment: ARETUZA_<name>, else WIDAL_<name>, else KESTREL_<name>. The names
+ * with WIDAL_ and KESTREL_ are read for one release after the change of name, so that a setting made
+ * before it keeps working. An empty value counts as not set.
+ */
+export const envSetting = (name, env = process.env) => {
+  for (const prefix of ENV_PREFIXES) if (env[`${prefix}${name}`]) return env[`${prefix}${name}`]
+  return undefined
+}
+
+/** The name of the variable that set a setting, such as "WIDAL_HOME", or undefined when none did. */
+export const envSettingName = (name, env = process.env) => ENV_PREFIXES.map((prefix) => `${prefix}${name}`).find((key) => env[key])
+
+// Whether this process has seen the folder ~/.aretuza. Once it is there it stays, so the disk is
 // asked for it only until then.
 let seen = false
 
 /**
  * This tool's own folder: its settings, its cache of parsed logs and its backups. It is
- * ~/.widal, or the folder that WIDAL_HOME names (or KESTREL_HOME, for one release).
+ * ~/.aretuza, or the folder that ARETUZA_HOME names (or WIDAL_HOME or KESTREL_HOME, for one release).
  *
- * An install from before the change of name has its files in ~/.kestrel, or in ~/.agent-spend,
- * until the move has brought them to ~/.widal (see migrate.mjs). Until then the old folder has
- * to keep working. So while ~/.widal is not there, the folder is ~/.kestrel when that is there,
- * else ~/.agent-spend when that is there.
+ * An install from before the change of name has its files in ~/.widal, ~/.kestrel or
+ * ~/.agent-spend, until the move has brought them to ~/.aretuza (see migrate.mjs). Until then the
+ * old folder has to keep working. So while ~/.aretuza is not there, the folder is the first of
+ * ~/.widal, ~/.kestrel and ~/.agent-spend that is there.
  *
- * The status line asks for this folder many times in one run. With WIDAL_HOME the disk is not
- * asked at all. Without it, one look finds ~/.widal, and the calls after that ask nothing.
+ * The status line asks for this folder many times in one run. With ARETUZA_HOME the disk is not
+ * asked at all. Without it, one look finds ~/.aretuza, and the calls after that ask nothing.
  * Only an install that has not been moved yet takes more looks per call.
  */
 export function home() {
@@ -48,7 +65,7 @@ export function home() {
   if (named) return named
   const now = newHome()
   if (seen || (seen = existsSync(now))) return now
-  for (const old of [kestrelHome(), oldHome()]) if (existsSync(old)) return old
+  for (const old of oldHomes()) if (existsSync(old)) return old
   return now
 }
 
@@ -71,7 +88,7 @@ export function realPath(path) {
 }
 
 /**
- * Every config folder of Claude Code that Widal.Code knows, each once. A person can run Claude Code
+ * Every config folder of Claude Code that Aretuza.Code knows, each once. A person can run Claude Code
  * with another folder (CLAUDE_CONFIG_DIR=~/.claude-work claude), for example for a second account.
  * Its logs are then in that folder's projects/. The folders are, in this order: the one that
  * CLAUDE_CONFIG_DIR names, ~/.claude, every folder in the home folder whose name starts with
@@ -140,8 +157,8 @@ export function coworkDir({ platform = process.platform, home = homedir(), env =
  * 2026. From Google's documentation (antigravity.google/docs, read on 30 Nov 2026) and from a look
  * at the folders that agy 1.5.20 makes on its first start, with no account signed in:
  *   - ~/.gemini/antigravity-cli: its settings.json, its logs, and brain/<conversation id>/ with the
- *     transcript of each conversation. WIDAL_AGY_DIR names another folder, for a test.
- *   - ~/.gemini/config: hooks.json, the hooks of the App, the IDE and the CLI. WIDAL_AGY_CONFIG_DIR
+ *     transcript of each conversation. ARETUZA_AGY_DIR names another folder, for a test.
+ *   - ~/.gemini/config: hooks.json, the hooks of the App, the IDE and the CLI. ARETUZA_AGY_CONFIG_DIR
  *     names another folder, for a test.
  */
 export const agyDir = (env = process.env) => envSetting('AGY_DIR', env) || join(homedir(), '.gemini', 'antigravity-cli')

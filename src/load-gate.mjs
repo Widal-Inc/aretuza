@@ -173,7 +173,7 @@ export async function loadGateHook(input, { cfg = config(), now = () => Date.now
       }
       if (free) {
         const waited = Math.round((now() - start) / 1000)
-        return waited >= STEP ? { systemMessage: `widal: this subagent waited ${waited}s in the queue before it started (CPU ${last.cpu}%, memory ${last.memory}%).` } : undefined
+        return waited >= STEP ? { systemMessage: `aretuza: this subagent waited ${waited}s in the queue before it started (CPU ${last.cpu}%, memory ${last.memory}%).` } : undefined
       }
     }
     if (now() >= end) break
@@ -182,6 +182,6 @@ export async function loadGateHook(input, { cfg = config(), now = () => Date.now
   // Waited to the end. Without a measurement (the queue stayed full) nothing is known to be over.
   const over = last && overWords(last, s)
   if (!over) return undefined
-  const reason = `Widal.Code did not start this subagent: ${over}, also after a wait of ${s.wait}s. Too many agents run on this computer at once. Wait until your running subagents have finished, or do this work yourself in this agent, and then try again. Do not start other subagents meanwhile. (The person can change the limits with "widal load".)`
+  const reason = `Aretuza.Code did not start this subagent: ${over}, also after a wait of ${s.wait}s. Too many agents run on this computer at once. Wait until your running subagents have finished, or do this work yourself in this agent, and then try again. Do not start other subagents meanwhile. (The person can change the limits with "aretuza load".)`
   return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } }
 }

@@ -1,22 +1,22 @@
-<img src="assets/widal-code.svg" alt="The Widal W mark" width="120">
+<img src="assets/aretuza-code.svg" alt="The Aretuza.Code mark: a tower in the shape of the letter A, with a ring around it" width="120">
 
-# Widal.Code
+# Aretuza.Code
 
-Widal.Code shows what the AI coding agents on your machine spend, and what the spend pays for. It reads the session logs of Claude Code, Codex and Cowork, and counts Antigravity CLI (`agy`, with Gemini 4 Neon) through agy's status line (see "Antigravity CLI"). Nothing leaves the machine, unless you link it to your team's Widal.Code board, or to your free account there for the Library (see "The Widal.Code board"). In Claude Code it also shows your plan's limits in the status line, warns you before a cache ends, says when to compact the context, proposes a cheaper model or effort level, and can hold a limit. In Codex it caps how much of each tool's output enters the context (see "Codex"). It checks the agents' settings, what they did and the code they changed for security risks (see "Security and compliance").
+Aretuza.Code shows what the AI coding agents on your machine spend, and what the spend pays for. It reads the session logs of Claude Code, Codex and Cowork, and counts Antigravity CLI (`agy`, with Gemini 4 Neon) through agy's status line (see "Antigravity CLI"). Nothing leaves the machine, unless you link it to your team's board, or to your free account there for the Library (see "The team board"). In Claude Code it also shows your plan's limits in the status line, warns you before a cache ends, says when to compact the context, proposes a cheaper model or effort level, and can hold a limit. In Codex it caps how much of each tool's output enters the context (see "Codex"). It checks the agents' settings, what they did and the code they changed for security risks (see "Security and compliance").
 
-The project is called Widal.Code. Its command is `widal`, and its folder on your machine is `~/.widal`.
+The project is called Aretuza.Code. Its command is `aretuza`, and its folder on your machine is `~/.aretuza`.
 
 Status: version 0.6.7, started on 2026-11-12. So far it has run on macOS only. No dependencies, Node 22 or newer. Made by Widal, Inc. Free and open source under the MIT licence (see "Licence").
 
 ## All your sessions on one page
 
-`widal ui` opens a page in your browser with every Claude Code and Codex session on this computer, sorted by what needs you. It is for the days when five or ten sessions run at once in different terminal tabs. It opens as a tower drawn in pixel art: each session is a mage in a room, and the floor it is on says what it does. Sessions that need you stand at the top with a lantern and a speech bubble that says what they need, working ones cast at a desk, ones that wait for their own background work watch a cauldron, idle ones sleep, and ended ones leave a dark room. The robe shows the agent, and the candle burns down as the session's cache cools. The top bar has two views, Tower and Library.
+`aretuza ui` opens a page in your browser with every Claude Code and Codex session on this computer, sorted by what needs you. It is for the days when five or ten sessions run at once in different terminal tabs. It opens as a tower drawn in pixel art: each session is a mage in a room, and the floor it is on says what it does. Sessions that need you stand at the top with a lantern and a speech bubble that says what they need, working ones cast at a desk, ones that wait for their own background work watch a cauldron, idle ones sleep, and ended ones leave a dark room. The robe shows the agent, and the candle burns down as the session's cache cools. The top bar has two views, Tower and Library.
 
 - **Decisions:** a notice board near the top of the tower with every open thing your sessions ask of you, such as a key to give or a time to confirm, grouped by session and the most urgent first. Decide one and write down what you decided, and send it to the session if you want, or dismiss it. Every answer goes in a decision log. You can also read all the session needs, or reply to it.
 - **Needs you, Working, Idle for hours:** each room says what the session does or needs now, how long it has been in that state, its cost today and how long its cache stays warm. A session that has been idle for hours but still has open decisions stays on Needs you.
 - **What is going on:** click a mage and its details open with a few plain sentences on what the session is working on, how far it has got and whether it needs you, written for someone who has not looked at it before, and a line that says what it does right now.
 - **Requests:** what you asked each session, grouped into threads, with the ones that are not done yet. **Split off** moves one thread into a new session of its own, with the model and effort you pick.
-- **Actions:** Go to tab brings the session's Terminal or iTerm2 tab to the front, Write a message types into it, Close session ends a session that is done, and Resume starts an ended session again. `widal start "<task>" --model sonnet` starts a new session in a new tab.
+- **Actions:** Go to tab brings the session's Terminal or iTerm2 tab to the front, Write a message types into it, Close session ends a session that is done, and Resume starts an ended session again. `aretuza start "<task>" --model sonnet` starts a new session in a new tab.
 - **Summon:** the door at the foot of the tower starts a session with a fixed role in a new terminal tab: a Scout that researches, an Enricher that writes a spec, a Builder, a Tester, a Judge that reviews on another model, a Warden that checks security, or a Scribe that updates the docs. You see the command and what it may and may not do before it starts.
 - **Library:** lessons on building software with AI coding agents, from the basics to running many at once, built on Mihail Eric's Stanford course CS146S, The Modern Software Developer. Also practice on your work, one thing to try in each running session with the lesson it practices, field notes, the lessons your own sessions taught, and your own reading, which stays on this Mac.
 
@@ -30,63 +30,63 @@ The screenshots use made-up data: invented projects and two weeks of invented se
 
 **The status line in Claude Code.** The model and effort level, the context, how long the prompt cache stays warm, the plan's limits and how fast they fill, the task in progress and the other sessions.
 
-![The status line that Widal.Code adds to Claude Code](docs/images/statusline.png)
+![The status line that Aretuza.Code adds to Claude Code](docs/images/statusline.png)
 
-**Every agent session on this computer, now** (`widal top`). Which session works, which waits for you, how warm each cache is, and what each one spent today.
+**Every agent session on this computer, now** (`aretuza top`). Which session works, which waits for you, how warm each cache is, and what each one spent today.
 
-![widal top: the open sessions of Claude Code and Codex](docs/images/top.png)
+![aretuza top: the open sessions of Claude Code and Codex](docs/images/top.png)
 
-**What the dollars paid for** (`widal summary`). The dollars by account, day, project and model: spend for an account that pays by the token, API value for one on a subscription. The plans with their price, and the share that paid for carrying context and for lost caches. (The picture shows an earlier version of this report.)
+**What the dollars paid for** (`aretuza summary`). The dollars by account, day, project and model: spend for an account that pays by the token, API value for one on a subscription. The plans with their price, and the share that paid for carrying context and for lost caches. (The picture shows an earlier version of this report.)
 
-![widal summary: the spend of the last 7 days](docs/images/summary.png)
+![aretuza summary: the spend of the last 7 days](docs/images/summary.png)
 
-**Changes that would have saved money** (`widal advise`). Each one comes from a replay of your own logs, with the reason, the setting, the risk and the command that applies it.
+**Changes that would have saved money** (`aretuza advise`). Each one comes from a replay of your own logs, with the reason, the setting, the risk and the command that applies it.
 
-![widal advise: the first two proposals](docs/images/advise.png)
+![aretuza advise: the first two proposals](docs/images/advise.png)
 
-**Security risks of your agents** (`widal check`). Each finding names the controls it touches in the frameworks you turn on, and the command that fixes it where there is one.
+**Security risks of your agents** (`aretuza check`). Each finding names the controls it touches in the frameworks you turn on, and the command that fixes it where there is one.
 
-![widal check: the open security findings](docs/images/check.png)
+![aretuza check: the open security findings](docs/images/check.png)
 
 ## Install as a plugin
 
 Type these three commands in Claude Code:
 
 ```
-/plugin marketplace add Widal-Inc/widal-code
-/plugin install widal@widal
-/widal:connect
+/plugin marketplace add Widal-Inc/aretuza
+/plugin install aretuza@aretuza
+/aretuza:connect
 ```
 
 The first two add the plugin from this repo. The third one sets the tool up. It does five things, and says each one:
 
-- It copies the tool to `~/.widal/app/`. Claude Code keeps a plugin's files in a folder that changes with every update, so Claude Code's settings must not point there.
-- It makes the link `~/.widal/bin/widal` to that copy. Claude Code's settings call the tool through this link.
-- It links the command to `~/.local/bin/widal`, so that you can type `widal`. That folder has to be on your PATH. Another program at that path stays as it is (see "Another program named widal" below).
-- It sets Claude Code's status line in `~/.claude/settings.json`, with a refresh every 30 seconds. A copy of the file is saved in `~/.widal/backup/` first. Another tool's status line is kept.
+- It copies the tool to `~/.aretuza/app/`. Claude Code keeps a plugin's files in a folder that changes with every update, so Claude Code's settings must not point there.
+- It makes the link `~/.aretuza/bin/aretuza` to that copy. Claude Code's settings call the tool through this link.
+- It links the command to `~/.local/bin/aretuza`, so that you can type `aretuza`. That folder has to be on your PATH. Another program at that path stays as it is (see "Another program with the same name" below).
+- It sets Claude Code's status line in `~/.claude/settings.json`, with a refresh every 30 seconds. A copy of the file is saved in `~/.aretuza/backup/` first. Another tool's status line is kept.
 - It adds the three hooks of the security checks to the same file: at the start of a session, at the end of a turn, and before a shell command (see "Security and compliance").
 
-Widal.Code needs Node 22 or newer. The setup says so when your Node is older.
+Aretuza.Code needs Node 22 or newer. The setup says so when your Node is older.
 
 **What the plugin brings.**
 
-- **Ten commands.** `/widal:connect`, `/widal:report` (the last 7 days, as `widal summary` shows it), `/widal:findings` (as `widal findings` shows it), `/widal:session` (the latest session, as `widal session` shows it), `/widal:compactions`, `/widal:advise`, `/widal:doctor`, `/widal:hud` followed by what you want to change in the status line, and `/widal:open` and `/widal:settings`, which open the Widal.Code pane. The first seven show the tool's output as it is. The commands are for you to type. Each one has `disable-model-invocation: true`, so Claude Code keeps its name and description out of what the model reads at the start of every session, and the plugin does not make your sessions more expensive. Claude Code's documentation says so in "Control who invokes a skill": with that key the description is not in the context, and you can still run the command.
-- **A command typed with `!`.** In Claude Code, `!widal findings` runs the command in the session's shell at once, and shows its output as it is. It needs the command on your PATH, which the setup puts there. Any report works this way, for example `!widal summary --days 30`.
-- **A pane.** The Widal.Code pane beside the chat, with the sessions that run now, the spend, the settings as checkboxes and the open security findings. See "The Widal.Code pane".
-- **A skill.** When you ask what your agents spend, where the tokens go or how to spend less, Claude runs the report that fits and passes on the numbers. A prompt that is only a command, such as `widal findings`, makes Claude run that command and show its output as it is. Claude never opens a session log itself: the tool reads the logs and prints only numbers. The skill is the one part of the plugin that the model sees in every session: its name and a description of about 250 characters. It stays visible because the model has to pick it when you ask in your own words.
-- **Seven hooks.** Three are hooks that you can also add with `widal apply`: the text a summary has to keep at a compaction, the warning when a prompt goes to a session whose cache has ended, and the cost of a change of model. Three start the security checks and ask before a push while a high risk is open. The seventh keeps the copy in `~/.widal/app/` at the plugin's version. See "The plugin's hooks".
+- **Ten commands.** `/aretuza:connect`, `/aretuza:report` (the last 7 days, as `aretuza summary` shows it), `/aretuza:findings` (as `aretuza findings` shows it), `/aretuza:session` (the latest session, as `aretuza session` shows it), `/aretuza:compactions`, `/aretuza:advise`, `/aretuza:doctor`, `/aretuza:hud` followed by what you want to change in the status line, and `/aretuza:open` and `/aretuza:settings`, which open the Aretuza.Code pane. The first seven show the tool's output as it is. The commands are for you to type. Each one has `disable-model-invocation: true`, so Claude Code keeps its name and description out of what the model reads at the start of every session, and the plugin does not make your sessions more expensive. Claude Code's documentation says so in "Control who invokes a skill": with that key the description is not in the context, and you can still run the command.
+- **A command typed with `!`.** In Claude Code, `!aretuza findings` runs the command in the session's shell at once, and shows its output as it is. It needs the command on your PATH, which the setup puts there. Any report works this way, for example `!aretuza summary --days 30`.
+- **A pane.** The Aretuza.Code pane beside the chat, with the sessions that run now, the spend, the settings as checkboxes and the open security findings. See "The Aretuza.Code pane".
+- **A skill.** When you ask what your agents spend, where the tokens go or how to spend less, Claude runs the report that fits and passes on the numbers. A prompt that is only a command, such as `aretuza findings`, makes Claude run that command and show its output as it is. Claude never opens a session log itself: the tool reads the logs and prints only numbers. The skill is the one part of the plugin that the model sees in every session: its name and a description of about 250 characters. It stays visible because the model has to pick it when you ask in your own words.
+- **Seven hooks.** Three are hooks that you can also add with `aretuza apply`: the text a summary has to keep at a compaction, the warning when a prompt goes to a session whose cache has ended, and the cost of a change of model. Three start the security checks and ask before a push while a high risk is open. The seventh keeps the copy in `~/.aretuza/app/` at the plugin's version. See "The plugin's hooks".
 
 The commands, the skill, the hooks and the pane work before the setup too. Only the warning for a sent prompt needs the status line, which saves when each cache ends.
 
 ## Install in the Claude desktop app
 
-The desktop extension answers questions about your agents' spend in a chat in the Claude desktop app. It needs no terminal and no Claude Code. Download [`widal-code.mcpb`](https://github.com/Widal-Inc/widal-code/releases/latest/download/widal-code.mcpb) from the newest release, and drag it onto **Settings**, **Extensions** in the app. See [docs/desktop.md](docs/desktop.md).
+The desktop extension answers questions about your agents' spend in a chat in the Claude desktop app. It needs no terminal and no Claude Code. Download [`aretuza-code.mcpb`](https://github.com/Widal-Inc/aretuza/releases/latest/download/aretuza-code.mcpb) from the newest release, and drag it onto **Settings**, **Extensions** in the app. See [docs/desktop.md](docs/desktop.md).
 
-The extension is also listed in the official MCP Registry as `io.github.Widal-Inc/widal-code`.
+The extension is also listed in the official MCP Registry as `io.github.Widal-Inc/aretuza`.
 
 ## In the Claude desktop app
 
-- **The Code tab** is Claude Code. It reads the same `~/.claude/settings.json` and runs the same hooks. So what `widal connect` and `widal apply` set works there too.
+- **The Code tab** is Claude Code. It reads the same `~/.claude/settings.json` and runs the same hooks. So what `aretuza connect` and `aretuza apply` set works there too.
 - **Cowork**, the agent mode of the app, can add the same plugin. It loads the plugin's commands, its skill and its hooks. That is why the plugin carries the hooks: Cowork does not read `~/.claude/settings.json`. Cowork does not install a plugin that has a top-level `bin/` folder, so the command's files are in `cli/`.
 - **The status line:** whether it shows in the desktop app is not known yet.
 - The reports read the logs of the Cowork sessions that ran on this computer, with or without the plugin.
@@ -97,31 +97,31 @@ The plugin carries seven of this tool's hooks, so that they also run where Claud
 
 | Hook | When it runs | What it does | The same hook in the settings |
 |---|---|---|---|
-| `compact-keep` | Before a compaction | Gives Claude Code the text that a summary has to keep (see "Compaction") | `widal apply compact-keep` |
-| `cold-start` | When you send a prompt | Says what the prompt cost, when the session's cache had ended (see "Before a cache ends") | `widal apply cold-start-warn` |
-| `model-switch` | Before a change of model | Shows what the switch costs, and asks first from $0.50 (see "Before a cache ends") | `widal apply model-switch-cost` |
-| `check-settings` | When a session starts | Starts the check of the settings in the background (see "Security and compliance"). On a computer linked to a Widal.Code board, it also starts a sync with the board when the last one is 10 minutes old (see "The Widal.Code board"). Once a day it starts the run of the default changes, and it shows once what the last run did (see "Default changes"). | `widal connect` |
-| `check-turn` | When an agent's turn ends | Starts the checks of what the agent did and of the code it changed in the background. On a computer linked to a Widal.Code board, it also starts a sync with the board, as above. | `widal connect` |
-| `push-gate` | Before a shell command | Asks you first before a push while a high risk is open in the repository | `widal connect` |
+| `compact-keep` | Before a compaction | Gives Claude Code the text that a summary has to keep (see "Compaction") | `aretuza apply compact-keep` |
+| `cold-start` | When you send a prompt | Says what the prompt cost, when the session's cache had ended (see "Before a cache ends") | `aretuza apply cold-start-warn` |
+| `model-switch` | Before a change of model | Shows what the switch costs, and asks first from $0.50 (see "Before a cache ends") | `aretuza apply model-switch-cost` |
+| `check-settings` | When a session starts | Starts the check of the settings in the background (see "Security and compliance"). On a computer linked to a team board, it also starts a sync with the board when the last one is 10 minutes old (see "The team board"). Once a day it starts the run of the default changes, and it shows once what the last run did (see "Default changes"). | `aretuza connect` |
+| `check-turn` | When an agent's turn ends | Starts the checks of what the agent did and of the code it changed in the background. On a computer linked to a team board, it also starts a sync with the board, as above. | `aretuza connect` |
+| `push-gate` | Before a shell command | Asks you first before a push while a high risk is open in the repository | `aretuza connect` |
 | `load-gate` | Before a subagent or a workflow starts | Holds the subagent in a queue while the computer's CPU or memory is busy, and refuses it if the computer stays busy (see "Too many agents at once") | none: plugin only |
 
 - **A hook never acts twice.** Claude Code runs a plugin's hook next to the same hook in the settings. So the plugin's hook first looks at `~/.claude/settings.json`. When the settings hold this tool's own hook for the same event, the plugin's hook does nothing: the one in the settings is in charge. A settings file that cannot be read counts as one without the hook.
-- **You can turn each one off.** `widal hooks` shows, for each of the seven, whether it runs and from where: Claude Code's settings, the plugin, or off. `widal hooks off cold-start` turns the plugin's hook off, and `widal hooks on cold-start` turns it on again. The choice is kept in `~/.widal/config.json`. The hooks are on until you turn them off.
+- **You can turn each one off.** `aretuza hooks` shows, for each of the seven, whether it runs and from where: Claude Code's settings, the plugin, or off. `aretuza hooks off cold-start` turns the plugin's hook off, and `aretuza hooks on cold-start` turns it on again. The choice is kept in `~/.aretuza/config.json`. The hooks are on until you turn them off.
 - **Where Node is missing, they print nothing.** Each hook's command looks for `node` first, and always ends without an error. On any error a hook prints nothing. The one exception is the hook before a compaction: it then gives the default text.
-- **The keep-warm experiment is not in the plugin.** Add it with `widal apply keep-warm`.
-- **The sync with the board is not a part of the security checks.** `check-settings` and `check-turn` start it also while you turned them off with `widal hooks off`. Only a computer linked to a team syncs: stop it with `widal board logout`.
-- **An eighth hook keeps the copy fresh.** At the start of each session it compares the version of the copy in `~/.widal/app/` with the plugin's version. When they differ, it copies the plugin's files over the copy. When they agree, it reads two small files and does nothing else. It also moves an install made under one of the tool's old names to the new name, once (see "Installs under an old name"). It prints nothing, because what a hook prints at the start of a session goes to Claude.
+- **The keep-warm experiment is not in the plugin.** Add it with `aretuza apply keep-warm`.
+- **The sync with the board is not a part of the security checks.** `check-settings` and `check-turn` start it also while you turned them off with `aretuza hooks off`. Only a computer linked to a team syncs: stop it with `aretuza board logout`.
+- **An eighth hook keeps the copy fresh.** At the start of each session it compares the version of the copy in `~/.aretuza/app/` with the plugin's version. When they differ, it copies the plugin's files over the copy. When they agree, it reads two small files and does nothing else. It also moves an install made under one of the tool's old names to the new name, once (see "Installs under an old name"). It prints nothing, because what a hook prints at the start of a session goes to Claude.
 
-## The Widal.Code pane
+## The Aretuza.Code pane
 
-Inside Claude Code, Widal.Code can show a pane beside the chat. In a narrow terminal it sits above the prompt. The pane comes with the plugin. It is a mod: a part of a plugin that Claude Code runs itself, with buttons and tabs (see Anthropic's documentation of mods at code.claude.com).
+Inside Claude Code, Aretuza.Code can show a pane beside the chat. In a narrow terminal it sits above the prompt. The pane comes with the plugin. It is a mod: a part of a plugin that Claude Code runs itself, with buttons and tabs (see Anthropic's documentation of mods at code.claude.com).
 
 Two commands open it:
 
-- `/widal:open` opens it on the tab Now.
-- `/widal:settings` opens it on the tab Settings.
+- `/aretuza:open` opens it on the tab Now.
+- `/aretuza:settings` opens it on the tab Settings.
 
-Where no pane can show, the same commands print text instead. `/widal:settings` prints the settings, with the `widal settings set` commands that change them. `/widal:open` prints `widal top --once --no-names`. That is the case in `claude -p`, in the Agent SDK, and in a Claude Code older than 2.1.287.
+Where no pane can show, the same commands print text instead. `/aretuza:settings` prints the settings, with the `aretuza settings set` commands that change them. `/aretuza:open` prints `aretuza top --once --no-names`. That is the case in `claude -p`, in the Agent SDK, and in a Claude Code older than 2.1.287.
 
 **Where it works:** in the terminal with Claude Code 2.1.287 or newer, in the Code tab of the Claude desktop app, and in VS Code (the extension from version 2.1.299). In VS Code the buttons have no keys: click them.
 
@@ -129,22 +129,22 @@ Where no pane can show, the same commands print text instead. `/widal:settings` 
 
 | Tab | What it shows | What each button does |
 |---|---|---|
-| `1: Now` | The sessions on this computer, as `widal top` shows them. They are read again every 5 seconds while the pane is open. | Each row is a button. It opens the details of that session: project, tool, ticket, state, context, cache with the minutes left, tokens today, agents that run, the task (only while names are on), and for Claude Code the command that resumes it, `claude --resume <id>`. `b: Back` goes back to the list. |
-| `2: Spend` | Today and the last 7 days, at list prices: spend for what is paid by the token, API value for what runs on a subscription, both apart when they mix. The dollars of each account and the price of its plan, when `widal accounts` is there. The top 3 proposals of `widal advise`. | `Apply <name>` asks once more: "Apply <name>? It changes Claude Code's settings, with a backup." Then `y: Yes, apply` runs `widal apply <name>`, and `n: No` does nothing. An applied change has `Undo <name>`, which runs `widal undo <name>`. `r: Read again` reads the tab again. |
-| `3: Settings` | Every setting of `widal settings` in its group: the status line, the hints, the security frameworks and the checks (see "Settings" below). | A row with `[x]` or `[ ]` turns its setting on or off, through `widal settings set`. The layout of the status line moves to its other value. A value with more than two choices is a list to pick from. `Healthcare set`, `Life sciences set` and `Fintech set` switch their frameworks on. `[ ] For this project` makes the frameworks those of the session's folder. A field for each account takes a new label, through `widal accounts label`. `u: Undo the last change` runs `widal settings undo`. |
-| `4: Security` | At the top: the frameworks that are on, the open findings by severity, and the sentence that Widal.Code checks technical controls and does not certify anything. Then one row per open finding, the most severe first: its severity, title, where it is, and the controls of the frameworks that are on. They come from `widal check --json`, for the session's folder. | A row opens the finding's detail: all its fields, its fix command, and when it was first and last seen. `f: Fix` is there when Widal.Code can make the fix. It asks once: "Apply <name>? It changes Claude Code's settings, with a backup." Then `y` runs `widal apply <name>`, and the fix gets `Undo <name>`. `h: Hand to the agent` asks once: "Send this finding to Claude in this session? It uses tokens." Then `y` sends one prompt in the session (see below). `b: Back` goes back to the list. `r: Run checks for this folder` runs `widal check --run` and reads the findings again. |
+| `1: Now` | The sessions on this computer, as `aretuza top` shows them. They are read again every 5 seconds while the pane is open. | Each row is a button. It opens the details of that session: project, tool, ticket, state, context, cache with the minutes left, tokens today, agents that run, the task (only while names are on), and for Claude Code the command that resumes it, `claude --resume <id>`. `b: Back` goes back to the list. |
+| `2: Spend` | Today and the last 7 days, at list prices: spend for what is paid by the token, API value for what runs on a subscription, both apart when they mix. The dollars of each account and the price of its plan, when `aretuza accounts` is there. The top 3 proposals of `aretuza advise`. | `Apply <name>` asks once more: "Apply <name>? It changes Claude Code's settings, with a backup." Then `y: Yes, apply` runs `aretuza apply <name>`, and `n: No` does nothing. An applied change has `Undo <name>`, which runs `aretuza undo <name>`. `r: Read again` reads the tab again. |
+| `3: Settings` | Every setting of `aretuza settings` in its group: the status line, the hints, the security frameworks and the checks (see "Settings" below). | A row with `[x]` or `[ ]` turns its setting on or off, through `aretuza settings set`. The layout of the status line moves to its other value. A value with more than two choices is a list to pick from. `Healthcare set`, `Life sciences set` and `Fintech set` switch their frameworks on. `[ ] For this project` makes the frameworks those of the session's folder. A field for each account takes a new label, through `aretuza accounts label`. `u: Undo the last change` runs `aretuza settings undo`. |
+| `4: Security` | At the top: the frameworks that are on, the open findings by severity, and the sentence that Aretuza.Code checks technical controls and does not certify anything. Then one row per open finding, the most severe first: its severity, title, where it is, and the controls of the frameworks that are on. They come from `aretuza check --json`, for the session's folder. | A row opens the finding's detail: all its fields, its fix command, and when it was first and last seen. `f: Fix` is there when Aretuza.Code can make the fix. It asks once: "Apply <name>? It changes Claude Code's settings, with a backup." Then `y` runs `aretuza apply <name>`, and the fix gets `Undo <name>`. `h: Hand to the agent` asks once: "Send this finding to Claude in this session? It uses tokens." Then `y` sends one prompt in the session (see below). `b: Back` goes back to the list. `r: Run checks for this folder` runs `aretuza check --run` and reads the findings again. |
 
-- The Spend tab replays the logs, as `widal advise` does, so it can take a while the first time. It is read once each time the pane opens.
-- The pane runs Widal.Code's own command from the plugin's folder, with a list of arguments and no shell. When a run fails, the pane shows one plain line that says why.
+- The Spend tab replays the logs, as `aretuza advise` does, so it can take a while the first time. It is read once each time the pane opens.
+- The pane runs Aretuza.Code's own command from the plugin's folder, with a list of arguments and no shell. When a run fails, the pane shows one plain line that says why.
 - What the pane shows is for your screen only. The two commands give Claude nothing to read.
-- **Hand to the agent is the only button that uses tokens.** After you say yes, it sends this prompt in the session: "Widal.Code found: <title> in <where>. Controls: <controls>. Please fix it, explain what you changed, and do not print any secret." Only the finding's own title, place and controls go in. A finding never holds what was found, so no secret and no patient data can go in. Claude Code runs the prompt as a turn of its own once the session is idle, and shows it as sent by the Widal.Code plugin.
-- A version of Widal.Code without `widal check` says on the Security tab that the checks are not part of it yet.
-- Cloud checks do not run from the pane. Run `widal cloud-check` in a terminal (see "Cloud checks"); the tab then shows what it found.
+- **Hand to the agent is the only button that uses tokens.** After you say yes, it sends this prompt in the session: "Aretuza.Code found: <title> in <where>. Controls: <controls>. Please fix it, explain what you changed, and do not print any secret." Only the finding's own title, place and controls go in. A finding never holds what was found, so no secret and no patient data can go in. Claude Code runs the prompt as a turn of its own once the session is idle, and shows it as sent by the Aretuza.Code plugin.
+- A version of Aretuza.Code without `aretuza check` says on the Security tab that the checks are not part of it yet.
+- Cloud checks do not run from the pane. Run `aretuza cloud-check` in a terminal (see "Cloud checks"); the tab then shows what it found.
 - The names of tasks follow the setting `hud.names`, as on the status line.
 
 ## Settings
 
-`widal settings` shows every setting you may change, in one place: its key, its value and what it does.
+`aretuza settings` shows every setting you may change, in one place: its key, its value and what it does.
 
 | Group | Keys | Values |
 |---|---|---|
@@ -154,7 +154,7 @@ Where no pane can show, the same commands print text instead. `/widal:settings` 
 | Hints | `hint.effort`, `hint.compact`, `hint.nudge` | `on` or `off`: the hint about the effort level, the hint to compact, and the notification before a cache ends |
 | Frameworks | `security.frameworks.<id>` | `on` or `off`, for each framework in the next table |
 | Checks | `security.checks.settings`, `security.checks.actions`, `security.checks.code`, `security.checks.data`, `security.checks.cloud`, `security.checks.push` | `on` or `off` |
-| Antigravity CLI | `antigravity.output-cap`, `antigravity.read-cap` | `on` or `off`: the cap on shell output and the cap on file reads in agy. `widal output-cap` and `widal read-cap` set their sizes (see "Antigravity CLI"). |
+| Antigravity CLI | `antigravity.output-cap`, `antigravity.read-cap` | `on` or `off`: the cap on shell output and the cap on file reads in agy. `aretuza output-cap` and `aretuza read-cap` set their sizes (see "Antigravity CLI"). |
 
 The security frameworks, in their groups, with the id of each:
 
@@ -166,53 +166,53 @@ The security frameworks, in their groups, with the id of each:
 | AI agents | OWASP Top 10 for Agentic Applications (`owasp-agentic`), OWASP Top 10 for LLM Applications (`owasp-llm`), NIST AI RMF (`nist-ai-rmf`), ISO/IEC 42001 (`iso42001`) |
 
 - OWASP Top 10 for Agentic Applications is on until you turn it off. The other frameworks are off.
-- **Sets** switch several frameworks on at once, and switch none off. `widal settings set security.set healthcare` switches on HIPAA, SOC 2 and HITRUST CSF. `life-sciences` switches on 21 CFR Part 11, EU GMP Annex 11 and SOC 2. `fintech` switches on SOC 2, PCI DSS and GLBA Safeguards Rule.
+- **Sets** switch several frameworks on at once, and switch none off. `aretuza settings set security.set healthcare` switches on HIPAA, SOC 2 and HITRUST CSF. `life-sciences` switches on 21 CFR Part 11, EU GMP Annex 11 and SOC 2. `fintech` switches on SOC 2, PCI DSS and GLBA Safeguards Rule.
 - **The checks:** settings, actions, code and the gate before a push are on. Data is off, because it reads the text of sessions. Cloud is off: it runs only on request. What each check does is in "Security and compliance".
-- **The checks run now:** settings, actions and code on their own, data only when you turn it on, and the cloud only when you ask, with `widal cloud-check` (see "Cloud checks"). Widal.Code checks technical controls and flags risks. It does not make a company compliant or certify it.
+- **The checks run now:** settings, actions and code on their own, data only when you turn it on, and the cloud only when you ask, with `aretuza cloud-check` (see "Cloud checks"). Aretuza.Code checks technical controls and flags risks. It does not make a company compliant or certify it.
 
 | Command | What it does |
 |---|---|
-| `widal settings` | In a terminal: a list. Up and down (or `j` and `k`) move. Space or Enter turns a setting on or off, moves a choice to its next value, or switches a set on. `u` undoes, `q` quits. Without a terminal: the settings as text, with the commands that change them. |
-| `widal settings --json` | The same as data: each setting with its key, label, group, value, allowed values and default, the sets, and the accounts. The pane reads this. |
-| `widal settings set <key> <value>` | Changes one setting, for example `widal settings set security.frameworks.hipaa on`. A wrong key or value gives one sentence and exit code 1, and nothing changes. |
-| `widal settings undo` | Puts back what the last `widal settings set` changed. It goes back one step. |
+| `aretuza settings` | In a terminal: a list. Up and down (or `j` and `k`) move. Space or Enter turns a setting on or off, moves a choice to its next value, or switches a set on. `u` undoes, `q` quits. Without a terminal: the settings as text, with the commands that change them. |
+| `aretuza settings --json` | The same as data: each setting with its key, label, group, value, allowed values and default, the sets, and the accounts. The pane reads this. |
+| `aretuza settings set <key> <value>` | Changes one setting, for example `aretuza settings set security.frameworks.hipaa on`. A wrong key or value gives one sentence and exit code 1, and nothing changes. |
+| `aretuza settings undo` | Puts back what the last `aretuza settings set` changed. It goes back one step. |
 
-- **Where they are kept.** Your settings are in `~/.widal/config.json`, where `widal hud`, `widal hint`, `widal nudge`, `widal output-cap` and `widal read-cap` keep the same values. Those commands keep working. `widal hint on` and `widal hint off` set both hints at once. `widal settings` sets each one.
-- **For one repository.** `--project <folder>` writes the frameworks for that repository instead, into `<folder>/.claude/loobster-frameworks.json`, as `{ "frameworks": [ ... ] }`. Another plugin already uses that file, so every other key in it stays. When the file names frameworks, they win over your own setting for that repository. `widal settings --project <folder>` shows them. Only the frameworks and the sets take `--project`. A file that is not a JSON object is never written over.
-- **Accounts.** When `widal accounts` is there, `widal settings` lists the accounts with their labels. Change a label with `widal accounts label <key> "<label>"`, or in the pane.
+- **Where they are kept.** Your settings are in `~/.aretuza/config.json`, where `aretuza hud`, `aretuza hint`, `aretuza nudge`, `aretuza output-cap` and `aretuza read-cap` keep the same values. Those commands keep working. `aretuza hint on` and `aretuza hint off` set both hints at once. `aretuza settings` sets each one.
+- **For one repository.** `--project <folder>` writes the frameworks for that repository instead, into `<folder>/.claude/loobster-frameworks.json`, as `{ "frameworks": [ ... ] }`. Another plugin already uses that file, so every other key in it stays. When the file names frameworks, they win over your own setting for that repository. `aretuza settings --project <folder>` shows them. Only the frameworks and the sets take `--project`. A file that is not a JSON object is never written over.
+- **Accounts.** When `aretuza accounts` is there, `aretuza settings` lists the accounts with their labels. Change a label with `aretuza accounts label <key> "<label>"`, or in the pane.
 - Nothing here changes Claude Code's settings.
 
 ## Security and compliance
 
-Widal.Code checks what your agents may do, what they did, and the code they changed. It flags the risks it finds, and names the controls they touch in the frameworks you switched on (see "Settings").
+Aretuza.Code checks what your agents may do, what they did, and the code they changed. It flags the risks it finds, and names the controls they touch in the frameworks you switched on (see "Settings").
 
-**Widal.Code checks technical controls and flags risks. It does not make a company compliant or certify it.** Every list of findings ends with this sentence.
+**Aretuza.Code checks technical controls and flags risks. It does not make a company compliant or certify it.** Every list of findings ends with this sentence.
 
 **What is checked, and when.**
 
 | Check | What it reads | When it runs | On by default |
 |---|---|---|---|
-| Settings | Claude Code's user settings, the organization's managed settings when they can be read, the project's `.claude/settings.json`, `.claude/settings.local.json` and `.mcp.json`, the MCP servers in `.claude.json`, and Codex's `config.toml` | When a session starts, and with `widal check --run` | Yes |
-| Actions | The whole session's log, read a piece at a time: the names of tools, the paths of files, and the words of shell commands | When an agent's turn ends, and with `widal check --run` | Yes |
-| Code | The files the agent changed in the session's repository: those that differ from the last commit, and new files git does not know yet. At most 200 files and 2 MB per file. Binary files and `node_modules` are skipped. | When an agent's turn ends, and with `widal check --run` | Yes |
-| Data | The user messages and tool results in the whole session's log | When an agent's turn ends, and with `widal check --run`, only after `widal settings set security.checks.data on` | No |
+| Settings | Claude Code's user settings, the organization's managed settings when they can be read, the project's `.claude/settings.json`, `.claude/settings.local.json` and `.mcp.json`, the MCP servers in `.claude.json`, and Codex's `config.toml` | When a session starts, and with `aretuza check --run` | Yes |
+| Actions | The whole session's log, read a piece at a time: the names of tools, the paths of files, and the words of shell commands | When an agent's turn ends, and with `aretuza check --run` | Yes |
+| Code | The files the agent changed in the session's repository: those that differ from the last commit, and new files git does not know yet. At most 200 files and 2 MB per file. Binary files and `node_modules` are skipped. | When an agent's turn ends, and with `aretuza check --run` | Yes |
+| Data | The user messages and tool results in the whole session's log | When an agent's turn ends, and with `aretuza check --run`, only after `aretuza settings set security.checks.data on` | No |
 
 - The hooks start the checks in the background and return at once. A session never waits for a check. A second start for the same repository within 60 seconds is skipped.
-- Each check can be turned off with `widal settings set security.checks.<name> off`: `settings`, `actions`, `code`, `data`.
-- `widal connect` adds the three hooks to Claude Code's settings, and the plugin carries the same three (see "The plugin's hooks"). A hook never acts twice. `widal disconnect` takes them out.
+- Each check can be turned off with `aretuza settings set security.checks.<name> off`: `settings`, `actions`, `code`, `data`.
+- `aretuza connect` adds the three hooks to Claude Code's settings, and the plugin carries the same three (see "The plugin's hooks"). A hook never acts twice. `aretuza disconnect` takes them out.
 
 **The rules.**
 
 | Rule | Severity | It flags | Fix |
 |---|---|---|---|
-| `set.bypass-mode` | high | `permissions.defaultMode` is `bypassPermissions` or `auto` in the user or managed settings, or `skipDangerousModePermissionPrompt` is true, while bypass mode is not disabled | `widal apply no-bypass` |
+| `set.bypass-mode` | high | `permissions.defaultMode` is `bypassPermissions` or `auto` in the user or managed settings, or `skipDangerousModePermissionPrompt` is true, while bypass mode is not disabled | `aretuza apply no-bypass` |
 | `set.allow-any-shell` | high | An allow rule `Bash` or `Bash(*)` | |
-| `set.no-secret-deny` | medium | No deny rule in the user or managed settings for reading `.env` files and private keys | `widal apply deny-secret-files` |
+| `set.no-secret-deny` | medium | No deny rule in the user or managed settings for reading `.env` files and private keys | `aretuza apply deny-secret-files` |
 | `set.sandbox-off` | medium | `sandbox.enabled` is not true in the user or managed settings | |
 | `set.all-project-mcp` | medium | `enableAllProjectMcpServers` is true | |
 | `set.remote-mcp` | low | An MCP server with an address on another host | |
 | `set.provider-not-hipaa` | medium, only with HIPAA on | `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, or an `ANTHROPIC_BASE_URL` that points away from Anthropic's API: Claude Code's HIPAA configuration does not cover such sessions | |
-| `set.transcripts-kept` | low, medium with HIPAA, PCI DSS, 21 CFR Part 11 or GDPR on | `cleanupPeriodDays` missing (30 days) or above 7, or `desktopSessionCleanupPeriodDays` missing (kept without end) or above 7. Transcripts are plain text on disk. | `widal apply transcript-days` |
+| `set.transcripts-kept` | low, medium with HIPAA, PCI DSS, 21 CFR Part 11 or GDPR on | `cleanupPeriodDays` missing (30 days) or above 7, or `desktopSessionCleanupPeriodDays` missing (kept without end) or above 7. Transcripts are plain text on disk. | `aretuza apply transcript-days` |
 | `set.otel-prompts` | medium | `OTEL_LOG_USER_PROMPTS` or `OTEL_LOG_TOOL_DETAILS` turned on | |
 | `codex.approval-never`, `codex.full-access` | high | `approval_policy = "never"`, `sandbox_mode = "danger-full-access"`, at the top of Codex's `config.toml` or in a profile | |
 | `codex.network`, `codex.history` | medium, low | `sandbox_workspace_write.network_access = true`, `history.persistence = "save-all"` | |
@@ -228,19 +228,19 @@ Widal.Code checks what your agents may do, what they did, and the code they chan
 | `code.phi-log` | medium, only with HIPAA or GDPR on | A log or print call in the same line as a field named like `ssn`, `dob`, `date_of_birth`, `mrn`, `medical_record`, `patient_name`, `diagnosis` or `insurance_id` | |
 | `code.card-number` | medium, only with PCI DSS on | A 13 to 19 digit number that passes the check of card numbers, outside folders and files named as test fixtures | |
 | `code.http` | low | An `http://` address to a host that is not this computer, in a config file | |
-| `data.us-ssn`, `data.card-number`, `data.secret` | high | A US social security number, a card number or a secret key in the session's text. The finding says that the transcript holds it in plain text, where, and for how long. | `widal apply transcript-days` |
+| `data.us-ssn`, `data.card-number`, `data.secret` | high | A US social security number, a card number or a secret key in the session's text. The finding says that the transcript holds it in plain text, where, and for how long. | `aretuza apply transcript-days` |
 
 A command is split into words as a shell splits it, so a word inside a quoted argument does not count: `git commit -m "no --force"` is no force push.
 
-**Scanners.** No check needs an installed program. With one, Widal.Code uses it:
+**Scanners.** No check needs an installed program. With one, Aretuza.Code uses it:
 
-- **Infrastructure code:** Checkov, Trivy (`trivy config`) or KICS, the first one found, with a time limit of 60 seconds. They check Terraform, CloudFormation, Kubernetes YAML and Dockerfiles. Without one, or when it fails or runs out of time, Widal.Code's own rules check Terraform only: an S3 bucket with a public ACL or without encryption, a security group open to `0.0.0.0/0` on a port other than 80 and 443, `publicly_accessible = true`, and `storage_encrypted = false`. CloudFormation, Kubernetes YAML and Dockerfiles need a scanner.
-- **Secret keys:** gitleaks when it is installed, run with `--redact`, with the same time limit. Without it, Widal.Code's own patterns: AWS access key ids, private key blocks, GitHub tokens, Anthropic and OpenAI API keys, and Slack tokens.
+- **Infrastructure code:** Checkov, Trivy (`trivy config`) or KICS, the first one found, with a time limit of 60 seconds. They check Terraform, CloudFormation, Kubernetes YAML and Dockerfiles. Without one, or when it fails or runs out of time, Aretuza.Code's own rules check Terraform only: an S3 bucket with a public ACL or without encryption, a security group open to `0.0.0.0/0` on a port other than 80 and 443, `publicly_accessible = true`, and `storage_encrypted = false`. CloudFormation, Kubernetes YAML and Dockerfiles need a scanner.
+- **Secret keys:** gitleaks when it is installed, run with `--redact`, with the same time limit. Without it, Aretuza.Code's own patterns: AWS access key ids, private key blocks, GitHub tokens, Anthropic and OpenAI API keys, and Slack tokens.
 - Each finding says which program found it.
 
-**What is read, and what is never kept.** The findings are in `~/.widal/findings.json`. A finding holds the rule, the severity, where (a file and line, a path inside the repository, a session), when it was first and last seen, and the controls. It never holds what was matched: no key, no number, no command, no text of a session.
+**What is read, and what is never kept.** The findings are in `~/.aretuza/findings.json`. A finding holds the rule, the severity, where (a file and line, a path inside the repository, a session), when it was first and last seen, and the controls. It never holds what was matched: no key, no number, no command, no text of a session.
 
-- **Actions:** Widal.Code looks at the name of a tool, the path of a file and the words of a shell command only to compare them with the rules. It keeps the rule, the time and, for a file, its path inside the repository. Never the command. A read or an edit of a file that was denied or failed is no finding: Widal.Code looks only at the error flag of its result, never at the text. A shell command counts also when it failed, because it may have done part of its work first.
+- **Actions:** Aretuza.Code looks at the name of a tool, the path of a file and the words of a shell command only to compare them with the rules. It keeps the rule, the time and, for a file, its path inside the repository. Never the command. A read or an edit of a file that was denied or failed is no finding: Aretuza.Code looks only at the error flag of its result, never at the text. A shell command counts also when it failed, because it may have done part of its work first.
 - **Data:** only the kind and the count.
 - **MCP servers:** only the name, the type and the host. Never the headers or the environment of a server.
 - A finding that a later run does not find again is resolved. Resolved findings older than 30 days are dropped.
@@ -248,10 +248,10 @@ A command is split into words as a shell splits it, so a word inside a quoted ar
 **The gate.** Before `git push`, `gh pr create` or `gh pr merge`, while a high finding of the code or the actions is open in that repository, Claude Code asks you first:
 
 ```
-Widal.Code: 2 high risks are open in this repository: A secret key is in the code; The code turns off the check of TLS certificates. See them with widal check.
+Aretuza.Code: 2 high risks are open in this repository: A secret key is in the code; The code turns off the check of TLS certificates. See them with aretuza check.
 ```
 
-It never refuses: you answer the question. It also sees `git -C <folder> push` and `cd <folder> && git push`, and then looks at that folder's repository. Turn it off with `widal settings set security.checks.push off`.
+It never refuses: you answer the question. It also sees `git -C <folder> push` and `cd <folder> && git push`, and then looks at that folder's repository. Turn it off with `aretuza settings set security.checks.push off`.
 
 - **A hook that answers for you.** The question is a normal permission question of Claude Code. If you have a hook of your own that answers every permission question with "allow" (a `PermissionRequest` hook), that hook answers this question too, and the push goes ahead. The live test on 14 Nov 2026 showed exactly that: Claude Code said "Allowed by PermissionRequest hook". To keep the gate, let such a hook leave out `git push`, `gh pr create` and `gh pr merge`.
 
@@ -260,22 +260,22 @@ It never refuses: you answer the question. It also sees `git -C <folder> push` a
 | Where | What |
 |---|---|
 | The status line | At the start of line `session`, and at the start of the one line: `2 high risks` in red, or `1 medium risk` in yellow, for the settings and the session's repository. Nothing when there are none. It reads only the findings file. |
-| `widal check` | The frameworks that are on, then the open findings by kind, the most severe first, each with what it is, where, the controls of the frameworks that are on, and its fix. Then the sentence about not certifying. |
-| `widal check --run` | Runs the checks that are on for this folder first: the settings, the code of its repository, and the Claude Code sessions of this folder of the last 7 days. |
-| `widal check --json` | The same as data: `at`, `frameworks`, `counts`, `findings` and `note`. The pane and the desktop extension read it. |
-| `widal check --export findings.csv` | The open and the resolved findings with their dates and controls, as a CSV file, for an audit. The last line is the sentence about not certifying. A cell that starts with `=`, `+`, `-` or `@` gets a `'` in front, so a spreadsheet never runs it as a formula. |
+| `aretuza check` | The frameworks that are on, then the open findings by kind, the most severe first, each with what it is, where, the controls of the frameworks that are on, and its fix. Then the sentence about not certifying. |
+| `aretuza check --run` | Runs the checks that are on for this folder first: the settings, the code of its repository, and the Claude Code sessions of this folder of the last 7 days. |
+| `aretuza check --json` | The same as data: `at`, `frameworks`, `counts`, `findings` and `note`. The pane and the desktop extension read it. |
+| `aretuza check --export findings.csv` | The open and the resolved findings with their dates and controls, as a CSV file, for an audit. The last line is the sentence about not certifying. A cell that starts with `=`, `+`, `-` or `@` gets a `'` in front, so a spreadsheet never runs it as a formula. |
 
-**The fixes.** Three findings name a change that Widal.Code can make. Each saves a copy of `~/.claude/settings.json` first, and `widal undo <name>` takes it back (see "Every change the tool can make to Claude Code's settings").
+**The fixes.** Three findings name a change that Aretuza.Code can make. Each saves a copy of `~/.claude/settings.json` first, and `aretuza undo <name>` takes it back (see "Every change the tool can make to Claude Code's settings").
 
 | Command | What it changes |
 |---|---|
-| `widal apply no-bypass` | Sets `permissions.disableBypassPermissionsMode` to `"disable"`, and takes out `skipDangerousModePermissionPrompt`. Bypass mode can no longer start. |
-| `widal apply deny-secret-files` | Adds deny rules for `.env` files, `.pem` files, `id_rsa` keys and `.aws/credentials`. Your other rules stay. |
-| `widal apply transcript-days` | Sets `cleanupPeriodDays` and `desktopSessionCleanupPeriodDays` to 7 days, or to `--days`. Claude Code then deletes older transcripts at the start of a session. Widal.Code's reports read the same transcripts, so they see that many days at most. |
+| `aretuza apply no-bypass` | Sets `permissions.disableBypassPermissionsMode` to `"disable"`, and takes out `skipDangerousModePermissionPrompt`. Bypass mode can no longer start. |
+| `aretuza apply deny-secret-files` | Adds deny rules for `.env` files, `.pem` files, `id_rsa` keys and `.aws/credentials`. Your other rules stay. |
+| `aretuza apply transcript-days` | Sets `cleanupPeriodDays` and `desktopSessionCleanupPeriodDays` to 7 days, or to `--days`. Claude Code then deletes older transcripts at the start of a session. Aretuza.Code's reports read the same transcripts, so they see that many days at most. |
 
 **Frameworks and controls.**
 
-- A finding names the controls of the frameworks that are on: your own (`widal settings`), or for code in a repository with `.claude/loobster-frameworks.json`, that file's. A finding that touches none of them keeps its controls of the AI agents group: OWASP Top 10 for Agentic Applications, OWASP Top 10 for LLM Applications, NIST AI RMF and ISO/IEC 42001.
+- A finding names the controls of the frameworks that are on: your own (`aretuza settings`), or for code in a repository with `.claude/loobster-frameworks.json`, that file's. A finding that touches none of them keeps its controls of the AI agents group: OWASP Top 10 for Agentic Applications, OWASP Top 10 for LLM Applications, NIST AI RMF and ISO/IEC 42001.
 - **"(id to check)"** follows every control id that was not checked against the framework's own text. The ids that were checked: the HIPAA Security Rule 45 CFR 164.312(a), (a)(2)(i), (a)(2)(iv), (b), (c), (d), (e) and 164.514(b)(2)(i), 21 CFR 11.10(a), (c), (d), (e), (g) and (k), PCI DSS 6.4.3 and 11.6.1, GLBA 16 CFR 314.4, DORA Art. 28, and the OWASP Top 10 for LLM Applications 2025.
 - **HITRUST** has no ids here. Its findings name the HIPAA and ISO 27001 controls they touch, with the words "HITRUST: through the controls it shares with HIPAA and ISO 27001".
 - **ISO/IEC 42001** has no ids here either. The NIST AI RMF is named by its four functions: Govern, Map, Measure and Manage.
@@ -283,15 +283,15 @@ It never refuses: you answer the question. It also sees `git -C <folder> push` a
 
 ## Cloud checks
 
-`widal cloud-check` reads the security settings of one cloud account, project or repository, and saves what it finds, so that `widal check` and the pane's Security tab show it too. It only reads. It runs only when you type it: never on a timer and never from a hook. It uses the sign-in you already have in the provider's own command line tool. Widal.Code never reads a credentials file and never keeps a key.
+`aretuza cloud-check` reads the security settings of one cloud account, project or repository, and saves what it finds, so that `aretuza check` and the pane's Security tab show it too. It only reads. It runs only when you type it: never on a timer and never from a hook. It uses the sign-in you already have in the provider's own command line tool. Aretuza.Code never reads a credentials file and never keeps a key.
 
 | Command | What it reads | What it needs |
 |---|---|---|
-| `widal cloud-check aws [--profile <name>] [--region <r>] [--minutes 20]` | With Prowler: Prowler's checks for the frameworks that are on. Without Prowler: the results AWS already has, from AWS Config conformance packs and Security Hub CSPM. | The AWS CLI (`aws`), signed in. Read access: the AWS managed policy SecurityAudit. Prowler is optional. |
-| `widal cloud-check vercel [--project <name>] [--team <id>]` | Deployment protection, Password Protection and Trusted IPs, environment variables that look like secrets, and the firewall | The Vercel CLI (`vercel`), signed in. For two of the checks: a token in `VERCEL_TOKEN`. |
-| `widal cloud-check github [--repo <owner/name>]` | A review before a merge into the default branch, secret scanning and push protection, the counts of open alerts, and two-factor sign-in in the organisation | The GitHub CLI (`gh`), signed in |
+| `aretuza cloud-check aws [--profile <name>] [--region <r>] [--minutes 20]` | With Prowler: Prowler's checks for the frameworks that are on. Without Prowler: the results AWS already has, from AWS Config conformance packs and Security Hub CSPM. | The AWS CLI (`aws`), signed in. Read access: the AWS managed policy SecurityAudit. Prowler is optional. |
+| `aretuza cloud-check vercel [--project <name>] [--team <id>]` | Deployment protection, Password Protection and Trusted IPs, environment variables that look like secrets, and the firewall | The Vercel CLI (`vercel`), signed in. For two of the checks: a token in `VERCEL_TOKEN`. |
+| `aretuza cloud-check github [--repo <owner/name>]` | A review before a merge into the default branch, secret scanning and push protection, the counts of open alerts, and two-factor sign-in in the organisation | The GitHub CLI (`gh`), signed in |
 
-- A run prints what it checked, what it skipped and why, the open findings with their controls, and the sentence that Widal.Code checks technical controls and does not certify anything.
+- A run prints what it checked, what it skipped and why, the open findings with their controls, and the sentence that Aretuza.Code checks technical controls and does not certify anything.
 - **A finding never holds what was found:** no secret, no value of a variable, no text that a scanner wrote about a resource. It holds the check's title, the resource's id, and the controls.
 - **What one run covers:** one AWS account (and the region, when you name one), one Vercel project, or one GitHub repository. A later run of the same resolves what was fixed since. A run that could not finish (a time limit, a tool that failed in the middle) saves nothing, so it resolves nothing either.
 - A tool that is not installed, or a sign-in that does not work, gives one sentence and exit code 1.
@@ -299,23 +299,23 @@ It never refuses: you answer the question. It also sees `git -C <folder> push` a
 
 **AWS.** First `aws sts get-caller-identity` says which account the sign-in is for. Only the account id is kept. Then one of two paths:
 
-- **With Prowler.** Prowler is an open source scanner (Apache 2.0). When it is installed, Widal.Code runs `prowler aws` with the compliance frameworks that match the frameworks that are on, and only those that Prowler has: HIPAA (`hipaa_aws`), SOC 2 (`soc2_aws`), ISO 27001 (`iso27001_2022_aws`), PCI DSS (`pci_4.0_aws`), 21 CFR Part 11 (`gxp_21_cfr_part_11_aws`), EU GMP Annex 11 (`gxp_eu_annex_11_aws`) and GDPR (`gdpr_aws`). HITRUST runs through HIPAA and ISO 27001. Prowler has nothing for GLBA or NYDFS, and its DORA results do not reach the file Widal.Code reads. When no framework that is on has one in Prowler, Prowler runs all its checks.
+- **With Prowler.** Prowler is an open source scanner (Apache 2.0). When it is installed, Aretuza.Code runs `prowler aws` with the compliance frameworks that match the frameworks that are on, and only those that Prowler has: HIPAA (`hipaa_aws`), SOC 2 (`soc2_aws`), ISO 27001 (`iso27001_2022_aws`), PCI DSS (`pci_4.0_aws`), 21 CFR Part 11 (`gxp_21_cfr_part_11_aws`), EU GMP Annex 11 (`gxp_eu_annex_11_aws`) and GDPR (`gdpr_aws`). HITRUST runs through HIPAA and ISO 27001. Prowler has nothing for GLBA or NYDFS, and its DORA results do not reach the file Aretuza.Code reads. When no framework that is on has one in Prowler, Prowler runs all its checks.
   - Prowler scans every region, unless you name one with `--region`. It stops after 20 minutes. `--minutes 60` gives it longer.
-  - Widal.Code reads the failed checks from Prowler's JSON-OCSF file, in a new temp folder. That report names your resources, so Widal.Code deletes it and its folder right after reading it, also after a failed run. For the full report, run Prowler yourself.
+  - Aretuza.Code reads the failed checks from Prowler's JSON-OCSF file, in a new temp folder. That report names your resources, so Aretuza.Code deletes it and its folder right after reading it, also after a failed run. For the full report, run Prowler yourself.
   - Prowler's own documentation asks for the policies SecurityAudit and ViewOnlyAccess, and an extra policy for some checks. That extra policy has one permission that writes (`securityhub:BatchImportFindings`), and it can read content such as log events. Read it before you add it.
-- **Without Prowler.** Widal.Code reads what AWS already has, in the CLI's region or the one you name: the rules that are not compliant in each AWS Config conformance pack that is deployed, and the findings of Security Hub CSPM's controls with severity high or critical.
+- **Without Prowler.** Aretuza.Code reads what AWS already has, in the CLI's region or the one you name: the rules that are not compliant in each AWS Config conformance pack that is deployed, and the findings of Security Hub CSPM's controls with severity high or critical.
   - AWS has conformance packs for HIPAA Security, PCI DSS, 21 CFR Part 11, GxP EU Annex 11, GLBA, NYDFS 23 and many more, and none for SOC 2, ISO 27001 or HITRUST. A pack has to be deployed first.
   - Security Hub CSPM (the Security Hub from before 2025) has standards for AWS Foundational Security Best Practices, CIS, NIST 800-53, NIST 800-171 and PCI DSS, and none for HIPAA or SOC 2.
   - When neither is there, or neither may be read, the run saves one finding of severity info that says what to switch on and what it costs.
 - **What the AWS services cost** (AWS's prices in Nov 2026, for US East). Security Hub CSPM costs about $0.001 per check of one resource in one region, for the first 100,000 checks a month, after a free trial of 30 days per account and region. It needs AWS Config, which is paid on its own. AWS Config costs $0.003 per configuration item it records, and $0.001 per rule evaluation and per conformance pack evaluation, for the first 100,000. See aws.amazon.com/security-hub/cspm/pricing and aws.amazon.com/config/pricing. Prowler is free.
-- AWS Audit Manager takes no new customers since 30 Apr 2026, so Widal.Code does not use it.
+- AWS Audit Manager takes no new customers since 30 Apr 2026, so Aretuza.Code does not use it.
 
 **Vercel.** The project is the one this folder is linked to, or the one `--project` names. `--team` names its team.
 
-- Deployment protection and Password Protection, with `vercel project protection <project> --json`. Previews that nothing protects are a finding of severity high. URLs of production deployments that nothing protects are one of severity medium. Production domains are public on purpose for most sites, so Widal.Code does not flag them.
+- Deployment protection and Password Protection, with `vercel project protection <project> --json`. Previews that nothing protects are a finding of severity high. URLs of production deployments that nothing protects are one of severity medium. Production domains are public on purpose for most sites, so Aretuza.Code does not flag them.
 - The firewall on or off, with `vercel firewall status --json`.
-- Trusted IPs, and environment variables that stay readable after they are saved (Config, not Secret) while their name ends in `_KEY`, `_SECRET` or `_TOKEN` or holds `PASSWORD`. Only Vercel's REST API answers these. Widal.Code calls `GET /v9/projects/<id>` on api.vercel.com, and only when you set `VERCEL_TOKEN` (make a token in your account settings on vercel.com). It sends the token there only, and never writes it anywhere. Of each variable it reads the name and the kind, never the value. Without the token the run says that these checks were skipped, and their findings from an earlier run stay as they were.
-- With HIPAA on: one finding of severity info. Vercel signs a HIPAA BAA only on Pro with the paid add-on, and on Enterprise. Widal.Code cannot see whether yours is signed.
+- Trusted IPs, and environment variables that stay readable after they are saved (Config, not Secret) while their name ends in `_KEY`, `_SECRET` or `_TOKEN` or holds `PASSWORD`. Only Vercel's REST API answers these. Aretuza.Code calls `GET /v9/projects/<id>` on api.vercel.com, and only when you set `VERCEL_TOKEN` (make a token in your account settings on vercel.com). It sends the token there only, and never writes it anywhere. Of each variable it reads the name and the kind, never the value. Without the token the run says that these checks were skipped, and their findings from an earlier run stay as they were.
+- With HIPAA on: one finding of severity info. Vercel signs a HIPAA BAA only on Pro with the paid add-on, and on Enterprise. Aretuza.Code cannot see whether yours is signed.
 - Vercel itself has a SOC 2 Type 2 attestation and is ISO 27001 certified. That covers Vercel, not your project.
 
 **GitHub.** The repository of this folder, or the one `--repo` names. Each check is a `gh api` call:
@@ -326,140 +326,140 @@ It never refuses: you answer the question. It also sees `git -C <folder> push` a
 - For a repository of an organisation: two-factor sign-in is required. GitHub shows this only to owners.
 - What your sign-in may not see is one sentence in the output, and no finding.
 
-**Controls.** A cloud finding names the controls of the frameworks that the provider's tool reported: Prowler's requirement ids, the rule of a conformance pack, and Security Hub's PCI DSS requirements. Widal.Code's own checks of Vercel and GitHub name controls that Widal.Code chose. Every id that is not checked against the framework's own text shows "(id to check)".
+**Controls.** A cloud finding names the controls of the frameworks that the provider's tool reported: Prowler's requirement ids, the rule of a conformance pack, and Security Hub's PCI DSS requirements. Aretuza.Code's own checks of Vercel and GitHub name controls that Aretuza.Code chose. Every id that is not checked against the framework's own text shows "(id to check)".
 
-## The Widal.Code board
+## The team board
 
-The Widal.Code board is a web app for a team. Each person links their computer to it once. From then on Widal.Code on that computer sends what it records to the board, on its own. The board joins that with the team's pull requests on GitHub, and shows the spend, the cost of each pull request, parallel work, waste and the security findings of the whole team in one place. The board is a separate project.
+The team board is a web app for a team, at `https://code.widal.com`. Each person links their computer to it once. From then on Aretuza.Code on that computer sends what it records to the board, on its own. The board joins that with the team's pull requests on GitHub, and shows the spend, the cost of each pull request, parallel work, waste and the security findings of the whole team in one place. The board is a separate project.
 
-Anyone can also get a free account on the board, with no team and no payment. A computer linked to a free account sends no usage data. It keeps only your Library progress on the board (the lessons you mark as learned in `widal ui`), so it is the same on every computer you link, and it turns on the rest of the Library (see "The sessions board").
+Anyone can also get a free account on the board, with no team and no payment. A computer linked to a free account sends no usage data. It keeps only your Library progress on the board (the lessons you mark as learned in `aretuza ui`), so it is the same on every computer you link, and it turns on the rest of the Library (see "The sessions board").
 
 **Link this computer.** Run this in a terminal, with your board's address:
 
 ```
-widal board login https://code.widal.com
+aretuza board login https://code.widal.com
 ```
 
-1. Widal.Code prints an address and a code, such as `BCDF-GHJK`, and opens the address in your browser (`open` on macOS, `xdg-open` on Linux).
+1. Aretuza.Code prints an address and a code, such as `BCDF-GHJK`, and opens the address in your browser (`open` on macOS, `xdg-open` on Linux).
 2. Sign in to the board with GitHub. Check that the board shows the same code and your computer's name, pick the team (or "Just me" for your free account), and click Approve. With no team, the computer is linked to your free account.
-3. Widal.Code saves the link and sends the first data right away: the last 30 days. It says what it sent. For a free account it says "Linked to your free account on code.widal.com (no team board)", sends no usage data, and sends your Library progress instead.
+3. Aretuza.Code saves the link and sends the first data right away: the last 30 days. It says what it sent. For a free account it says "Linked to your free account on code.widal.com (no team board)", sends no usage data, and sends your Library progress instead.
 
 The code works for 15 minutes. Ctrl-C stops the waiting. The address has to start with `https://`. Plain `http://` works only for a test board on this computer (`localhost` or `127.0.0.1`).
 
 | Command | What it does |
 |---|---|
-| `widal board login <address>` | Links this computer to the board, as above. Run it again to move the computer from your free account to a team. |
-| `widal board status` | The board, the team (or "Linked to your free account on code.widal.com (no team board)"), your user on the board, this computer, the last sync and what it sent, whether background sync is on, the Library progress on the board, and whether the board still knows this computer |
-| `widal board sync` | Sends now. `--days 30` sends that many days again. |
-| `widal board logout` | Unlinks this computer. Widal.Code sends nothing more. |
+| `aretuza board login <address>` | Links this computer to the board, as above. Run it again to move the computer from your free account to a team. |
+| `aretuza board status` | The board, the team (or "Linked to your free account on code.widal.com (no team board)"), your user on the board, this computer, the last sync and what it sent, whether background sync is on, the Library progress on the board, and whether the board still knows this computer |
+| `aretuza board sync` | Sends now. `--days 30` sends that many days again. |
+| `aretuza board logout` | Unlinks this computer. Aretuza.Code sends nothing more. |
 
-**When Widal.Code sends.** Right after the link, and then about every 10 minutes while you work: the status line and the plugin's hooks at the start of a session and at the end of a turn start a sync in the background when the last one is 10 minutes old or more. They read two small files for that and never wait for the sync. The status line itself never uses the network. A lock file (`~/.widal/board.lock`) keeps two syncs from running at once. Without the status line and the plugin, run `widal board sync` yourself.
+**When Aretuza.Code sends.** Right after the link, and then about every 10 minutes while you work: the status line and the plugin's hooks at the start of a session and at the end of a turn start a sync in the background when the last one is 10 minutes old or more. They read two small files for that and never wait for the sync. The status line itself never uses the network. A lock file (`~/.aretuza/board.lock`) keeps two syncs from running at once. Without the status line and the plugin, run `aretuza board sync` yourself.
 
-**What is sent.** Once you link a computer, Widal.Code sends everything it records, with no further question:
+**What is sent.** Once you link a computer, Aretuza.Code sends everything it records, with no further question:
 
 - **The model calls:** for each call its time, session, agent (Claude Code, Codex, Cowork or Antigravity CLI), model and effort level, the tokens of each kind, the cost at list prices, the folder, the GitHub repository (`owner/name` of the folder's git remote `origin`), the git branch and its ticket, the account, whether it came from a subagent and its parent session, the names of the tools with 8 characters of a hash of their input, the sizes of what entered the context, and the counts of failed tool results and interrupts.
-- **The sessions,** with their folder, repository, branch and ticket. For the sessions that are open now: whether they work, wait for you or are idle. While the names of tasks and agents are on (`widal hud names on`, the default), also the names of their tasks, and the kind and short description of each agent that runs. With names off, none of these.
+- **The sessions,** with their folder, repository, branch and ticket. For the sessions that are open now: whether they work, wait for you or are idle. While the names of tasks and agents are on (`aretuza hud names on`, the default), also the names of their tasks, and the kind and short description of each agent that runs. With names off, none of these.
 - **The commits** made while a session worked in a repository, from your local git: the commit's id and time, and the session. Only your own commits: when git knows your email (`user.email`), a commit with another committer email came with a pull and is left out. That email is read on your computer only, and never sent.
-- **The security findings** (the whole list), the plan's limits of each account, the accounts (their key, label, how they pay, their plan, and the price of their plan a month: the one you set, else a public price that Widal.Code knows, else none), the settings as `widal settings --json` gives them, and the proposals as `widal advise --json` gives them (at most every 6 hours, because the replay takes time).
+- **The security findings** (the whole list), the plan's limits of each account, the accounts (their key, label, how they pay, their plan, and the price of their plan a month: the one you set, else a public price that Aretuza.Code knows, else none), the settings as `aretuza settings --json` gives them, and the proposals as `aretuza advise --json` gives them (at most every 6 hours, because the replay takes time).
 
-**What is never sent.** The text of a prompt, an answer, a tool result or a file. Widal.Code never keeps that text, so it has none to send. The name of the program of a shell command, which Widal.Code keeps for `widal findings`, is not sent either. Folders are sent with `~` for your home folder, so your user name on the computer is not sent. No email address and no person's name is sent.
+**What is never sent.** The text of a prompt, an answer, a tool result or a file. Aretuza.Code never keeps that text, so it has none to send. The name of the program of a shell command, which Aretuza.Code keeps for `aretuza findings`, is not sent either. Folders are sent with `~` for your home folder, so your user name on the computer is not sent. No email address and no person's name is sent.
 
-**The token.** The board gives this computer a token that starts with `kbm_`. It is the one secret Widal.Code keeps. It is in `~/.widal/board.json`, which only you can read (mode 600), and Widal.Code never prints it in full (`widal board status` shows `kbm_…` and its last 4 characters). The board keeps only a hash of it.
+**The token.** The board gives this computer a token that starts with `kbm_`. It is the one secret Aretuza.Code keeps. It is in `~/.aretuza/board.json`, which only you can read (mode 600), and Aretuza.Code never prints it in full (`aretuza board status` shows `kbm_…` and its last 4 characters). The board keeps only a hash of it.
 
-**How it works.** Each sync sends the calls since one hour before the last sync, to catch a call that reached its log a little late. The board keeps a call by its id, so a call sent twice changes nothing. A request holds at most 2000 calls, packed with gzip, and is split in half while it is bigger than 3.5 MB. Each request has a time limit of 60 seconds. The time of the sync is saved only after the board took every request. When the network or the board fails, nothing is saved and the next sync sends the same again. `widal board status` shows the last failure.
+**How it works.** Each sync sends the calls since one hour before the last sync, to catch a call that reached its log a little late. The board keeps a call by its id, so a call sent twice changes nothing. A request holds at most 2000 calls, packed with gzip, and is split in half while it is bigger than 3.5 MB. Each request has a time limit of 60 seconds. The time of the sync is saved only after the board took every request. When the network or the board fails, nothing is saved and the next sync sends the same again. `aretuza board status` shows the last failure.
 
-**A free account.** A computer linked with "Just me" (or by a person with no team) never sends usage data: no sync runs, in the background or with `widal board sync`. When the board answers a sync with "no team" (an older link), Widal.Code reads that as a free account, not as a removed computer: the link stays and it sends no usage data again. `widal board status` and `widal doctor` say "Linked to your free account on code.widal.com (no team board)".
+**A free account.** A computer linked with "Just me" (or by a person with no team) never sends usage data: no sync runs, in the background or with `aretuza board sync`. When the board answers a sync with "no team" (an older link), Aretuza.Code reads that as a free account, not as a removed computer: the link stays and it sends no usage data again. `aretuza board status` and `aretuza doctor` say "Linked to your free account on code.widal.com (no team board)".
 
-**The Library progress.** On any linked computer, a free account or a team one, the sessions board's own server sends the ids of the lessons you mark as learned to your account (`/api/library/progress`), with the computer's token, and reads back the lessons you learned on your other computers. The page in your browser never talks to code.widal.com and never sees the token. The board only adds lessons: a computer that is behind takes nothing away, and a lesson your account keeps cannot be marked as not learned. Widal.Code writes only when the board lacks a lesson, at most once a minute, reads at most once in 5 minutes, and waits as long as the board asks when it is busy. It also keeps the lessons in `~/.widal/library/progress.json`.
+**The Library progress.** On any linked computer, a free account or a team one, the sessions board's own server sends the ids of the lessons you mark as learned to your account (`/api/library/progress`), with the computer's token, and reads back the lessons you learned on your other computers. The page in your browser never talks to code.widal.com and never sees the token. The board only adds lessons: a computer that is behind takes nothing away, and a lesson your account keeps cannot be marked as not learned. Aretuza.Code writes only when the board lacks a lesson, at most once a minute, reads at most once in 5 minutes, and waits as long as the board asks when it is busy. It also keeps the lessons in `~/.aretuza/library/progress.json`.
 
-**Stop it.** `widal board logout` tells the board, which stops taking the token at once, and deletes `~/.widal/board.json`. When the board cannot be reached, the link on your computer is deleted all the same: remove the computer on the board's Machines page. You, or an admin of your team, can also click Revoke there. Widal.Code then stops its background syncs at the next try, and `widal board status` says that the board removed the computer. To link again, run `widal board login` again.
+**Stop it.** `aretuza board logout` tells the board, which stops taking the token at once, and deletes `~/.aretuza/board.json`. When the board cannot be reached, the link on your computer is deleted all the same: remove the computer on the board's Machines page. You, or an admin of your team, can also click Revoke there. Aretuza.Code then stops its background syncs at the next try, and `aretuza board status` says that the board removed the computer. To link again, run `aretuza board login` again.
 
 ## Install from this folder
 
 ```
-node cli/widal.mjs connect
+node cli/aretuza.mjs connect
 ```
 
 Run it in this folder. This is the way to use a checkout of the repo instead of the plugin. It links to this folder and copies nothing. It does four things:
 
-- It makes the link `~/.widal/bin/widal` to the command in this folder. Claude Code's settings call the tool through this link.
-- It links the command to `~/.local/bin/widal`, so that you can type `widal`. That folder has to be on your PATH.
-- It sets Claude Code's status line in `~/.claude/settings.json`, with a refresh every 30 seconds. A copy of the file is saved in `~/.widal/backup/` first. Another tool's status line is kept, unless you run `widal connect --force`.
+- It makes the link `~/.aretuza/bin/aretuza` to the command in this folder. Claude Code's settings call the tool through this link.
+- It links the command to `~/.local/bin/aretuza`, so that you can type `aretuza`. That folder has to be on your PATH.
+- It sets Claude Code's status line in `~/.claude/settings.json`, with a refresh every 30 seconds. A copy of the file is saved in `~/.aretuza/backup/` first. Another tool's status line is kept, unless you run `aretuza connect --force`.
 - It adds the three hooks of the security checks to the same file (see "Security and compliance"). Hooks of other tools stay.
 
-**Another program named widal.** Widal.Factory, another tool of Widal, also has a command named `widal`, and its folder can be on your PATH. So two programs named `widal` can be on one computer:
+**Another program with the same name.** Another program named `aretuza` can be on your computer, and its folder can be on your PATH. Widal.Factory, another tool of Widal, has a command named `widal`, an old name of this tool:
 
-- The tool never replaces or removes another program at `~/.local/bin/widal`, and says so. It leaves another program under one of the tool's old names in `~/.local/bin` alone in the same way.
-- When another program named `widal` comes first on your PATH, `widal connect` and `widal doctor` say where it is. Then type `~/.widal/bin/widal` instead of `widal`, for example `~/.widal/bin/widal summary`. Or put `~/.local/bin` before the other program's folder in your PATH.
+- The tool never replaces or removes another program at `~/.local/bin/aretuza`, and says so. It leaves another program under one of the tool's old names in `~/.local/bin` alone in the same way.
+- When another program named `aretuza` comes first on your PATH, `aretuza connect` and `aretuza doctor` say where it is. Then type `~/.aretuza/bin/aretuza` instead of `aretuza`, for example `~/.aretuza/bin/aretuza summary`. Or put `~/.local/bin` before the other program's folder in your PATH.
 - Claude Code's settings never call the link on the PATH, so they always run this tool.
-- The tool only ever changes or takes out an entry in Claude Code's settings that calls its own files: `~/.widal/bin/widal`, its link under an old name, its own link on the PATH, or its own command file. An entry that calls the bare word `widal`, or a program named `widal` in another folder, belongs to the other program and stays as it is.
-- For the same reason, `widal` does not take the four commands that had other names before 17 Nov 2026: `install` is `widal connect`, `uninstall` is `widal disconnect`, `status` is `widal doctor`, and `mcp` is `widal desktop-mcp`. Typed with the old name, `widal install` says the new one.
+- The tool only ever changes or takes out an entry in Claude Code's settings that calls its own files: `~/.aretuza/bin/aretuza`, its link under an old name, its own link on the PATH, or its own command file. An entry that calls the bare word `aretuza` or `widal`, or a program with one of those names in another folder, belongs to the other program and stays as it is.
+- For the same reason, `aretuza` does not take the four commands that had other names before 17 Nov 2026: `install` is `aretuza connect`, `uninstall` is `aretuza disconnect`, `status` is `aretuza doctor`, and `mcp` is `aretuza desktop-mcp`. Typed with the old name, `aretuza install` says the new one.
 
-Cowork needs no setup: its logs are read as they are. So are Codex's. When Codex is on the computer, `widal connect` also sets the cap on tool output in Codex: see "Codex".
+Cowork needs no setup: its logs are read as they are. So are Codex's. When Codex is on the computer, `aretuza connect` also sets the cap on tool output in Codex: see "Codex".
 
-When Antigravity CLI is on the computer (its folder `~/.gemini/antigravity-cli` is there), `widal connect` also sets it up: see "Antigravity CLI".
+When Antigravity CLI is on the computer (its folder `~/.gemini/antigravity-cli` is there), `aretuza connect` also sets it up: see "Antigravity CLI".
 
-`widal doctor` shows what is installed. `widal disconnect` takes the tool out of Claude Code again.
+`aretuza doctor` shows what is installed. `aretuza disconnect` takes the tool out of Claude Code again.
 
-The tool keeps its files in `~/.widal`. Set `WIDAL_HOME` to use another folder.
+The tool keeps its files in `~/.aretuza`. Set `ARETUZA_HOME` to use another folder.
 
 ## Antigravity CLI
 
 Antigravity CLI (`agy`) is Google's coding agent. It replaced Gemini CLI on 18 Jun 2026, and the Google AI Pro and Ultra plans work only there now.
 
-**All numbers of Antigravity CLI are estimates for now.** They follow Google's documentation, but nobody has checked them against a real session with a signed-in account yet. Widal.Code counts its sessions with every model, and knows the price of Gemini 4 Neon: $3 per million input tokens, $15 per million output tokens and $0.15 per million tokens read from its cache, at every effort level (`gemini-4-neon-low`, `-medium`, `-high` and `-xhigh`), from Google's Gemini API pricing page on 29 Nov 2026. A model with no price shows its tokens and no cost. Gemini CLI's old logs are not read.
+**All numbers of Antigravity CLI are estimates for now.** They follow Google's documentation, but nobody has checked them against a real session with a signed-in account yet. Aretuza.Code counts its sessions with every model, and knows the price of Gemini 4 Neon: $3 per million input tokens, $15 per million output tokens and $0.15 per million tokens read from its cache, at every effort level (`gemini-4-neon-low`, `-medium`, `-high` and `-xhigh`), from Google's Gemini API pricing page on 29 Nov 2026. A model with no price shows its tokens and no cost. Gemini CLI's old logs are not read.
 
-**Set it up.** Start `agy` once, then run `widal connect`. It does four things in agy, and keeps what you had:
+**Set it up.** Start `agy` once, then run `aretuza connect`. It does four things in agy, and keeps what you had:
 
-- It sets agy's status line command in `~/.gemini/antigravity-cli/settings.json` to Widal.Code. agy's own status line stays. When you had your own command, Widal.Code runs it after its own work, for at most 3 seconds, and shows what it prints. Your padding stays, and a command you had turned off (`"enabled": false`) stays off. A copy of your status line setting is kept next to it, in `settings.widal-backup.json`.
+- It sets agy's status line command in `~/.gemini/antigravity-cli/settings.json` to Aretuza.Code. agy's own status line stays. When you had your own command, Aretuza.Code runs it after its own work, for at most 3 seconds, and shows what it prints. Your padding stays, and a command you had turned off (`"enabled": false`) stays off. A copy of your status line setting is kept next to it, in `settings.widal-backup.json`.
 - It adds the gate before a push to `~/.gemini/config/hooks.json`, as the hook `widal-push-gate`. Your other hooks stay.
 - It adds the cap on shell output to the same file, as the hook `widal-output-cap`.
 - It adds the cap on file reads to the same file, as the hook `widal-read-cap`.
 
-`widal disconnect` takes all four out again and puts your own status line command back (from Widal.Code's settings, else from the copy). When neither is left, it takes out Widal.Code's own command and puts nothing back. A file that is not plain JSON (for example with comments) is left as it is, and `widal connect` says so.
+`aretuza disconnect` takes all four out again and puts your own status line command back (from Aretuza.Code's settings, else from the copy). When neither is left, it takes out Aretuza.Code's own command and puts nothing back. A file that is not plain JSON (for example with comments) is left as it is, and `aretuza connect` says so.
 
-**Where the numbers come from.** agy keeps a transcript of each conversation in `~/.gemini/antigravity-cli/brain/<conversation id>/.system_generated/logs/transcript.jsonl`, but Google does not document its fields, and it shows no tokens. The status line is the one place on the computer where Google documents a session's tokens: on every change of the session, agy gives the status line command the tokens of the conversation so far, the model and its effort level, and the plan of the account. Widal.Code writes one line to `~/.widal/antigravity/<conversation id>.jsonl` each time those tokens grow. Each such line is one model call in the reports, with the tokens that the totals grew by. Google does not say whether its input total counts cache reads: Widal.Code learns that for each conversation from a call whose latest answer explains the growth exactly. When agy answered more than once between two looks, the growth is split by the cache share of the latest answer, and the call is marked estimated: `widal calls` puts a `~` before its cost, and `widal summary` and `widal session` say how many calls are. Two runs of the status line can finish out of order: a line with lower totals than the one before is left out, and only totals that fall to near nothing count as a new start. agy gives no split of thinking from output.
+**Where the numbers come from.** agy keeps a transcript of each conversation in `~/.gemini/antigravity-cli/brain/<conversation id>/.system_generated/logs/transcript.jsonl`, but Google does not document its fields, and it shows no tokens. The status line is the one place on the computer where Google documents a session's tokens: on every change of the session, agy gives the status line command the tokens of the conversation so far, the model and its effort level, and the plan of the account. Aretuza.Code writes one line to `~/.aretuza/antigravity/<conversation id>.jsonl` each time those tokens grow. Each such line is one model call in the reports, with the tokens that the totals grew by. Google does not say whether its input total counts cache reads: Aretuza.Code learns that for each conversation from a call whose latest answer explains the growth exactly. When agy answered more than once between two looks, the growth is split by the cache share of the latest answer, and the call is marked estimated: `aretuza calls` puts a `~` before its cost, and `aretuza summary` and `aretuza session` say how many calls are. Two runs of the status line can finish out of order: a line with lower totals than the one before is left out, and only totals that fall to near nothing count as a new start. agy gives no split of thinking from output.
 
 **How you pay.** A session on a Google account counts to the account `antigravity:<plan>`, such as `antigravity:pro`, as a subscription: the dollars are API value, the same as for a Claude plan. A session on a Gemini API key or a Google Cloud project counts to `antigravity:api`, which pays by the token. The signs, from Google's documentation: `"modelProvider": "gemini"` in agy's settings (agy then takes the key from `GEMINI_API_KEY` only, never from a file), `AGY_ADC_AUTH=true`, or an `auth.type` of `gemini-api-key` or `agent-platform`. These win over a plan tier. Without any sign the account is `antigravity:unknown`.
 
 **The gate before a push.** While a high risk of the code or the actions is open in the repository, a `git push`, `gh pr create` or `gh pr merge` that agy runs makes agy ask you first, also when your rules allow the command (the decision `force_ask`). It never refuses. Without the hook (for example when `~/.gemini/config/hooks.json` is not plain JSON), agy does not ask, and the push goes ahead. A git pre-push check that stops a push for any agent is planned, not built yet.
 
-**The cap on shell output.** Without it, agy gives its model the whole output of a shell command, and that output stays in the context for every later call of the session. With the hook `widal-output-cap`, agy runs each shell command through Widal.Code's own runner. The runner runs the same command, in the same folder, with your shell (`$SHELL`), or with bash when `$SHELL` is not set, as agy itself does then. The model gets the output as it comes, up to 10,000 characters of stdout and stderr together. When a command prints more:
+**The cap on shell output.** Without it, agy gives its model the whole output of a shell command, and that output stays in the context for every later call of the session. With the hook `widal-output-cap`, agy runs each shell command through Aretuza.Code's own runner. The runner runs the same command, in the same folder, with your shell (`$SHELL`), or with bash when `$SHELL` is not set, as agy itself does then. The model gets the output as it comes, up to 10,000 characters of stdout and stderr together. When a command prints more:
 
-- Widal.Code writes the whole output to a file in `~/.widal/antigravity/output/`, readable by you only (mode 600). Files older than 7 days are deleted.
+- Aretuza.Code writes the whole output to a file in `~/.aretuza/antigravity/output/`, readable by you only (mode 600). Files older than 7 days are deleted.
 - At the end, the model gets one line that says where the output was cut and names the file, and then the last 2,000 characters. The end of a test run or a build is where the errors are. The model can read more of the file with `grep`, `head` or `tail`.
 - The command's exit code stays the same. Ctrl+C and a stop at a time limit reach the command.
 
 How to change it:
 
-- `widal output-cap` shows the setting. It is on, at 10,000 characters, after `widal connect`.
-- `widal output-cap on --chars 20000` sets another size, from 4,000 to 128,000 characters.
-- `widal output-cap off` turns it off, and so does `widal settings set antigravity.output-cap off`. The setting is in `~/.widal/config.json`. A change counts from agy's next command. While the cap is off, the hook stays in agy's hooks and changes nothing.
+- `aretuza output-cap` shows the setting. It is on, at 10,000 characters, after `aretuza connect`.
+- `aretuza output-cap on --chars 20000` sets another size, from 4,000 to 128,000 characters.
+- `aretuza output-cap off` turns it off, and so does `aretuza settings set antigravity.output-cap off`. The setting is in `~/.aretuza/config.json`. A change counts from agy's next command. While the cap is off, the hook stays in agy's hooks and changes nothing.
 
 What to know:
 
 - agy shows a short notice that a hook changed the command.
-- agy does not document whether a later hook sees the command as written or as changed. Widal.Code's gate before a push looks at both. A hook of your own that reads the command may see the changed one.
+- agy does not document whether a later hook sees the command as written or as changed. Aretuza.Code's gate before a push looks at both. A hook of your own that reads the command may see the changed one.
 - Some commands are left as they are: a command that keeps running in a terminal, a command sent to a terminal that is already open, and an empty command. On Windows the hook changes nothing.
 - The command writes into a pipe. A program that looks for a terminal can leave out colours and progress bars.
 - **It is not proven by a benchmark yet.** No stage of the benchmark has measured what the cap saves in agy, or whether agy solves as many tasks with it. A stage that measures it against the Gemini baseline is planned (HER-555). Until then, it is not one of the default changes that a stage proved (see "Default changes").
 - It was tested with made-up hook input only. No real agy session has run with it yet.
 
-**The cap on file reads.** With the hook `widal-read-cap`, a read of a file (agy's tool `read_file`, which agy's hooks may name by its step, `view_file`, so the hook takes both names) that asks for more than 200 lines, or for the whole file, brings the model the first 200 lines from where the read starts. agy's guide to hooks says that agy then shows the model a notice that the range was changed, so it can ask for the next lines. That notice has not been seen in a real session yet. A read of 200 lines or fewer, a file that ends within the cap, and an image or another binary file are left as they are. `widal read-cap on --lines 500` sets another size, from 100 to 2,000 lines, and `widal read-cap off` or `widal settings set antigravity.read-cap off` turns it off. Like the cap on shell output, it is on after `widal connect`, and it is not proven yet: no stage of the benchmark has measured it (the stage planned in HER-555 measures both caps against the Gemini baseline), and no real agy session has run with it.
+**The cap on file reads.** With the hook `widal-read-cap`, a read of a file (agy's tool `read_file`, which agy's hooks may name by its step, `view_file`, so the hook takes both names) that asks for more than 200 lines, or for the whole file, brings the model the first 200 lines from where the read starts. agy's guide to hooks says that agy then shows the model a notice that the range was changed, so it can ask for the next lines. That notice has not been seen in a real session yet. A read of 200 lines or fewer, a file that ends within the cap, and an image or another binary file are left as they are. `aretuza read-cap on --lines 500` sets another size, from 100 to 2,000 lines, and `aretuza read-cap off` or `aretuza settings set antigravity.read-cap off` turns it off. Like the cap on shell output, it is on after `aretuza connect`, and it is not proven yet: no stage of the benchmark has measured it (the stage planned in HER-555 measures both caps against the Gemini baseline), and no real agy session has run with it.
 
-**What is kept.** Of the status line JSON, only numbers and ids: the time, the conversation id, the model, the effort level, the plan, whether it runs on an API key, the token counts, agy's cost estimate, the folder and its git branch. The title of the conversation, the email of the account and everything else are never written. Each act of a cap is noted in `~/.widal/antigravity/caps.log`: the time, the conversation id and what the cap did (a command rewritten, run or cut, or a read shortened), nothing of the command or the file. The cap on shell output is the one exception: the whole output of a command that went over the cap stays in its file on this computer for 7 days, so that the model can read the rest. It is never sent to a Widal.Code board, and no report reads it.
+**What is kept.** Of the status line JSON, only numbers and ids: the time, the conversation id, the model, the effort level, the plan, whether it runs on an API key, the token counts, agy's cost estimate, the folder and its git branch. The title of the conversation, the email of the account and everything else are never written. Each act of a cap is noted in `~/.aretuza/antigravity/caps.log`: the time, the conversation id and what the cap did (a command rewritten, run or cut, or a read shortened), nothing of the command or the file. The cap on shell output is the one exception: the whole output of a command that went over the cap stays in its file on this computer for 7 days, so that the model can read the rest. It is never sent to a team board, and no report reads it.
 
 **What is not built yet.**
 
 - A run of `agy -p` (headless) shows no status line, so it is not counted.
-- `widal top` does not show agy's open sessions, and the security checks of actions and data do not read agy's transcripts.
+- `aretuza top` does not show agy's open sessions, and the security checks of actions and data do not read agy's transcripts.
 - The numbers were checked against Google's documentation and its example, not against a session with an account: no session of agy with a Google account or an API key has run for the tests.
 
 ## Codex
 
-Widal.Code reads Codex's session logs as they are. They need no setup. It makes one change in Codex that is meant to save money: the cap on tool output.
+Aretuza.Code reads Codex's session logs as they are. They need no setup. It makes one change in Codex that is meant to save money: the cap on tool output.
 
-**The cap on tool output.** When Codex is on the computer (its folder `~/.codex`, or the folder that `CODEX_HOME` names, is there), `widal connect` sets `tool_output_token_limit = 1000` at the top of Codex's `config.toml`. That setting says how many tokens of each tool's output Codex keeps in the context. Codex counts 4 characters as one token here, and keeps a fifth more for the lines it adds around an output, so it keeps at most about 1,200 tokens, about 4,800 characters, of each output. Of a longer output it keeps the start and the end, cuts out the middle, and says how many tokens it cut. Every later call of a session carries what an output left in the context, so a shorter output costs less on each call after it.
+**The cap on tool output.** When Codex is on the computer (its folder `~/.codex`, or the folder that `CODEX_HOME` names, is there), `aretuza connect` sets `tool_output_token_limit = 1000` at the top of Codex's `config.toml`. That setting says how many tokens of each tool's output Codex keeps in the context. Codex counts 4 characters as one token here, and keeps a fifth more for the lines it adds around an output, so it keeps at most about 1,200 tokens, about 4,800 characters, of each output. Of a longer output it keeps the start and the end, cuts out the middle, and says how many tokens it cut. Every later call of a session carries what an output left in the context, so a shorter output costs less on each call after it.
 
 **Why 1,000 tokens.** The setting replaces the model's own limit on tool output. It is not a maximum on top of that limit, so it saves only when it is below it, and a larger value lets Codex keep more than without the setting. The model's own limit comes from Codex's list of models: 10,000 tokens for every model in the list built into Codex 0.171.0. When Codex runs with an OpenAI API key, it downloads OpenAI's list instead, which can set another limit; the first block of the benchmark's Codex stages on 30 Nov 2026 raised the question whether that list gives GPT-6.2 Sol 2,500 tokens (see "Not proven yet" below). 1,000 tokens is below both. In the Codex sessions that the benchmark saved (24 and 30 Nov 2026), the median tool output had 600 to 1,500 characters, depending on the stage, and stays whole under the cap. Outputs longer than about 4,800 characters are cut, among them the one output in ten that had more than 6,000 to 9,000 characters. The size was 2,500 tokens until 30 Nov 2026.
 
@@ -471,13 +471,13 @@ How it differs from the cap in Claude Code:
 
 How it is set, and how to take it back:
 
-- Before the change, `config.toml` is copied to `~/.widal/backup/` as `codex-config.<time>.toml`. Only one line changes. Widal.Code adds it after the last setting at the top of the file, before the first table, with a comment that says where it came from. Your comments and the rest of the file stay as they were.
-- A value of your own stays. When `config.toml` already sets `tool_output_token_limit`, `widal connect` keeps it and says so. `widal apply codex-output-cap` sets 1,000 anyway and says what your value was, and `widal undo codex-output-cap` puts your value back.
-- `widal apply codex-output-cap --tokens 4000` sets another size, from 1000 to 32000 tokens. `widal connect` keeps a size that you named this way.
-- A cap of 2,500 that an earlier version of Widal.Code set by default becomes 1,000 at the next `widal connect`, which says so. `widal undo codex-output-cap` and `widal disconnect` still put back what you had before the first change.
-- `widal undo codex-output-cap` takes it back. After that, `widal connect` leaves the cap off until you run `widal apply codex-output-cap` again. A value that you changed by hand after the change stays, and `undo` says so.
-- `widal disconnect` takes it back too.
-- `widal measure codex-output-cap` shows what the Codex calls cost before and after the change.
+- Before the change, `config.toml` is copied to `~/.aretuza/backup/` as `codex-config.<time>.toml`. Only one line changes. Aretuza.Code adds it after the last setting at the top of the file, before the first table, with a comment that says where it came from. Your comments and the rest of the file stay as they were.
+- A value of your own stays. When `config.toml` already sets `tool_output_token_limit`, `aretuza connect` keeps it and says so. `aretuza apply codex-output-cap` sets 1,000 anyway and says what your value was, and `aretuza undo codex-output-cap` puts your value back.
+- `aretuza apply codex-output-cap --tokens 4000` sets another size, from 1000 to 32000 tokens. `aretuza connect` keeps a size that you named this way.
+- A cap of 2,500 that an earlier version of Aretuza.Code set by default becomes 1,000 at the next `aretuza connect`, which says so. `aretuza undo codex-output-cap` and `aretuza disconnect` still put back what you had before the first change.
+- `aretuza undo codex-output-cap` takes it back. After that, `aretuza connect` leaves the cap off until you run `aretuza apply codex-output-cap` again. A value that you changed by hand after the change stays, and `undo` says so.
+- `aretuza disconnect` takes it back too.
+- `aretuza measure codex-output-cap` shows what the Codex calls cost before and after the change.
 
 **Not proven yet.** No benchmark stage has measured the cap in Codex, so it is not a default change (see "Default changes"), and its saving is not known. Seven stages that measure it are registered in `bench/PREREGISTRATION.md` (change 16 and its corrections of 30 Nov 2026): GPT-6.2 Sol at the effort levels low, medium, high and xhigh, and GPT-6.2 Astra at low, medium and high, with $2,000 of OpenAI spend approved over all of them. They first ran with the cap of 2,500 tokens, and the first of them stopped after its first block on a check that read 2 outputs of the baseline as cut at 2,500 tokens. No result of those first blocks counts. The stages are registered again with the cap of 1,000 tokens as `codex-cap1000-<model>-<level>` (correction of 30 Nov 2026, "a cap of 1,000 tokens"), and have not run yet. A shorter output can also make the model run more commands, which costs money too. Nobody has watched it in a live Codex session either. It rests on Codex's documentation and source code:
 
@@ -485,22 +485,13 @@ How it is set, and how to take it back:
 - The 10,000 tokens without the setting come from the list of models built into Codex 0.171.0 (`codex-rs/models-manager/models.json`). With an OpenAI API key, Codex 0.171.0 downloads OpenAI's list instead (the feature `api_key_model_discovery`, on by default, in `codex-rs/models-manager/src/manager.rs`) and keeps it in `models_cache.json` in Codex's folder. That list can set other limits.
 - The fifth more is `with_serialization_allowance` in `codex-rs/utils/output-truncation/src/lib.rs`. The cut of the middle, and 4 characters per token, are in `codex-rs/utils/string/src/truncate.rs`.
 
-**Why a setting and not a hook.** Codex's hook before a tool call can rewrite a shell command, so a hook could run each command through a program that cuts its output and saves the whole of it to a file, as Widal.Code does in Antigravity CLI. But Codex checks its approval rules and its sandbox against the command after the rewrite. A rule for `git push` would then no longer see `git push`, a command that Codex runs without a question would ask you first, and in Codex's default sandbox the command could not write its file to `~/.widal`. Codex also runs a new hook only after you review it with `/hooks`. So Widal.Code uses the setting, and Codex cuts each output itself.
+**Why a setting and not a hook.** Codex's hook before a tool call can rewrite a shell command, so a hook could run each command through a program that cuts its output and saves the whole of it to a file, as Aretuza.Code does in Antigravity CLI. But Codex checks its approval rules and its sandbox against the command after the rewrite. A rule for `git push` would then no longer see `git push`, a command that Codex runs without a question would ask you first, and in Codex's default sandbox the command could not write its file to `~/.aretuza`. Codex also runs a new hook only after you review it with `/hooks`. So Aretuza.Code uses the setting, and Codex cuts each output itself.
 
 ## Installs under an old name
 
-The tool had two other names before it was called Widal.Code on 17 Nov 2026. An install made under one of them moves to the new name by itself: update the tool (update the plugin in Claude Code, or pull this folder), then type any `widal` command once, or start a new Claude Code session with the plugin. `widal migrate` runs the same move by hand. It prints each thing it did, and does it only once:
+The tool was called Widal.Code until 3 Dec 2026, and Kestrel before that. An install under one of those names moves to the new name by itself: update the tool, then type any `widal` command once, or start a Claude Code session with the plugin. `aretuza migrate` does the same by hand (from a checkout: `node cli/aretuza.mjs migrate`). The folder `~/.widal` (or `~/.kestrel`) becomes `~/.aretuza`, and the old folder stays as a link to it, so open sessions keep working. Claude Code's settings then call `~/.aretuza/bin/aretuza`. For one release, the command `widal` and the settings named `WIDAL_...` keep working, and `widal` prints a note to type `aretuza`.
 
-- **The folder.** It renames the old folder to `~/.widal`, with everything in it, and leaves the old folder as a link to `~/.widal`, so that sessions that are open keep working. When both folders are there, it changes neither. When `WIDAL_HOME` is set, it moves no folder.
-- **The links.** It makes the link `~/.widal/bin/widal`, which Claude Code's settings call from then on, and adds the link `~/.local/bin/widal`. The old links stay.
-- **Claude Code's settings.** It changes the status line and this tool's hooks to call `~/.widal/bin/widal`, with the same words after the command. A copy of the file is saved in `~/.widal/backup/` first. Only an entry that calls this tool's own files is changed; an entry of another tool stays as it is.
-- **The board.** A computer that was linked to the board's old address is linked to `https://code.widal.com`. It is the same board, so the link stays valid and you do not log in again.
-
-The status line and the hooks never run the move. The old commands keep working, and each one prints a note to type `widal`. The settings under their old names are still read, and the `WIDAL_` name wins when both are set. A change that you applied under an old name stays applied: `widal doctor` shows it, and `widal undo` takes it back.
-
-An install from before 13 Nov 2026 cannot run its old command after the pull, because the command's file moved from `bin/` to `cli/`. Run the move in this folder right after the pull, with `node cli/widal.mjs migrate`.
-
-**The plugin and the desktop extension.** If the plugin is installed under an old name, take it out with `/plugin uninstall` and `/plugin marketplace remove`, then install `widal@widal` (see "Install as a plugin"). Two plugins with the same hooks would run each hook twice. A desktop extension installed under an old name keeps working, because it carries its own copy of the tool. To move to the new one, remove it under **Settings**, **Extensions** in the app, and install `widal-code.mcpb` (see "Install in the Claude desktop app").
+A plugin installed as `widal@widal` does not move by itself: remove it with `/plugin uninstall widal@widal` and `/plugin marketplace remove widal`, then install `aretuza@aretuza` (see "Install as a plugin"). A desktop extension under the old name keeps working. To move, remove it under **Settings**, **Extensions** and install `aretuza-code.mcpb`.
 
 ## How you pay decides what you see
 
@@ -511,16 +502,16 @@ There are two ways to pay for Claude Code. A dollar figure means something else 
 
 The tool finds out how you pay. It takes the first of these that holds:
 
-1. You set it by hand, with `widal plan subscription` or `widal plan usage`. In the commands, paying by the token is called "usage".
+1. You set it by hand, with `aretuza plan subscription` or `aretuza plan usage`. In the commands, paying by the token is called "usage".
 2. Claude Code gives the session the plan's limits. It does that for subscribers only. So this is a subscription.
 3. One of Claude Code's switches for a cloud provider is set in the environment (`CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, `CLAUDE_CODE_USE_MANTLE`). So you pay by the token.
 4. `ANTHROPIC_API_KEY` is set in the environment. So you pay by the token. The tool only looks whether the variable is set. It never keeps or prints the key.
 5. The plan's limits were seen on this machine in the last 24 hours. So this is a subscription.
 6. None of these holds. The tool then shows dollars and says that it is not sure. The status line marks them with `(list prices)`.
 
-`widal plan` shows the answer and the reason. Right after the install no session has shown its limits yet, so it can say "not sure" to a subscriber. `widal plan auto` takes back what you set by hand.
+`aretuza plan` shows the answer and the reason. Right after the install no session has shown its limits yet, so it can say "not sure" to a subscriber. `aretuza plan auto` takes back what you set by hand.
 
-**The reports always show dollars, and say what they are.** `widal summary`, `widal findings` and the other reports price every call at list prices: the public price per token of each model. They still show which work is large and which is small. What the dollars mean depends on the account of each call:
+**The reports always show dollars, and say what they are.** `aretuza summary`, `aretuza findings` and the other reports price every call at list prices: the public price per token of each model. They still show which work is large and which is small. What the dollars mean depends on the account of each call:
 
 - **Spend.** For an account that pays by the token (an API key, a cloud provider), the dollars are what you pay. The reports call them spend.
 - **API value.** For an account on a subscription (Claude Pro, Max or Ultra, a Team or Enterprise seat, a ChatGPT plan for Codex), you pay the plan's price instead. The reports call the same dollars API value: what the same use would cost by the token.
@@ -531,11 +522,11 @@ Paid by the token: $12.50 (spend, at list prices)
 On subscriptions: $412 of API value (what the same use would cost by the token)
 ```
 
-- **Not known.** An account whose way to pay Widal.Code cannot tell shows its dollars "at list prices". `widal plan subscription` or `widal plan usage` tells it for such accounts.
+- **Not known.** An account whose way to pay Aretuza.Code cannot tell shows its dollars "at list prices". `aretuza plan subscription` or `aretuza plan usage` tells it for such accounts.
 
-How an account pays comes from the same signs as above, per account: a reading of its plan's limits, what Claude Code's file `.claude.json` says about it, a Codex plan type, the key `api` (an API key) or `cloud` (a cloud provider). `widal summary`, `widal findings`, `widal accounts`, `widal session`, the pane and the desktop extension all use these words. A limit that you set with `widal limit` is in dollars at list prices.
+How an account pays comes from the same signs as above, per account: a reading of its plan's limits, what Claude Code's file `.claude.json` says about it, a Codex plan type, the key `api` (an API key) or `cloud` (a cloud provider). `aretuza summary`, `aretuza findings`, `aretuza accounts`, `aretuza session`, the pane and the desktop extension all use these words. A limit that you set with `aretuza limit` is in dollars at list prices.
 
-**The price of a plan.** For each subscription in the period, `widal summary` and `widal accounts` show a block "Plans": the plan's limits now, then the API value of the period next to the plan's price for the same number of days (the price a month, times the days, divided by 30):
+**The price of a plan.** For each subscription in the period, `aretuza summary` and `aretuza accounts` show a block "Plans": the plan's limits now, then the API value of the period next to the plan's price for the same number of days (the price a month, times the days, divided by 30):
 
 ```
 Plans
@@ -544,17 +535,17 @@ Plans
     API value in 7 days: $412. The plan's price for 7 days: $23.33. That is 17.7 times the plan's price.
 ```
 
-- Widal.Code knows the price of these plans, as claude.com/pricing gave them on 16 Nov 2026: Claude Pro $20 a month (billed monthly; billed yearly it is $17 a month), Claude Max $100 and Claude Ultra $200, and ChatGPT Plus $20 and ChatGPT Free $0 for Codex. Team and Enterprise seats and other plans have no price there.
-- Claude Code names both Max and Ultra `claude_max`. Widal.Code tells them apart by the rate limit tier in `.claude.json`: a tier that ends in `max_5x` is Max, and one that ends in `max_20x` is Ultra (the pricing page links Ultra to `max_20x`). Widal.Code keeps only `5x` or `20x` of it. Without a tier the plan shows as "Claude Max or Ultra", with no price: set it with `widal accounts price`.
-- `widal accounts price claude:1a2b3c4d 100` sets the price of an account's plan, in dollars a month (0 to 100,000, such as 100 or 19.99). A price you set wins over the one Widal.Code knows. `widal accounts price claude:1a2b3c4d --clear` takes it away. It is kept with the account in `~/.widal/accounts.json`.
-- A plan without a price says so, with the command that sets one: `Price not set: widal accounts price claude:1a2b3c4d <dollars>`.
+- Aretuza.Code knows the price of these plans, as claude.com/pricing gave them on 16 Nov 2026: Claude Pro $20 a month (billed monthly; billed yearly it is $17 a month), Claude Max $100 and Claude Ultra $200, and ChatGPT Plus $20 and ChatGPT Free $0 for Codex. Team and Enterprise seats and other plans have no price there.
+- Claude Code names both Max and Ultra `claude_max`. Aretuza.Code tells them apart by the rate limit tier in `.claude.json`: a tier that ends in `max_5x` is Max, and one that ends in `max_20x` is Ultra (the pricing page links Ultra to `max_20x`). Aretuza.Code keeps only `5x` or `20x` of it. Without a tier the plan shows as "Claude Max or Ultra", with no price: set it with `aretuza accounts price`.
+- `aretuza accounts price claude:1a2b3c4d 100` sets the price of an account's plan, in dollars a month (0 to 100,000, such as 100 or 19.99). A price you set wins over the one Aretuza.Code knows. `aretuza accounts price claude:1a2b3c4d --clear` takes it away. It is kept with the account in `~/.aretuza/accounts.json`.
+- A plan without a price says so, with the command that sets one: `Price not set: aretuza accounts price claude:1a2b3c4d <dollars>`.
 - A Cowork account runs on the plan of the Claude account with the same id, so both count as one plan, with one price.
 
 ## The status line
 
-Claude Code shows a status line at the bottom of a session. This tool fills it with up to four lines. If you want one line instead, run `widal hud one` (see "One line" below).
+Claude Code shows a status line at the bottom of a session. This tool fills it with up to four lines. If you want one line instead, run `aretuza hud one` (see "One line" below).
 
-**The four lines.** With the sample that `widal hud` shows:
+**The four lines.** With the sample that `aretuza hud` shows:
 
 ```
 [Opus 5.5 · high] │ my-app git:(main) │ context ████░░░░░░ 42% of 1M │ cache warm, 52 min left
@@ -565,31 +556,31 @@ context 420k: a good moment to /compact
 
 | Line | What it shows | Where the numbers come from |
 |---|---|---|
-| `session` | First, the open security risks of the settings and of the folder's repository: `2 high risks` in red, or `1 medium risk` in yellow when none is high. They come first because a terminal cuts a long line at its end. Then the model and its effort level. The folder and its git branch. The context as a bar, the percent used, and the size of the context window. The cache. A lost cache and keep-warm show here too. | Claude Code's input to the status line. The branch is read from the folder's git files, without running git. The risks: the file `~/.widal/findings.json` (see "Security and compliance"). |
-| `plan` | When more than one account was used in the last 7 days, the name of the session's account first, as in `Widal, Inc. · week ...` (see "More than one account"). On a subscription: each limit of the plan as a bar with its percent, the week first. A limit that is on pace to be full before its reset says how much earlier, and an old reading says how old it is. By the token: the dollars of the session and of today. Then today's tokens of all agents on this computer, and how much of them came from the cache. | The limits: the newest reading of all sessions of the same account (see "Every session shows the newest reading of the limits" below). Today's tokens: the file `~/.widal/today.json`, which the command `widal refresh-today` makes from the logs. When that file is missing or more than 5 minutes old, the status line starts the command in the background, at most once in 2 minutes. Until the file is there, the part is left out. |
-| `work` | The task in progress and how many tasks are done (`▸ Writing the tests (3/5)`), or `tasks done (5/5)`. Up to two agents that run, each with its kind, what it does and the minutes since it started, then `+1 more`. The other open sessions: how many work and how many wait for you (yellow when one waits). A warning in yellow when another open session works on the same ticket: `ABC-321 is also open in Projects/other`, with `and 2 more` when there are more folders. The line is left out when it has nothing to show. | The task list and the agents: the end of this session's log (its last 256 KB), read once per run. The task list is the newest `TodoWrite`, or the tasks of `TaskCreate` and `TaskUpdate`. An agent is a call of the tool `Task` or `Agent` that has no result yet. The other sessions: the small file that each session's status line keeps in `~/.widal/sessions/`. A session is open when its status line ran in the last 2 minutes, and it works when it made a model call in the last 60 seconds. The ticket comes from the git branch: `user/abc-321-lines` gives ABC-321. |
+| `session` | First, the open security risks of the settings and of the folder's repository: `2 high risks` in red, or `1 medium risk` in yellow when none is high. They come first because a terminal cuts a long line at its end. Then the model and its effort level. The folder and its git branch. The context as a bar, the percent used, and the size of the context window. The cache. A lost cache and keep-warm show here too. | Claude Code's input to the status line. The branch is read from the folder's git files, without running git. The risks: the file `~/.aretuza/findings.json` (see "Security and compliance"). |
+| `plan` | When more than one account was used in the last 7 days, the name of the session's account first, as in `Widal, Inc. · week ...` (see "More than one account"). On a subscription: each limit of the plan as a bar with its percent, the week first. A limit that is on pace to be full before its reset says how much earlier, and an old reading says how old it is. By the token: the dollars of the session and of today. Then today's tokens of all agents on this computer, and how much of them came from the cache. | The limits: the newest reading of all sessions of the same account (see "Every session shows the newest reading of the limits" below). Today's tokens: the file `~/.aretuza/today.json`, which the command `aretuza refresh-today` makes from the logs. When that file is missing or more than 5 minutes old, the status line starts the command in the background, at most once in 2 minutes. Until the file is there, the part is left out. |
+| `work` | The task in progress and how many tasks are done (`▸ Writing the tests (3/5)`), or `tasks done (5/5)`. Up to two agents that run, each with its kind, what it does and the minutes since it started, then `+1 more`. The other open sessions: how many work and how many wait for you (yellow when one waits). A warning in yellow when another open session works on the same ticket: `ABC-321 is also open in Projects/other`, with `and 2 more` when there are more folders. The line is left out when it has nothing to show. | The task list and the agents: the end of this session's log (its last 256 KB), read once per run. The task list is the newest `TodoWrite`, or the tasks of `TaskCreate` and `TaskUpdate`. An agent is a call of the tool `Task` or `Agent` that has no result yet. The other sessions: the small file that each session's status line keeps in `~/.aretuza/sessions/`. A session is open when its status line ran in the last 2 minutes, and it works when it made a model call in the last 60 seconds. The ticket comes from the git branch: `user/abc-321-lines` gives ABC-321. |
 | `hint` | The hint about the effort level and the hint to compact, in their colours (see "Model and effort" and "Compaction"). The line is left out when there is no hint. | The same as on one line. |
 
 - **Bars** have 10 cells. A full cell `█` is 10%, and `▌` is half a cell (5%). 0% to 4% is all `░`, and only 100% or more is all `█`. A bar has the colour of its part.
-- **The names of tasks and agents show on your screen.** They come from the session's log. Widal.Code shows them on the status line and never writes them to a file: not to a session's file, not to `today.json`, not to the cache. `widal hud names off` shows counts only: `tasks 3/5`, `2 agents running`. A computer linked to a Widal.Code board sends the names of the tasks and agents of its open sessions to the board while names are on, and none while they are off (see "The Widal.Code board").
+- **The names of tasks and agents show on your screen.** They come from the session's log. Aretuza.Code shows them on the status line and never writes them to a file: not to a session's file, not to `today.json`, not to the cache. `aretuza hud names off` shows counts only: `tasks 3/5`, `2 agents running`. A computer linked to a team board sends the names of the tasks and agents of its open sessions to the board while names are on, and none while they are off (see "The team board").
 - The parts are separated by ` │ `. With colours, each line ends with a reset. Without colours (see "The colours" below) the bars stay, because they are characters.
 - A line that fails is left out, and the other lines are still shown.
 
-**Choose the lines.** `widal hud` shows the settings in words and a preview made with the sample above. Each change prints the new preview. The settings are kept under `hud` in `~/.widal/config.json`. They change nothing in Claude Code's settings.
+**Choose the lines.** `aretuza hud` shows the settings in words and a preview made with the sample above. Each change prints the new preview. The settings are kept under `hud` in `~/.aretuza/config.json`. They change nothing in Claude Code's settings.
 
 | Command | What it does |
 |---|---|
-| `widal hud` | The settings, a preview, what each line shows, and the commands |
-| `widal hud lines session,plan,work,hint` | The lines to show, in this order. Any of the four. |
-| `widal hud lines` | All four lines again |
-| `widal hud one` | One line, as described below |
-| `widal hud bars on` or `widal hud bars off` | Bars for the context and the limits, or numbers only |
-| `widal hud names on` or `widal hud names off` | The names of tasks and agents, or counts only |
-| `widal hud undo` | Puts back the settings from before the last change. It goes back one step. |
+| `aretuza hud` | The settings, a preview, what each line shows, and the commands |
+| `aretuza hud lines session,plan,work,hint` | The lines to show, in this order. Any of the four. |
+| `aretuza hud lines` | All four lines again |
+| `aretuza hud one` | One line, as described below |
+| `aretuza hud bars on` or `aretuza hud bars off` | Bars for the context and the limits, or numbers only |
+| `aretuza hud names on` or `aretuza hud names off` | The names of tasks and agents, or counts only |
+| `aretuza hud undo` | Puts back the settings from before the last change. It goes back one step. |
 
-A wrong word gives one sentence that lists the right ones. In Claude Code, the plugin's command `/widal:hud` does the same with your own words, for example `/widal:hud hide the names`, `/widal:hud only two lines` or `/widal:hud go back`. Claude runs `widal hud`, picks the one command that does what you asked, runs it and shows the preview. `/widal:hud undo` takes the change back.
+A wrong word gives one sentence that lists the right ones. In Claude Code, the plugin's command `/aretuza:hud` does the same with your own words, for example `/aretuza:hud hide the names`, `/aretuza:hud only two lines` or `/aretuza:hud go back`. Claude runs `aretuza hud`, picks the one command that does what you asked, runs it and shows the preview. `/aretuza:hud undo` takes the change back.
 
-**One line.** After `widal hud one` the status line is one line of parts, separated by ` | `. It has no bars, no work line and no today's tokens. This is how the status line looked before the four lines.
+**One line.** After `aretuza hud one` the status line is one line of parts, separated by ` | `. It has no bars, no work line and no today's tokens. This is how the status line looked before the four lines.
 
 On a subscription:
 
@@ -632,20 +623,20 @@ What the parts of the one line mean. The four lines show the same facts, some in
 - The context is yellow from 80% of the window, and red from 95%. It is also yellow above the size from which the model costs more per token.
 - A limit in dollars is yellow from 80% of it, and red when it is reached.
 - A lost cache, a keep-warm that has stopped, the hint to raise the effort and the hint that the automatic compaction is near are yellow.
-- Colours are off when `NO_COLOR` is set in the environment, or with `"color": false` in `~/.widal/config.json`.
+- Colours are off when `NO_COLOR` is set in the environment, or with `"color": false` in `~/.aretuza/config.json`.
 
-**The refresh timer.** Claude Code runs the status line after each answer. An idle session would keep showing an old cache time and an old percent. So the install also sets a timer. After `widal connect --refresh 30` Claude Code runs the status line every 30 seconds too. A plain install sets the same 30 seconds. `widal connect --refresh 0` takes the timer out. The timer costs no tokens: a run of the status line makes no model call. It reads a few small files and the last 256 KB of the session's log. One run took about 0.04 seconds on the Mac it was built on, also with a log of 100 MB and 30 sessions open.
+**The refresh timer.** Claude Code runs the status line after each answer. An idle session would keep showing an old cache time and an old percent. So the install also sets a timer. After `aretuza connect --refresh 30` Claude Code runs the status line every 30 seconds too. A plain install sets the same 30 seconds. `aretuza connect --refresh 0` takes the timer out. The timer costs no tokens: a run of the status line makes no model call. It reads a few small files and the last 256 KB of the session's log. One run took about 0.04 seconds on the Mac it was built on, also with a log of 100 MB and 30 sessions open.
 
-**Every session shows the newest reading of the limits.** Claude Code gives a session the plan's limits only with that session's own last answer. An idle session would show a percent that is hours old, while another session has used the plan since. So every session saves the reading it was given in one shared file, `~/.widal/limits.json`, and every status line shows the newest reading of its own account on the machine. Each account has a reading of its own (see "More than one account"). When that reading is 5 minutes old or more, the line says so. The percent also counts what chat and Cowork used, because all three draw from the same limits. Once the 5 hour limit is used up and a session goes on with extra usage, Claude Code sends only the week. A session that has just made a call and gets the week without the 5 hour window drops the saved 5 hour reading, so no line shows an old "5h 100%" as current. The 5 hour part comes back with the next reading that has it.
+**Every session shows the newest reading of the limits.** Claude Code gives a session the plan's limits only with that session's own last answer. An idle session would show a percent that is hours old, while another session has used the plan since. So every session saves the reading it was given in one shared file, `~/.aretuza/limits.json`, and every status line shows the newest reading of its own account on the machine. Each account has a reading of its own (see "More than one account"). When that reading is 5 minutes old or more, the line says so. The percent also counts what chat and Cowork used, because all three draw from the same limits. Once the 5 hour limit is used up and a session goes on with extra usage, Claude Code sends only the week. A session that has just made a call and gets the week without the 5 hour window drops the saved 5 hour reading, so no line shows an old "5h 100%" as current. The 5 hour part comes back with the next reading that has it.
 
 **After a change of account.** Each session knows its account, and saves and shows the reading of that account only. So a session of one account never shows the week of another. Within one account, a session that has just had an answer gives limits that are true now, so its reading replaces the kept one, also when its week ends earlier. A session that has had answers but gets no limits from Claude Code runs on an account without them: it shows the session's dollars at list prices, and no reading that another session saved.
 
 ## All agents at once
 
-`widal top` shows every agent session on this computer in the terminal: Claude Code, Codex and Cowork. It draws the view again every 2 seconds. Press `q` or Ctrl+C to end it. Without a terminal, and with `widal top --once`, it prints the view once.
+`aretuza top` shows every agent session on this computer in the terminal: Claude Code, Codex and Cowork. It draws the view again every 2 seconds. Press `q` or Ctrl+C to end it. Without a terminal, and with `aretuza top --once`, it prints the view once.
 
 ```
-Widal.Code · 4 sessions on this computer · 5 hour limit 33% used, 60% of its time gone · 12:00:00
+Aretuza.Code · 4 sessions on this computer · 5 hour limit 33% used, 60% of its time gone · 12:00:00
 
 SESSION              TOOL    TICKET                    STATE                   CONTEXT     CACHE              TODAY  AGENTS  TASK
 work/app             Claude  ABC-322 also in work/web  working                 313k        warm, 50 min left  625k   1       Writing the notes
@@ -661,7 +652,7 @@ The first line has the number of sessions, the plan's limits as the status line 
 
 **Which sessions it shows.**
 
-- **Claude Code:** the sessions whose status line ran in the last 2 minutes. So these rows need Widal.Code's status line. A session is working when it made a model call in the last 60 seconds. Otherwise it waits for you, and the row says for how many minutes.
+- **Claude Code:** the sessions whose status line ran in the last 2 minutes. So these rows need Aretuza.Code's status line. A session is working when it made a model call in the last 60 seconds. Otherwise it waits for you, and the row says for how many minutes.
 - **Codex and Cowork:** the sessions whose log was written to in the last 30 minutes. A session is working when its log was written to in the last 60 seconds. Otherwise it is idle, with the minutes.
 - The rows come in this order: working, waits for you, idle.
 
@@ -691,16 +682,16 @@ The first line has the number of sessions, the plan's limits as the status line 
 - For the agents and the task, and for the context of Codex and Cowork, the view reads the last 256 KB of a log at most. Of a Codex log it also reads the first line, which names the session.
 - Nothing in the view makes a model call.
 
-**The names of tasks stay on your screen.** The TASK column shows text of a session: the name of a task. It is shown in `widal top` in your terminal, and it is never written to a file. A computer linked to a Widal.Code board sends the tasks of its open sessions to the board while names are on (see "The Widal.Code board"). Set `"hud": { "names": false }` in `~/.widal/config.json` to leave the column out. `widal top --once --no-names` leaves it out for one view: the plugin's skill runs the view that way, because what it runs goes to the model. The desktop extension never shows it.
+**The names of tasks stay on your screen.** The TASK column shows text of a session: the name of a task. It is shown in `aretuza top` in your terminal, and it is never written to a file. A computer linked to a team board sends the tasks of its open sessions to the board while names are on (see "The team board"). Set `"hud": { "names": false }` in `~/.aretuza/config.json` to leave the column out. `aretuza top --once --no-names` leaves it out for one view: the plugin's skill runs the view that way, because what it runs goes to the model. The desktop extension never shows it.
 
-**Today's numbers.** `widal refresh-today` works out today's numbers from the logs of all three agents, and writes them to `~/.widal/today.json`: the tokens of each session, of each ticket and of each account, and the cold starts. The file holds only numbers, session ids, ticket names, folder names and the keys of accounts. The same run brings `~/.widal/accounts.json` up to date (see "More than one account").
+**Today's numbers.** `aretuza refresh-today` works out today's numbers from the logs of all three agents, and writes them to `~/.aretuza/today.json`: the tokens of each session, of each ticket and of each account, and the cold starts. The file holds only numbers, session ids, ticket names, folder names and the keys of accounts. The same run brings `~/.aretuza/accounts.json` up to date (see "More than one account").
 
-- The status line starts it in the background when the numbers are older than 5 minutes, and never waits for it. It does so only when it shows the line `plan`, where today's tokens stand. With `widal hud one`, or without that line, `widal top` and the desktop extension work the numbers out when they need them. It prints nothing.
-- `widal top` runs it once at its start when the numbers are missing or older than 5 minutes, and says "reading the logs" while it works.
-- It reads the logs through Widal.Code's cache, so a run after the first one is quick. On the Mac it was built on it took 1.5 seconds the first time and 0.1 seconds after that. On made-up logs of 126,000 calls today, it took 1.2 seconds the first time and 0.4 seconds after that.
+- The status line starts it in the background when the numbers are older than 5 minutes, and never waits for it. It does so only when it shows the line `plan`, where today's tokens stand. With `aretuza hud one`, or without that line, `aretuza top` and the desktop extension work the numbers out when they need them. It prints nothing.
+- `aretuza top` runs it once at its start when the numbers are missing or older than 5 minutes, and says "reading the logs" while it works.
+- It reads the logs through Aretuza.Code's cache, so a run after the first one is quick. On the Mac it was built on it took 1.5 seconds the first time and 0.1 seconds after that. On made-up logs of 126,000 calls today, it took 1.2 seconds the first time and 0.4 seconds after that.
 - One run works at a time. A run that finds another one at work ends at once. A run that has held the lock for 10 minutes counts as dead, and the next run takes over.
 
-**Spend per ticket.** `widal tickets` shows, per ticket, the tokens, the cost at list prices and the number of sessions of the last 7 days, most tokens first. `widal tickets --days 30` looks further back. A call counts to the ticket in the name of the git branch that its log names. One line at the end counts the calls without a ticket.
+**Spend per ticket.** `aretuza tickets` shows, per ticket, the tokens, the cost at list prices and the number of sessions of the last 7 days, most tokens first. `aretuza tickets --days 30` looks further back. A call counts to the ticket in the name of the git branch that its log names. One line at the end counts the calls without a ticket.
 
 ```
 Spend per ticket, last 7 days, list prices. A call counts to the ticket in the name of the git branch that its log names.
@@ -716,10 +707,10 @@ A ticket is 2 to 6 letters, a dash and a number, standing alone in the branch na
 
 ## The sessions board
 
-`widal ui` opens a page in your browser that shows every agent session on this computer, sorted by what needs you. It answers three questions without a look through every terminal: which session waits for you, what each one is doing, and where it runs.
+`aretuza ui` opens a page in your browser that shows every agent session on this computer, sorted by what needs you. It answers three questions without a look through every terminal: which session waits for you, what each one is doing, and where it runs.
 
 ```
-widal ui
+aretuza ui
 ```
 
 It prints the address, http://127.0.0.1:4777, and opens it. `--port 5000` takes another port, and `--no-open` does not open the browser. Ctrl-C stops it. The page listens on this computer only.
@@ -739,19 +730,19 @@ It prints the address, http://127.0.0.1:4777, and opens it. `--port 5000` takes 
 | CI and deploys | A floor at the foot of the tower, folded until you open it; its sign says how many runs fail. For each GitHub repository the sessions work in: the newest deploy to each environment (live, deploying or failed, with its commit), and the newest runs of GitHub Actions, failing ones first. |
 | Search | `/` or the search field in the top bar. The tower shows only the sessions and decisions that match, and says above the tower how many match, with a button that clears the search. |
 | Needs you, in full | Click the speech bubble above a room that needs you, the "decisions" chip of a session, Read it all on the decision board, or press `o`. A dialog shows all it asks of you, each with Decide and Dismiss (or Done), the plain explanation from its summary, its whole last message as readable text, how long it has waited, and Go to tab, Write a message and Close session. |
-| Library | The Library button, the room at the top of the tower, or `l`. 21 lessons in three tracks (basics, practice, advanced), each with what to try and where to see it on the board. They follow the topics and order of CS146S, The Modern Software Developer, Mihail Eric's course at Stanford University, with thanks to him. The text is our own short summary, with links to public pages. Mark as learned is kept in your browser; a lesson whose earlier lessons are not learned yet shows as locked and can still be read. Practice on your work: cards that each name a session that runs now, a lesson it can practice and one thing to try in it. They come from the summaries, where Claude Haiku picks one of the 21 lessons and says what to try, and from rules over what the board already knows, with no extra model call: CI that fails on the session's branch or pull request, a context window over 150k tokens, a cache that runs out within 10 minutes on a session that waits for you, 3 or more open asks, two sessions in one folder or that changed the same file, a high cost today, and 15 or more commands over 25 minutes with no file changed. At most 12 cards, the most useful first, one per session and lesson; the cards of a session that ends go away. Go to tab brings the session's tab to the front; Done hides a card for 7 days (kept in your browser) and counts as a decision answered. The Library's room in the tower shows the most useful card as one line, Try now. Under the cards, Reading: your own notes, markdown files in `~/.widal/library/shelf` listed in its `index.json`, and your notes on talks under a Talks heading, from `~/.widal/library/talks` listed the same way. They are private to this Mac: the board shows them on this page only and never sends them anywhere. Field notes: the lessons the summaries draw from what your sessions did, newest first, at most 50. The Library never links a video. The basics track is free; practice and advanced need a free account on code.widal.com, and without one their lessons show only the title and a lock. With the account the Library shows your rank (Novice to Archmage, by lessons learned), a streak of days with a lesson learned or a decision answered, and badges. Your rank also makes the mages in the tower look stronger. To connect the account: register free at code.widal.com with GitHub, then run `widal board login https://code.widal.com` and pick "Just me" (or your team); the Library shows both steps. Your lessons then follow you to every computer you link (see "The Widal.Code board"). Mark as learned is kept in your browser and in `~/.widal/library/progress.json`. |
+| Library | The Library button, the room at the top of the tower, or `l`. 21 lessons in three tracks (basics, practice, advanced), each with what to try and where to see it on the board. They follow the topics and order of CS146S, The Modern Software Developer, Mihail Eric's course at Stanford University, with thanks to him. The text is our own short summary, with links to public pages. Mark as learned is kept in your browser; a lesson whose earlier lessons are not learned yet shows as locked and can still be read. Practice on your work: cards that each name a session that runs now, a lesson it can practice and one thing to try in it. They come from the summaries, where Claude Haiku picks one of the 21 lessons and says what to try, and from rules over what the board already knows, with no extra model call: CI that fails on the session's branch or pull request, a context window over 150k tokens, a cache that runs out within 10 minutes on a session that waits for you, 3 or more open asks, two sessions in one folder or that changed the same file, a high cost today, and 15 or more commands over 25 minutes with no file changed. At most 12 cards, the most useful first, one per session and lesson; the cards of a session that ends go away. Go to tab brings the session's tab to the front; Done hides a card for 7 days (kept in your browser) and counts as a decision answered. The Library's room in the tower shows the most useful card as one line, Try now. Under the cards, Reading: your own notes, markdown files in `~/.aretuza/library/shelf` listed in its `index.json`, and your notes on talks under a Talks heading, from `~/.aretuza/library/talks` listed the same way. They are private to this Mac: the board shows them on this page only and never sends them anywhere. Field notes: the lessons the summaries draw from what your sessions did, newest first, at most 50. The Library never links a video. The basics track is free; practice and advanced need a free account on code.widal.com, and without one their lessons show only the title and a lock. With the account the Library shows your rank (Novice to Archmage, by lessons learned), a streak of days with a lesson learned or a decision answered, and badges. Your rank also makes the mages in the tower look stronger. To connect the account: register free at code.widal.com with GitHub, then run `aretuza board login https://code.widal.com` and pick "Just me" (or your team); the Library shows both steps. Your lessons then follow you to every computer you link (see "The team board"). Mark as learned is kept in your browser and in `~/.aretuza/library/progress.json`. |
 | Details | Click a room, or press Enter. At the top, What is going on: three or four plain sentences on what the session works on, how far it has got and whether it needs you, for a reader who has not looked at it, and Right now, what its last step does in plain words (such as "changing a file"). Below: its open decisions with the same buttons, its last three logged answers, its branch, the files it changed and its pull requests with their checks, then all its threads of requests with their state, its steps with their times (a command opens to show all of it), the files it changed, and the last messages both ways. A long text scrolls in its own box instead of being cut. |
 | Ask | A question in plain words at the bottom, such as "what waits for me". Your own Claude Code answers it with Claude Haiku from a summary of the board (`claude -p`), at about a tenth of a cent to a cent a question. |
 
 **The tower.** The board has two views: the tower, and the Library, which the Tower and Library buttons in the top bar switch between. The Library opens over the tower. Each room shows the session's task, what it does or needs now, how long it has been in that state, its cost today and the minutes its cache stays warm. A session that needs you has a speech bubble above its room with the first thing it needs from you, in full. Only what needs you moves noticeably: the lantern of a session that asks you a question pulses, and its speech bubble bobs for a few seconds when it arrives. Working mages move a little, idle and ended ones not at all. The button Pause motion stops all of it, and so does the system setting for reduced motion. The drawings are made in code for this page; they come from no game.
 
-**Summaries.** Each session gets three lines: its goal, what it has done so far, and what it does now or needs from you, a plain explanation of the same for the details, the list of things it asks you for, which fills the decision board, a lesson for the Library's field notes when the session's work so far teaches one, and one thing to practice in the session, with the lesson it practices, for the Library's practice cards. Claude Haiku writes them from the session's log, through your own Claude Code (`claude -p`), so the session's text goes only where your sessions already go. A summary is written again when the session changes its state, or every five minutes while it works. One is written at a time, at most 60 an hour (set `WIDAL_UI_SUMMARIES_PER_HOUR` for another number), at about a tenth of a cent each; the page shows what they cost today. The button Summaries in the top bar turns them off and on (kept in `ui.json` in the tool's folder), and the summaries are kept in `ui-summaries.json` there. Without a summary yet, a session shows what it said last.
+**Summaries.** Each session gets three lines: its goal, what it has done so far, and what it does now or needs from you, a plain explanation of the same for the details, the list of things it asks you for, which fills the decision board, a lesson for the Library's field notes when the session's work so far teaches one, and one thing to practice in the session, with the lesson it practices, for the Library's practice cards. Claude Haiku writes them from the session's log, through your own Claude Code (`claude -p`), so the session's text goes only where your sessions already go. A summary is written again when the session changes its state, or every five minutes while it works. One is written at a time, at most 60 an hour (set `ARETUZA_UI_SUMMARIES_PER_HOUR` for another number), at about a tenth of a cent each; the page shows what they cost today. The button Summaries in the top bar turns them off and on (kept in `ui.json` in the tool's folder), and the summaries are kept in `ui-summaries.json` there. Without a summary yet, a session shows what it said last.
 
 **Requests.** The board reads the whole log of each session for what you asked: the prompts you typed and the messages you sent while it worked, never the notices of the tool. The summary groups them into threads, at most 10 a session, from the newest 30 requests, and gives each thread its state and what is left. A thread is done only when the log shows it done. The state is judged from the newest part of the log, so in a long session a thread finished long ago can show as not started.
 
-**Sessions on Widal.Factory.** When you have an account on a Widal.Factory hub, the board also shows the agent sessions you run there, in the same tower, in their own robe color. Make a personal token in the Widal.Code card of the hub's Set up page, then run `widal hub connect <the hub's address>` and paste it when asked (it is not shown). The board reads your sessions from the hub every 30 seconds while its page is open, and only yours: the hub answers for no one else. A Factory session shows its role, the work it took and its state (running, starting, asleep, or waiting for you to sign in to Claude), and Open on the hub opens its page there. On macOS the token is kept in your login keychain, elsewhere in `hub.json` in the tool's folder, readable by you only; it is sent to that hub and nowhere else. `widal hub` says whether this computer is connected, and `widal hub disconnect` forgets the token; revoke it on the hub to make it useless. It needs a hub updated on 2 Dec 2026 or later.
+**Sessions on Widal.Factory.** When you have an account on a Widal.Factory hub, the board also shows the agent sessions you run there, in the same tower, in their own robe color. Make a personal token in the Aretuza.Code card of the hub's Set up page, then run `aretuza hub connect <the hub's address>` and paste it when asked (it is not shown). The board reads your sessions from the hub every 30 seconds while its page is open, and only yours: the hub answers for no one else. A Factory session shows its role, the work it took and its state (running, starting, asleep, or waiting for you to sign in to Claude), and Open on the hub opens its page there. On macOS the token is kept in your login keychain, elsewhere in `hub.json` in the tool's folder, readable by you only; it is sent to that hub and nowhere else. `aretuza hub` says whether this computer is connected, and `aretuza hub disconnect` forgets the token; revoke it on the hub to make it useless. It needs a hub updated on 2 Dec 2026 or later.
 
-**CI and deploys.** The board reads GitHub with your own `gh` sign-in: for each repository, its runs (`gh run list`), its deployments and their newest status per environment, and the checks of the pull requests the sessions opened. It reads each one at most every 90 seconds, in the background, and only while the page is open. Without `gh`, or when you are not signed in, the lane says so. `WIDAL_UI_CI=0` turns it off.
+**CI and deploys.** The board reads GitHub with your own `gh` sign-in: for each repository, its runs (`gh run list`), its deployments and their newest status per environment, and the checks of the pull requests the sessions opened. It reads each one at most every 90 seconds, in the background, and only while the page is open. Without `gh`, or when you are not signed in, the lane says so. `ARETUZA_UI_CI=0` turns it off.
 
 **What it can do.**
 
@@ -777,11 +768,11 @@ It prints the address, http://127.0.0.1:4777, and opens it. `--port 5000` takes 
 
 You pick a class, then what it works on: a session on the board (the class uses its folder and branch), a pull request, or a folder and a question. A card then shows the command it will run, its first prompt, which you can change, and what it may and may not do. Nothing starts until you click Summon on that card, and the board never types into a tab that is already open. A class that a Library lesson teaches is suggested after that lesson, and you can summon it anyway.
 
-The class's instructions are added to Claude Code's own (`--append-system-prompt-file`), and `--permission-mode`, `--allowedTools` and `--disallowedTools` set what it may do. A class starts with `--setting-sources ""`, so no settings file loads in its session: not yours, not the project's and not the local one. The class's own rules are then the only allow rules. This is on purpose, and it means that your hooks, your status line and your other settings, Widal.Code's own included, do not apply inside a class session. A sign-in that is set in a settings file (an `apiKeyHelper`, or `env` for Amazon Bedrock or Vertex AI) does not reach it either. Deny rules win over every allow rule, so no class may push, merge, release, use cloud command line tools, run `rm -rf` or read `.env` files and keys. Every class but the Builder runs in `dontAsk` mode: what its rules do not allow is refused, and it never stops to ask. The Enricher, the Tester and the Scribe have Edit and Write rules for their own paths only, so they change and create files there and nowhere else. No class file may allow a Bash rule that does not start with the name of a program (such as `Bash(* *)` or `Bash(:*)`), and the checks you type for the Builder follow the same rule. The rules are a fence, not a sandbox: the tests and scripts a class may run can still change files. The class's instructions are kept in `~/.widal/classes/run/` for you only, and deleted 7 days after the session ends.
+The class's instructions are added to Claude Code's own (`--append-system-prompt-file`), and `--permission-mode`, `--allowedTools` and `--disallowedTools` set what it may do. A class starts with `--setting-sources ""`, so no settings file loads in its session: not yours, not the project's and not the local one. The class's own rules are then the only allow rules. This is on purpose, and it means that your hooks, your status line and your other settings, Aretuza.Code's own included, do not apply inside a class session. A sign-in that is set in a settings file (an `apiKeyHelper`, or `env` for Amazon Bedrock or Vertex AI) does not reach it either. Deny rules win over every allow rule, so no class may push, merge, release, use cloud command line tools, run `rm -rf` or read `.env` files and keys. Every class but the Builder runs in `dontAsk` mode: what its rules do not allow is refused, and it never stops to ask. The Enricher, the Tester and the Scribe have Edit and Write rules for their own paths only, so they change and create files there and nowhere else. No class file may allow a Bash rule that does not start with the name of a program (such as `Bash(* *)` or `Bash(:*)`), and the checks you type for the Builder follow the same rule. The rules are a fence, not a sandbox: the tests and scripts a class may run can still change files. The class's instructions are kept in `~/.aretuza/classes/run/` for you only, and deleted 7 days after the session ends.
 
-The board starts each class with its own session id and keeps a record of it (`ui-classes.json` in the tool's folder). So the room shows the class's look (its robe, hat, the item it holds, its banner and the prop on its desk), the details name the class, its round and its lesson, and Resume starts it again with the same rules. A session started elsewhere with a name such as `judge-shop-api-3f2a` or the first line `widal-class: judge` shows the look too, marked "Named as a Judge".
+The board starts each class with its own session id and keeps a record of it (`ui-classes.json` in the tool's folder). So the room shows the class's look (its robe, hat, the item it holds, its banner and the prop on its desk), the details name the class, its round and its lesson, and Resume starts it again with the same rules. A session started elsewhere with a name such as `judge-shop-api-3f2a` or the first line `aretuza-class: judge` shows the look too, marked "Named as a Judge".
 
-A class is a JSON file. Your own files in `~/.widal/classes/` change a built-in class or add one: a file changes only the fields it sets, and its deny rules are added, never taken away. A team can commit classes to `.widal/classes/` in its repository; the board shows what they change and uses them only after you trust them, and asks again when a file changes. The notice names every field a file changes (rules, model, effort, permission mode, inputs and their defaults, and any field the board does not know), with new prompts in full. You trust each file as the notice showed it: if a file changes before you click Trust, nothing is trusted and the board asks you to look again. Classes start Claude Code for now, not Codex.
+A class is a JSON file. Your own files in `~/.aretuza/classes/` change a built-in class or add one: a file changes only the fields it sets, and its deny rules are added, never taken away. A team can commit classes to `.aretuza/classes/` in its repository; the board shows what they change and uses them only after you trust them, and asks again when a file changes. The notice names every field a file changes (rules, model, effort, permission mode, inputs and their defaults, and any field the board does not know), with new prompts in full. You trust each file as the notice showed it: if a file changes before you click Trust, nothing is trusted and the board asks you to look again. Classes start Claude Code for now, not Codex.
 
 Keys: `j` and `k` or the arrows move between sessions, `n` goes to the next one that needs you, `Enter` opens the details, `g` goes to the tab (or resumes an ended session), `m` writes a message, `o` reads in full what a session that needs you asks, `d` shows all decisions, `l` opens the Library, `s` summons an agent, `/` searches, `a` asks, `Esc` closes, `?` lists the keys.
 
@@ -793,9 +784,9 @@ Keys: `j` and `k` or the arrows move between sessions, `n` goes to the next one 
 
 ## More than one account
 
-A person can use more than one account: a work and a personal Claude account, two organisations, Codex on a ChatGPT plan. Widal.Code keeps them apart: the spend of each, and the plan's limits of each.
+A person can use more than one account: a work and a personal Claude account, two organisations, Codex on a ChatGPT plan. Aretuza.Code keeps them apart: the spend of each, and the plan's limits of each.
 
-`widal accounts` shows one row per account that was used in the last 7 days, the newest first:
+`aretuza accounts` shows one row per account that was used in the last 7 days, the newest first:
 
 ```
 Accounts, last 7 days, the newest first. Tokens, dollars and sessions are of the 7 days. Dollars are at list prices: spend for an account that pays by the token, API value for one on a subscription (what the same use would cost by the token).
@@ -814,61 +805,61 @@ On subscriptions: $66.27 of API value (what the same use would cost by the token
 Plans
   Acme (claude:1a2b3c4d): team_tier_1
     Limits now: week 41% used, 43% of the week gone; 5 hour limit 33% used, 60% of its time gone
-    API value in 7 days: $61.20. Price not set: widal accounts price claude:1a2b3c4d <dollars>
+    API value in 7 days: $61.20. Price not set: aretuza accounts price claude:1a2b3c4d <dollars>
   Personal (claude:9f8e7d6c): Claude Max, $100 a month (the plan's public price)
     Limits now: week 12% used (read 2 days ago), 57% of the week gone
     API value in 7 days: $4.40. The plan's price for 7 days: $23.33. That is 0.2 times the plan's price.
   codex:plus: ChatGPT Plus, $20 a month (the plan's public price)
     API value in 7 days: $0.67. The plan's price for 7 days: $4.67. That is 0.1 times the plan's price.
 
-Give an account your own name with: widal accounts label <key> "<label>"
-Set the price of an account's plan with: widal accounts price <key> <dollars a month>
+Give an account your own name with: aretuza accounts label <key> "<label>"
+Set the price of an account's plan with: aretuza accounts price <key> <dollars a month>
 ```
 
-- Each row has the account's name with its short key below it, the tool, how it pays and its plan, the plan's limits with the pace (in the words of the status line), the tokens and the dollars of today and of the period, what those dollars are (spend, API value, or list prices when Widal.Code does not know how the account pays), the sessions, and when it was last used. The account that is signed in now in Claude Code says so.
+- Each row has the account's name with its short key below it, the tool, how it pays and its plan, the plan's limits with the pace (in the words of the status line), the tokens and the dollars of today and of the period, what those dollars are (spend, API value, or list prices when Aretuza.Code does not know how the account pays), the sessions, and when it was last used. The account that is signed in now in Claude Code says so.
 - Below the table: the dollars of the period apart by how they are paid, and the block "Plans" (see "How you pay decides what you see").
-- With one account, the table has one row, and a line says that Widal.Code found one account.
-- `widal accounts --days 30` looks further back. `widal accounts --json` gives the same as one JSON object. Each account in it has `dollars` (`"API value"`, `"spend"` or `"list prices"`) and `price` (`{ "monthly": 100, "source": "table" }`, with `"set"` for a price you set, or `null`).
-- `widal summary` has a part "By account" when more than one account was used in the period.
+- With one account, the table has one row, and a line says that Aretuza.Code found one account.
+- `aretuza accounts --days 30` looks further back. `aretuza accounts --json` gives the same as one JSON object. Each account in it has `dollars` (`"API value"`, `"spend"` or `"list prices"`) and `price` (`{ "monthly": 100, "source": "table" }`, with `"set"` for a price you set, or `null`).
+- `aretuza summary` has a part "By account" when more than one account was used in the period.
 - In the Claude desktop app, ask "Which of my accounts used the most this week?" (see [docs/desktop.md](docs/desktop.md)).
 
-**How Widal.Code tells the accounts apart.**
+**How Aretuza.Code tells the accounts apart.**
 
-- **Claude Code:** each session's log names its account, with the ids of the account and of its organisation. A call counts to that account, and an agent's calls count to the account of its session. When you sign in with another account in the middle of a session, the session's log keeps naming the account it started with (seen on Claude Code 2.1.325), so its later calls still count to that account. The plan's limits do follow the new account: Claude Code hands the status line the limits of the account signed in now, and Widal.Code keeps them for that account.
+- **Claude Code:** each session's log names its account, with the ids of the account and of its organisation. A call counts to that account, and an agent's calls count to the account of its session. When you sign in with another account in the middle of a session, the session's log keeps naming the account it started with (seen on Claude Code 2.1.325), so its later calls still count to that account. The plan's limits do follow the new account: Claude Code hands the status line the limits of the account signed in now, and Aretuza.Code keeps them for that account.
 - Logs of older versions of Claude Code do not name the account (on the Mac this was checked on: 2.1.314 and before). Their calls count to `unknown`. Calls through Amazon Bedrock or Vertex AI count to `cloud`: those providers give the answers ids of their own. A log does not show that a session used an API key, so such a session counts to `unknown` in the reports. Its status line calls it `api`.
 - **Cowork:** the desktop app keeps the logs of each account in a folder of its own, and the folder is the account. When the folder has the id of a Claude account, the Cowork account takes that account's name.
-- **Codex:** its log names no account. Some of its lines name the plan, such as `free` or `plus`, and the calls count to that plan, else to `codex:unknown`. Widal.Code never reads Codex's sign-in file.
+- **Codex:** its log names no account. Some of its lines name the plan, such as `free` or `plus`, and the calls count to that plan, else to `codex:unknown`. Aretuza.Code never reads Codex's sign-in file.
 
 **Names and labels.**
 
 - An account shows with your own label, else with the name of its organisation, else with its short key: the tool and the first 8 characters of its id, such as `claude:1a2b3c4d`.
-- Widal.Code learns the name of the account that is signed in now from Claude Code's file `~/.claude.json`, or `.claude.json` in another config folder. `widal refresh-today`, `widal accounts` and `widal doctor` read it. The status line never does, because the file can be large. An account that is not signed in now keeps the name from the last time it was.
-- `widal accounts price claude:1a2b3c4d 100` sets the price of the account's plan a month, and `--clear` takes it away (see "How you pay decides what you see").
-- `widal accounts label claude:1a2b3c4d "Work"` gives an account your own name, up to 60 characters. The start of the id is enough: `widal accounts label 1a2b3c4d "Work"`. `widal accounts label 1a2b3c4d --clear` takes the label away. A key that fits no account, or more than one, gives one sentence that lists the accounts.
-- What Widal.Code keeps about each account is in `~/.widal/accounts.json`: the organisation's name and id, the billing type, the seat tier and the type of the organisation, when the account was first and last used, your label, the size of a Max plan (`5x` or `20x`, from the rate limit tier), and the price of the plan when you set one.
+- Aretuza.Code learns the name of the account that is signed in now from Claude Code's file `~/.claude.json`, or `.claude.json` in another config folder. `aretuza refresh-today`, `aretuza accounts` and `aretuza doctor` read it. The status line never does, because the file can be large. An account that is not signed in now keeps the name from the last time it was.
+- `aretuza accounts price claude:1a2b3c4d 100` sets the price of the account's plan a month, and `--clear` takes it away (see "How you pay decides what you see").
+- `aretuza accounts label claude:1a2b3c4d "Work"` gives an account your own name, up to 60 characters. The start of the id is enough: `aretuza accounts label 1a2b3c4d "Work"`. `aretuza accounts label 1a2b3c4d --clear` takes the label away. A key that fits no account, or more than one, gives one sentence that lists the accounts.
+- What Aretuza.Code keeps about each account is in `~/.aretuza/accounts.json`: the organisation's name and id, the billing type, the seat tier and the type of the organisation, when the account was first and last used, your label, the size of a Max plan (`5x` or `20x`, from the rate limit tier), and the price of the plan when you set one.
 
 **The plan's limits of each account.**
 
-- Each account has limits of its own. `~/.widal/limits.json` keeps one reading per account, and a session shows the reading of its own account only. So after a change of account, a session no longer shows the week of the account before.
-- The status line finds the account of its session once: it reads the first 8 KB of the session's log, and keeps the account in the session's file in `~/.widal/sessions/`. Until the log is there, the session counts to the account that is signed in now.
+- Each account has limits of its own. `~/.aretuza/limits.json` keeps one reading per account, and a session shows the reading of its own account only. So after a change of account, a session no longer shows the week of the account before.
+- The status line finds the account of its session once: it reads the first 8 KB of the session's log, and keeps the account in the session's file in `~/.aretuza/sessions/`. Until the log is there, the session counts to the account that is signed in now.
 - The rules of "Every session shows the newest reading of the limits" and "After a change of account" hold per account. So does the rule that limits seen in the last 24 hours mean a subscription. A reading from before this change, one for the whole computer, counts as the reading of `unknown`.
-- `widal doctor` lists the last reading of each account. `widal top` shows the limits of the account that is signed in now.
+- `aretuza doctor` lists the last reading of each account. `aretuza top` shows the limits of the account that is signed in now.
 - When more than one account was used in the last 7 days, line `plan` of the status line starts with the name of the session's account. With one account, it stays as it was.
 
 ```
 Widal, Inc. · week ████░░░░░░ 41% │ 5h ███░░░░░░░ 33% │ today 41M tokens, 96% from the cache
 ```
 
-**Other config folders.** Claude Code can run with another config folder, for example for a second account: `CLAUDE_CONFIG_DIR=~/.claude-work claude`. Its logs are then in `~/.claude-work/projects/`. Widal.Code reads the logs of all of these:
+**Other config folders.** Claude Code can run with another config folder, for example for a second account: `CLAUDE_CONFIG_DIR=~/.claude-work claude`. Its logs are then in `~/.claude-work/projects/`. Aretuza.Code reads the logs of all of these:
 
 - the folder that `CLAUDE_CONFIG_DIR` names, when it is set,
 - `~/.claude`,
 - every folder in your home folder whose name starts with `.claude` and that has a folder `projects`,
-- the folders in the setting `claudeDirs` in `~/.widal/config.json`, for example `"claudeDirs": ["~/work/claude-config"]`.
+- the folders in the setting `claudeDirs` in `~/.aretuza/config.json`, for example `"claudeDirs": ["~/work/claude-config"]`.
 
 The same folder twice, also once through a link, is read once.
 
-**Privacy.** `.claude.json` also holds your email address, your full name and your display name. Widal.Code never stores, prints or sends them. Claude can name a personal organisation after its person, for example with the email address: such a name of an organisation is not kept either, and the account then shows with its short key. The organisation's name, the ids and your labels are kept, and shown.
+**Privacy.** `.claude.json` also holds your email address, your full name and your display name. Aretuza.Code never stores, prints or sends them. Claude can name a personal organisation after its person, for example with the email address: such a name of an organisation is not kept either, and the account then shows with its short key. The organisation's name, the ids and your labels are kept, and shown.
 
 ## Before a cache ends
 
@@ -876,22 +867,22 @@ A provider keeps the context of a session in its cache for a while after the las
 
 Three things help. Each is off until you turn it on.
 
-**A notification.** `widal nudge on` shows a notification of the operating system shortly before a session's cache ends: 5 minutes before, or 1 minute before for a cache that lasts 5 minutes. It comes only when the next call would send 100,000 tokens or more again, and once per end. It names the session's folder and the time. It says what the next call sends again in tokens on a subscription, and in dollars by the token. Send any message before that time and the cache stays. For a large session that Claude Code compacts on its own while it is idle, it says that instead (see "Compaction").
+**A notification.** `aretuza nudge on` shows a notification of the operating system shortly before a session's cache ends: 5 minutes before, or 1 minute before for a cache that lasts 5 minutes. It comes only when the next call would send 100,000 tokens or more again, and once per end. It names the session's folder and the time. It says what the next call sends again in tokens on a subscription, and in dollars by the token. Send any message before that time and the cache stays. For a large session that Claude Code compacts on its own while it is idle, it says that instead (see "Compaction").
 
-- `widal nudge on --before 5 --min 100000` sets the minutes and the tokens.
-- `widal nudge` shows the settings. `widal nudge off` turns it off.
+- `aretuza nudge on --before 5 --min 100000` sets the minutes and the tokens.
+- `aretuza nudge` shows the settings. `aretuza nudge off` turns it off.
 - It works on macOS, and on Linux with `notify-send`.
 - It comes from the status line, so the status line needs its refresh timer.
 
-**A warning at a cold start.** `widal apply cold-start-warn` adds a hook that runs when you send a prompt. When the session's cache has ended and its context is large, it says so once per ended cache. Large is 100,000 tokens or more, the same number as the `--min` of the notification.
+**A warning at a cold start.** `aretuza apply cold-start-warn` adds a hook that runs when you send a prompt. When the session's cache has ended and its context is large, it says so once per ended cache. Large is 100,000 tokens or more, the same number as the `--min` of the notification.
 
 ```
-widal: this session's cache ended at 14:05. This prompt sent 527k tokens again. Before a long break next time: /compact, or start a new session.
+aretuza: this session's cache ended at 14:05. This prompt sent 527k tokens again. Before a long break next time: /compact, or start a new session.
 ```
 
-By the token it gives the dollars that the prompt cost more. It only shows a message. It never stops or changes a prompt. Claude Code hands the hook the prompt, and the hook uses only the id of the session. It works with what the status line saved, so the status line has to be installed. `widal undo cold-start-warn` takes it out.
+By the token it gives the dollars that the prompt cost more. It only shows a message. It never stops or changes a prompt. Claude Code hands the hook the prompt, and the hook uses only the id of the session. It works with what the status line saved, so the status line has to be installed. `aretuza undo cold-start-warn` takes it out.
 
-**Keep-warm.** `widal apply keep-warm` adds a hook that runs after each answer and waits in the background. When nobody typed and the cache is 6 minutes from its end, the hook wakes the session with one short turn. The cache then lasts another hour. It stops after 3 hours without you. That is the cap. `widal apply keep-warm --cap-hours 2` sets another cap, up to 24 hours.
+**Keep-warm.** `aretuza apply keep-warm` adds a hook that runs after each answer and waits in the background. When nobody typed and the cache is 6 minutes from its end, the hook wakes the session with one short turn. The cache then lasts another hour. It stops after 3 hours without you. That is the cap. `aretuza apply keep-warm --cap-hours 2` sets another cap, up to 24 hours.
 
 **Keep-warm spends your plan's limit while you are away** (money, when you pay by the token). Each wake reads the whole context from the cache. When you do not come back while the cache is kept, every wake was for nothing. It can cost more than it saves. It is an experiment.
 
@@ -899,19 +890,19 @@ By the token it gives the dollars that the prompt cost more. It only shows a mes
 - It needs the status line with its refresh timer.
 - The status line shows how much of the cap is used. When the cap is reached and the notification is on, the notification says so.
 - While a wake is still to come before the end of a cache, the notification for that end waits. When the wake has not come one minute after its time, the notification comes after all.
-- `widal measure keep-warm` shows what the wakes read and how often you came back while the cache was kept. From 10 idle periods on it says whether keep-warm saved more than it cost.
-- `widal undo keep-warm` takes it out.
+- `aretuza measure keep-warm` shows what the wakes read and how often you came back while the cache was kept. From 10 idle periods on it says whether keep-warm saved more than it cost.
+- `aretuza undo keep-warm` takes it out.
 
 **Two more changes are about the cache.**
 
-- `widal apply subagent-cache-1h` sets `"subagentPromptCacheTtl": "1h"`. Subagents then keep their cache for 1 hour instead of 5 minutes. A subagent that waits on a long command no longer pays to write its whole context again. Every cache write of a subagent costs the 1 hour price instead. The setting was checked live on 2026-11-12 with one small session that starts one subagent. Before the change the subagent wrote its 19,892 tokens to the 5 minute cache. After the change it wrote them to the 1 hour cache.
-- `widal apply model-switch-cost` adds a hook that runs before a change of model. A change of model loses the cache. The hook shows what writing the context again costs, by Claude Code's own estimate. From $0.50 it asks first. Claude Code can only ask when you type `/model` with a name in a terminal session. For the model picker, and in a run without a person, the hook shows the cost and goes on. Under $0.05, and with the cache already gone, it says nothing. The amount from which it asks can be set as `modelSwitchAskFrom` in `~/.widal/config.json`.
+- `aretuza apply subagent-cache-1h` sets `"subagentPromptCacheTtl": "1h"`. Subagents then keep their cache for 1 hour instead of 5 minutes. A subagent that waits on a long command no longer pays to write its whole context again. Every cache write of a subagent costs the 1 hour price instead. The setting was checked live on 2026-11-12 with one small session that starts one subagent. Before the change the subagent wrote its 19,892 tokens to the 5 minute cache. After the change it wrote them to the 1 hour cache.
+- `aretuza apply model-switch-cost` adds a hook that runs before a change of model. A change of model loses the cache. The hook shows what writing the context again costs, by Claude Code's own estimate. From $0.50 it asks first. Claude Code can only ask when you type `/model` with a name in a terminal session. For the model picker, and in a run without a person, the hook shows the cost and goes on. Under $0.05, and with the cache already gone, it says nothing. The amount from which it asks can be set as `modelSwitchAskFrom` in `~/.aretuza/config.json`.
 
 ## Compaction
 
 A compaction replaces a long conversation with a summary. The context is small again after it, so every later call carries less. Claude Code compacts on its own when the context reaches the limit of the model: about 96.7% of the context window, which is 967,000 tokens in a window of 1,000,000. You can compact by hand at any time with `/compact`. Nothing outside Claude Code can start a compaction. So this tool does four other things: it shows the compactions that happened, it says what a summary has to keep, it can move the automatic point earlier, and it says when a compaction fits.
 
-**What happened so far.** `widal compactions` reads the last 30 days of Claude Code's logs. Claude Code writes one line per compaction there, with the tokens before and after. The report shows:
+**What happened so far.** `aretuza compactions` reads the last 30 days of Claude Code's logs. Claude Code writes one line per compaction there, with the tokens before and after. The report shows:
 
 - One table with a row for all compactions, one for the automatic ones and one for those by hand: how many, the tokens before and after (the median, then the smallest to the largest), by how much the context got smaller (the median percent), and how long a compaction took (the median seconds).
 - One sentence that says how many of the automatic compactions came in the middle of work. That is one whose session had made a model call in the 5 minutes before.
@@ -920,21 +911,21 @@ A compaction replaces a long conversation with a summary. The context is small a
 
 There is no percent to aim for. The size after a compaction is about the same each time, so the percent only says how large the context was allowed to get. On the one Mac that was checked, 57 compactions in 14 sessions went from a median of 366,000 tokens to a median of 31,000, and 53 of them were automatic.
 
-**What a summary has to keep.** `widal apply compact-keep` adds a hook that runs before every compaction, automatic or by hand. Claude Code adds what the hook prints to the instructions for the summary. The hook prints one short text:
+**What a summary has to keep.** `aretuza apply compact-keep` adds a hook that runs before every compaction, automatic or by hand. Claude Code adds what the hook prints to the instructions for the summary. The hook prints one short text:
 
 ```
 Keep what the person asked for and decided, the current plan with its open steps, the files that were changed, commands that have to be run again, and everything the person said not to do.
 ```
 
-- `widal compact-keep` shows the text. `widal compact-keep "<text>"` sets your own, with 1 to 10,000 characters. `widal compact-keep --default` puts the default back.
-- It is off until you apply it. `widal undo compact-keep` takes the hook out.
-- The hook reads nothing of the session. When this tool's settings file is broken, the hook prints nothing, so that the default never stands in for your own text without a word. `widal compact-keep` then says what is wrong.
+- `aretuza compact-keep` shows the text. `aretuza compact-keep "<text>"` sets your own, with 1 to 10,000 characters. `aretuza compact-keep --default` puts the default back.
+- It is off until you apply it. `aretuza undo compact-keep` takes the hook out.
+- The hook reads nothing of the session. When this tool's settings file is broken, the hook prints nothing, so that the default never stands in for your own text without a word. `aretuza compact-keep` then says what is wrong.
 
-**An earlier automatic point.** `widal advise` has a proposal for it. It replays your logs and shows, for Claude Code's calls, what the part of each call's carried context above 200,000, above 300,000 and above 500,000 tokens cost. That is what an automatic compaction at that point would have saved, if the work had gone on the same with a smaller context. Nobody has measured that, and a summary loses detail. So the change is one to measure.
+**An earlier automatic point.** `aretuza advise` has a proposal for it. It replays your logs and shows, for Claude Code's calls, what the part of each call's carried context above 200,000, above 300,000 and above 500,000 tokens cost. That is what an automatic compaction at that point would have saved, if the work had gone on the same with a smaller context. Nobody has measured that, and a summary loses detail. So the change is one to measure.
 
-- `widal apply autocompact-window` sets `"autoCompactWindow": 300000` in Claude Code's settings. Claude Code then compacts a context on its own when it reaches 300,000 tokens. `widal apply autocompact-window --tokens 500000` sets another size: a whole number from 100000 to 1000000.
-- `widal undo autocompact-window` puts back what was there.
-- `widal measure autocompact-window` compares the 14 days before the change with the time after it, for the main sessions of Claude Code. It shows the compactions per session, the median size before a compaction and the cost of carrying context per 1,000 calls. Then it shows the same signs of how the work went as for the other changes: tool errors, rounds of fixing, interrupts by you and repeated tool calls.
+- `aretuza apply autocompact-window` sets `"autoCompactWindow": 300000` in Claude Code's settings. Claude Code then compacts a context on its own when it reaches 300,000 tokens. `aretuza apply autocompact-window --tokens 500000` sets another size: a whole number from 100000 to 1000000.
+- `aretuza undo autocompact-window` puts back what was there.
+- `aretuza measure autocompact-window` compares the 14 days before the change with the time after it, for the main sessions of Claude Code. It shows the compactions per session, the median size before a compaction and the cost of carrying context per 1,000 calls. Then it shows the same signs of how the work went as for the other changes: tool errors, rounds of fixing, interrupts by you and repeated tool calls.
 - There is no standard for the point. 300,000 tokens is this tool's own choice.
 
 **A hint at a good moment.** At a break in the work the status line can end with one of three hints. The first one that holds is shown.
@@ -952,11 +943,11 @@ Keep what the person asked for and decided, the current plan with its open steps
 - A sign that a task ended is one of two things, after the last compaction. The first is a shell command that starts with `git commit`, `git push`, `gh pr create` or `gh pr merge` and did not fail. The second is a task list whose newest call shows every task as completed (`TodoWrite`, or `TaskCreate` and `TaskUpdate` together). A sign counts once: the same commit gets no second hint.
 - For the sign the status line reads the last 256 KB of the session's log, at most once after each model call. When the hint about the effort level is due in the same run, both come from one read.
 - The hints need the status line with its refresh timer. A run right after an answer never sees a break.
-- `widal hint off` turns these hints off together with the hint about the effort level, and `widal hint on` turns both on. `widal hint` and `widal doctor` show the settings. The two numbers are `growth` and `near` under `compactHint` in `~/.widal/config.json`.
+- `aretuza hint off` turns these hints off together with the hint about the effort level, and `aretuza hint on` turns both on. `aretuza hint` and `aretuza doctor` show the settings. The two numbers are `growth` and `near` under `compactHint` in `~/.aretuza/config.json`.
 
 **The privacy rule for the shell command.** The tool may look at the start of a shell command in the log, only to see whether it is one of the four commands above. It compares the first words and keeps only "a task ended at this time". It never keeps, prints or stores the command or any other text. Of a task list it reads the status of each task, and nothing of what a task says.
 
-**The notification before a cache ends.** Claude Code compacts an idle session of about 200,000 tokens or more on its own before its 1 hour cache ends. Its setting `"idleCompaction": false` turns that off. For such a session the notification of `widal nudge on` says:
+**The notification before a cache ends.** Claude Code compacts an idle session of about 200,000 tokens or more on its own before its 1 hour cache ends. Its setting `"idleCompaction": false` turns that off. For such a session the notification of `aretuza nudge on` says:
 
 ```
 Soon Claude Code compacts this idle session on its own (527k tokens). To keep the full context, send a message before 15:02. To choose what stays, run /compact with your own words now.
@@ -966,17 +957,17 @@ It says that when the cache lasts 1 hour, 200,000 tokens or more are to send aga
 
 ## Model and effort
 
-**What you spend on which model.** `widal models` shows the spend of the last 30 days three ways: by model and effort level, by kind of work, and by kind of subagent. The kind of work of a call comes from the tools it used: changing files, running commands, handing work to a subagent, reading and searching, other tools, or thinking and answering. Its last line counts simple work on a strong model at high effort: calls that read, searched or ran commands at effort high or above, on a model whose output costs more than Claude Sonnet 5.5's.
+**What you spend on which model.** `aretuza models` shows the spend of the last 30 days three ways: by model and effort level, by kind of work, and by kind of subagent. The kind of work of a call comes from the tools it used: changing files, running commands, handing work to a subagent, reading and searching, other tools, or thinking and answering. Its last line counts simple work on a strong model at high effort: calls that read, searched or ran commands at effort high or above, on a model whose output costs more than Claude Sonnet 5.5's.
 
-**Proposals.** `widal advise` replays the last 30 days of logs. A replay prices the same model calls again with one thing changed: another cache lifetime, another model, a smaller start. It keeps the tokens as they were. So it says what the same work would have cost, not whether the work would have gone the same way. Each proposal gives the evidence, how the change is made, what can go wrong, and the command when this tool can make the change. A proposal shows when it would have saved 1% of the total or more.
+**Proposals.** `aretuza advise` replays the last 30 days of logs. A replay prices the same model calls again with one thing changed: another cache lifetime, another model, a smaller start. It keeps the tokens as they were. So it says what the same work would have cost, not whether the work would have gone the same way. Each proposal gives the evidence, how the change is made, what can go wrong, and the command when this tool can make the change. A proposal shows when it would have saved 1% of the total or more.
 
 The proposals about model and effort:
 
 | Proposal | It shows when | How the change is made |
 |---|---|---|
-| Run subagents on a cheaper model | Subagent calls ran on a model that costs more than Claude Sonnet 5.5 | `widal apply subagent-model` |
-| Run one kind of subagent on a cheaper model | 60% or more of what that kind cost is reading and searching | `widal apply subagent-model --kind reviewer`, when "reviewer" is a subagent of your own |
-| Start sessions at a lower effort | Calls read, searched or ran commands at effort high or above | `widal apply effort-default --level medium`, with the level that the proposal names |
+| Run subagents on a cheaper model | Subagent calls ran on a model that costs more than Claude Sonnet 5.5 | `aretuza apply subagent-model` |
+| Run one kind of subagent on a cheaper model | 60% or more of what that kind cost is reading and searching | `aretuza apply subagent-model --kind reviewer`, when "reviewer" is a subagent of your own |
+| Start sessions at a lower effort | Calls read, searched or ran commands at effort high or above | `aretuza apply effort-default --level medium`, with the level that the proposal names |
 | Start new sessions in one folder on a cheaper model | 80% or more of the folder's main sessions are short (20 calls or fewer), and they mostly read, search and think | By hand: `"model"` in that folder's `.claude/settings.json` |
 
 The amount for a lower effort comes from your own calls: for the same model and the same kind of work, what a call wrote above the median of your calls at the next lower effort. Without 200 such calls of your own the proposal has no amount yet.
@@ -985,10 +976,10 @@ The other proposals are about the cache and the size of the context: the 1 hour 
 
 **The two changes.**
 
-- `widal apply subagent-model` sets the model of all subagents to `claude-sonnet-5-5`. It sets `CLAUDE_CODE_SUBAGENT_MODEL` in the `env` of Claude Code's settings. `widal apply subagent-model --model claude-haiku-5-5` sets another model. With `--kind` and the name of one of your own subagents it changes only that one: it sets the line `model:` in the subagent's file in `~/.claude/agents/`. A kind that is built into Claude Code has no file, so it cannot be changed alone.
-- `widal apply effort-default` sets `"effortLevel"` to `medium`. That is the effort that new sessions start with. `widal apply effort-default --level low` sets another level: `low`, `medium`, `high` or `xhigh`.
+- `aretuza apply subagent-model` sets the model of all subagents to `claude-sonnet-5-5`. It sets `CLAUDE_CODE_SUBAGENT_MODEL` in the `env` of Claude Code's settings. `aretuza apply subagent-model --model claude-haiku-5-5` sets another model. With `--kind` and the name of one of your own subagents it changes only that one: it sets the line `model:` in the subagent's file in `~/.claude/agents/`. A kind that is built into Claude Code has no file, so it cannot be changed alone.
+- `aretuza apply effort-default` sets `"effortLevel"` to `medium`. That is the effort that new sessions start with. `aretuza apply effort-default --level low` sets another level: `low`, `medium`, `high` or `xhigh`.
 
-Both act on new sessions. `widal undo subagent-model` and `widal undo effort-default` put back what was there.
+Both act on new sessions. `aretuza undo subagent-model` and `aretuza undo effort-default` put back what was there.
 
 **The hint in the status line.** In a running session the line can end with one of two hints:
 
@@ -1003,18 +994,18 @@ many failed rounds at low effort: /effort medium keeps the cache
 - You type the command. Nothing changes on its own.
 - For the hint the status line reads the last 256 KB of the session's log, at most once every 5 minutes. It takes only the names of the tools and the error flags.
 - There is no hint through a cloud provider and on an older model, because there a change of the effort level can lose the cache.
-- The hint is on after the install. `widal hint` shows its settings, `widal hint off` turns it off, and `widal hint on` turns it on again. The same command turns the hint to compact off and on (see "Compaction").
+- The hint is on after the install. `aretuza hint` shows its settings, `aretuza hint off` turns it off, and `aretuza hint on` turns it on again. The same command turns the hint to compact off and on (see "Compaction").
 
-**After a change.** `widal measure subagent-model` and `widal measure effort-default` compare the 14 days before the change with the time after it, for the calls that the change acts on. They show the cost per 1,000 calls and per session, the calls per session, tool errors, rounds of fixing, interrupts by you and repeated tool calls. They end with one sentence. It is "Too early to judge." until there are 500 calls in 20 sessions after the change. Then it is "Cheaper, and the work looks the same.", "Cheaper, but the work looks worse." or "No clear difference."
+**After a change.** `aretuza measure subagent-model` and `aretuza measure effort-default` compare the 14 days before the change with the time after it, for the calls that the change acts on. They show the cost per 1,000 calls and per session, the calls per session, tool errors, rounds of fixing, interrupts by you and repeated tool calls. They end with one sentence. It is "Too early to judge." until there are 500 calls in 20 sessions after the change. Then it is "Cheaper, and the work looks the same.", "Cheaper, but the work looks worse." or "No clear difference."
 
-**Start a session with a model.** `widal start "<task>" --model sonnet --effort medium` opens a new terminal tab in this folder and starts Claude Code there with that model, that effort and your task as the first prompt. `--dir <folder>` starts it in another folder. Without a task it starts an empty session. This is where the model of a session is chosen, because a running session cannot change its model without losing its cache (see below). The board's Split off starts a session the same way. It needs macOS with Terminal or iTerm2 for now.
+**Start a session with a model.** `aretuza start "<task>" --model sonnet --effort medium` opens a new terminal tab in this folder and starts Claude Code there with that model, that effort and your task as the first prompt. `--dir <folder>` starts it in another folder. Without a task it starts an empty session. This is where the model of a session is chosen, because a running session cannot change its model without losing its cache (see below). The board's Split off starts a session the same way. It needs macOS with Terminal or iTerm2 for now.
 
 **What the research found.**
 
 - **Switch a model only at a boundary:** the start of a session, a subagent, after a summary of the context, or when the cache is gone. A switch in a running session sends the whole context to the new model again. So the tool proposes a model only for subagents and for new sessions.
 - **A change of the effort level keeps the cache** on the current models. So in a running session the effort level is the switch to use. That is what the hint is for.
 - **No model or effort level switches on its own.** Vendors that lowered a model or an effort level without asking took that back after complaints. So the tool proposes those, and you decide: every such change is one command that you run, and one command takes it back. The default changes (see "Default changes") change neither.
-- **The signs in `widal measure` are signs, not proof.** The work before and after a change is not the same work. Tool errors, rounds of fixing and interrupts are published measures of how work went. None is proven for a single switch.
+- **The signs in `aretuza measure` are signs, not proof.** The work before and after a change is not the same work. Tool errors, rounds of fixing and interrupts are published measures of how work went. None is proven for a single switch.
 
 ## Too many agents at once
 
@@ -1026,7 +1017,7 @@ An agent can start many subagents at the same time. Each one is a separate proce
 
 Subagents that an agent starts at the same time start one after another, at least 5 seconds apart. So each one measures the computer after the one before it has started, not all at once on a quiet computer. All sessions on the computer share this queue.
 
-`widal load` shows how busy the computer is now, and the limits. The defaults are 90% CPU, 90% memory, a wait of up to 120 seconds and 5 seconds between two starts. Change them with, for example, `widal load --cpu 80 --memory 85 --wait 60 --spacing 10`. The wait can be at most 140 seconds, because Claude Code ends the hook after 150 seconds. `widal load off` turns the check off, and `widal load on` turns it on again.
+`aretuza load` shows how busy the computer is now, and the limits. The defaults are 90% CPU, 90% memory, a wait of up to 120 seconds and 5 seconds between two starts. Change them with, for example, `aretuza load --cpu 80 --memory 85 --wait 60 --spacing 10`. The wait can be at most 140 seconds, because Claude Code ends the hook after 150 seconds. `aretuza load off` turns the check off, and `aretuza load on` turns it on again.
 
 On a Mac, memory that holds files and can be freed at once counts as free (the free, inactive, speculative and purgeable pages that `vm_stat` shows). Without that, a Mac looks almost full most of the time. CPU is the share of processor time that was busy over one second.
 
@@ -1038,7 +1029,7 @@ What it does not do yet:
 
 ## A limit in dollars
 
-`widal limit --session 50 --day 200 --action ask` sets a limit per session and a limit per day, in dollars at list prices. At a limit Claude Code asks you before the next tool call (`ask`), shows a warning (`warn`) or stops the agent (`stop`). It asks or warns once, and again each time the spend has grown by a tenth of the limit. `widal limit --off` removes the limits.
+`aretuza limit --session 50 --day 200 --action ask` sets a limit per session and a limit per day, in dollars at list prices. At a limit Claude Code asks you before the next tool call (`ask`), shows a warning (`warn`) or stops the agent (`stop`). It asks or warns once, and again each time the spend has grown by a tenth of the limit. `aretuza limit --off` removes the limits.
 
 The limit uses the cost figure that the status line saves, so the status line has to be installed.
 
@@ -1046,30 +1037,30 @@ The limit uses the cost figure that the status line saves, so the status line ha
 
 | Command | What it shows |
 |---|---|
-| `widal summary` | The dollars of the last 7 days by day, project and model, and what they paid for: spend by the token, API value on a subscription. The block "Plans" with each plan's price. With more than one account, also by account. |
-| `widal session` | The latest session: its spend or API value, lost caches, what filled the context, the most expensive single pieces. Add the first characters of a session's id for another session. |
-| `widal calls -n 30` | One line per model call of that session: context size, new tokens, share read from the cache, output, cost, what entered |
-| `widal live` | The same lines for the Claude Code sessions that are running, as the calls happen. Stop it with Ctrl-C. |
-| `widal findings` | Where the dollars went and what can be done, largest first, each with the command that fixes it (see below) |
-| `widal branches` | Spend per project folder and git branch |
-| `widal branch` | The branch that is checked out in this folder, with a line for the pull request. Run it in a git repository, or add the name of a branch. |
-| `widal models` | Spend of the last 30 days by model, effort level and kind of work |
-| `widal compactions` | The compactions of the last 30 days: how many, and the context before and after |
-| `widal advise` | Changes that would have saved money, from a replay of the last 30 days, largest first |
-| `widal measure subagent-cache-1h` | Before and after a change that was applied |
-| `widal accounts` | The dollars, the plan's limits and the plan's price of each account in the last 7 days (see "More than one account"). `--json` gives the same as JSON. `widal accounts price <key> <dollars>` sets a plan's price. |
-| `widal doctor` | What is installed, how you pay, the limits, the last reading of the plan's limits of each account, the changes that are applied, and how many logs were found |
-| `widal help` | Every command |
-| `widal` | The name Widal.Code with the version, and every command below it. |
-| `widal --version` | The version of the tool |
-| `widal hooks` | The hooks that the plugin carries: whether each one runs, and from where |
-| `widal load` | How busy the computer's CPU and memory are, and the limits for starting a subagent |
-| `widal check` | The open security findings, the most severe first (see "Security and compliance") |
-| `widal board login https://code.widal.com` | Links this computer to your team's Widal.Code board, or to your free account there for the Library. `widal board status`, `widal board sync` and `widal board logout` go with it (see "The Widal.Code board"). |
+| `aretuza summary` | The dollars of the last 7 days by day, project and model, and what they paid for: spend by the token, API value on a subscription. The block "Plans" with each plan's price. With more than one account, also by account. |
+| `aretuza session` | The latest session: its spend or API value, lost caches, what filled the context, the most expensive single pieces. Add the first characters of a session's id for another session. |
+| `aretuza calls -n 30` | One line per model call of that session: context size, new tokens, share read from the cache, output, cost, what entered |
+| `aretuza live` | The same lines for the Claude Code sessions that are running, as the calls happen. Stop it with Ctrl-C. |
+| `aretuza findings` | Where the dollars went and what can be done, largest first, each with the command that fixes it (see below) |
+| `aretuza branches` | Spend per project folder and git branch |
+| `aretuza branch` | The branch that is checked out in this folder, with a line for the pull request. Run it in a git repository, or add the name of a branch. |
+| `aretuza models` | Spend of the last 30 days by model, effort level and kind of work |
+| `aretuza compactions` | The compactions of the last 30 days: how many, and the context before and after |
+| `aretuza advise` | Changes that would have saved money, from a replay of the last 30 days, largest first |
+| `aretuza measure subagent-cache-1h` | Before and after a change that was applied |
+| `aretuza accounts` | The dollars, the plan's limits and the plan's price of each account in the last 7 days (see "More than one account"). `--json` gives the same as JSON. `aretuza accounts price <key> <dollars>` sets a plan's price. |
+| `aretuza doctor` | What is installed, how you pay, the limits, the last reading of the plan's limits of each account, the changes that are applied, and how many logs were found |
+| `aretuza help` | Every command |
+| `aretuza` | The name Aretuza.Code with the version, and every command below it. |
+| `aretuza --version` | The version of the tool |
+| `aretuza hooks` | The hooks that the plugin carries: whether each one runs, and from where |
+| `aretuza load` | How busy the computer's CPU and memory are, and the limits for starting a subagent |
+| `aretuza check` | The open security findings, the most severe first (see "Security and compliance") |
+| `aretuza board login https://code.widal.com` | Links this computer to your team's board, or to your free account there for the Library. `aretuza board status`, `aretuza board sync` and `aretuza board logout` go with it (see "The team board"). |
 
-The reports take `--days` and a number of days, for example `widal findings --days 30`.
+The reports take `--days` and a number of days, for example `aretuza findings --days 30`.
 
-**What `widal findings` shows.** Each finding has its amount, the facts behind it, one item per line, and ends with the command that fixes it. Where `widal advise` has a replay for that change, the line gives the replay's saving for the same days. With made-up data:
+**What `aretuza findings` shows.** Each finding has its amount, the facts behind it, one item per line, and ends with the command that fixes it. Where `aretuza advise` has a replay for that change, the line gives the replay's saving for the same days. With made-up data:
 
 ```
 Where the dollars went and what can be done, last 7 days. Total $412 at list prices.
@@ -1085,7 +1076,7 @@ The amounts overlap, so they do not add up. Not all of an amount can be saved.
    Read: 1,816 results, 18M tokens, $31.20 with carrying. Largest single result 25k tokens.
    That is about 6.1% of your weekly limit (estimate from this week's use).
    A large result is paid for on every later call. Read parts of files, filter command output, and give large reads to a subagent that returns a summary.
-   Fix: widal apply bash-output-cap (the replay of these 7 days: $21.40 less). Claude then gets at most 10,000 characters of a command's output inline, and a preview and a file for longer output.
+   Fix: aretuza apply bash-output-cap (the replay of these 7 days: $21.40 less). Claude then gets at most 10,000 characters of a command's output inline, and a preview and a file for longer output.
 
 2. The cache was lost 87 times: $37.10, 9% of the total
    Causes:
@@ -1096,20 +1087,20 @@ The amounts overlap, so they do not add up. Not all of an amount can be saved.
      2026-11-13 09:47 work/shop-web $1.90 (245k tokens)
    56 of them were in subagents, $19.80. A subagent's cache lasts 5 minutes, so a command or a wait that runs longer loses it.
    That is about 1.8% of your weekly limit (estimate from this week's use).
-   Fix for the subagents: widal apply subagent-cache-1h (the replay of these 7 days: $14.20 less). It gives subagents a 1 hour cache.
-   Fix for the main sessions: widal apply keep-warm, an experiment. It wakes an idle session with one short turn shortly before its cache ends, for up to 3 hours without you.
+   Fix for the subagents: aretuza apply subagent-cache-1h (the replay of these 7 days: $14.20 less). It gives subagents a 1 hour cache.
+   Fix for the main sessions: aretuza apply keep-warm, an experiment. It wakes an idle session with one short turn shortly before its cache ends, for up to 3 hours without you.
 
 3. The same tool call, with the same input, many times: $8.30, 2% of the total
    Read ran 46 times with a repeated input (9 inputs, each 4 times or more) in work/shop-web, about $3.20. Likely cause: files read again after a compaction.
    ToolSearch ran 12 times with a repeated input (2 inputs, each 4 times or more) in work/shop-web, about $0.40. Likely cause: deferred tools loaded again after a compaction.
-   Fix: widal apply compact-keep. At each compaction it tells the summary what to keep, such as the files that were changed. No replay can say how much that saves.
+   Fix: aretuza apply compact-keep. At each compaction it tells the summary what to keep, such as the files that were changed. No replay can say how much that saves.
 ```
 
-(Shortened: the real report also explains each cause, and has the findings about context above 200k tokens and about subagents, with `widal apply autocompact-window --tokens 200000` and `widal apply subagent-model`.)
+(Shortened: the real report also explains each cause, and has the findings about context above 200k tokens and about subagents, with `aretuza apply autocompact-window --tokens 200000` and `aretuza apply subagent-model`.)
 
-- **The programs of shell commands.** The results of the shell tool are split by the program that each command ran: only the first word of the command, reduced to its base name (`/usr/bin/git` gives `git`), with letters, digits, dot, dash and underscore only, and at most 24 characters. A change of folder in front (`cd <folder> && npm test`, or `cd <folder>; npm test`) is skipped, and the next command's first word counts. Words in front that set a variable (`NODE_ENV=test npm test`) are skipped and never kept. When Widal.Code cannot be sure which word is the program, the command counts as `(other)`: a value in quotes or with a backslash, `$(` or a backquote before it (`PGPASSWORD='a b c' psql` gives `(other)`, never `b`), a word that looks like a key or a token, and a home folder such as `/Users/<name>`. Widal.Code keeps this name, and nothing else of the command, in its cache (see "Privacy"). It is not sent to a Widal.Code board.
+- **The programs of shell commands.** The results of the shell tool are split by the program that each command ran: only the first word of the command, reduced to its base name (`/usr/bin/git` gives `git`), with letters, digits, dot, dash and underscore only, and at most 24 characters. A change of folder in front (`cd <folder> && npm test`, or `cd <folder>; npm test`) is skipped, and the next command's first word counts. Words in front that set a variable (`NODE_ENV=test npm test`) are skipped and never kept. When Aretuza.Code cannot be sure which word is the program, the command counts as `(other)`: a value in quotes or with a backslash, `$(` or a backquote before it (`PGPASSWORD='a b c' psql` gives `(other)`, never `b`), a word that looks like a key or a token, and a home folder such as `/Users/<name>`. Aretuza.Code keeps this name, and nothing else of the command, in its cache (see "Privacy"). It is not sent to a team board.
 - **Repeated tool calls** are one line per session and tool: how often the tool ran with an input that repeated 4 times or more, the folder, and an estimate of the cost: the tokens of the repeated results, entering and carried on the later calls, at each call's prices. The first result of each input is not counted. The likely cause is a compaction when the same input ran again after the session's context was compacted: files read again, or deferred tools loaded again.
-- **A share of the weekly limit.** On a subscription with a reading of its week that is at least 5% used, the findings about lost caches, context and tool results say how much of a weekly limit their amount is. It is an estimate: Anthropic does not publish how the limit counts tokens. Widal.Code divides the API value of the account's calls from the start of the week to the time of the reading by the percent that the reading gives, and takes each dollar of API value to use the same share. The report ends with the dollars per 1% that it used. The percent also counts chat, the phone and other computers, which Widal.Code cannot see: when the plan was used there too, the share is too high.
+- **A share of the weekly limit.** On a subscription with a reading of its week that is at least 5% used, the findings about lost caches, context and tool results say how much of a weekly limit their amount is. It is an estimate: Anthropic does not publish how the limit counts tokens. Aretuza.Code divides the API value of the account's calls from the start of the week to the time of the reading by the percent that the reading gives, and takes each dollar of API value to use the same share. The report ends with the dollars per 1% that it used. The percent also counts chat, the phone and other computers, which Aretuza.Code cannot see: when the plan was used there too, the share is too high.
 
 ## What works where
 
@@ -1128,54 +1119,54 @@ The amounts overlap, so they do not add up. Not all of an amount can be saved.
 
 ## Default changes
 
-Widal.Code makes a few changes on its own, without `widal advise` and `widal apply`. A change becomes a default only after a stage of the benchmark in `bench/` proved it: it saved money with a 95% interval that excludes no saving, and kept the solved tasks within the margin set before the stage (`bench/PREREGISTRATION.md`).
+Aretuza.Code makes a few changes on its own, without `aretuza advise` and `aretuza apply`. A change becomes a default only after a stage of the benchmark in `bench/` proved it: it saved money with a 95% interval that excludes no saving, and kept the solved tasks within the margin set before the stage (`bench/PREREGISTRATION.md`).
 
 | Default | What it does | The stage that proved it |
 |---|---|---|
-| `tools-unused` | Leaves out the built-in tools of Claude Code that none of your sessions called, as `widal apply tools-unused` does. It leaves out only these nineteen, and only those of them that no session called: Task, Workflow, ScheduleWakeup, ReportFindings, ListAgents, WebFetch, SendMessage, WebSearch, Skill, CronCreate, EnterWorktree, ExitWorktree, NotebookEdit, CronDelete, CronList, TaskCreate, TaskGet, TaskList and TaskUpdate. Skill goes only together with Workflow | The first eight: stages "current" and "confirm", 24 and 25 Nov 2026, on 199 tasks with Claude Sonnet 5.5, two runs each, 13% less cost (95% interval 21% to 4% less), solved tasks +1.3 points (-3.5 to +5.8); the cost is recomputed from the saved sessions (correction of 29 Nov 2026 in `bench/PREREGISTRATION.md`). All nineteen together: change 17, 1 Dec 2026, against Claude Code as it ships with tool search on, on 99 tasks with Claude Sonnet 5.5, two runs each, 23% less cost (95% interval 38% to 9% less), solved tasks +5.1 points (-1.0 to +11.6) |
+| `tools-unused` | Leaves out the built-in tools of Claude Code that none of your sessions called, as `aretuza apply tools-unused` does. It leaves out only these nineteen, and only those of them that no session called: Task, Workflow, ScheduleWakeup, ReportFindings, ListAgents, WebFetch, SendMessage, WebSearch, Skill, CronCreate, EnterWorktree, ExitWorktree, NotebookEdit, CronDelete, CronList, TaskCreate, TaskGet, TaskList and TaskUpdate. Skill goes only together with Workflow | The first eight: stages "current" and "confirm", 24 and 25 Nov 2026, on 199 tasks with Claude Sonnet 5.5, two runs each, 13% less cost (95% interval 21% to 4% less), solved tasks +1.3 points (-3.5 to +5.8); the cost is recomputed from the saved sessions (correction of 29 Nov 2026 in `bench/PREREGISTRATION.md`). All nineteen together: change 17, 1 Dec 2026, against Claude Code as it ships with tool search on, on 99 tasks with Claude Sonnet 5.5, two runs each, 23% less cost (95% interval 38% to 9% less), solved tasks +5.1 points (-1.0 to +11.6) |
 
 How it works:
 
-- **Only when it fits.** Once a day, the hook at the start of a session starts a run in the background. It applies a default only when your own sessions of the last 30 days show that it fits: when `widal advise` would propose it. For `tools-unused` that is 20 main sessions or more in which no call used those tools.
-- **Measured on your sessions.** Each run measures an applied default as `widal measure` does: the calls it acts on, in the 14 days before and since. From 500 calls in 20 sessions after the change, a default that made those calls 10% or more costlier, or whose tool errors or rounds of fixing rose by more than 25%, is taken back. A default that is 5% or more cheaper with the same signs of the work is kept, and is not measured again.
+- **Only when it fits.** Once a day, the hook at the start of a session starts a run in the background. It applies a default only when your own sessions of the last 30 days show that it fits: when `aretuza advise` would propose it. For `tools-unused` that is 20 main sessions or more in which no call used those tools.
+- **Measured on your sessions.** Each run measures an applied default as `aretuza measure` does: the calls it acts on, in the 14 days before and since. From 500 calls in 20 sessions after the change, a default that made those calls 10% or more costlier, or whose tool errors or rounds of fixing rose by more than 25%, is taken back. A default that is 5% or more cheaper with the same signs of the work is kept, and is not measured again.
 - **Told once.** What a run did is shown once at the start of the next session, as a message to you. The model does not see it.
-- **Yours to change.** `widal undo <name>` takes a default back, and it then stays off. A change that you applied yourself is left alone. `widal defaults` lists each default, what happened to it on this computer, and its stage. `widal doctor` lists them too. `widal defaults off` takes back what the defaults applied and stops them, and `widal defaults on` starts them again.
+- **Yours to change.** `aretuza undo <name>` takes a default back, and it then stays off. A change that you applied yourself is left alone. `aretuza defaults` lists each default, what happened to it on this computer, and its stage. `aretuza doctor` lists them too. `aretuza defaults off` takes back what the defaults applied and stops them, and `aretuza defaults on` starts them again.
 
 ## Every change the tool can make to Claude Code's settings
 
-Claude Code's settings are in `~/.claude/settings.json`. The tool changes that file only when you run one of these commands, and for the default changes that a benchmark stage proved (see "Default changes"), which it applies with the same `widal apply` and you take back with the same `widal undo`. One change is in Codex's `config.toml` instead: `codex-output-cap` (see "Codex").
+Claude Code's settings are in `~/.claude/settings.json`. The tool changes that file only when you run one of these commands, and for the default changes that a benchmark stage proved (see "Default changes"), which it applies with the same `aretuza apply` and you take back with the same `aretuza undo`. One change is in Codex's `config.toml` instead: `codex-output-cap` (see "Codex").
 
 | Command | What it changes | How to undo it |
 |---|---|---|
-| `widal connect` | Sets `statusLine` to this tool's command, `~/.widal/bin/widal statusline`, with `refreshInterval` 30. With `--refresh` and a number it sets other seconds. Another tool's status line is kept unless you add `--force`. Adds the three hooks of the security checks: `hooks.SessionStart`, `hooks.Stop` and `hooks.PreToolUse` with the matcher `Bash`. When Codex is on this computer, it also makes the change `codex-output-cap` in Codex, unless `config.toml` has a value of yours or you took the change back. | `widal disconnect` |
-| `widal migrate` | For an install made under one of the tool's old names, or one whose entries call a link on the PATH. Changes the command of the status line and of this tool's hooks to `~/.widal/bin/widal`. The first command you type runs the same move on its own. See "Installs under an old name". | No command. The copy of the file is in `~/.widal/backup/`. |
-| `widal limit --session 50 --day 200 --action ask` | Adds one hook before tool calls (`hooks.PreToolUse`). The limit itself is kept in this tool's own settings. | `widal limit --off` |
-| `widal apply subagent-cache-1h` | Sets `"subagentPromptCacheTtl": "1h"` | `widal undo subagent-cache-1h` |
-| `widal apply model-switch-cost` | Adds one hook before a change of model (`hooks.PreModelSwitch`) | `widal undo model-switch-cost` |
-| `widal apply cold-start-warn` | Adds one hook for a sent prompt (`hooks.UserPromptSubmit`) | `widal undo cold-start-warn` |
-| `widal apply subagent-model` | Sets `CLAUDE_CODE_SUBAGENT_MODEL` in `env` | `widal undo subagent-model` |
-| `widal apply subagent-model --kind reviewer` | Sets the line `model:` in `~/.claude/agents/reviewer.md`. This is the one change outside the settings file. It needs that file to be there. | `widal undo subagent-model` |
-| `widal apply effort-default` | Sets `"effortLevel"` | `widal undo effort-default` |
-| `widal apply keep-warm` | Adds one hook after each answer (`hooks.Stop`). The hook may wait in the background for up to 1 hour. It also turns keep-warm on in this tool's own settings. | `widal undo keep-warm` |
-| `widal apply compact-keep` | Adds one hook before a compaction (`hooks.PreCompact`). The text that the hook prints is kept in this tool's own settings. | `widal undo compact-keep` |
-| `widal apply autocompact-window` | Sets `"autoCompactWindow"` to 300000. With `--tokens` and a number it sets another size. | `widal undo autocompact-window` |
-| `widal apply bash-output-cap` | Sets `"bashOutputMaxChars"` to 10000: how many characters of a successful shell command's output Claude gets inline (about 30,000 without it). Longer output goes to a file, and Claude gets a preview of 2,000 characters and the file's path. With `--chars` and a number (4000 to 128000) it sets another size. It needs Claude Code 2.1.261 or later. When it replaces a value of yours it says so, and undo puts that value back. While it is set, Claude Code ignores `BASH_MAX_OUTPUT_LENGTH`, and the command says so when that variable is set. | `widal undo bash-output-cap` |
-| `widal apply codex-output-cap` | The one change in Codex, not in Claude Code. Sets `tool_output_token_limit` to 1000 at the top of Codex's `config.toml` (in `~/.codex`, or in the folder that `CODEX_HOME` names): how many tokens of each tool's output Codex keeps in the context. Codex keeps that and a fifth more, about 4,800 characters. The setting replaces the model's own limit (10,000 tokens in the list built into Codex 0.171.0), so a size above that limit would keep more. With `--tokens` and a number (1000 to 32000) it sets another size. When it replaces a value of yours it says so, and undo puts that value back. After an undo, `widal connect` leaves it off. See "Codex". | `widal undo codex-output-cap` |
-| `widal apply no-bypass` | Sets `permissions.disableBypassPermissionsMode` to `"disable"`, and takes out `skipDangerousModePermissionPrompt` | `widal undo no-bypass` |
-| `widal apply deny-secret-files` | Adds five deny rules to `permissions.deny`: `Read(./.env)`, `Read(./.env.*)`, `Read(**/*.pem)`, `Read(**/id_rsa*)`, `Read(**/.aws/credentials)`. The other rules stay. | `widal undo deny-secret-files` takes out only the rules it added |
-| `widal apply tools-unused --tools Workflow,ListAgents` | Adds the named built-in tools to `permissions.deny`, so that new sessions start without their definitions. It takes only tools that a session can do without: Task, Workflow, ScheduleWakeup, ReportFindings, ListAgents, WebFetch, SendMessage, WebSearch, Skill, CronCreate, CronDelete, CronList, EnterWorktree, ExitWorktree, NotebookEdit, TaskCreate, TaskGet, TaskList and TaskUpdate. A benchmark stage proved all of them (see "Default changes"). A tool added to this list later counts as not yet proven until a stage proves it: the command says so when you name one, and the default changes never apply it. Skill is left out only together with Workflow, named in the same command or denied already: without the skill tool, Claude Code puts its guide for writing workflows into the definition of Workflow, and the start of every session gets larger. `widal advise` names the tools no session called. It never names Bash, Read, Edit, Write, Grep, Glob, Monitor, TaskStop, TaskOutput or ToolSearch. The other rules stay. | `widal undo tools-unused` takes out only the tools it added |
-| `widal apply tools-unused --all-unused` | The same, for every tool above that none of your sessions of the last 30 days called. It needs 20 main sessions or more, as `widal advise` does. This is the one command that applies the whole set, for example for a benchmark stage. | `widal undo tools-unused` |
-| `widal apply transcript-days` | Sets `"cleanupPeriodDays"` and `"desktopSessionCleanupPeriodDays"` to 7. With `--days` and a number (1 to 365) it sets other days. | `widal undo transcript-days` |
+| `aretuza connect` | Sets `statusLine` to this tool's command, `~/.aretuza/bin/aretuza statusline`, with `refreshInterval` 30. With `--refresh` and a number it sets other seconds. Another tool's status line is kept unless you add `--force`. Adds the three hooks of the security checks: `hooks.SessionStart`, `hooks.Stop` and `hooks.PreToolUse` with the matcher `Bash`. When Codex is on this computer, it also makes the change `codex-output-cap` in Codex, unless `config.toml` has a value of yours or you took the change back. | `aretuza disconnect` |
+| `aretuza migrate` | For an install made under one of the tool's old names, or one whose entries call a link on the PATH. Changes the command of the status line and of this tool's hooks to `~/.aretuza/bin/aretuza`. The first command you type runs the same move on its own. See "Installs under an old name". | No command. The copy of the file is in `~/.aretuza/backup/`. |
+| `aretuza limit --session 50 --day 200 --action ask` | Adds one hook before tool calls (`hooks.PreToolUse`). The limit itself is kept in this tool's own settings. | `aretuza limit --off` |
+| `aretuza apply subagent-cache-1h` | Sets `"subagentPromptCacheTtl": "1h"` | `aretuza undo subagent-cache-1h` |
+| `aretuza apply model-switch-cost` | Adds one hook before a change of model (`hooks.PreModelSwitch`) | `aretuza undo model-switch-cost` |
+| `aretuza apply cold-start-warn` | Adds one hook for a sent prompt (`hooks.UserPromptSubmit`) | `aretuza undo cold-start-warn` |
+| `aretuza apply subagent-model` | Sets `CLAUDE_CODE_SUBAGENT_MODEL` in `env` | `aretuza undo subagent-model` |
+| `aretuza apply subagent-model --kind reviewer` | Sets the line `model:` in `~/.claude/agents/reviewer.md`. This is the one change outside the settings file. It needs that file to be there. | `aretuza undo subagent-model` |
+| `aretuza apply effort-default` | Sets `"effortLevel"` | `aretuza undo effort-default` |
+| `aretuza apply keep-warm` | Adds one hook after each answer (`hooks.Stop`). The hook may wait in the background for up to 1 hour. It also turns keep-warm on in this tool's own settings. | `aretuza undo keep-warm` |
+| `aretuza apply compact-keep` | Adds one hook before a compaction (`hooks.PreCompact`). The text that the hook prints is kept in this tool's own settings. | `aretuza undo compact-keep` |
+| `aretuza apply autocompact-window` | Sets `"autoCompactWindow"` to 300000. With `--tokens` and a number it sets another size. | `aretuza undo autocompact-window` |
+| `aretuza apply bash-output-cap` | Sets `"bashOutputMaxChars"` to 10000: how many characters of a successful shell command's output Claude gets inline (about 30,000 without it). Longer output goes to a file, and Claude gets a preview of 2,000 characters and the file's path. With `--chars` and a number (4000 to 128000) it sets another size. It needs Claude Code 2.1.261 or later. When it replaces a value of yours it says so, and undo puts that value back. While it is set, Claude Code ignores `BASH_MAX_OUTPUT_LENGTH`, and the command says so when that variable is set. | `aretuza undo bash-output-cap` |
+| `aretuza apply codex-output-cap` | The one change in Codex, not in Claude Code. Sets `tool_output_token_limit` to 1000 at the top of Codex's `config.toml` (in `~/.codex`, or in the folder that `CODEX_HOME` names): how many tokens of each tool's output Codex keeps in the context. Codex keeps that and a fifth more, about 4,800 characters. The setting replaces the model's own limit (10,000 tokens in the list built into Codex 0.171.0), so a size above that limit would keep more. With `--tokens` and a number (1000 to 32000) it sets another size. When it replaces a value of yours it says so, and undo puts that value back. After an undo, `aretuza connect` leaves it off. See "Codex". | `aretuza undo codex-output-cap` |
+| `aretuza apply no-bypass` | Sets `permissions.disableBypassPermissionsMode` to `"disable"`, and takes out `skipDangerousModePermissionPrompt` | `aretuza undo no-bypass` |
+| `aretuza apply deny-secret-files` | Adds five deny rules to `permissions.deny`: `Read(./.env)`, `Read(./.env.*)`, `Read(**/*.pem)`, `Read(**/id_rsa*)`, `Read(**/.aws/credentials)`. The other rules stay. | `aretuza undo deny-secret-files` takes out only the rules it added |
+| `aretuza apply tools-unused --tools Workflow,ListAgents` | Adds the named built-in tools to `permissions.deny`, so that new sessions start without their definitions. It takes only tools that a session can do without: Task, Workflow, ScheduleWakeup, ReportFindings, ListAgents, WebFetch, SendMessage, WebSearch, Skill, CronCreate, CronDelete, CronList, EnterWorktree, ExitWorktree, NotebookEdit, TaskCreate, TaskGet, TaskList and TaskUpdate. A benchmark stage proved all of them (see "Default changes"). A tool added to this list later counts as not yet proven until a stage proves it: the command says so when you name one, and the default changes never apply it. Skill is left out only together with Workflow, named in the same command or denied already: without the skill tool, Claude Code puts its guide for writing workflows into the definition of Workflow, and the start of every session gets larger. `aretuza advise` names the tools no session called. It never names Bash, Read, Edit, Write, Grep, Glob, Monitor, TaskStop, TaskOutput or ToolSearch. The other rules stay. | `aretuza undo tools-unused` takes out only the tools it added |
+| `aretuza apply tools-unused --all-unused` | The same, for every tool above that none of your sessions of the last 30 days called. It needs 20 main sessions or more, as `aretuza advise` does. This is the one command that applies the whole set, for example for a benchmark stage. | `aretuza undo tools-unused` |
+| `aretuza apply transcript-days` | Sets `"cleanupPeriodDays"` and `"desktopSessionCleanupPeriodDays"` to 7. With `--days` and a number (1 to 365) it sets other days. | `aretuza undo transcript-days` |
 
-- **Backups.** Before each change the file is copied as it was to `~/.widal/backup/`, with the time in its name. The tool never deletes these copies.
-- **Undo.** What a change found before it is kept in `~/.widal/actions.json`. `undo` puts back that value, and leaves the rest of the file as it is now. It puts the value back only while the setting still holds what the change set. A value that you changed by hand after the change stays, and `undo` says so. `widal apply` without a name lists the changes.
+- **Backups.** Before each change the file is copied as it was to `~/.aretuza/backup/`, with the time in its name. The tool never deletes these copies.
+- **Undo.** What a change found before it is kept in `~/.aretuza/actions.json`. `undo` puts back that value, and leaves the rest of the file as it is now. It puts the value back only while the setting still holds what the change set. A value that you changed by hand after the change stays, and `undo` says so. `aretuza apply` without a name lists the changes.
 - **Other tools' settings stay.** Hooks of other tools stay, also in a group that they share with a hook of this tool. Two hooks of this tool can share an event (keep-warm and the security check both run when a turn ends): a change of one keeps the other.
 - **A file is replaced as a whole.** The new text is written to a new file, which then takes the place of the old one. A crash in the middle leaves the old file. A settings file that is not a JSON object, or whose `env` or `hooks` is not in the shape Claude Code writes, is not changed: the command fails and says why.
 - **One thing is left behind.** After the last hook is taken out, an empty `"hooks": {}` can stay in the file. It does nothing.
-- **The command in the settings.** Every hook that a command adds calls `~/.widal/bin/widal`, a link in the tool's own folder. No other program can be there. A command that adds a hook makes the link when it is missing.
-- **Uninstall.** `widal disconnect` takes out the status line, every hook of this tool, the cap on tool output in Codex, the links in `~/.widal/bin/`, and the links to the command on the PATH, also the links under the tool's old names. After a setup from the plugin it also removes the copy in `~/.widal/app/`. A link on the PATH that belongs to another program stays. The plugin itself stays installed: take it out with `/plugin uninstall widal@widal`. A setting that a change set stays: the cache of subagents, the model of subagents, the starting effort, the size for the automatic compaction and the cap on shell output. Take those back first, with `undo`.
+- **The command in the settings.** Every hook that a command adds calls `~/.aretuza/bin/aretuza`, a link in the tool's own folder. No other program can be there. A command that adds a hook makes the link when it is missing.
+- **Uninstall.** `aretuza disconnect` takes out the status line, every hook of this tool, the cap on tool output in Codex, the links in `~/.aretuza/bin/`, and the links to the command on the PATH, also the links under the tool's old names. After a setup from the plugin it also removes the copy in `~/.aretuza/app/`. A link on the PATH that belongs to another program stays. The plugin itself stays installed: take it out with `/plugin uninstall aretuza@aretuza`. A setting that a change set stays: the cache of subagents, the model of subagents, the starting effort, the size for the automatic compaction and the cap on shell output. Take those back first, with `undo`.
 
-`widal plan`, `widal nudge`, `widal hint`, `widal compact-keep`, `widal hooks`, `widal output-cap`, `widal read-cap` and `widal settings` change nothing in Claude Code. Their settings are in `~/.widal/config.json`. `widal settings set` with `--project` writes the frameworks into the repository you name (see "Settings"). The plugin's hooks change nothing in Claude Code's settings either: Claude Code reads them from the plugin. Everything else the tool writes is in `~/.widal/` too: one small file per session, the newest reading of the limits of each account, the names and labels of the accounts, the parsed logs, the record of keep-warm, the security findings (`findings.json`), the times the checks last started (`checks/`), the backups, and on a computer linked to a Widal.Code board the link with its token (`board.json`, mode 600), the time of the last background start (`board.start`) and the lock of a running sync (`board.lock`). The Library's lessons learned, and what the board said of them last, are in `library/progress.json`. The check before a subagent starts keeps the time of the last start (`load-gate.json`) and the lock of its queue (`load-gate.lock`). The cap on shell output in Antigravity CLI keeps the whole output of a command that went over it in `antigravity/output/` (mode 600, deleted after 7 days).
+`aretuza plan`, `aretuza nudge`, `aretuza hint`, `aretuza compact-keep`, `aretuza hooks`, `aretuza output-cap`, `aretuza read-cap` and `aretuza settings` change nothing in Claude Code. Their settings are in `~/.aretuza/config.json`. `aretuza settings set` with `--project` writes the frameworks into the repository you name (see "Settings"). The plugin's hooks change nothing in Claude Code's settings either: Claude Code reads them from the plugin. Everything else the tool writes is in `~/.aretuza/` too: one small file per session, the newest reading of the limits of each account, the names and labels of the accounts, the parsed logs, the record of keep-warm, the security findings (`findings.json`), the times the checks last started (`checks/`), the backups, and on a computer linked to a team board the link with its token (`board.json`, mode 600), the time of the last background start (`board.start`) and the lock of a running sync (`board.lock`). The Library's lessons learned, and what the board said of them last, are in `library/progress.json`. The check before a subagent starts keeps the time of the last start (`load-gate.json`) and the lock of its queue (`load-gate.lock`). The cap on shell output in Antigravity CLI keeps the whole output of a command that went over it in `antigravity/output/` (mode 600, deleted after 7 days).
 
 ## How the numbers are made
 
@@ -1190,7 +1181,7 @@ Claude Code's settings are in `~/.claude/settings.json`. The tool changes that f
 - Exact: the tokens and the cost of each call, and the split between carrying, new context and output.
 - Estimate: how the new tokens of one call are split between the pieces that entered at that call. It is done by their size in characters.
 - Estimate: all dollar figures are list prices. By the token they are what you pay (spend). On a subscription they are API value: what the same use would cost by the token, not what you pay.
-- Estimate: the share of a weekly limit in `widal findings`. Anthropic does not publish how the limit counts tokens. Widal.Code takes each dollar of API value to use the same share of it.
+- Estimate: the share of a weekly limit in `aretuza findings`. Anthropic does not publish how the limit counts tokens. Aretuza.Code takes each dollar of API value to use the same share of it.
 - Estimate: the replay of a cap on shell output keeps the preview's share of each result over the cap. It does not count the reads of the file that Claude may make for the rest, so its saving is the most it can be.
 - Estimate: in a Cowork log the output of a turn is exact, and its split between the calls of the turn is not. In a check against 5,714 calls the split was off by 19% of the output on average.
 - Assumption: two prices. Fast mode is taken to double the cache prices too. The price of a cache read above 100,000 prompt tokens on Claude Haiku 5.5 is taken from the same ratio as its other prices.
@@ -1201,8 +1192,9 @@ Claude Code's settings are in `~/.claude/settings.json`. The tool changes that f
 
 Not tested:
 
-- **The sessions board (`widal ui`) was tested on one Mac on 1 Dec 2026,** with five Claude Code sessions in Terminal: each found its tab, Go to tab brought a test session's tab to the front, a message typed through the board reached a test session, which answered, and Resume started an ended test session again in a new tab. The summaries and the CI lane were tried on the same Mac the same day: six sessions got summaries for $0.006 in all, and the lane read two repositories with their environments, runs and pull request checks. Requests, Split off and `widal start` were tried on 2 Dec 2026 on the same Mac: the summaries grouped the requests of six sessions into threads, `widal start --model haiku --effort low` opened a new Terminal tab whose session ran on Claude Haiku with the task as its first prompt, and Split off moved one thread of that test session into a new Haiku session, which got the handoff prompt and said what it would do. Summon was checked on 3 Dec 2026 with made-up sessions and without opening a tab: the command line of each class, the record, the class looks in the tower and the refusals. The path limit of the classes was tested on a real Claude Code session on 3 Dec 2026 (Claude Code 2.1.335, Haiku, print mode, `dontAsk`): an exception with `!` in a deny list (`Edit(**)` then `Edit(!**/tests/**)`) refused every edit, so the classes do not use it. With `--setting-sources ""` and Edit and Write rules for `**/tests/**` only, a file under `tests/` was written and one under `src/` was refused, although the user, project and local settings all allowed every edit. Not tried yet: a class session started from the board's Summon card, Codex and Antigravity CLI sessions on the board, iTerm2, and Linux.
+- **The sessions board (`aretuza ui`) was tested on one Mac on 1 Dec 2026,** with five Claude Code sessions in Terminal: each found its tab, Go to tab brought a test session's tab to the front, a message typed through the board reached a test session, which answered, and Resume started an ended test session again in a new tab. The summaries and the CI lane were tried on the same Mac the same day: six sessions got summaries for $0.006 in all, and the lane read two repositories with their environments, runs and pull request checks. Requests, Split off and `aretuza start` were tried on 2 Dec 2026 on the same Mac: the summaries grouped the requests of six sessions into threads, `aretuza start --model haiku --effort low` opened a new Terminal tab whose session ran on Claude Haiku with the task as its first prompt, and Split off moved one thread of that test session into a new Haiku session, which got the handoff prompt and said what it would do. Summon was checked on 3 Dec 2026 with made-up sessions and without opening a tab: the command line of each class, the record, the class looks in the tower and the refusals. The path limit of the classes was tested on a real Claude Code session on 3 Dec 2026 (Claude Code 2.1.335, Haiku, print mode, `dontAsk`): an exception with `!` in a deny list (`Edit(**)` then `Edit(!**/tests/**)`) refused every edit, so the classes do not use it. With `--setting-sources ""` and Edit and Write rules for `**/tests/**` only, a file under `tests/` was written and one under `src/` was refused, although the user, project and local settings all allowed every edit. Not tried yet: a class session started from the board's Summon card, Codex and Antigravity CLI sessions on the board, iTerm2, and Linux.
 - **The tool has run on one machine only,** a Mac. One machine is not evidence.
+- **The move from the old name `widal` to `aretuza` was tested with made-up installs only,** in temporary home folders: the folder `~/.widal` (and `~/.kestrel` through it) moved to `~/.aretuza`, the links, the settings, and an install from the plugin. It has not run on a real install yet. A plugin installed as `widal@widal` has to be installed again as `aretuza@aretuza` by hand.
 - **The limit was tested live on 2026-11-12,** in small sessions without a person (print mode), next to another hook that approves every tool call, and in the mode that skips permission prompts:
   - `warn`: Claude Code showed the notice, and the tool call ran.
   - `ask`: the tool call was refused with the tool's message, because nobody could answer. In a session with a person, Claude Code asks. That prompt itself was not tested.
@@ -1212,41 +1204,41 @@ Not tested:
 - **Keep-warm has not run in a live session.** Claude Code's documentation says that a hook of this kind wakes an idle session when it ends with exit code 2. How long such a hook may wait is not documented. The tool gives it a time limit of 1 hour.
 - **The model of subagents and the starting effort were not checked live.** The tool sets them as Claude Code's documentation names them: `CLAUDE_CODE_SUBAGENT_MODEL`, `model:` in a subagent's file, and `effortLevel`. No live session has shown that Claude Code then uses them. Of the settings, only the 1 hour cache for subagents was checked live.
 - **The Cowork folder is confirmed on macOS only.** For Windows and Linux the tool looks in the desktop app's data folder on those systems. Nobody has checked that. The layout of the Cowork log was read from the logs on one Mac on 2026-11-13.
-- **The move from the tool's old name was tested with made-up home folders only.** `widal migrate` has not run on a machine with a real install yet.
+- **The move from the tool's old name was tested with made-up home folders only.** `aretuza migrate` has not run on a machine with a real install yet.
 - **The cloud checks ran once against a real AWS account, Vercel project and GitHub organization,** on 14 and 15 Nov 2026. Prowler has not run, and the Vercel checks that need a `VERCEL_TOKEN` were skipped. The other cases were tested with stand-ins: small programs that print the shapes from each provider's documentation (read on 14 Nov 2026).
-- **The pane has not run in a live session.** It was tested with a stand-in for what Claude Code gives a mod, built from Anthropic's documentation of mods and the types of Claude Code 2.1.325. Three things follow the documentation and were not seen live: that a mod hears the plugin's own command files `/widal:open` and `/widal:settings` and can answer them, that `$.prompt.submit` sends the prompt of Hand to the agent, and how the pane looks in each app.
+- **The pane has not run in a live session.** It was tested with a stand-in for what Claude Code gives a mod, built from Anthropic's documentation of mods and the types of Claude Code 2.1.325. Three things follow the documentation and were not seen live: that a mod hears the plugin's own command files `/aretuza:open` and `/aretuza:settings` and can answer them, that `$.prompt.submit` sends the prompt of Hand to the agent, and how the pane looks in each app.
 - **The plugin was installed from a local folder on one Mac on 15 Nov 2026.** `claude plugin validate .` passes on Claude Code 2.1.325. The commands, the skill, the hooks and the setup from a plugin's folder were tested with made-up folders only. Two things follow the documentation and were not seen live: that a command file runs its shell command as written, and that its `allowed-tools` line lets that command run without a question.
 - **Cowork was not tried.** Whether Node is there when Cowork runs a plugin's hook is not known. Without Node the hooks print nothing.
 - **The plugin's hooks run their command through `sh`.** On Windows without Git Bash, Claude Code runs a hook's command with PowerShell, and the command was not written for it.
 - **The parts about compaction were tested with made-up input only.** The hook before a compaction has not run in a live session. The tool sets `autoCompactWindow` and reads `idleCompaction` as Claude Code's documentation names them (version 2.1.323). No live session has shown that Claude Code then compacts earlier, or that it compacts an idle session. The line that Claude Code writes for a compaction was read from the logs on one Mac. A line without all of its numbers is not counted.
-- **A subscription is found as documented for Pro, Max and Ultra.** Whether Claude Code gives the plan's limits to Team and Enterprise seats is not documented. If the tool gets it wrong, set it with `widal plan subscription`.
+- **A subscription is found as documented for Pro, Max and Ultra.** Whether Claude Code gives the plan's limits to Team and Enterprise seats is not documented. If the tool gets it wrong, set it with `aretuza plan subscription`.
 - **It is not known whether Claude Code still gives the end of a cache once the cache is gone.** The tool keeps the last end it was given.
 - **The accounts were checked on one Mac only, on 14 Nov 2026.** The line that names the account was in the logs of Claude Code 2.1.317 and later, and in no log of 2.1.314 and before. The ids that Amazon Bedrock and Vertex AI give an answer come from those providers' formats: no such log was on that Mac. A second config folder of Claude Code, and a Codex plan type other than `free` and `prolite`, were tested with made-up logs only.
 - **Whether a write to the 1 hour cache counts more against a subscription's limits is not documented.**
-- **Max and Ultra are told apart by the rate limit tier.** `claude_max` with a tier that ends in `max_5x` was in a real `.claude.json`. That Ultra has `max_20x` comes from the link on the pricing page, not from a real file. The name `claude_pro` follows the same pattern as `claude_team` and `claude_max`. If a plan shows without its price, set it with `widal accounts price`.
-- **The cost of standing text is an estimate.** Claude Code's logs give the size of each instruction file, each plugin's skills and agents in the lists of skills and agents, the text that hooks add and what hooks at the start of a session or a prompt print, in characters. `widal advise` turns that into tokens at about 3 characters per token (on the benchmark of 23 Nov 2026, about 11,800 characters more made the start about 3,900 tokens larger), and takes that share of the start of each session for `standing-text`. It measures what the text costs to carry, not whether it makes the answers longer or shorter.
-- **The sizes of the tool definitions were measured on one version.** On 24 Nov 2026, with Claude Code 2.1.331 and no other settings, a session started with 19,450 tokens, and denying one tool took that tool's definition out of the start (for example 2,926 tokens for Task and 2,064 for Workflow). `widal advise` uses those sizes for the saving of `tools-unused`. Other versions can differ, so `widal measure tools-unused` shows the start of a session before and after. The tools that no stage proved yet were sized on 30 Nov 2026 with Claude Code 2.1.333 and no model: Claude Code sent its first request to a small local server that only kept the request, with each tool denied and without. A denied tool's definition was gone from the request each time. The characters it sent less are turned into tokens at about 2.9 characters per token, so those sizes are estimates. With tool search on, Claude Code sends only the name of CronCreate, CronDelete, CronList, EnterWorktree, ExitWorktree and NotebookEdit, so leaving them out saves a few tokens each; `widal advise` sees from the logs which sessions had tool search on and counts only the names there. TaskCreate, TaskGet, TaskList and TaskUpdate were not in a session started with `claude -p`, so they have no size, and their saving counts as nothing.
+- **Max and Ultra are told apart by the rate limit tier.** `claude_max` with a tier that ends in `max_5x` was in a real `.claude.json`. That Ultra has `max_20x` comes from the link on the pricing page, not from a real file. The name `claude_pro` follows the same pattern as `claude_team` and `claude_max`. If a plan shows without its price, set it with `aretuza accounts price`.
+- **The cost of standing text is an estimate.** Claude Code's logs give the size of each instruction file, each plugin's skills and agents in the lists of skills and agents, the text that hooks add and what hooks at the start of a session or a prompt print, in characters. `aretuza advise` turns that into tokens at about 3 characters per token (on the benchmark of 23 Nov 2026, about 11,800 characters more made the start about 3,900 tokens larger), and takes that share of the start of each session for `standing-text`. It measures what the text costs to carry, not whether it makes the answers longer or shorter.
+- **The sizes of the tool definitions were measured on one version.** On 24 Nov 2026, with Claude Code 2.1.331 and no other settings, a session started with 19,450 tokens, and denying one tool took that tool's definition out of the start (for example 2,926 tokens for Task and 2,064 for Workflow). `aretuza advise` uses those sizes for the saving of `tools-unused`. Other versions can differ, so `aretuza measure tools-unused` shows the start of a session before and after. The tools that no stage proved yet were sized on 30 Nov 2026 with Claude Code 2.1.333 and no model: Claude Code sent its first request to a small local server that only kept the request, with each tool denied and without. A denied tool's definition was gone from the request each time. The characters it sent less are turned into tokens at about 2.9 characters per token, so those sizes are estimates. With tool search on, Claude Code sends only the name of CronCreate, CronDelete, CronList, EnterWorktree, ExitWorktree and NotebookEdit, so leaving them out saves a few tokens each; `aretuza advise` sees from the logs which sessions had tool search on and counts only the names there. TaskCreate, TaskGet, TaskList and TaskUpdate were not in a session started with `claude -p`, so they have no size, and their saving counts as nothing.
 - **The caps on shell output and on file reads in Antigravity CLI were not checked in a real session.** Their hooks were tested with input shaped as Google's page "Hooks" documents it (read on 30 Nov 2026), and the command that the cap on shell output writes was run with `sh`. No agy session has run with them, so these follow the documentation and were not seen: that agy runs the changed command and reads the changed range, that its model reads the line, the file and the notice, and how agy stops a command at its time limit.
-- **The cap on shell output was not checked live.** `widal apply bash-output-cap` sets `bashOutputMaxChars` as Claude Code's documentation names it (settings reference and tools reference, read on 16 Nov 2026). No live session has shown that Claude Code then cuts the output.
-- **The cap on tool output in Codex was not checked live, and no benchmark stage measured it.** `widal apply codex-output-cap` sets `tool_output_token_limit` as Codex's configuration reference names it and as the source of Codex 0.171.0 and 0.172.0 reads it (read on 30 Nov 2026). No live Codex session has shown the cut, and its saving is not known. Which limit OpenAI's list of models, which Codex downloads with an API key, gives each model was not read. See "Codex".
-- **The Widal.Code board link was tested with a stand-in board only,** a small web server in the tests that answers as the board's design says. It has not sent to a real board yet. The same holds for free accounts and the Library progress: the board's side of them is built but not live yet. The background start from the status line and the hooks was tested with made-up input.
+- **The cap on shell output was not checked live.** `aretuza apply bash-output-cap` sets `bashOutputMaxChars` as Claude Code's documentation names it (settings reference and tools reference, read on 16 Nov 2026). No live session has shown that Claude Code then cuts the output.
+- **The cap on tool output in Codex was not checked live, and no benchmark stage measured it.** `aretuza apply codex-output-cap` sets `tool_output_token_limit` as Codex's configuration reference names it and as the source of Codex 0.171.0 and 0.172.0 reads it (read on 30 Nov 2026). No live Codex session has shown the cut, and its saving is not known. Which limit OpenAI's list of models, which Codex downloads with an API key, gives each model was not read. See "Codex".
+- **The team board link was tested with a stand-in board only,** a small web server in the tests that answers as the board's design says. It has not sent to a real board yet. The same holds for free accounts and the Library progress: the board's side of them is built but not live yet. The background start from the status line and the hooks was tested with made-up input.
 - **The security checks were tested with made-up settings, logs and repositories only.** The gate's question before a push was seen in Claude Code on 14 Nov 2026, in a throwaway repository. The scanners Checkov, Trivy and KICS were tested with stand-ins that print the JSON of their documentation. gitleaks was run once on a made-up file in a temp folder, to see its JSON.
 
 Not counted:
 
 - **Claude Code's small helper calls are not in the session log** (for example the call that reads a web page). They were under 1% of the cost in the one session checked.
 - **The calls that the Cowork app makes on the side are not in its log** (the same kind of helper calls). The app's own cost figure for a session counts them. The tool keeps that figure, and no report shows it yet.
-- **Cowork has no thinking, no effort level, no git branch and no tool errors.** The log has only a running estimate of the thinking, which cannot be tied to one call, so the thinking of a Cowork call stays 0. The log does not name the effort or the branch. The reader does not count failed tool results or interrupts, so `widal measure` has none of those signs for Cowork.
+- **Cowork has no thinking, no effort level, no git branch and no tool errors.** The log has only a running estimate of the thinking, which cannot be tied to one call, so the thinking of a Cowork call stays 0. The log does not name the effort or the branch. The reader does not count failed tool results or interrupts, so `aretuza measure` has none of those signs for Cowork.
 - **The output of a Cowork call in a turn that was stopped is too low.** Such a turn has no totals in the log.
 - **Codex has no rounds of fixing.** Its log does not say which command failed.
-- **A model without a price shows tokens only.** Add its price in `~/.widal/prices.json`.
+- **A model without a price shows tokens only.** Add its price in `~/.aretuza/prices.json`.
 - **Spend per branch is a first step, not a cost per pull request.** The agent's log names the branch of the folder where the session started, and keeps that name when the session moves to another repository. So a call counts to a branch only when its folder is in a repository that has the branch (a local git check, no network). On this machine about half of a week's spend was not on a known branch: scratch folders, detached checkouts and branches that are gone. Nothing is checked against the code host.
-- **No outcome yet.** The tool knows the ticket of a session from its git branch name (`widal tickets`), but not whether the work merged.
+- **No outcome yet.** The tool knows the ticket of a session from its git branch name (`aretuza tickets`), but not whether the work merged.
 
 Not built:
 
 - **The limit works in Claude Code only.** It uses the cost figure that the status line saves, so the status line has to be installed. The limit acts before the next tool call, so a model call that is already running still finishes. Codex has hooks too. A limit for Codex is not built.
-- **An agent can change the limit before it is reached,** by running `widal limit` itself. Once the limit is reached, every tool call is held, also that one. A limit that an agent cannot change needs settings that only an administrator can write.
+- **An agent can change the limit before it is reached,** by running `aretuza limit` itself. Once the limit is reached, every tool call is held, also that one. A limit that an agent cannot change needs settings that only an administrator can write.
 - **A session's file has no lock.** The status line and the hooks all write the small file of a session. Each reads the file again just before it writes, and sets only its own fields. Two of them that write in the very same moment can still lose one field. The gap is far shorter than one run, and no lock is built.
 - **Only Claude Code's user settings are read** for the point of the automatic compaction and for the idle compaction. An `autoCompactWindow` or `idleCompaction` in a project's settings is not seen.
 - **A session that waits for a long command counts as quiet.** The hint to compact goes by model calls. So it can show while a command runs for more than 60 seconds, in the middle of a task.
@@ -1263,63 +1255,63 @@ Not built:
 
 ## Privacy
 
-- **Everything stays on the machine,** except what you ask for with `widal cloud-check`, and what a computer that you linked to a Widal.Code board sends to that board. The programs the tool starts are `git`, for local questions about branches, remotes and commits, the program that shows a notification (`osascript` on macOS, `notify-send` on Linux), the program that opens the browser at `widal board login` (`open` or `xdg-open`), and its own command: `widal settings` asks `widal accounts` for the accounts, the pane runs Widal.Code's commands, and the status line and the hooks start `widal refresh-today`, the security checks and the board's sync in the background.
-- **Two parts of Widal.Code use the network, and only these two.** The cloud checks, only when you run them: `widal cloud-check` starts `aws`, `prowler`, `vercel` or `gh`, which talk to their providers with your sign-in. With `VERCEL_TOKEN` set, Widal.Code itself calls api.vercel.com with that token. What a cloud check saves holds no secret, no value of a variable and no text about a resource (see "Cloud checks"). And the Widal.Code board, only after you linked the computer with `widal board login`: Widal.Code then sends what it records to that board's address, on its own, and to no other address. A computer linked to a free account sends only the ids of the Library lessons you mark as learned, from the sessions board's own server. It never sends the text of prompts, answers, tool results or files. See "The Widal.Code board" for the full list, and `widal board logout` to stop it. The outcome benchmark in `bench/` is not part of the tool that runs on your computer day to day. Its records go to that same board only when you run `node bench/export.mjs --send` yourself: numbers, the benchmark's own ids, model names and versions of runs on the benchmark's sample project, which Widal reads together with the records of all teams (see [bench/README.md](bench/README.md), "Keep and share the records").
+- **Everything stays on the machine,** except what you ask for with `aretuza cloud-check`, and what a computer that you linked to a team board sends to that board. The programs the tool starts are `git`, for local questions about branches, remotes and commits, the program that shows a notification (`osascript` on macOS, `notify-send` on Linux), the program that opens the browser at `aretuza board login` (`open` or `xdg-open`), and its own command: `aretuza settings` asks `aretuza accounts` for the accounts, the pane runs Aretuza.Code's commands, and the status line and the hooks start `aretuza refresh-today`, the security checks and the board's sync in the background.
+- **Two parts of Aretuza.Code use the network, and only these two.** The cloud checks, only when you run them: `aretuza cloud-check` starts `aws`, `prowler`, `vercel` or `gh`, which talk to their providers with your sign-in. With `VERCEL_TOKEN` set, Aretuza.Code itself calls api.vercel.com with that token. What a cloud check saves holds no secret, no value of a variable and no text about a resource (see "Cloud checks"). And the team board, only after you linked the computer with `aretuza board login`: Aretuza.Code then sends what it records to that board's address, on its own, and to no other address. A computer linked to a free account sends only the ids of the Library lessons you mark as learned, from the sessions board's own server. It never sends the text of prompts, answers, tool results or files. See "The team board" for the full list, and `aretuza board logout` to stop it. The outcome benchmark in `bench/` is not part of the tool that runs on your computer day to day. Its records go to that same board only when you run `node bench/export.mjs --send` yourself: numbers, the benchmark's own ids, model names and versions of runs on the benchmark's sample project, which Widal reads together with the records of all teams (see [bench/README.md](bench/README.md), "Keep and share the records").
 - **From a log the tool takes counts, sizes, flags and names:** the tokens of each call, the length of each piece of text, the flags for an error and an interrupt, the names of tools and models, the folder and the git branch. The text of a prompt, an answer or a tool result is never kept, stored or printed. Of the input of a tool call only a short code is kept (8 characters of a hash), to find the same call again.
-- **Of a shell command Widal.Code keeps the name of its program.** It is the first word of the command, reduced to its base name (`npm`, `git`, `pytest`), with letters, digits, dot, dash and underscore only, and at most 24 characters. A change of folder in front (`cd <folder> &&`) and words that set a variable are skipped, so neither the folder nor a value is kept. When a quote, a backslash, `$(` or a backquote comes before the program's word, the command counts as `(other)`, because a value in quotes can hold spaces. So does a word that looks like a key or a token (such as one that starts with `AKIA`, `ghp_` or `sk-`, or a long mix of capitals and digits), and a home folder such as `/Users/<name>` or `/home/<name>`. No argument and no other part of the command is kept. The name is in Widal.Code's cache of parsed logs (`~/.widal/cache/`), and `widal findings` prints it. It is not sent to a Widal.Code board.
+- **Of a shell command Aretuza.Code keeps the name of its program.** It is the first word of the command, reduced to its base name (`npm`, `git`, `pytest`), with letters, digits, dot, dash and underscore only, and at most 24 characters. A change of folder in front (`cd <folder> &&`) and words that set a variable are skipped, so neither the folder nor a value is kept. When a quote, a backslash, `$(` or a backquote comes before the program's word, the command counts as `(other)`, because a value in quotes can hold spaces. So does a word that looks like a key or a token (such as one that starts with `AKIA`, `ghp_` or `sk-`, or a long mix of capitals and digits), and a home folder such as `/Users/<name>` or `/home/<name>`. No argument and no other part of the command is kept. The name is in Aretuza.Code's cache of parsed logs (`~/.aretuza/cache/`), and `aretuza findings` prints it. It is not sent to a team board.
 - **One rule for the start of a shell command.** For the hint to compact, the tool may look at the start of a shell command in the log, only to see whether it is `git commit`, `git push`, `gh pr create` or `gh pr merge`. It compares the first words and keeps only "a task ended at this time". It never keeps, prints or stores the command or any other text. Of a task list it reads the status of each task, and nothing of what a task says.
 - **A notification holds the short name of a folder, a time, and a number of tokens or dollars.**
 - **The hooks use nothing of your prompt or of the model's answer.** Claude Code hands a hook more than it needs. The hooks take the id of the session. The hook before a change of model also takes the two model names, the size of the context and Claude Code's cost estimate. The hook before a compaction reads nothing of what it is handed.
 - **The security checks keep no matched text.** A finding says which rule matched, where (a file and line, a path inside the repository, a session), when, and which controls it touches. It never holds a key, a number, a command or text of a session. See "Security and compliance".
-- **No sign-in token and no cookie is read.** For an API key the tool only looks whether `ANTHROPIC_API_KEY` is set. It never keeps or prints the key. No credentials file is ever read: not `~/.aws/credentials`, not a sign-in file of Vercel or GitHub. Widal.Code uses two tokens: the one you put in `VERCEL_TOKEN` for a Vercel check, which it never writes anywhere, and the token of a Widal.Code board. That one is the only secret Widal.Code keeps: in `~/.widal/board.json` with mode 600, never printed in full, and sent only to the board that gave it.
-- **Accounts: no email address and no person's name.** For the name of the account signed in now, the tool reads Claude Code's file `.claude.json`. That file also holds your email address, your full name and your display name. They are never stored, printed or sent, and neither is an organisation's name that holds one of them. The organisation's name, the ids and your own labels are kept in `~/.widal/accounts.json`. Codex's sign-in file is never read.
+- **No sign-in token and no cookie is read.** For an API key the tool only looks whether `ANTHROPIC_API_KEY` is set. It never keeps or prints the key. No credentials file is ever read: not `~/.aws/credentials`, not a sign-in file of Vercel or GitHub. Aretuza.Code uses two tokens: the one you put in `VERCEL_TOKEN` for a Vercel check, which it never writes anywhere, and the token of a team board. That one is the only secret Aretuza.Code keeps: in `~/.aretuza/board.json` with mode 600, never printed in full, and sent only to the board that gave it.
+- **Accounts: no email address and no person's name.** For the name of the account signed in now, the tool reads Claude Code's file `.claude.json`. That file also holds your email address, your full name and your display name. They are never stored, printed or sent, and neither is an organisation's name that holds one of them. The organisation's name, the ids and your own labels are kept in `~/.aretuza/accounts.json`. Codex's sign-in file is never read.
 - **The plugin's skill tells Claude never to open, read or quote a session log.** Claude runs a report, and the report prints only numbers.
-- **The cap on shell output in Antigravity CLI keeps whole outputs on this computer.** When a shell command of agy prints more than the cap, its whole output goes to a file in `~/.widal/antigravity/output/`, readable by you only (mode 600), so that agy's model can read the rest. Such a file can hold whatever the command printed. It is deleted after 7 days, never sent anywhere, and no report reads it.
-- **What the tool keeps is in `~/.widal/`.** `widal disconnect` leaves that folder where it is.
+- **The cap on shell output in Antigravity CLI keeps whole outputs on this computer.** When a shell command of agy prints more than the cap, its whole output goes to a file in `~/.aretuza/antigravity/output/`, readable by you only (mode 600), so that agy's model can read the rest. Such a file can hold whatever the command printed. It is deleted after 7 days, never sent anywhere, and no report reads it.
+- **What the tool keeps is in `~/.aretuza/`.** `aretuza disconnect` leaves that folder where it is.
 
 ## Files
 
 | File | What it does |
 |---|---|
-| `cli/widal.mjs` | The command. The other two files in `cli/` run it under the tool's old names. |
-| `package.json` | The name of the package and the version. `widal --version` prints the version. |
-| `src/app.mjs` | The folder of the tool's own files, the version, and the copy in `~/.widal/app/` after a setup from the plugin |
+| `cli/aretuza.mjs` | The command. The other three files in `cli/` run it under the tool's old names. |
+| `package.json` | The name of the package and the version. `aretuza --version` prints the version. |
+| `src/app.mjs` | The folder of the tool's own files, the version, and the copy in `~/.aretuza/app/` after a setup from the plugin |
 | `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json` | The plugin's manifest, and the marketplace with this one plugin. The manifest carries the version of `package.json`. |
-| `commands/`, `skills/widal/SKILL.md`, `hooks/hooks.json` | The plugin's ten commands, its skill and its four hooks. `hooks/hooks.json` also names the mod. |
-| `hooks/pane.mjs` | The mod that draws the Widal.Code pane in Claude Code |
-| `src/settings.mjs` | Every setting in one place, and `widal settings` |
-| `src/security.mjs` | The security checks as a whole: their hooks, the gate before a push, and `widal check` |
+| `commands/`, `skills/aretuza/SKILL.md`, `hooks/hooks.json` | The plugin's ten commands, its skill and its four hooks. `hooks/hooks.json` also names the mod. |
+| `hooks/pane.mjs` | The mod that draws the Aretuza.Code pane in Claude Code |
+| `src/settings.mjs` | Every setting in one place, and `aretuza settings` |
+| `src/security.mjs` | The security checks as a whole: their hooks, the gate before a push, and `aretuza check` |
 | `src/controls.mjs`, `src/rules.mjs` | The catalog of controls per framework, and the rules of the checks |
 | `src/check-settings.mjs`, `src/check-log.mjs`, `src/check-code.mjs` | The checks of the settings, of a session's log (actions and data), and of the changed code with the scanners |
-| `src/findings.mjs`, `src/risk.mjs` | The store of findings, `~/.widal/findings.json`, and the part of the status line about them |
-| `src/cloud.mjs` | `widal cloud-check`: runs a provider's tools with a time limit and saves the findings. `src/cloud-aws.mjs`, `src/cloud-vercel.mjs` and `src/cloud-github.mjs` are the checks of each provider. |
+| `src/findings.mjs`, `src/risk.mjs` | The store of findings, `~/.aretuza/findings.json`, and the part of the status line about them |
+| `src/cloud.mjs` | `aretuza cloud-check`: runs a provider's tools with a time limit and saves the findings. `src/cloud-aws.mjs`, `src/cloud-vercel.mjs` and `src/cloud-github.mjs` are the checks of each provider. |
 | `src/finding-words.mjs`, `src/findings-text.mjs` | The words for a finding (where it is, its controls, the prompt of Hand to the agent), and the open findings as text |
 | `src/plugin.mjs` | The hooks that the plugin carries, and the rule that keeps a hook from acting twice |
-| `src/board.mjs` | The Widal.Code board: `widal board login`, `status`, `sync` and `logout`, what a sync sends, its start in the background, and free accounts |
+| `src/board.mjs` | The team board: `aretuza board login`, `status`, `sync` and `logout`, what a sync sends, its start in the background, and free accounts |
 | `src/library-sync.mjs` | The Library's progress: kept in the tool's folder, and sent to and read from the account on the board by the sessions board's server |
-| `src/defaults.mjs` | The default changes: the list with the stage that proved each one, the daily run in the background that applies, measures and takes back, `widal defaults`, and its state in `~/.widal/defaults.json` |
-| `assets/` | The Widal W mark as a drawing (`widal-code.svg`, the same as the board's) and in two sizes of PNG. The plugin's icon and the desktop extension's icon are `widal-code-512.png`. |
+| `src/defaults.mjs` | The default changes: the list with the stage that proved each one, the daily run in the background that applies, measures and takes back, `aretuza defaults`, and its state in `~/.aretuza/defaults.json` |
+| `assets/` | The Aretuza.Code mark as a pixel drawing (`aretuza-code.svg`, in the colours of the board's header) and in two sizes of PNG, made from `src/ui/logo.js` by `node scripts/logo-png.mjs --assets`. The plugin's icon and the desktop extension's icon are `aretuza-code-512.png`. |
 | `src/prices.mjs` | List prices and the cost of one call |
 | `src/parse-claude.mjs`, `src/parse-codex.mjs`, `src/parse-cowork.mjs`, `src/parse-antigravity.mjs` | Read a session log into one record per model call |
 | `src/antigravity.mjs` | Antigravity CLI: the status line command that records its tokens, the gate before a push, the hooks of the caps on shell output and on file reads, and the setup in agy |
 | `src/run-capped.mjs` | The runner behind the cap on shell output in agy: runs the command, cuts a long output, and keeps the whole output in a file |
-| `src/codex.mjs`, `src/codex-toml.mjs` | Codex: what `widal connect` and `widal disconnect` do there, and the change of one line at the top of its `config.toml` |
-| `src/store.mjs` | Finds the logs and keeps the parsed result in `~/.widal/cache/` |
+| `src/codex.mjs`, `src/codex-toml.mjs` | Codex: what `aretuza connect` and `aretuza disconnect` do there, and the change of one line at the top of its `config.toml` |
+| `src/store.mjs` | Finds the logs and keeps the parsed result in `~/.aretuza/cache/` |
 | `src/paths.mjs` | Where the logs are, the config folders of Claude Code, and where this tool keeps its files |
 | `src/analyze.mjs` | Assigns every dollar to what caused it, and names the kind of work of a call |
 | `src/report.mjs` | The reports |
 | `src/billing.mjs` | How you pay, and the newest reading of the plan's limits of each account |
-| `src/accounts.mjs` | The accounts: their names from `.claude.json`, the labels, and `~/.widal/accounts.json` |
-| `src/accounts-report.mjs` | `widal accounts`: the dollars and the limits of each account, as a table or as JSON |
+| `src/accounts.mjs` | The accounts: their names from `.claude.json`, the labels, and `~/.aretuza/accounts.json` |
+| `src/accounts-report.mjs` | `aretuza accounts`: the dollars and the limits of each account, as a table or as JSON |
 | `src/plans.mjs` | How each account pays, the prices of plans, the words spend and API value, the block "Plans", and the share of a weekly limit |
 | `src/program.mjs` | The name of the program that a shell command runs |
 | `src/claude-code.mjs` | The status line and the hooks |
-| `src/hud.mjs` | The status line in lines: the bars, the four lines, the tasks and agents from the end of a log, and `widal hud` |
-| `src/top.mjs` | `widal top`: every agent session on this computer |
-| `src/ui.mjs`, `src/ui/`, `src/library/curriculum.json` | The sessions board (`widal ui`): its server, its page with the tower, and the lessons of its Library |
+| `src/hud.mjs` | The status line in lines: the bars, the four lines, the tasks and agents from the end of a log, and `aretuza hud` |
+| `src/top.mjs` | `aretuza top`: every agent session on this computer |
+| `src/ui.mjs`, `src/ui/`, `src/library/curriculum.json` | The sessions board (`aretuza ui`): its server, its page with the tower, and the lessons of its Library |
 | `src/classes.mjs`, `src/classes/` | The classes the board summons: the seven built-in class files, and how they are merged, trusted, checked and turned into a command line |
-| `src/refresh-today.mjs` | Works out today's numbers in the background for the status line and `widal top` |
-| `src/today-file.mjs` | The file of today's numbers, `~/.widal/today.json` |
+| `src/refresh-today.mjs` | Works out today's numbers in the background for the status line and `aretuza top` |
+| `src/today-file.mjs` | The file of today's numbers, `~/.aretuza/today.json` |
 | `src/ticket.mjs` | The ticket of a git branch name, and the branch of a folder |
 | `src/mcp.mjs` | The desktop extension: the server that answers Claude in the Claude desktop app |
 | `src/nudge.mjs` | The notification before a cache ends |
@@ -1330,15 +1322,15 @@ Not built:
 | `src/actions.mjs` | The changes the tool can make, each with a way back |
 | `src/install.mjs` | Changes Claude Code's settings, with a backup |
 | `src/links.mjs` | The link in the tool's own folder that the settings call, and the links on the PATH |
-| `src/migrate.mjs` | Brings an install made under one of the tool's old names to the name Widal.Code |
+| `src/migrate.mjs` | Brings an install made under one of the tool's old names to the name Aretuza.Code |
 | `src/config.mjs` | This tool's own settings |
 | `src/format.mjs` | How numbers, tables and colours are printed |
 | `src/git.mjs` | Local git checks for the branch reports, and the top folder of a repository |
 | `test/` | `node --test` |
-| `bench/` | The outcome benchmark: real Claude Code sessions on 13 tasks with hidden checks, with and without Widal.Code. It costs money to run, so the tests only check its tasks. See [bench/README.md](bench/README.md) |
+| `bench/` | The outcome benchmark: real Claude Code sessions on 13 tasks with hidden checks, with and without Aretuza.Code. It costs money to run, so the tests only check its tasks. See [bench/README.md](bench/README.md) |
 
 ## Licence
 
-Widal.Code is free and open source under the MIT licence. See [LICENSE](LICENSE).
+Aretuza.Code is free and open source under the MIT licence. See [LICENSE](LICENSE).
 
-Widal.Code is made by Widal, Inc. in San Francisco. The team board, which shows what a whole team's agents spend, is a paid service at [code.widal.com](https://code.widal.com). A free account there keeps your Library progress on every computer. Widal.Code on your computer works without either. Questions: hello@widal.com.
+Aretuza.Code is made by Widal, Inc. in San Francisco. The team board, which shows what a whole team's agents spend, is a paid service at [code.widal.com](https://code.widal.com). A free account there keeps your Library progress on every computer. Aretuza.Code on your computer works without either. Questions: hello@widal.com.

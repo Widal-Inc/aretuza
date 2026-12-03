@@ -3,7 +3,7 @@
 // An action changes one thing in ~/.claude/settings.json, or one line in the file of one of the
 // person's own subagents, or one line of Codex's config.toml (codex-output-cap, see codex-toml.mjs).
 // The file is copied to this tool's backup folder first. What the action
-// found before it changed anything is kept in ~/.widal/actions.json, so that "undo" puts
+// found before it changed anything is kept in ~/.aretuza/actions.json, so that "undo" puts
 // back exactly that. One action, keep-warm, also turns a setting of this tool on, and off again.
 //
 // "undo" puts a value back only while the setting still holds what the action set. A value that
@@ -92,7 +92,7 @@ export const START_TOOLS = {
  * START_TOOLS together, against Claude Code as it ships with tool search on: Claude Sonnet 5.5, 99 tasks,
  * two runs each, total cost -23% (95% interval -38% to -9%), solved +5.1 points (-1.0 to +11.6), inside
  * the registered margin. The default "tools-unused" (src/defaults.mjs) applies only these. A tool added
- * to START_TOOLS later is offered by "widal advise" and "widal apply", marked as not yet proven, until a
+ * to START_TOOLS later is offered by "aretuza advise" and "aretuza apply", marked as not yet proven, until a
  * stage proves it.
  */
 export const PROVEN_TOOLS = ['Task', 'Workflow', 'ScheduleWakeup', 'ReportFindings', 'ListAgents', 'WebFetch', 'SendMessage', 'WebSearch', 'Skill', 'CronCreate', 'EnterWorktree', 'ExitWorktree', 'NotebookEdit', 'CronDelete', 'CronList', 'TaskCreate', 'TaskGet', 'TaskList', 'TaskUpdate']
@@ -112,7 +112,7 @@ function toolsArg(args) {
 function unprovenNote(tools) {
   const unproven = tools.filter((t) => !PROVEN_TOOLS.includes(t))
   if (!unproven.length) return ''
-  return ` No benchmark stage has proved yet that leaving out ${unproven.join(', ')} saves money, so Widal.Code never leaves ${unproven.length === 1 ? 'it' : 'them'} out on its own.`
+  return ` No benchmark stage has proved yet that leaving out ${unproven.join(', ')} saves money, so Aretuza.Code never leaves ${unproven.length === 1 ? 'it' : 'them'} out on its own.`
 }
 
 /** The effort levels that Claude Code's "effortLevel" setting takes, lowest first. */
@@ -122,7 +122,7 @@ export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh']
 function subagentTarget({ kind, model = CHEAPER }) {
   if (!/^[\w.:@/[\]-]+$/.test(model)) throw new Error(`"${model}" is not the name of a model. A name looks like this: ${CHEAPER}`)
   if (kind !== undefined && !agentFile(kind)) {
-    throw new Error(`"${kind}" has no file of its own in ${join(claudeDir(), 'agents')}, and a built-in kind cannot be changed on its own: use the default for all subagents (widal apply subagent-model).`)
+    throw new Error(`"${kind}" has no file of its own in ${join(claudeDir(), 'agents')}, and a built-in kind cannot be changed on its own: use the default for all subagents (aretuza apply subagent-model).`)
   }
   return { kind, model }
 }
@@ -184,10 +184,10 @@ function capChars({ chars = '10000' }) {
  */
 export const CODEX_CAP_KEY = 'tool_output_token_limit'
 export const CODEX_CAP_TOKENS = 1000
-/** The sizes that earlier versions of Widal.Code set by default, which "widal connect" changes to CODEX_CAP_TOKENS. */
+/** The sizes that earlier versions of Aretuza.Code set by default, which "aretuza connect" changes to CODEX_CAP_TOKENS. */
 const CODEX_CAP_EARLIER = [2500]
 /** The comment on the line that "apply codex-output-cap" adds to Codex's config.toml. */
-const CODEX_CAP_NOTE = 'Set by Widal.Code. Take it back with: widal undo codex-output-cap'
+const CODEX_CAP_NOTE = 'Set by Aretuza.Code. Take it back with: aretuza undo codex-output-cap'
 
 /**
  * What Codex keeps of a tool's output under a cap of `tokens`: the cap and a fifth more (Codex's
@@ -200,7 +200,7 @@ export function codexKeeps(tokens) {
 }
 
 /**
- * Whether "widal connect" should move the cap that this tool applied to the current default: the
+ * Whether "aretuza connect" should move the cap that this tool applied to the current default: the
  * person did not choose its size with --tokens, it is a size that an earlier version set by default,
  * and Codex's config.toml still holds it.
  */
@@ -224,7 +224,7 @@ function codexCapNow() {
   }
 }
 
-/** Keeps in this tool's settings whether the person took the cap in Codex back, so that "widal connect" does not set it again. */
+/** Keeps in this tool's settings whether the person took the cap in Codex back, so that "aretuza connect" does not set it again. */
 function codexCapOff(off) {
   const cfg = config()
   if (off) saveConfig({ ...cfg, codexOutputCap: { on: false } })
@@ -293,7 +293,7 @@ function transcriptDaysArg({ days = '7' }) {
 export const ACTIONS = {
   'subagent-cache-1h': {
     what: 'Sets "subagentPromptCacheTtl": "1h" in Claude Code\'s settings, so that subagents keep their cache for 1 hour instead of 5 minutes.',
-    note: 'New sessions use it. Check the effect with: widal measure subagent-cache-1h',
+    note: 'New sessions use it. Check the effect with: aretuza measure subagent-cache-1h',
     apply: () => ({ value: setSetting('subagentPromptCacheTtl', '1h') }),
     undo: (before, bin, notPutBack = []) => putSettingBack('subagentPromptCacheTtl', '1h', before?.value, notPutBack),
     inPlace: () => read().subagentPromptCacheTtl === '1h',
@@ -310,7 +310,7 @@ export const ACTIONS = {
   },
   'cold-start-warn': {
     what: 'Adds a hook to Claude Code that runs when you send a prompt. When the session\'s cache has ended and its context is large, it says once what that cost: the tokens that were sent again, or the dollars when you pay by the token.',
-    note: 'It only warns: it never stops or changes a prompt. It needs this tool\'s status line, which saves when each cache ends. "Large" is the --min of "widal nudge": 100,000 tokens unless you changed it.',
+    note: 'It only warns: it never stops or changes a prompt. It needs this tool\'s status line, which saves when each cache ends. "Large" is the --min of "aretuza nudge": 100,000 tokens unless you changed it.',
     apply: (bin) => {
       setEventHook('UserPromptSubmit', `${bin} hook cold-start`, true)
       return {}
@@ -320,7 +320,7 @@ export const ACTIONS = {
   },
   'subagent-model': {
     what: `Sets the model that subagents run on: ${CHEAPER}, or the one that --model names. Without --kind it sets "${SUBAGENT_MODEL}" in the "env" of Claude Code's settings, for all subagents. With --kind <name> it sets "model:" in the file of that one subagent.`,
-    note: 'New sessions use it. Check the effect with: widal measure subagent-model',
+    note: 'New sessions use it. Check the effect with: aretuza measure subagent-model',
     options: ['--kind', '--model'],
     apply: (bin, args, earlier) => {
       const { kind, model } = subagentTarget(args)
@@ -379,7 +379,7 @@ export const ACTIONS = {
   },
   'effort-default': {
     what: `Sets "effortLevel" in Claude Code's settings: the effort that sessions start with. The level is medium, or the one that --level names (${EFFORT_LEVELS.join(', ')}).`,
-    note: 'New sessions use it. Check the effect with: widal measure effort-default',
+    note: 'New sessions use it. Check the effect with: aretuza measure effort-default',
     options: ['--level'],
     apply: (bin, args, earlier) => {
       const level = effortLevel(args)
@@ -393,7 +393,7 @@ export const ACTIONS = {
   },
   'keep-warm': {
     what: 'An experiment. Adds a hook to Claude Code that runs after each answer. When nobody types and the cache of the session is about to end, it wakes the session with one short turn, so that the cache lasts another hour. Each wake spends some of your plan\'s limit while you are away (money, when you pay by the token). It stops after 3 hours without you, or after the hours that --cap-hours names.',
-    note: 'It is an experiment, and it spends your plan\'s limit while you are away: it can cost more than it saves. It stops after the cap. It leaves a session alone when its cache lasts 5 minutes, when its context is small, and while a plan limit is yellow or red. It needs this tool\'s status line with a refresh timer ("widal connect"). Check the effect with: widal measure keep-warm',
+    note: 'It is an experiment, and it spends your plan\'s limit while you are away: it can cost more than it saves. It stops after the cap. It leaves a session alone when its cache lasts 5 minutes, when its context is small, and while a plan limit is yellow or red. It needs this tool\'s status line with a refresh timer ("aretuza connect"). Check the effect with: aretuza measure keep-warm',
     options: ['--cap-hours'],
     apply: (bin, args) => {
       // The cap is checked first, so that a bad one changes nothing.
@@ -418,8 +418,8 @@ export const ACTIONS = {
     done: (args) => `Added a hook to Claude Code that runs after each answer, and turned keep-warm on. It wakes an idle session shortly before its cache ends, for up to ${hours(capHours(args))} without you.`,
   },
   'compact-keep': {
-    what: 'Adds a hook to Claude Code that runs before every compaction, automatic or by hand. It gives Claude Code a short text that says what the summary has to keep: the text that "widal compact-keep" shows.',
-    note: 'It only adds that text to the instructions for the summary. It never stops a compaction, and it reads nothing of the session. Set your own text with: widal compact-keep "<text>"',
+    what: 'Adds a hook to Claude Code that runs before every compaction, automatic or by hand. It gives Claude Code a short text that says what the summary has to keep: the text that "aretuza compact-keep" shows.',
+    note: 'It only adds that text to the instructions for the summary. It never stops a compaction, and it reads nothing of the session. Set your own text with: aretuza compact-keep "<text>"',
     apply: (bin) => {
       setEventHook('PreCompact', `${bin} hook compact-keep`, true)
       return {}
@@ -429,7 +429,7 @@ export const ACTIONS = {
   },
   'autocompact-window': {
     what: 'Sets "autoCompactWindow" in Claude Code\'s settings: the size of the context, in tokens, at which Claude Code compacts it on its own. Without the setting that is the limit of the model. The size is 300000, or the one that --tokens names (100000 to 1000000).',
-    note: 'A compaction replaces the conversation with a summary, and a summary loses detail. Nobody has measured whether the work goes on the same with a smaller context. New sessions use it. Check the effect with: widal measure autocompact-window',
+    note: 'A compaction replaces the conversation with a summary, and a summary loses detail. Nobody has measured whether the work goes on the same with a smaller context. New sessions use it. Check the effect with: aretuza measure autocompact-window',
     options: ['--tokens'],
     apply: (bin, args, earlier) => {
       const tokens = compactTokens(args)
@@ -443,7 +443,7 @@ export const ACTIONS = {
   },
   'bash-output-cap': {
     what: 'Sets "bashOutputMaxChars" in Claude Code\'s settings: how many characters of a successful shell command\'s output Claude gets inline. The size is 10000, or the one that --chars names (4000 to 128000). Without the setting it is about 30,000. Longer output goes to a file, and Claude gets a preview of 2,000 characters and the file\'s path.',
-    note: 'It needs Claude Code 2.1.261 or later, and then Claude Code no longer reads BASH_MAX_OUTPUT_LENGTH. Claude reads the file when it needs the rest of an output, and each such read is a tool call. Check the effect with: widal measure bash-output-cap',
+    note: 'It needs Claude Code 2.1.261 or later, and then Claude Code no longer reads BASH_MAX_OUTPUT_LENGTH. Claude reads the file when it needs the rest of an output, and each such read is a tool call. Check the effect with: aretuza measure bash-output-cap',
     options: ['--chars'],
     apply: (bin, args, earlier) => {
       const chars = capChars(args)
@@ -456,7 +456,7 @@ export const ACTIONS = {
     done: (args, before) => {
       const lines = [`Set "bashOutputMaxChars" to ${capChars(args)} in Claude Code's settings. Claude gets at most that many characters of a successful command's output inline.`]
       // A value the person had set: say what it was, and how to get it back.
-      if (before?.value !== undefined) lines.push(`It was ${inWords(before.value)} before. widal undo bash-output-cap puts that back.`)
+      if (before?.value !== undefined) lines.push(`It was ${inWords(before.value)} before. aretuza undo bash-output-cap puts that back.`)
       // Claude Code does not read BASH_MAX_OUTPUT_LENGTH while the setting is there. Only a number is printed.
       const env = read().env?.BASH_MAX_OUTPUT_LENGTH
       const shown = (v) => (/^\d{1,9}$/.test(String(v)) ? ` to ${v}` : '')
@@ -467,11 +467,11 @@ export const ACTIONS = {
   },
   'codex-output-cap': {
     what: `Sets "${CODEX_CAP_KEY}" in Codex's config.toml: how many tokens of each tool's output, a shell command's too, Codex keeps in the context. The size is ${CODEX_CAP_TOKENS} tokens, or the one that --tokens names (1000 to 32000). Codex keeps that and a fifth more for the lines around an output: about ${codexKeeps(CODEX_CAP_TOKENS).chars.toLocaleString('en-US')} characters at ${CODEX_CAP_TOKENS} tokens. Of a longer output it keeps the start and the end, and cuts out the middle. The setting replaces the model's own limit, which comes from Codex's list of models: 10,000 tokens for every model in the list built into Codex 0.171.0, and maybe another in the list that Codex downloads from OpenAI when it runs with an API key. A size above the model's own limit lets Codex keep more than without the setting.`,
-    note: 'New Codex sessions use it. Codex reads files with shell commands too, so a long file is cut in the same way. The model then runs a command again for the part it needs, for example with grep, head, tail or sed, and each such run is a tool call. A value in a Codex profile file, in a project\'s .codex/config.toml or after -c on the command line wins over this one. Check the effect with: widal measure codex-output-cap',
+    note: 'New Codex sessions use it. Codex reads files with shell commands too, so a long file is cut in the same way. The model then runs a command again for the part it needs, for example with grep, head, tail or sed, and each such run is a tool call. A value in a Codex profile file, in a project\'s .codex/config.toml or after -c on the command line wins over this one. Check the effect with: aretuza measure codex-output-cap',
     options: ['--tokens'],
     apply: (bin, args, earlier) => {
       const tokens = codexTokens(args)
-      // A size named with --tokens is the person's choice, which "widal connect" keeps (codexCapToRenew).
+      // A size named with --tokens is the person's choice, which "aretuza connect" keeps (codexCapToRenew).
       const chosen = args?.tokens !== undefined
       const value = setCodexValue(CODEX_CAP_KEY, tokens, { note: CODEX_CAP_NOTE })
       codexCapOff(false)
@@ -480,17 +480,17 @@ export const ACTIONS = {
     },
     undo: (before, bin, notPutBack = []) => {
       putBack({ what: `"${CODEX_CAP_KEY}" in Codex's config.toml`, now: codexCapNow(), set: before?.tokens, old: before?.value, write: () => setCodexValue(CODEX_CAP_KEY, before?.value), notPutBack })
-      // "widal connect" leaves the cap off from now on. "widal disconnect" forgets this again.
+      // "aretuza connect" leaves the cap off from now on. "aretuza disconnect" forgets this again.
       codexCapOff(true)
     },
     inPlace: (args, before) => codexCapNow() === (args ? codexTokens(args) : before?.tokens),
-    back: "Codex's config.toml is as it was before it. widal connect leaves the cap off until you apply it again.",
+    back: "Codex's config.toml is as it was before it. aretuza connect leaves the cap off until you apply it again.",
     done: (args, before) => {
       const tokens = codexTokens(args)
       const kept = codexKeeps(tokens)
       const lines = [`Set "${CODEX_CAP_KEY}" to ${tokens} in Codex's config.toml. Codex keeps at most about ${kept.tokens.toLocaleString('en-US')} tokens (about ${kept.chars.toLocaleString('en-US')} characters) of each tool's output in the context: the start and the end.`]
       // A value the person had set: say what it was, and how to get it back.
-      if (before?.value !== undefined) lines.push(`It was ${before.value} before. widal undo codex-output-cap puts that back.`)
+      if (before?.value !== undefined) lines.push(`It was ${before.value} before. aretuza undo codex-output-cap puts that back.`)
       return lines.join('\n')
     },
   },
@@ -571,7 +571,7 @@ export const ACTIONS = {
   },
   'tools-unused': {
     what: 'Adds the tools that --tools names to "permissions.deny" in Claude Code\'s settings, so that new sessions start without their definitions. The other rules stay.',
-    note: 'New sessions start without those tools. A session that needs one of them can no longer call it. Check the effect with: widal measure tools-unused',
+    note: 'New sessions start without those tools. A session that needs one of them can no longer call it. Check the effect with: aretuza measure tools-unused',
     options: ['--tools'],
     apply: (bin, args, earlier) => {
       const tools = toolsArg(args)
@@ -614,7 +614,7 @@ export const ACTIONS = {
   },
   'transcript-days': {
     what: 'Sets "cleanupPeriodDays" and "desktopSessionCleanupPeriodDays" in Claude Code\'s settings to 7 days, or to the days that --days names (1 to 365). Claude Code then deletes session transcripts that are older, also those of desktop and Cowork sessions.',
-    note: 'Claude Code deletes the older transcripts at the start of a session, without a message, and /resume no longer shows those sessions. Widal.Code\'s reports read the same transcripts: after this they see that many days at most.',
+    note: 'Claude Code deletes the older transcripts at the start of a session, without a message, and /resume no longer shows those sessions. Aretuza.Code\'s reports read the same transcripts: after this they see that many days at most.',
     options: ['--days'],
     apply: (bin, args, earlier) => {
       const days = transcriptDaysArg(args)
@@ -666,7 +666,7 @@ export function apply(id, bin, now = Date.now(), args = []) {
   if (!state[id]) state[id] = { at: now, before }
   else if (action.options) state[id].before = before
   save(state)
-  return [action.done?.(asked, before) ?? action.what, action.note, `Take it back with: widal undo ${id}`]
+  return [action.done?.(asked, before) ?? action.what, action.note, `Take it back with: aretuza undo ${id}`]
 }
 
 /** Takes an applied action back. Returns the lines to print. */

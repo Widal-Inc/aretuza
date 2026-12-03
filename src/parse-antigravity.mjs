@@ -1,7 +1,7 @@
-// Reads what Widal.Code recorded of one Antigravity CLI (agy) conversation and returns its model
+// Reads what Aretuza.Code recorded of one Antigravity CLI (agy) conversation and returns its model
 // calls in the record format of the other agents.
 //
-// The file is ~/.widal/antigravity/<conversation id>.jsonl, written by this tool's status line
+// The file is ~/.aretuza/antigravity/<conversation id>.jsonl, written by this tool's status line
 // command in agy (see antigravity.mjs). Each line is one look at the conversation: the tokens in
 // and out of the whole conversation so far ("tin", "tout"), and, when agy gave them, the tokens of
 // its latest answer ("cin" in, "ccr" read from the cache, "ccw" written to the cache, "cout" out).

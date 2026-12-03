@@ -127,7 +127,7 @@ button.todo-chip:hover { background: #ffc85a; }
 .md table { border-collapse: collapse; font: 13px/1.4 var(--sans); }
 .md th, .md td { border: 1px solid var(--rule); padding: 4px 8px; text-align: left; vertical-align: top; }
 .md th { background: var(--paper); }
-.md a { color: var(--focus); }
+.md a { color: var(--link); }
 .md hr { border: 0; border-top: 1px solid var(--rule); margin: 12px 0; }
 
 @media (max-width: 640px) {

@@ -5,7 +5,7 @@
 // Classes come from three places, and a later one changes an earlier one:
 //   1. built in: src/classes/<id>.json, shipped with this tool;
 //   2. the person's own: <tool folder>/classes/<id>.json;
-//   3. the team's: <repo>/.widal/classes/<id>.json, committed to the project. A team file comes from a
+//   3. the team's: <repo>/.aretuza/classes/<id>.json, committed to the project. A team file comes from a
 //      repository, so it counts only once the person has trusted that file (kept by repo and file hash in
 //      <tool folder>/classes-trust.json); any change to the file asks again.
 // A file with an id that is already there changes only the fields it sets: its allow and deny lists are
@@ -38,7 +38,7 @@ export const ALWAYS = [
   'Bash(aws *)', 'Bash(gcloud *)', 'Bash(az *)', 'Bash(kubectl *)', 'Bash(terraform *)', 'Bash(tofu *)', 'Bash(vercel *)',
   'Read(**/.env)', 'Read(**/.env.*)', 'Read(**/*.pem)', 'Read(**/*.key)',
   'Read(**/id_rsa*)', 'Read(**/id_ed25519*)', 'Read(~/.aws/**)', 'Read(~/.ssh/**)', 'Read(~/.config/gh/**)',
-  'Read(~/.netrc)', 'Read(~/.npmrc)', 'Read(~/.widal/**)',
+  'Read(~/.netrc)', 'Read(~/.npmrc)', 'Read(~/.aretuza/**)', 'Read(~/.widal/**)',
 ]
 export const CLASS_ID = /^[a-z][a-z0-9-]{0,30}$/
 const MODEL_NAME = /^(haiku|sonnet|opus|fable|claude-[a-z0-9][a-z0-9.-]{0,60})$/
@@ -96,7 +96,7 @@ const cap = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1)
 // ---- where the files are
 export const builtInDir = () => join(ROOT, 'src', 'classes')
 export const personDir = () => join(home(), 'classes')
-export const teamDir = (repo) => join(repo, '.widal', 'classes')
+export const teamDir = (repo) => join(repo, '.aretuza', 'classes')
 const trustFile = () => join(home(), 'classes-trust.json')
 export const recordsFile = () => join(home(), 'ui-classes.json')
 export const runDir = () => join(home(), 'classes', 'run')
@@ -551,7 +551,7 @@ const SETS = [
   [/^Bash\((npm test|npm run test|node --test|npx vitest|npx jest|npx playwright test|pytest|python -m pytest|go test|cargo test) /, 'run the tests'],
   [/^Bash\(git (add|commit) /, 'commit on the current branch'],
   [/^(WebSearch|WebFetch)$/, 'search and read web pages'],
-  [/^Bash\((widal check|gitleaks|osv-scanner)/, 'run the security checks that are installed'],
+  [/^Bash\((aretuza check|gitleaks|osv-scanner)/, 'run the security checks that are installed'],
 ]
 const NOT = [
   [/^Bash\(git push \*\)$/, 'push'],

@@ -1,5 +1,5 @@
 {
-  "name": "@widal/widal-code",
+  "name": "@widal/aretuza-code",
   "version": "0.6.7",
   "private": true,
   "description": "Shows what your AI coding agents spend, and helps to spend less.",
@@ -8,13 +8,14 @@
   "homepage": "https://code.widal.com",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Widal-Inc/widal-code.git"
+    "url": "git+https://github.com/Widal-Inc/aretuza.git"
   },
   "bugs": {
-    "url": "https://github.com/Widal-Inc/widal-code/issues"
+    "url": "https://github.com/Widal-Inc/aretuza/issues"
   },
   "type": "module",
   "bin": {
+    "aretuza": "cli/aretuza.mjs",
     "widal": "cli/widal.mjs",
     "kestrel": "cli/kestrel.mjs"
   },

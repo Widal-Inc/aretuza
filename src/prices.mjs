@@ -8,7 +8,7 @@
 //   - output, which includes the model's thinking.
 // Sources: Anthropic's and OpenAI's pricing and prompt caching documentation, read on 2026-11-12, and
 // Google's for the Gemini models below. A file
-// ~/.widal/prices.json replaces or adds entries. A model with no entry has no cost: the
+// ~/.aretuza/prices.json replaces or adds entries. A model with no entry has no cost: the
 // reports then show its tokens and say that the price is unknown.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'

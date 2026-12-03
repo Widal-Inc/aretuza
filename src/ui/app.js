@@ -332,7 +332,7 @@ function header() {
   if (hub?.connected && hub.error) $('#limit').textContent += `${lim ? ' · ' : ''}Factory hub: not read (${hub.error})`
   const sm = ui.board?.summaries
   if (sm) { const b = $('#summaries'); b.setAttribute('aria-pressed', String(sm.on)); b.querySelector('b').textContent = sm.on ? `On${sm.costToday ? `, $${sm.costToday.toFixed(2)} today` : ''}` : 'Off' }
-  document.title = needYou ? `(${needYou}) Sessions · Widal.Code` : 'Sessions · Widal.Code'
+  document.title = needYou ? `(${needYou}) Sessions · Aretuza.Code` : 'Sessions · Aretuza.Code'
 }
 // The two views in the top bar: the tower, and the Library, which opens in its own dialog.
 function markViews() {

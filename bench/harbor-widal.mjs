@@ -25,7 +25,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
-const WIDAL = join(ROOT, 'cli', 'widal.mjs')
+const WIDAL = join(ROOT, 'cli', 'aretuza.mjs')
 
 /** The session folders of every trial under `jobs`: each trial's agent/sessions/projects/<project>. */
 export function sessionFolders(jobs) {

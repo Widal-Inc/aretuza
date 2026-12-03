@@ -147,12 +147,17 @@ const TOWER = 'dtTLH', RING = 'rRQ', BALL = 'gGW'
  * board's own night tower: stone like its walls, a gold ring, a lavender globe that glows on dark. The four
  * others are the website's palettes, flat like the website's mark: tower and ring in one colour, the globe
  * in its highlight. `surface` is the colour each tone is shown on; `name` is the colour of the name.
+ *
+ * Aretuza.Code's own colours are `oxblood` (BRAND): the board's header, the browser tab's icon and the
+ * icons of the plugin and the desktop extension. The night tower keeps `board` on its spire.
  */
 // The board's colours, in the order of the letters: the stone and mortar of the tower's walls (tower.css),
 // the brass of the rooms and the lavender of a helper agent's magic (both in tower.js).
 const STONE = ['#3c3f4c', '#474b5c', '#5b6075', '#6c7288', '#8a90a8']
 const GOLD = ['#8a6a2a', '#c9a24a', '#ecd27e']
 const LAVENDER = ['#9a86e8', '#c9b8ff', '#f4f0ff']
+
+export const BRAND = 'oxblood'
 
 export const PALETTES = {
   board: {
@@ -237,13 +242,76 @@ function pixelsOf(rows, colors, scale, glowAt) {
 
 /**
  * The mark's pixels at `size` (16, 32, 64, or a multiple such as 256), in one palette and tone. The globe
- * glows on the dark tone of a palette that has a glow, unless `glow` is false.
+ * glows on the dark tone of a palette that has a glow, unless `glow` is false. With `fill` the tone's
+ * surface fills the square behind the mark, so that it reads on any background, as a browser tab's icon.
  * @returns {{width: number, height: number, data: Uint8ClampedArray}}
  */
-export function markPixels(size, { palette = 'board', tone = 'dark', glow = true } = {}) {
+export function markPixels(size, { palette = 'board', tone = 'dark', glow = true, fill = false } = {}) {
   const { rows, base, scale } = drawingFor(size)
   const colors = colorsOf(palette, tone)
-  return pixelsOf(rows, colors, scale, glow && colors.glow ? (x, y) => glowAlpha(base, x, y) : null)
+  const img = pixelsOf(rows, colors, scale, glow && colors.glow ? (x, y) => glowAlpha(base, x, y) : null)
+  return fill ? onSurface(img, surfaceOf(palette, tone)) : img
+}
+
+const surfaceOf = (palette, tone) => PALETTES[palette][tone].surface
+
+/** The pixels laid on a surface colour: every pixel is opaque, a see-through one mixed with the surface. */
+function onSurface({ width, height, data }, surface) {
+  const [r, g, b] = rgbOf(surface), out = new Uint8ClampedArray(data.length)
+  for (let i = 0; i < data.length; i += 4) {
+    const a = data[i + 3] / 255
+    out[i] = Math.round(data[i] * a + r * (1 - a)); out[i + 1] = Math.round(data[i + 1] * a + g * (1 - a)); out[i + 2] = Math.round(data[i + 2] * a + b * (1 - a)); out[i + 3] = 255
+  }
+  return { width, height, data: out }
+}
+
+/** Whether a pixel of a square of `size` lies outside its rounded corners of radius `r`. */
+function outsideCorner(x, y, size, r) {
+  const cx = x < r ? r : x >= size - r ? size - r : null, cy = y < r ? r : y >= size - r ? size - r : null
+  return cx !== null && cy !== null && Math.hypot(x + 0.5 - cx, y + 0.5 - cy) > r
+}
+
+/**
+ * The app icon: the mark on its tone's surface, a square of `size` pixels with rounded corners and an edge
+ * of `pad` pixels around the mark. size - 2 * pad has to be 16, 32, 64 or a multiple of one of them: 512
+ * with an edge of 32 holds the 64 pixel drawing made 7 times larger. The plugin and the desktop extension
+ * use it, in the dark tone of the brand palette: a light mark on plum, which reads on light and dark.
+ */
+export function iconPixels(size = 512, { palette = BRAND, tone = 'dark', pad = size / 16 } = {}) {
+  const mark = markPixels(size - 2 * pad, { palette, tone })
+  const [r, g, b] = rgbOf(surfaceOf(palette, tone)), radius = size / 8
+  const data = new Uint8ClampedArray(size * size * 4)
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    if (outsideCorner(x, y, size, radius)) continue
+    const i = (y * size + x) * 4, mx = x - pad, my = y - pad
+    const j = mx >= 0 && my >= 0 && mx < mark.width && my < mark.height ? (my * mark.width + mx) * 4 : -1
+    const a = j < 0 ? 0 : mark.data[j + 3] / 255
+    data[i] = Math.round((j < 0 ? 0 : mark.data[j]) * a + r * (1 - a)); data[i + 1] = Math.round((j < 0 ? 0 : mark.data[j + 1]) * a + g * (1 - a))
+    data[i + 2] = Math.round((j < 0 ? 0 : mark.data[j + 2]) * a + b * (1 - a)); data[i + 3] = 255
+  }
+  return { width: size, height: size, data }
+}
+
+/**
+ * The app icon as an SVG drawing, one rectangle per run of equal pixels of the 64 pixel mark, on a rounded
+ * square of 72 units: README.md shows it, and it stays sharp at any size.
+ */
+export function iconSvg({ palette = BRAND, tone = 'dark' } = {}) {
+  const { width, height, data } = markPixels(64, { palette, tone, glow: false })
+  const hex = (i) => `#${[0, 1, 2].map((k) => data[i + k].toString(16).padStart(2, '0')).join('')}`
+  const rects = []
+  for (let y = 0; y < height; y++) {
+    let x = 0
+    while (x < width) {
+      const i = (y * width + x) * 4
+      if (!data[i + 3]) { x++; continue }
+      let e = x + 1
+      while (e < width && data[(y * width + e) * 4 + 3] && hex((y * width + e) * 4) === hex(i)) e++
+      rects.push(`<rect x="${x + 4}" y="${y + 4}" width="${e - x}" height="1" fill="${hex(i)}"/>`)
+      x = e
+    }
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72" shape-rendering="crispEdges"><rect width="72" height="72" rx="9" fill="${surfaceOf(palette, tone)}"/>${rects.join('')}</svg>\n`
 }
 
 // Paints pixels on a canvas or its 2D context, one rectangle per run of equal pixels in a row, so they
@@ -280,12 +348,13 @@ export function paintMark(target, { size = 32, palette = 'board', tone = 'dark',
 }
 
 /**
- * Paints the mark in the board's colours on a canvas of the page, in the page's tone: light, or dark with
- * the globe's glow when the computer is set to dark. It paints again when that setting changes.
+ * Paints the mark in Aretuza.Code's colours (BRAND) on a canvas of the page's header, in the page's tone:
+ * oxblood and brass when the computer is set to light, paper and brass when it is set to dark. It paints
+ * again when that setting changes.
  */
 export function paintBoardMark(canvas, { size = 32 } = {}) {
   const dark = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null
-  const paint = () => paintMark(canvas, { size, palette: 'board', tone: dark?.matches ? 'dark' : 'light' })
+  const paint = () => paintMark(canvas, { size, palette: BRAND, tone: dark?.matches ? 'dark' : 'light' })
   paint()
   try { dark?.addEventListener('change', paint) } catch {}
 }

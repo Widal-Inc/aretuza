@@ -1,5 +1,5 @@
-// A person's agent sessions on a Widal.Factory hub, for the sessions board (`widal ui`). The person makes a
-// personal token on the hub's Set up page (the Widal.Code card) and gives it to `widal hub connect <hub address>`. On macOS
+// A person's agent sessions on a Widal.Factory hub, for the sessions board (`aretuza ui`). The person makes a
+// personal token on the hub's Set up page (the Aretuza.Code card) and gives it to `aretuza hub connect <hub address>`. On macOS
 // the token is kept in the login keychain (service "widal-code-hub"), elsewhere in <tool folder>/hub.json, readable by the
 // person only; hub.json always holds the hub's address. The token is sent to that hub and nowhere else. The
 // hub answers only for the person's own sessions (GET /api/app/my/sessions), so the board never sees anyone
@@ -7,7 +7,7 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { home } from './paths.mjs'
+import { envSetting, home } from './paths.mjs'
 
 /** How often the board reads the hub, in seconds, while its page is open. */
 export const HUB_SECONDS = 30
@@ -26,9 +26,9 @@ export function hubAddress(raw) {
 }
 
 // The keychain on macOS: `security` reads its commands from standard input in its interactive mode, so the token
-// never appears in a list of processes. WIDAL_HUB_FILE_STORE=1 keeps it in the file instead (the tests use it).
+// never appears in a list of processes. ARETUZA_HUB_FILE_STORE=1 (or WIDAL_HUB_FILE_STORE=1, for one release) keeps it in the file instead (the tests use it).
 const SERVICE = 'widal-code-hub'
-const useKeychain = () => process.platform === 'darwin' && process.env.WIDAL_HUB_FILE_STORE !== '1'
+const useKeychain = () => process.platform === 'darwin' && envSetting('HUB_FILE_STORE') !== '1'
 function keychainRead(account) {
   try { return execFileSync('security', ['find-generic-password', '-s', SERVICE, '-a', account, '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).trim() || null } catch { return null }
 }
@@ -70,7 +70,7 @@ export function forgetHub() {
   cached = null
 }
 /** Where the token is kept, in words for the person. */
-export const tokenPlace = () => (useKeychain() ? 'your login keychain (Widal.Code hub)' : `${file()}, readable by you only`)
+export const tokenPlace = () => (useKeychain() ? 'your login keychain (Aretuza.Code hub)' : `${file()}, readable by you only`)
 export const hubFile = file
 
 /** The person's sessions as the hub lists them. Throws with a sentence a person can act on. */
@@ -81,7 +81,7 @@ export async function fetchHubSessions({ url, token }, { fetchImpl = fetch, time
   } catch (e) {
     throw new Error(`The hub at ${url} did not answer: ${e.cause?.code || e.name || e.message}.`)
   }
-  if (res.status === 401 || res.status === 403) throw new Error('The hub refused the token: it may be revoked or expired. Make a new one on the hub\'s Set up page (the Widal.Code card) and run widal hub connect again.')
+  if (res.status === 401 || res.status === 403) throw new Error('The hub refused the token: it may be revoked or expired. Make a new one on the hub\'s Set up page (the Aretuza.Code card) and run aretuza hub connect again.')
   if (res.status === 404) throw new Error('This hub has no personal tokens yet: it needs an update.')
   if (!res.ok) throw new Error(`The hub answered ${res.status}: it could not list your sessions just now.`)
   let body

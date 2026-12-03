@@ -4,7 +4,7 @@
 // Codex keeps its user settings in $CODEX_HOME/config.toml (~/.codex/config.toml without
 // CODEX_HOME). A person writes that file by hand, and Codex itself writes to it too (a model picked
 // with /model, the trust of a folder, the review of a hook), keeping the rest of the file as it is.
-// So Widal.Code changes one line, and never writes the file anew from a parsed copy: comments,
+// So Aretuza.Code changes one line, and never writes the file anew from a parsed copy: comments,
 // order and spacing stay.
 //
 // A top-level key has to stand before the first table header ("[name]" or "[[name]]"). To find the
@@ -143,7 +143,7 @@ const wholeNumber = (text) => (/^\+?\d+(_\d+)*$/.test(text) ? Number(text.replac
 export function topValue(text, key) {
   const parsed = tomlLines(text)
   const at = topLines(parsed, key)
-  if (at.length > 1) throw new Error(`"${key}" is written ${at.length} times at the top of the file, so Widal.Code does not change it. Codex does not read a file with a key written twice.`)
+  if (at.length > 1) throw new Error(`"${key}" is written ${at.length} times at the top of the file, so Aretuza.Code does not change it. Codex does not read a file with a key written twice.`)
   if (!at.length) return { found: false }
   const raw = valueText(parsed.lines[at[0]])
   return { found: true, value: wholeNumber(raw), text: raw }
@@ -159,7 +159,7 @@ export function topValue(text, key) {
 export function setTop(text, key, value, { note } = {}) {
   const parsed = tomlLines(text)
   const found = topLines(parsed, key)
-  if (found.length > 1) throw new Error(`"${key}" is written ${found.length} times at the top of the file, so Widal.Code does not change it. Codex does not read a file with a key written twice.`)
+  if (found.length > 1) throw new Error(`"${key}" is written ${found.length} times at the top of the file, so Aretuza.Code does not change it. Codex does not read a file with a key written twice.`)
   const lines = parsed.lines.map((l) => l.text)
   const cr = text.includes('\r\n') ? '\r' : ''
   if (found.length) {
@@ -209,7 +209,7 @@ export function setCodexValue(key, value, { note } = {}) {
   const file = codexConfigFile()
   const text = configText()
   const before = topValue(text, key)
-  if (before.found && before.value === undefined) throw new Error(`"${key}" in ${file} is ${before.text}, which is not a whole number, so Widal.Code does not change it.`)
+  if (before.found && before.value === undefined) throw new Error(`"${key}" in ${file} is ${before.text}, which is not a whole number, so Aretuza.Code does not change it.`)
   const next = setTop(text, key, value, { note })
   if (next !== text) {
     if (existsSync(file)) backup(file, 'codex-config', '.toml')

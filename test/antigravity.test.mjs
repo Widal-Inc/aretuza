@@ -15,14 +15,14 @@ import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-const dir = realpathSync(mkdtempSync(join(tmpdir(), 'widal-code-agy-test-')))
+const dir = realpathSync(mkdtempSync(join(tmpdir(), 'aretuza-code-agy-test-')))
 process.env.HOME = join(dir, 'person')
-process.env.WIDAL_HOME = join(dir, 'widal')
+process.env.ARETUZA_HOME = join(dir, 'aretuza')
 process.env.CLAUDE_CONFIG_DIR = join(dir, 'claude')
 process.env.CODEX_HOME = join(dir, 'codex')
-process.env.WIDAL_COWORK_DIR = join(dir, 'cowork')
-process.env.WIDAL_AGY_DIR = join(dir, 'gemini', 'antigravity-cli')
-process.env.WIDAL_AGY_CONFIG_DIR = join(dir, 'gemini', 'config')
+process.env.ARETUZA_COWORK_DIR = join(dir, 'cowork')
+process.env.ARETUZA_AGY_DIR = join(dir, 'gemini', 'antigravity-cli')
+process.env.ARETUZA_AGY_CONFIG_DIR = join(dir, 'gemini', 'config')
 process.env.GIT_CONFIG_GLOBAL = join(dir, 'gitconfig')
 process.env.GIT_CONFIG_NOSYSTEM = '1'
 writeFileSync(join(dir, 'gitconfig'), '')
@@ -38,7 +38,7 @@ const { makeFinding } = await import('../src/rules.mjs')
 const { saveFindings } = await import('../src/findings.mjs')
 const { buildPayload } = await import('../src/board.mjs')
 
-const BIN = fileURLToPath(new URL('../cli/widal.mjs', import.meta.url))
+const BIN = fileURLToPath(new URL('../cli/aretuza.mjs', import.meta.url))
 const FIXTURES = fileURLToPath(new URL('./fixtures/antigravity/', import.meta.url))
 const MARKER = 'PELICANSECRET'
 const CONV = '12345678-abcd-ef01-2345-6789abcdef01'
@@ -58,7 +58,7 @@ function repo(branch = 'me/abc-537-neon') {
 /** The lines of a fixture, with its made-up folder replaced by a real one. */
 const fixture = (name, folder) => readFileSync(join(FIXTURES, name), 'utf8').trim().split('\n').map((l) => l.replaceAll('/home/user/my-project', folder))
 
-/** Runs widal as agy runs it, with `input` on stdin. */
+/** Runs aretuza as agy runs it, with `input` on stdin. */
 const run = (args, input, env = {}) => spawnSync(process.execPath, [BIN, ...args], { input, encoding: 'utf8', env: { ...process.env, ...env } })
 
 /** Every file below a folder, as one text. */
@@ -72,7 +72,7 @@ function allText(folder) {
 }
 
 const project = repo()
-mkdirSync(process.env.WIDAL_AGY_DIR, { recursive: true })
+mkdirSync(process.env.ARETUZA_AGY_DIR, { recursive: true })
 
 test('a model is a plain slug, from the status line\'s display name or from a hook\'s slug', () => {
   assert.equal(agy.modelSlug('Gemini 4 Neon (High)'), 'gemini-4-neon-high')
@@ -89,15 +89,15 @@ test('the status line command records only numbers and ids, once per change of t
     const r = run(['antigravity-statusline'], line)
     assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', ''])
   }
-  const file = join(process.env.WIDAL_HOME, 'antigravity', `${CONV}.jsonl`)
+  const file = join(process.env.ARETUZA_HOME, 'antigravity', `${CONV}.jsonl`)
   const lines = readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
   // Five runs, four changes of the tokens (the second run at 12,000 and 800 tokens changed nothing).
   assert.deepEqual(lines.map((l) => [l.tin, l.tout]), [[0, 0], [12000, 800], [30500, 2100], [52000, 4000]])
   const allowed = new Set(['ts', 'conv', 'm', 'ef', 'tier', 'api', 'tin', 'tout', 'cin', 'cout', 'ccr', 'ccw', 'usd', 'cwd', 'br'])
   for (const l of lines) for (const k of Object.keys(l)) assert.ok(allowed.has(k), `the field ${k} is not on the list`)
   assert.deepEqual([lines[1].conv, lines[1].m, lines[1].ef, lines[1].tier, lines[1].api, lines[1].cwd, lines[1].br], [CONV, 'gemini-4-neon-high', 'high', 'pro', 0, project, 'me/abc-537-neon'])
-  // No title, no email, no path of a transcript: the marker is in none of the files Widal.Code wrote.
-  const text = allText(process.env.WIDAL_HOME)
+  // No title, no email, no path of a transcript: the marker is in none of the files Aretuza.Code wrote.
+  const text = allText(process.env.ARETUZA_HOME)
   assert.ok(!text.includes(MARKER))
   assert.ok(!text.includes('transcript'))
   // Input that is not JSON, or JSON of another shape, prints nothing and records nothing.
@@ -105,7 +105,7 @@ test('the status line command records only numbers and ids, once per change of t
     const r = run(['antigravity-statusline'], input)
     assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', ''])
   }
-  assert.deepEqual(readdirSync(join(process.env.WIDAL_HOME, 'antigravity')), [`${CONV}.jsonl`])
+  assert.deepEqual(readdirSync(join(process.env.ARETUZA_HOME, 'antigravity')), [`${CONV}.jsonl`])
 })
 
 test('the calls of a Gemini 4 Neon session: tokens, cache reads when the latest answer explains them, the effort level, the cost at $3 and $15 ($0.15 for a cache read), and the plan', async () => {
@@ -137,13 +137,13 @@ test('the calls of a Gemini 4 Neon session: tokens, cache reads when the latest 
 })
 
 test('a session on a Gemini API key pays by the token', async () => {
-  writeFileSync(join(process.env.WIDAL_AGY_DIR, 'settings.json'), JSON.stringify({ modelProvider: 'gemini' }))
+  writeFileSync(join(process.env.ARETUZA_AGY_DIR, 'settings.json'), JSON.stringify({ modelProvider: 'gemini' }))
   try {
     for (const line of fixture('statusline-neon-low-api-key.jsonl', project)) assert.equal(run(['antigravity-statusline'], line, { GEMINI_API_KEY: 'test-key-not-real' }).status, 0)
   } finally {
-    writeFileSync(join(process.env.WIDAL_AGY_DIR, 'settings.json'), '{}')
+    writeFileSync(join(process.env.ARETUZA_AGY_DIR, 'settings.json'), '{}')
   }
-  assert.ok(!allText(process.env.WIDAL_HOME).includes('test-key-not-real'))
+  assert.ok(!allText(process.env.ARETUZA_HOME).includes('test-key-not-real'))
   const { records } = await load({ since: 0, sources: ['antigravity'] })
   const [call] = records.filter((r) => r.ses === CONV_API)
   assert.deepEqual([call.m, call.ef, call.in, call.out, call.acct], ['gemini-4-neon-low', 'low', 4000, 300, 'antigravity:api'])
@@ -205,13 +205,13 @@ test('the gate before a push in agy asks the person while a high risk is open in
   assert.equal(await agy.agyGateHook(call('git push')), undefined)
   const f = makeFinding('code.secret', { key: `${project}:x`, scope: `repo:${project}`, where: { repo: project, file: 'x.py', line: 1 } })
   saveFindings([f], { scope: `repo:${project}`, kind: f.kind, now: Date.now() })
-  assert.deepEqual(await agy.agyGateHook(call('git push origin main')), { decision: 'force_ask', reason: 'Widal.Code: 1 high risk is open in this repository: A secret key is in the code. See them with widal check.' })
+  assert.deepEqual(await agy.agyGateHook(call('git push origin main')), { decision: 'force_ask', reason: 'Aretuza.Code: 1 high risk is open in this repository: A secret key is in the code. See them with aretuza check.' })
   for (const command of ['gh pr create --fill', `cd ${project} && git push`]) assert.equal((await agy.agyGateHook(call(command)))?.decision, 'force_ask', command)
   for (const command of ['git status', 'echo git push']) assert.equal(await agy.agyGateHook(call(command)), undefined, command)
   assert.equal(await agy.agyGateHook(call('git push', project, 'view_file')), undefined)
   // The cap on shell output rewrites the command (HER-555). agy does not say which form the gate
   // sees, so it asks for the rewritten form too, and a command that only ends like one does not hide a push.
-  const bin = fileURLToPath(new URL('../cli/widal.mjs', import.meta.url))
+  const bin = fileURLToPath(new URL('../cli/aretuza.mjs', import.meta.url))
   const wrapped = agy.agyOutputCapHook(call('git push origin main'), { bin, cfg: {} }).overwrite.CommandLine
   assert.equal((await agy.agyGateHook(call(wrapped)))?.decision, 'force_ask')
   assert.equal(await agy.agyGateHook(call(agy.agyOutputCapHook(call('git status'), { bin, cfg: {} }).overwrite.CommandLine)), undefined)
@@ -227,11 +227,11 @@ test('the gate before a push in agy asks the person while a high risk is open in
 })
 
 test('the setup in agy keeps the person\'s own status line command and hooks, runs that command, and disconnect puts them back', () => {
-  const settings = join(process.env.WIDAL_AGY_DIR, 'settings.json')
-  const hooks = join(process.env.WIDAL_AGY_CONFIG_DIR, 'hooks.json')
+  const settings = join(process.env.ARETUZA_AGY_DIR, 'settings.json')
+  const hooks = join(process.env.ARETUZA_AGY_CONFIG_DIR, 'hooks.json')
   const theirs = { type: 'command', command: 'echo their line', padding: 1 }
   writeFileSync(settings, JSON.stringify({ modelProvider: 'google', statusLine: theirs }))
-  mkdirSync(process.env.WIDAL_AGY_CONFIG_DIR, { recursive: true })
+  mkdirSync(process.env.ARETUZA_AGY_CONFIG_DIR, { recursive: true })
   writeFileSync(hooks, JSON.stringify({ 'my-linter': { PostToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: './lint.sh' }] }] } }))
   const said = agy.connectAgy('/opt/widal/bin/widal')
   assert.equal(said.length, 2)
@@ -260,7 +260,7 @@ test('the setup in agy keeps the person\'s own status line command and hooks, ru
 })
 
 test('connect sets up nothing in agy when agy is not on this computer', () => {
-  const env = { ...process.env, WIDAL_AGY_DIR: join(dir, 'no-agy-here') }
+  const env = { ...process.env, ARETUZA_AGY_DIR: join(dir, 'no-agy-here') }
   assert.deepEqual(agy.connectAgy('/opt/widal/bin/widal', { env }), [])
   assert.equal(agy.agyThere(env), false)
 })
@@ -309,7 +309,7 @@ test('review 2: a stale line from an older run is not counted, and only a fall t
   agy.record(input(20, 2), { now: t + 60e3 })
   agy.record(input(400, 40), { now: t + 61e3 })
   const { AntigravityParser } = await import('../src/parse-antigravity.mjs')
-  const p = new AntigravityParser(join(process.env.WIDAL_HOME, 'antigravity', 'stale-conv.jsonl'))
+  const p = new AntigravityParser(join(process.env.ARETUZA_HOME, 'antigravity', 'stale-conv.jsonl'))
   for (const line of readFileSync(p.file, 'utf8').trim().split('\n')) p.feed(line)
   const records = p.result().records
   assert.deepEqual(records.map((r) => r.in), [100, 200, 100, 20, 380])
@@ -317,7 +317,7 @@ test('review 2: a stale line from an older run is not counted, and only a fall t
 })
 
 test('review 3: the person\'s padding and "enabled" stay; a command they turned off is not run', () => {
-  const settings = join(process.env.WIDAL_AGY_DIR, 'settings.json')
+  const settings = join(process.env.ARETUZA_AGY_DIR, 'settings.json')
   writeFileSync(settings, JSON.stringify({ statusLine: { type: 'command', command: 'echo off line', enabled: false, padding: 2 } }))
   agy.connectAgy('/opt/widal/bin/widal')
   assert.deepEqual(JSON.parse(readFileSync(settings, 'utf8')).statusLine, { type: 'command', command: '/opt/widal/bin/widal antigravity-statusline', stack_with_default: true, padding: 2 })
@@ -329,7 +329,7 @@ test('review 3: the person\'s padding and "enabled" stay; a command they turned 
 })
 
 test('review 5: a session on a Gemini API key or a Google Cloud project is never shown as a subscription', () => {
-  const settings = join(process.env.WIDAL_AGY_DIR, 'settings.json')
+  const settings = join(process.env.ARETUZA_AGY_DIR, 'settings.json')
   const env = (extra = {}) => ({ ...process.env, ...extra })
   writeFileSync(settings, JSON.stringify({ modelProvider: 'gemini' }))
   assert.equal(agy.paysByToken(env()), true)
@@ -348,10 +348,10 @@ test('review 5: a session on a Gemini API key or a Google Cloud project is never
 })
 
 test('review 6: the person\'s command gets 3 seconds, and a program it left running cannot stretch the wait', async () => {
-  const c = JSON.parse(readFileSync(join(process.env.WIDAL_HOME, 'config.json'), 'utf8'))
+  const c = JSON.parse(readFileSync(join(process.env.ARETUZA_HOME, 'config.json'), 'utf8'))
   const [line] = fixture('statusline-neon-high-pro.jsonl', project).slice(-1)
   const timed = (command) => {
-    writeFileSync(join(process.env.WIDAL_HOME, 'config.json'), JSON.stringify({ ...c, antigravity: { statusLineBefore: { type: 'command', command } } }))
+    writeFileSync(join(process.env.ARETUZA_HOME, 'config.json'), JSON.stringify({ ...c, antigravity: { statusLineBefore: { type: 'command', command } } }))
     const start = Date.now()
     const r = run(['antigravity-statusline'], line)
     return { ms: Date.now() - start, out: r.stdout }
@@ -362,11 +362,11 @@ test('review 6: the person\'s command gets 3 seconds, and a program it left runn
   const slow = timed('sleep 8; echo never')
   assert.equal(slow.out, '')
   assert.ok(slow.ms < 4500, `took ${slow.ms} ms`)
-  writeFileSync(join(process.env.WIDAL_HOME, 'config.json'), JSON.stringify(c))
+  writeFileSync(join(process.env.ARETUZA_HOME, 'config.json'), JSON.stringify(c))
 })
 
-test('review 7 and the small ones: disconnect works from the copy when Widal.Code\'s settings lost it, and removes our own line when both are gone, files keep their link and mode, and a moved install is followed', () => {
-  const settings = join(process.env.WIDAL_AGY_DIR, 'settings.json')
+test('review 7 and the small ones: disconnect works from the copy when Aretuza.Code\'s settings lost it, and removes our own line when both are gone, files keep their link and mode, and a moved install is followed', () => {
+  const settings = join(process.env.ARETUZA_AGY_DIR, 'settings.json')
   // settings.json is a link to a file elsewhere, with mode 600.
   const real = join(dir, 'dotfiles', 'agy-settings.json')
   mkdirSync(dirname(real), { recursive: true })
@@ -381,17 +381,17 @@ test('review 7 and the small ones: disconnect works from the copy when Widal.Cod
   // The tool moved: connect follows it.
   assert.deepEqual(agy.connectAgy('/new/place/bin/widal').slice(0, 1), ['Antigravity CLI: its status line command now calls the tool where it is now.'])
   assert.equal(JSON.parse(readFileSync(real, 'utf8')).statusLine.command, '/new/place/bin/widal antigravity-statusline')
-  // Widal.Code's settings lost what was there: the copy next to agy's settings puts it back.
-  const c = JSON.parse(readFileSync(join(process.env.WIDAL_HOME, 'config.json'), 'utf8'))
+  // Aretuza.Code's settings lost what was there: the copy next to agy's settings puts it back.
+  const c = JSON.parse(readFileSync(join(process.env.ARETUZA_HOME, 'config.json'), 'utf8'))
   delete c.antigravity
-  writeFileSync(join(process.env.WIDAL_HOME, 'config.json'), JSON.stringify(c))
+  writeFileSync(join(process.env.ARETUZA_HOME, 'config.json'), JSON.stringify(c))
   assert.equal(agy.disconnectAgy(), true)
   assert.deepEqual(JSON.parse(readFileSync(real, 'utf8')).statusLine, { type: 'command', command: 'echo mine' })
   // With neither, nothing says what to put back: our own line goes, and the rest of the file stays.
   agy.connectAgy('/opt/widal/bin/widal')
   delete c.antigravity
-  writeFileSync(join(process.env.WIDAL_HOME, 'config.json'), JSON.stringify(c))
-  rmSync(join(process.env.WIDAL_AGY_DIR, 'settings.widal-backup.json'))
+  writeFileSync(join(process.env.ARETUZA_HOME, 'config.json'), JSON.stringify(c))
+  rmSync(join(process.env.ARETUZA_AGY_DIR, 'settings.widal-backup.json'))
   const other = JSON.parse(readFileSync(real, 'utf8'))
   writeFileSync(real, JSON.stringify({ ...other, modelProvider: 'gemini' }))
   assert.equal(agy.disconnectAgy(), true)

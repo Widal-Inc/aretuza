@@ -1,9 +1,9 @@
 ---
 description: Show the latest session, with its lost caches, what filled its context, and its most expensive single pieces
-allowed-tools: 'Bash(node "${CLAUDE_PLUGIN_ROOT}/cli/widal.mjs" session)'
+allowed-tools: 'Bash(node "${CLAUDE_PLUGIN_ROOT}/cli/aretuza.mjs" session)'
 disable-model-invocation: true
 ---
 
-!`node "${CLAUDE_PLUGIN_ROOT}/cli/widal.mjs" session`
+!`node "${CLAUDE_PLUGIN_ROOT}/cli/aretuza.mjs" session`
 
 Show the output above to the person exactly as it is, in one code block. Add no summary and no comment.

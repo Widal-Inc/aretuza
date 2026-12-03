@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 /** The root of this repository. */
 export const ROOT = fileURLToPath(new URL('..', import.meta.url)).replace(/[/\\]$/, '')
 /** Widal.Code's command line, from this repository. */
-export const WIDAL = join(ROOT, 'cli', 'widal.mjs')
+export const WIDAL = join(ROOT, 'cli', 'aretuza.mjs')
 
 /** The flags of a command line: "--name value" pairs, and "--name" alone as true. */
 export function flags(argv = process.argv.slice(2)) {

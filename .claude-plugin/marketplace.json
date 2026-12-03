@@ -1,13 +1,13 @@
 {
-  "name": "widal",
-  "description": "Widal.Code, the tool that shows what your AI coding agents spend.",
+  "name": "aretuza",
+  "description": "Aretuza.Code, the tool that shows what your AI coding agents spend.",
   "owner": {
     "name": "Widal, Inc.",
     "email": "hello@widal.com"
   },
   "plugins": [
     {
-      "name": "widal",
+      "name": "aretuza",
       "source": "./",
       "description": "Shows what your AI coding agents spend, and helps to spend less."
     }
