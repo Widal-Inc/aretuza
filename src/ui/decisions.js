@@ -8,7 +8,6 @@ import { ago, esc } from './dom.js'
 import { ANSWERED, FLOOR, KIND, WRITE, stateWord } from './words.js'
 import { PR_DONE } from './prs-view.js'
 import { canType, whyNoTyping } from './reply.js'
-import { cleanIcon } from './icons.js'
 
 /** The states in which a session waits for its person: it asks a question, or it finished its turn. */
 export const NEEDS = new Set(['asks', 'yourturn'])
@@ -248,10 +247,6 @@ export function stillUnsent(entry, s) {
   if (!entry || !s || s.state === 'working' || s.state === 'ended') return false
   return (s.lastAt || 0) <= (entry.lastAt || 0)
 }
-/** The line on a plate for a decision that was logged but not sent: "You decided: Yes. Not sent yet". */
-export function unsentLine(entry) {
-  return entry ? `<span class="unsent" title="Logged in the decision log, but not typed into the session: it still waits for an answer">You decided: ${esc(entry.text)}. Not sent yet</span>` : ''
-}
 
 // ---- One thing a session asks, with its answers
 const sameAsk = (open, s, a, where) => !!open && open.sid === s.id && open.key === a.key && open.where === where
@@ -333,11 +328,11 @@ export function decisionBoard(sessions, { limit = BOARD_SIZE, searching = false,
   const body = total
     ? `<div class="board">
         <ol class="notes">${firstItems(groups, limit).map((g) => note(g, 'board', ask)).join('')}</ol>
-        <div class="board-foot"><span>${more ? `The ${limit} most urgent of ${total}. ` : ''}Decide or dismiss each one. Every answer goes in the decision log.</span><span class="board-buttons">${more ? `<button type="button" class="board-all" data-decisions-all>Show all ${total}</button>` : ''}${logButton()}</span></div>
+        <div class="board-foot"><span>${more ? `${limit} of ${total}, the most urgent first. ` : ''}Every answer goes in the decision log.</span><span class="board-buttons">${more ? `<button type="button" class="board-all" data-decisions-all>Show all ${total}</button>` : ''}${logButton()}</span></div>
       </div>`
     : `<p class="floor-empty">${searching ? 'No decision matches the search.' : 'Nothing to decide. When a session asks you for something, it is pinned here.'} ${logButton('board-all small')}</p>`
   return `<section class="floor f-decide" aria-labelledby="decide-sign">
-    <h2 class="sign" id="decide-sign">${cleanIcon('decision', { hidden: true })}${FLOOR.decide} <b>${total}</b></h2>
+    <h2 class="sign" id="decide-sign">${FLOOR.decide} <b>${total}</b></h2>
     ${body}
   </section>`
 }

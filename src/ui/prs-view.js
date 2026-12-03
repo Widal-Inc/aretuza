@@ -4,7 +4,7 @@
 // file only shows them. Everything GitHub or a session wrote is escaped, never shown as markup.
 import { ago, esc } from './dom.js'
 import { STATE, lower } from './words.js'
-import { JOB_ICON, cleanIcon } from './icons.js'
+import { JOB_ICON, lineIcon } from './icons.js'
 
 /** The jobs in the order the board ranks them, with the word for a group heading. The server gives the same ids. */
 export const JOBS = [
@@ -147,8 +147,8 @@ export function prRow(p) {
       <a class="pr-title" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.title)}</a>
       ${p.draft ? '<span class="pr-tag">Draft</span>' : ''}${(p.labels || []).slice(0, 4).map((l) => `<span class="pr-label">${esc(l)}</span>`).join('')}
     </div>
-    <p class="pr-job"><b class="pr-job-name">${cleanIcon(JOB_ICON[job.id] || 'pr', { hidden: true })}${esc(job.label || JOB_WORD[job.id] || '')}</b> <span class="pr-why">${esc(job.why || '')}</span></p>
-    ${failing.length ? `<p class="pr-failing">${cleanIcon('checks-fail', { hidden: true })}Failing: ${failing.map((c) => c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${esc(c.name)}</a>` : esc(c.name)).join(', ')}${(p.checks.failing.length > 4) ? `, and ${p.checks.failing.length - 4} more` : ''}</p>` : ''}
+    <p class="pr-job"><b class="pr-job-name">${lineIcon(JOB_ICON[job.id] || 'pr', { hidden: true })}${esc(job.label || JOB_WORD[job.id] || '')}</b> <span class="pr-why">${esc(job.why || '')}</span></p>
+    ${failing.length ? `<p class="pr-failing">${lineIcon('checks-fail', { hidden: true })}Failing: ${failing.map((c) => c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${esc(c.name)}</a>` : esc(c.name)).join(', ')}${(p.checks.failing.length > 4) ? `, and ${p.checks.failing.length - 4} more` : ''}</p>` : ''}
     <p class="pr-facts">${factsOf(p).map((x) => `<span>${esc(x)}</span>`).join('')}${p.owner ? `<span class="pr-owner">${esc(ownerWords(p.owner))}</span>` : ''}</p>
     ${rowActions(p)}
   </li>`

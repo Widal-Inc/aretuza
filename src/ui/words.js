@@ -49,9 +49,6 @@ export function headerCounts({ decisions = 0, needYou = 0, working = 0, idle = 0
   ]
 }
 
-/** The chip on a plate for things open for the person, which may mix decisions and tasks. */
-export const forYou = (n) => `${n} for you`
-
 /** What kind of thing an ask is, on its row: a question or choice, or a plain thing to do. */
 export const KIND = { decision: 'Decision', task: 'Task' }
 

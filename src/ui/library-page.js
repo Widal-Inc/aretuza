@@ -11,13 +11,12 @@ import { browserNoticesOn, sessionNotice, setBrowserNotices } from './notices.js
 import { counts, floorsOf, label, limitLine, needsYou, openItems } from './decisions.js'
 import { headerCounts } from './words.js'
 import { initLibraryPage, redrawLibrary } from './library.js'
-import { chooseLook, pageLook, showLook, watchLook } from './look.js'
+import { chooseLook, cleanMotion, motionOptions, pageLook, showLook, watchLook } from './look.js'
 
 const $ = (s) => document.querySelector(s)
 function localGet(k) { try { return localStorage.getItem(k) } catch { return null } }
 function localSet(k, v) { try { localStorage.setItem(k, v) } catch {} }
-const MOTIONS = ['needs', 'all', 'off']
-const page = { board: null, prev: new Map(), motion: MOTIONS.includes(localGet('motion')) ? localGet('motion') : 'needs' }
+const page = { board: null, prev: new Map(), motion: cleanMotion(localGet('motion')) }
 const byId = (id) => (page.board?.sessions || []).find((s) => s.id === id)
 const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
 
@@ -89,8 +88,9 @@ async function focusTab(id) {
 const mark = $('.brand .mark')
 if (mark) paintBoardMark(mark)
 document.body.dataset.motion = page.motion
+$('#motion').innerHTML = motionOptions(page.motion)
 $('#motion').value = page.motion
-$('#motion').addEventListener('change', (e) => { page.motion = MOTIONS.includes(e.target.value) ? e.target.value : 'needs'; localSet('motion', page.motion); document.body.dataset.motion = page.motion })
+$('#motion').addEventListener('change', (e) => { page.motion = cleanMotion(e.target.value); localSet('motion', page.motion); document.body.dataset.motion = page.motion })
 // The look, one of those in look.js (the Quiet pixel tower by default), kept by the board's server for every browser. The Library is drawn again.
 function relook() { $('#look').value = pageLook(); redrawLibrary() }
 $('#look').value = pageLook()

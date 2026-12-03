@@ -1,8 +1,8 @@
-// Tests for the board's looks (December 2026): the Quiet pixel tower, the default since 0.7.0, the Drawn tower, Clean,
-// with session cards and the board's own line icons, Pixel art, the tower as it was, and the Tower of cards (the three
-// quiet towers are tested on their own in quiet.test.mjs). The look is kept in ui.json in the tool's folder and written on
-// the html element of every page the server serves. Each icon has a label, no page holds an emoji, and the pixel
-// look draws exactly what it drew before. Every folder is a made-up one; no real board is asked. Run: node --test
+// Tests for the board's two looks (December 2026): the Quiet pixel tower, the default, and the Drawn tower (their towers
+// are tested in quiet.test.mjs). The look is kept in ui.json in the tool's folder and written on the html element of
+// every page the server serves; a saved look that is gone maps to the one that came from it. Each icon has a label, no
+// page holds an emoji, and the pages away from the tower share one style. Every folder is a made-up one; no real board
+// is asked. Run: node --test
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -47,37 +47,54 @@ test('the look is the Quiet pixel tower by default, kept in ui.json when chosen,
       assert.match(r.type, /text\/html/, `/${p}`)
       assert.match(r.text, /^<!doctype html>\n<html lang="en" data-look="quiet-a">/, `/${p} shows the quiet pixel tower first`)
       assert.equal(r.cache, 'no-store', `/${p} is never kept by the browser, so a new look shows at once`)
-      assert.match(r.text, /<link rel="stylesheet" href="\/clean\.css">/, `/${p} has the clean look's styles`)
+      assert.match(r.text, /<link rel="stylesheet" href="\/pages\.css">/, `/${p} has the styles both looks share`)
+      assert.doesNotMatch(r.text, /clean\.css/, `/${p} loads no style of a look that is gone`)
     }
     assert.equal((await (await fetch(url + 'api/settings')).json()).look, 'quiet-a')
     assert.equal((await (await fetch(url + 'api/board')).json()).look, 'quiet-a', 'the board tells an open page the look, so another page follows a change')
 
     // Chosen: kept in ui.json next to the other board settings, and served on every page.
-    assert.deepEqual(await look('pixel'), { status: 200, body: { look: 'pixel' } })
+    assert.deepEqual(await look('quiet-b'), { status: 200, body: { look: 'quiet-b' } })
     const saved = JSON.parse(readFileSync(join(process.env.ARETUZA_HOME, 'ui.json'), 'utf8'))
-    assert.equal(saved.look, 'pixel')
-    for (const p of Object.keys(PAGES)) assert.match((await page(p)).text, /<html lang="en" data-look="pixel">/, `/${p} in pixel art`)
-    assert.equal((await (await fetch(url + 'api/settings')).json()).look, 'pixel')
+    assert.equal(saved.look, 'quiet-b')
+    for (const p of Object.keys(PAGES)) assert.match((await page(p)).text, /<html lang="en" data-look="quiet-b">/, `/${p} in the Drawn tower`)
+    assert.equal((await (await fetch(url + 'api/settings')).json()).look, 'quiet-b')
 
     // Anything else is refused, and the look stays as it was.
-    const bad = await look('neon')
-    assert.equal(bad.status, 400)
-    assert.match(bad.body.error, /"quiet-a", "quiet-b", "clean", "pixel" or "quiet-c"/)
-    assert.match((await page('')).text, /data-look="pixel"/)
+    for (const v of ['neon', 'constructor', '__proto__', 7, null]) {
+      const bad = await look(v)
+      assert.equal(bad.status, 400, String(v))
+      assert.match(bad.body.error, /"quiet-a" or "quiet-b"/)
+    }
+    assert.match((await page('')).text, /data-look="quiet-b"/)
+    assert.equal(JSON.parse(readFileSync(join(process.env.ARETUZA_HOME, 'ui.json'), 'utf8')).look, 'quiet-b', 'a refused look is never written')
 
     // An existing install that never chose a look, with its other settings, shows the quiet pixel tower too.
     writeFileSync(join(process.env.ARETUZA_HOME, 'ui.json'), JSON.stringify({ summaries: false, prs: { staleDays: 7 } }))
     for (const p of Object.keys(PAGES)) assert.match((await page(p)).text, /<html lang="en" data-look="quiet-a">/, `/${p} of an older install`)
-    assert.deepEqual(await look('clean'), { status: 200, body: { look: 'clean' } })
+    assert.deepEqual(await look('quiet-b'), { status: 200, body: { look: 'quiet-b' } })
     const kept = JSON.parse(readFileSync(join(process.env.ARETUZA_HOME, 'ui.json'), 'utf8'))
-    assert.deepEqual(kept, { summaries: false, prs: { staleDays: 7 }, look: 'clean' }, 'the other settings stay as they were')
-    // A look the person chose stays when the default changes: an install that chose Clean keeps it.
-    for (const p of Object.keys(PAGES)) assert.match((await page(p)).text, /<html lang="en" data-look="clean">/, `/${p} keeps the chosen clean look`)
+    assert.deepEqual(kept, { summaries: false, prs: { staleDays: 7 }, look: 'quiet-b' }, 'the other settings stay as they were')
+
+    // A look saved before 0.7.0's two, or one of the looks that are gone, shows the look that came from it: Pixel art
+    // the Quiet pixel tower; Clean and the Tower of cards the Drawn tower. The file keeps the old value.
+    for (const [old, now] of [['pixel', 'quiet-a'], ['clean', 'quiet-b'], ['quiet-c', 'quiet-b']]) {
+      writeFileSync(join(process.env.ARETUZA_HOME, 'ui.json'), JSON.stringify({ look: old, summaries: false }))
+      for (const p of Object.keys(PAGES)) assert.match((await page(p)).text, new RegExp(`<html lang="en" data-look="${now}">`), `/${p}: a saved ${old} shows ${now}`)
+      assert.equal((await (await fetch(url + 'api/board')).json()).look, now)
+      assert.equal(JSON.parse(readFileSync(join(process.env.ARETUZA_HOME, 'ui.json'), 'utf8')).look, old, 'read only: nothing is written')
+      // A page from before the update that still sends an old name is kept as the look it became.
+      assert.deepEqual(await look(old), { status: 200, body: { look: now } })
+      assert.equal(JSON.parse(readFileSync(join(process.env.ARETUZA_HOME, 'ui.json'), 'utf8')).look, now)
+    }
     // A look in a broken file is not trusted.
     writeFileSync(join(process.env.ARETUZA_HOME, 'ui.json'), JSON.stringify({ look: '"><script>' }))
     assert.match((await page('')).text, /<html lang="en" data-look="quiet-a">/)
+    writeFileSync(join(process.env.ARETUZA_HOME, 'ui.json'), JSON.stringify({ look: 'constructor' }))
+    assert.match((await page('')).text, /<html lang="en" data-look="quiet-a">/, 'a name that is not a look, even one every object has, is the default')
   } finally { server.close() }
-  assert.equal(pageHtml('<!doctype html>\n<html lang="en" data-look="pixel">\n<head>', 'clean'), '<!doctype html>\n<html lang="en" data-look="clean">\n<head>', 'one look on the element, never two')
+  assert.equal(pageHtml('<!doctype html>\n<html lang="en" data-look="quiet-a">\n<head>', 'quiet-b'), '<!doctype html>\n<html lang="en" data-look="quiet-b">\n<head>', 'one look on the element, never two')
+  assert.equal(pageHtml('<html>', 'clean'), '<html data-look="quiet-b">', 'a look that is gone becomes the one that came from it')
   assert.equal(pageHtml('<html>', 'nonsense'), '<html data-look="quiet-a">')
 })
 
@@ -85,7 +102,8 @@ test('the Look choice is in the Settings menu of the tower and the Library, and 
   for (const f of ['index.html', 'library.html']) {
     const html = ui(f)
     const menu = html.slice(html.indexOf('<details class="settings"'), html.indexOf('</details>'))
-    assert.match(menu, /<label class="set-row look-pick"[^>]*><span>Look<\/span><select id="look"><option value="quiet-a">Quiet pixel tower \(default\)<\/option><option value="quiet-b">Drawn tower<\/option><option value="clean">Clean<\/option><option value="pixel">Pixel art<\/option><option value="quiet-c">Tower of cards<\/option><\/select><\/label>/, `${f}: a quick choice in the menu, the default first`)
+    assert.match(menu, /<label class="set-row look-pick"[^>]*><span>Look<\/span><select id="look"><option value="quiet-a">Quiet pixel tower \(default\)<\/option><option value="quiet-b">Drawn tower<\/option><\/select><\/label>/, `${f}: a quick choice in the menu, the default first`)
+    assert.doesNotMatch(html, /Clean|Pixel art|Tower of cards|quiet-c/, `${f} names no look that is gone`)
   }
   for (const f of ['app.js', 'library-page.js']) {
     assert.match(ui(f), /chooseLook\(e\.target\.value\)/, `${f} saves the choice with the server`)
@@ -98,13 +116,17 @@ test('the Look choice is in the Settings menu of the tower and the Library, and 
   assert.match(board, /lookOptions\(\)/)
   assert.ok(board.indexOf('set-look') < board.indexOf('summaries-on') && board.indexOf('summaries-on') < board.indexOf('set-motion'), 'Look, then Summaries, then Motion')
   assert.match(js, /e\.target\.id === 'set-look'\) \{\s*chooseLook\(/)
-  const { lookOptions, LOOKS, DEFAULT_LOOK, cleanLook } = awaitLook
-  assert.deepEqual(LOOKS, ['quiet-a', 'quiet-b', 'clean', 'pixel', 'quiet-c'], 'the default first')
+  assert.doesNotMatch(board, /Clean|Pixel art|Tower of cards/, 'the note names only the two looks')
+  const { lookOptions, LOOKS, DEFAULT_LOOK, OLD_LOOKS, cleanLook } = awaitLook
+  assert.deepEqual(LOOKS, ['quiet-a', 'quiet-b'], 'the default first')
   assert.equal(DEFAULT_LOOK, 'quiet-a')
-  assert.equal(cleanLook('pixel'), 'pixel')
-  assert.equal(cleanLook('clean'), 'clean', 'a chosen look stays')
-  assert.equal(cleanLook(undefined), 'quiet-a')
-  assert.equal(lookOptions('pixel'), '<option value="quiet-a">Quiet pixel tower (default)</option><option value="quiet-b">Drawn tower</option><option value="clean">Clean</option><option value="pixel" selected>Pixel art</option><option value="quiet-c">Tower of cards</option>')
+  assert.deepEqual({ ...OLD_LOOKS }, { pixel: 'quiet-a', clean: 'quiet-b', 'quiet-c': 'quiet-b' })
+  assert.equal(cleanLook('quiet-b'), 'quiet-b', 'a chosen look stays')
+  assert.equal(cleanLook('pixel'), 'quiet-a')
+  assert.equal(cleanLook('clean'), 'quiet-b')
+  assert.equal(cleanLook('quiet-c'), 'quiet-b')
+  for (const v of [undefined, null, '', 'neon', 'constructor', 'toString', 42]) assert.equal(cleanLook(v), 'quiet-a', String(v))
+  assert.equal(lookOptions('quiet-b'), '<option value="quiet-a">Quiet pixel tower (default)</option><option value="quiet-b" selected>Drawn tower</option>')
   assert.equal(lookOptions('quiet-a').split('</option>')[0], '<option value="quiet-a" selected>Quiet pixel tower (default)')
 })
 
@@ -130,7 +152,7 @@ test('no page links the experimental board v2 any more, and the Settings page ha
 
 // ---- The icons
 test('each icon is our own line drawing with a label: 20 by 20, a line of 1.5 in the text color, and a name for screen readers', async () => {
-  const { ICONS, ICON_NAMES, icon, cleanIcon, STEP_ICON, sessionIcon, classIcon, JOB_ICON } = await import('../src/ui/icons.js')
+  const { ICONS, ICON_NAMES, icon, lineIcon, STEP_ICON, sessionIcon, classIcon, JOB_ICON } = await import('../src/ui/icons.js')
   assert.ok(ICON_NAMES.length >= 40)
   // Every meaning the board shows as a prop or a word has an icon.
   for (const n of ['terminal', 'edit', 'read', 'search', 'helper', 'web', 'background', 'needs', 'question', 'decision', 'idle', 'ended', 'pr', 'checks-fail', 'checks-pass', 'merge', 'library', 'lesson', 'practice', 'summon', 'scout', 'builder', 'judge', 'warden', 'tester', 'scribe', 'enricher', 'settings', 'hub', 'team', 'notification', 'stuck', 'shared']) assert.ok(ICONS[n], `an icon for ${n}`)
@@ -161,10 +183,10 @@ test('each icon is our own line drawing with a label: 20 by 20, a line of 1.5 in
   assert.equal(classIcon('my-own-class'), 'helper')
   const { JOBS } = await import('../src/ui/prs-view.js')
   for (const [id] of JOBS) assert.ok(ICONS[JOB_ICON[id]], `the job ${id}`)
-  // In the pixel look and outside a page, no line icon is drawn at all.
-  assert.equal(cleanIcon('pr'), '')
-  assert.equal(onPage('pixel', () => cleanIcon('pr')), '')
-  assert.match(onPage('clean', () => cleanIcon('pr', { hidden: true })), /^<svg class="icon i-pr"/)
+  // In the Quiet pixel tower and outside a page, no line icon is drawn at all.
+  assert.equal(lineIcon('pr'), '')
+  assert.equal(onPage('quiet-a', () => lineIcon('pr')), '')
+  assert.match(onPage('quiet-b', () => lineIcon('pr', { hidden: true })), /^<svg class="icon i-pr"/)
 })
 
 test('no emoji in any page, script or style of the board, and no icon font or icon library', () => {
@@ -180,57 +202,54 @@ test('no emoji in any page, script or style of the board, and no icon font or ic
   }
 })
 
-// ---- The pixel look stays as it was
-test('the pixel look draws what it drew before: no line icon, its own pictures, and the clean styles only under data-look="clean"', async () => {
+// ---- The pages both looks share, and the pictures each look has
+test('the pages away from the tower share one style in both looks: pixel art in the Quiet pixel tower, line icons in the Drawn tower', async () => {
   const { decisionBoard } = await import('../src/ui/decisions.js')
   const { prRow } = await import('../src/ui/prs-view.js')
-  const { libraryFloor } = await import('../src/ui/library.js')
+  const { libraryLine } = await import('../src/ui/library.js')
   const s = { id: 's1', name: 'shop-api', state: 'asks', since: Date.now() - 60e3, actions: [{ key: 'k1', text: 'Say whether to open the pull request', done: false }] }
   const pr = { key: 'acme/shop#12', repo: 'acme/shop', number: 12, title: 'Retries', url: 'https://github.com/acme/shop/pull/12', job: { id: 'fix', label: 'Fix the failing checks', why: 'A check fails.' }, checks: { total: 2, fail: 1, failing: [{ name: 'test' }] } }
-  for (const [name, draw] of [['decision board', () => decisionBoard([s])], ['pull request row', () => prRow(pr)], ['Library room', () => libraryFloor()]]) {
-    const plain = draw()
-    assert.doesNotMatch(plain, /class="icon /, `${name}: no line icon outside a page`)
-    assert.equal(onPage('pixel', draw), plain, `${name}: the pixel look draws the same as before`)
-    assert.match(onPage('clean', draw), /<svg class="icon i-/, `${name}: the clean look has its icons`)
-  }
-  assert.match(onPage('pixel', libraryFloor), /class="lib-shelves"|data-library/, 'the Library room keeps its picture in pixel art')
-  assert.match(onPage('clean', libraryFloor), /class="lib-room-icon"/)
-  assert.doesNotMatch(onPage('clean', libraryFloor), /data-library|lib-shelves/, 'no picture of the Library in the clean look')
-
-  // The tower paints its rooms, spire, Library and door only in the pixel look; its drawing code is untouched.
-  const app = ui('app.js')
-  assert.match(app, /if \(!isClean\(\)\) \{\s*mountTower\(lanes, \{ motion: ui\.motion \}\); fitHints\(\); const sp = \$\('\.spire'\); if \(sp\) paintSpire\(sp\); paintLibraryRooms\(lanes\)\s*const door = \$\('\.door-art'\); if \(door\) paintDoor\(door\)/)
-  assert.match(app, /\$\{isClean\(\) \? `<span class="card-icon">/, 'a card icon only in the clean look')
-  assert.match(app, /isClean\(\) && s\.filesCount/, 'the files on a card only in the clean look')
-  for (const f of ['tower.js', 'tower.css', 'logo.js', 'rewards.js', 'rank.js']) assert.doesNotMatch(ui(f), /data-look|isClean|clean\.css/, `${f} is the pixel look's own and knows nothing of the clean one`)
+  // The pull request row has its line icons in the Drawn tower only; the decision board has none in either look.
+  assert.doesNotMatch(onPage('quiet-a', () => prRow(pr)), /class="icon /, 'no line icon in the Quiet pixel tower')
+  assert.match(onPage('quiet-b', () => prRow(pr)), /<svg class="icon i-/, 'the Drawn tower has its icons')
+  for (const look of ['quiet-a', 'quiet-b']) assert.doesNotMatch(onPage(look, () => decisionBoard([s])), /class="icon /, `${look}: the floor's name has no icon`)
+  // The Library line: the pixel book at 2 screen pixels a pixel in the Quiet pixel tower, the line icon in the Drawn tower.
+  assert.match(onPage('quiet-a', libraryLine), /<svg class="px-icon" viewBox="0 0 12 12" width="24" height="24"/)
+  assert.match(onPage('quiet-b', libraryLine), /<svg class="icon i-library"/)
   const { pixelIcon } = await import('../src/ui/rewards.js')
   assert.match(pixelIcon('book'), /^<svg class="px-icon"/, 'the Library\'s pixel icons are as they were')
 
-  // Every rule of clean.css is under the clean look and the tower of cards (quiet-c), except the one that hides the
-  // clean family's own elements in the pixel family. So the pixel look gets no new style, and the Drawn tower (quiet-b),
-  // of the clean family too, takes nothing from it: its styles are in drawn.css (quiet.test.mjs).
-  const css = ui('clean.css').replace(/\/\*[\s\S]*?\*\//g, '')
+  // One style for the details panel, the dialogs, the Library, the pull requests and Settings: pages.css, under
+  // :root[data-look], loaded on every page after the base styles and before the two looks' own files, which come last.
+  const css = ui('pages.css').replace(/\/\*[\s\S]*?\*\//g, '')
   const top = []
   let depth = 0, start = 0
   for (let i = 0; i < css.length; i++) {
     if (css[i] === '{') { if (depth === 0) top.push(css.slice(start, i).trim()); depth++ }
     else if (css[i] === '}') { depth--; if (depth === 0) start = i + 1 }
   }
-  assert.equal(depth, 0, 'the braces of clean.css match')
-  const family = '[data-look="clean"], [data-look="quiet-b"], [data-look="quiet-c"]'
-  assert.deepEqual(top, [`:root:not(${family}) :is(svg.icon, .card-icon, .lib-room-icon, .set-agent-icon, .sum-icon)`, ':root:is([data-look="clean"], [data-look="quiet-c"])', '@keyframes clean-arrive'])
-  assert.ok(css.includes(`:root:not(${family}) :is(`) && /:root:not\([^{]*\) :is\([^)]*\) \{ display: none !important; \}/.test(css), 'the clean look\'s own elements never show in the pixel look')
-  // The clean styles come after the pixel look's own on every page, then the quiet towers' styles on the tower's page,
-  // and the Drawn tower's last on every page.
+  assert.equal(depth, 0, 'the braces of pages.css match')
+  assert.deepEqual(top, [':root[data-look]'], 'every rule is for both looks')
+  assert.doesNotMatch(css, /quiet-a|quiet-b|\.scene|\.q-card|\.f-ci|\.since-line|\.search-note/, 'nothing of the tower itself, and nothing for one look only')
+  for (const sel of ['.lib-head', '.lib-card', '.sum-card', '.set-head h2', '.pr-title', '.explain', '.note-items .ask-item']) assert.ok(css.includes(sel), `pages.css styles ${sel}`)
   for (const f of Object.values(PAGES)) {
     const links = [...ui(f).matchAll(/<link rel="stylesheet" href="\/([\w.-]+)">/g)].map((m) => m[1])
-    assert.deepEqual(links.slice(-3), f === 'index.html' ? ['quiet.css', 'quiet-pixel.css', 'drawn.css'] : [links.at(-3), 'clean.css', 'drawn.css'], `${f} loads clean.css after the pixel styles`)
+    assert.deepEqual(links.slice(links.indexOf('pages.css')), f === 'index.html' ? ['pages.css', 'quiet.css', 'quiet-pixel.css', 'drawn.css'] : ['pages.css', 'quiet-pixel.css', 'drawn.css'], `${f}: the shared style, then the looks' own`)
+    assert.ok(links.indexOf('pages.css') > links.indexOf('style.css'), f)
   }
-  assert.match(css, /@media \(prefers-reduced-motion: no-preference\) \{\s*\.room\.arrived \{ animation: clean-arrive/, 'a card moves only when the system allows motion')
-  assert.match(css, /body\[data-motion="off"\] \.room\.arrived \{ animation: none; \}/, 'and never with Motion off')
+  // The Quiet pixel tower hides any line icon on every page; the Drawn tower hides the pixel pictures of the classes.
+  assert.match(ui('quiet-pixel.css'), /^ {2}svg\.icon \{ display: none !important; \}$/m)
+  assert.match(ui('drawn.css'), /\.sum-pick canvas, \.sum-hero canvas \{ display: none; \}/)
+  assert.match(ui('drawn.css'), /\.set-agent canvas \{ display: none; \}/)
+  // No file is left of the looks that are gone, and no script asks for them.
+  assert.throws(() => ui('clean.css'), /ENOENT/)
+  for (const f of readdirSync(new URL('../src/ui', import.meta.url))) {
+    if (!/\.(js|css|html)$/.test(f)) continue
+    assert.doesNotMatch(ui(f), /clean\.css|data-look="(clean|pixel|quiet-c)"|isClean|isQuiet|mountTower|paintRoom|libraryFloor/, `${f} has nothing of the looks that are gone`)
+  }
 })
 
-test('AGENTS.md asks that all looks keep the same features', () => {
+test('AGENTS.md asks that both looks keep the same features', () => {
   const agents = readFileSync(new URL('../AGENTS.md', import.meta.url), 'utf8')
   assert.match(agents, /the looks of the board/i)
   assert.match(agents, /same features/i)

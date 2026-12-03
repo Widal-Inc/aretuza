@@ -101,10 +101,12 @@ test('the page keeps a look every minute while in front and when hidden or close
   assert.ok(app.includes("if (e.target.closest('[data-since-hide]')) { hideSince(); return }"))
   const hide = between(app, 'function hideSince()')
   assert.ok(hide.includes('ui.since = null') && hide.includes('saveSeen(true)'), 'Hide keeps a new look, so the line stays away')
-  // Both looks style it: parchment in pixel art, a card in the clean look.
+  // Both looks style it: a plaque in the Quiet pixel tower, a card in the Drawn tower, each in its own file.
   assert.match(ui('tower.css'), /\n\.since-line \{/)
-  const clean = ui('clean.css')
-  assert.ok(clean.indexOf('.since-line {') > clean.indexOf(':root[data-look="clean"] {'), 'the clean look\'s own style, under data-look="clean"')
+  for (const [f, look] of [['quiet-pixel.css', 'quiet-a'], ['drawn.css', 'quiet-b']]) {
+    const css = ui(f)
+    assert.ok(css.indexOf('.since-line') > css.indexOf(`:root[data-look="${look}"] {`), `${f}: the look's own style, under data-look="${look}"`)
+  }
 })
 
 // ---- 2. Answering with the keyboard
@@ -221,5 +223,5 @@ test('the help lists every key from one list, and the Settings page\'s Board tab
   const settings = ui('settings.js')
   const card = between(settings, 'function boardCard()')
   assert.ok(card.includes('<b>Keys</b>') && card.includes('keysList(ANSWER_KEYS)') && card.includes('href="/#keys">All keys</a>'))
-  for (const f of ['board-keys.js', 'app.js', 'settings.js', 'index.html', 'style.css', 'settings.css', 'tower.css', 'clean.css', 'confirm.js', 'decisions.js']) assert.doesNotMatch(ui(f), DASHES, f)
+  for (const f of ['board-keys.js', 'app.js', 'settings.js', 'index.html', 'style.css', 'settings.css', 'tower.css', 'pages.css', 'confirm.js', 'decisions.js']) assert.doesNotMatch(ui(f), DASHES, f)
 })

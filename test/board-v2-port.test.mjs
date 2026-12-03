@@ -133,8 +133,8 @@ test('the stuck line says what the server found, in plain words', async () => {
   assert.equal(stuckWords({ kind: 'run', n: 18, minutes: 30, failed: 2 }, { lead: false }), '18 commands in 30 min without changing a file, 2 failed')
 })
 
-test('a plate shows one warning line at most: the stuck line first, then shared files, and nothing for a folder alone', async () => {
-  const { plateWarning, overlapWords, sharedWith, signalFacts } = await import('../src/ui/signals.js')
+test('the stuck words and the shared files say what fires, and the details list each one', async () => {
+  const { overlapWords, sharedWith, signalFacts } = await import('../src/ui/signals.js')
   const at = Date.now() - 12 * 60e3
   const shared = { id: 'b', name: 'billing<x>', files: ['src/routes/invoices.ts', 'src/a.ts', 'src/b.ts'], filesCount: 3, copy: false, sameFolder: false, branch: null, at }
   const folder = { id: 'c', name: 'docs', files: [], filesCount: 0, copy: false, sameFolder: true, branch: null, at: null }
@@ -142,13 +142,7 @@ test('a plate shows one warning line at most: the stuck line first, then shared 
   assert.equal(overlapWords(shared), 'Also changed by billing<x>: invoices.ts and 2 more (12 min ago)')
   assert.equal(overlapWords(folder), '')
   assert.deepEqual(sharedWith({ overlaps: [folder, shared] }).map((o) => o.id), ['b'])
-  const both = plateWarning({ stuck, overlaps: [shared] })
-  assert.equal((both.match(/class="plate-warn"/g) || []).length, 1, 'one line at most')
-  assert.match(both, /May be stuck: the same command ran 6 times/)
-  const onlyShared = plateWarning({ stuck: null, overlaps: [shared, { ...shared, id: 'd', name: 'web' }] })
-  assert.match(onlyShared, />Also changed by billing&lt;x&gt;: invoices\.ts and 2 more \(12 min ago\), and 1 more session</, 'names are text, not markup')
-  assert.equal(plateWarning({ stuck: null, overlaps: [folder] }), '', 'the same folder with no shared file shows only in the details')
-  assert.equal(plateWarning({}), '')
+  // On the tower a card shows one flag at most for them (quiet.js, tested in quiet.test.mjs).
   // The details name every file, and the session in the same folder too.
   const facts = signalFacts({ stuck, overlaps: [shared, folder, { ...folder, id: 'e', name: 'api', sameFolder: false, branch: 'feat/x' }] })
   assert.deepEqual(facts.map(([k]) => k), ['May be stuck', 'Shared files', 'Works beside', 'Works beside'])
@@ -174,7 +168,7 @@ test('one line above Needs you names each pair that changed the same files, only
   assert.equal(sharedLine(sessions.slice(2)), '', 'nothing when no file is shared')
   assert.equal(sharedLine([]), '')
   const app = ui('app.js')
-  assert.ok(between(app, 'function room(s)').includes('${plateWarning(s)}'), 'the plate has the warning line')
+  assert.ok(between(app, 'function card(s)').includes('flag: quietFlag(s, '), 'the card has one flag at most')
   assert.ok(/floor\('f-needs'[^\n]*sharedLine\(all, \{ name: label \}\)\)/.test(app), 'the line sits at the top of the Needs you floor')
   assert.ok(between(app, 'function detailPanel()').includes('...signalFacts(s)'), 'and the details list them')
   assert.ok(!/<svg|layoutThreads|class="thread-line/.test(app + ui('signals.js')), 'no red thread across the tower')
@@ -182,7 +176,7 @@ test('one line above Needs you names each pair that changed the same files, only
 
 test('the new lines use only colors the board already has, and no dash', () => {
   const css = ui('tower.css')
-  const i = css.indexOf('/* ---- Two warnings the board\'s server finds')
+  const i = css.indexOf('/* ---- Two sessions that changed the same files')
   assert.ok(i > 0)
   const before = css.slice(0, i).toLowerCase(), added = css.slice(i).toLowerCase()
   for (const c of added.match(/#[0-9a-f]{3,8}\b/g) || []) assert.ok(before.includes(c), `${c} is a color the board had`)

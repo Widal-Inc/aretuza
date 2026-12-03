@@ -10,7 +10,6 @@
 // session has is escaped.
 import { esc } from './dom.js'
 import { label, needsYou, openItems } from './decisions.js'
-import { cleanIcon } from './icons.js'
 
 /** Minutes away from the page before the line shows. */
 export const AWAY_MIN = 30
@@ -97,5 +96,5 @@ export function sinceLine(since, { clock = (ms) => new Date(ms).toISOString().sl
     return ` (${[...shown, ...(list.length > NAMES_SHOWN ? [esc(`and ${list.length - NAMES_SHOWN} more`)] : [])].join(', ')})`
   }
   const parts = sinceParts(since.changes).map((p) => esc(p.text) + (p.sessions.length ? names(p.sessions) : ''))
-  return `<p class="since-line" role="status">${cleanIcon('clock', { hidden: true })}<span class="since-text"><b>Since you last looked, at ${esc(clock(since.at))}:</b> ${parts.join(', ')}.</span><button type="button" class="ghost since-hide" data-since-hide title="Hide this line">Hide</button></p>`
+  return `<p class="since-line" role="status"><span class="since-text"><b>Since you last looked, at ${esc(clock(since.at))}:</b> ${parts.join(', ')}.</span><button type="button" class="ghost since-hide" data-since-hide title="Hide this line">Hide</button></p>`
 }

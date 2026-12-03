@@ -1,4 +1,4 @@
-/* The quiet pixel tower (look quiet-a), the board's default look. It keeps the pixel tower as the frame and makes it
+/* The Quiet pixel tower (look quiet-a), the board's default look. It keeps the pixel tower as the frame and makes it
    calm: muted stone, the floors in the same order, and each session a room of its own, shown as a window in the wall
    (its mage inside, painted by tower.js) with one plaque beside it of two lines: the task, then what it needs or does
    with the time.
@@ -10,11 +10,14 @@
      Needs you, a flag, the time a decision waits). The rest is in the midnight and lavender tokens of style.css.
    - Dusk stone under a pale sky when the system is light, night stone when it is dark. Inside every window it is
      night, in both.
-   - Motion lives in one place: the windows of working sessions, which tower.js moves by a few pixels on one timer.
-     Nothing here animates, but for the one fade of quiet.css when a room starts to need the person.
+   - Motion lives in one place: the windows of working sessions, which tower.js moves by a few pixels on one timer,
+     with Motion at its default. Nothing here animates, but for the one fade of quiet.css when a room starts to need
+     the person.
+   - Pixel art, never line icons: any line icon on any page is hidden here (the Drawn tower's are drawn by lineIcon in
+     icons.js, which gives nothing in this look).
 
-   quiet-a takes the pixel look's styles for the other pages and the dialogs (tower.css); every rule here is under
-   :root[data-look="quiet-a"], and this file is loaded after quiet.css. */
+   The details panel, the dialogs and the other pages are pages.css's, the same in both looks. Every rule here is under
+   :root[data-look="quiet-a"]; every page loads this file, after pages.css and, on the tower's page, quiet.css. */
 
 :root[data-look="quiet-a"] {
   --qa-sky: #e6e4ee;
@@ -43,6 +46,9 @@
     --qa-need-count: #f0b45a;
     --qa-ground: #121527;
   }
+
+  /* No line icon in this look, on any page. */
+  svg.icon { display: none !important; }
 
   /* ---- The frame: sky, spire, battlements, floors with walls and ledges. */
   .scene {
@@ -134,7 +140,6 @@
   .note .ask-form { background: var(--desk); border: 1px solid var(--qa-edge); border-radius: 0; box-shadow: none; }
   .note .ask-form input { background: var(--paper); color: var(--ink); border: 1px solid var(--qa-edge); border-radius: 0; }
   .note .ask-label, .note-more, .note .no-type { color: var(--muted); }
-  .note.flash { box-shadow: inset 0 0 0 2px var(--qa-need); }
   .board-foot { color: var(--ink); }
   .board-all {
     padding: 2px 10px; background: var(--qa-plaque); color: var(--ink);
@@ -157,8 +162,8 @@
   .tower .f-library { padding-bottom: 12px; border-bottom-width: 0; }
   .q-lib { color: var(--ink); }
   .q-lib-line > span:not(.q-lib-next) { color: var(--muted); }
-  /* The Library's book is 12 pixels: shown at 2 by 2 screen pixels each, like every drawing of the tower. */
-  .q-lib-art svg { display: block; width: 24px; height: 24px; }
+  /* The Library's book is 12 pixels, drawn at 2 screen pixels each (library.js), like every drawing of the tower. */
+  .q-lib-art svg { display: block; }
   .ground {
     position: relative; display: flex; justify-content: center; height: auto; margin: 0; padding: 8px 0 0;
     background: var(--qa-stone); border-left: 8px solid var(--qa-wall); border-right: 8px solid var(--qa-wall);

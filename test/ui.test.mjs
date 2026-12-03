@@ -323,36 +323,40 @@ test('a thread keeps its key when a new summary words its title another way', ()
   assert.notEqual(threadKey({ title: 'One' }), threadKey({ title: 'Two' }))
 })
 
-test('the tower paints every state of a session, and a session keeps its look', async () => {
-  const { paintRoom, lookOf, W, H } = await import('../src/ui/tower.js')
+test('the Quiet pixel tower paints a window for every state of a session, and a session keeps its look', async () => {
+  const { paintWindow, lookOf, WIN_W, WIN_H } = await import('../src/ui/tower.js')
   const calls = []
   const ctx = { fillStyle: '', clearRect() {}, fillRect(x, y, w, h) { calls.push([this.fillStyle, x, y, w, h]) } }
+  const look = lookOf('abc', 'Claude Code')
+  const drawn = {}
   for (const state of ['working', 'background', 'asks', 'yourturn', 'parked', 'ended']) {
-    for (const frame of [0, 7]) paintRoom(ctx, { state, agent: 'Claude Code', seed: 'abc', cache: 30 }, frame)
+    calls.length = 0
+    for (const frame of [0, 7]) paintWindow(ctx, { state, step: 'edit', look, level: 2 }, frame)
+    drawn[state] = JSON.stringify(calls)
+    assert.ok(calls.length > 50, state)
+    assert.ok(calls.every(([, x, y, w, h]) => x >= 0 && y >= 0 && x + w <= WIN_W && y + h <= WIN_H), `${state}: everything is drawn inside the window`)
   }
-  assert.ok(calls.length > 1000)
-  assert.ok(calls.every(([, x, y]) => x >= -8 && x < W + 8 && y >= -8 && y < H + 8), 'everything is drawn inside the room')
+  assert.equal(new Set(Object.values(drawn)).size, 5, 'each state has its own picture')
+  assert.equal(drawn.asks, drawn.yourturn, 'a question and a finished turn both hold up the lantern: both need the person')
   assert.deepEqual(lookOf('same-id', 'Codex'), lookOf('same-id', 'Codex'))
   assert.notDeepEqual(lookOf('same-id', 'Codex').robe, lookOf('same-id', 'Claude Code').robe, 'the robe shows the agent')
 })
 
-test('a working room shows its step on the desk, and the Library and the spire are drawn inside their canvas', async () => {
-  const { paintRoom, paintLibrary, paintSpire, W, H } = await import('../src/ui/tower.js')
+test('a working window shows the sign of its step, and the spire and the door are drawn inside their canvas', async () => {
+  const { paintWindow, paintSpire, paintDoor, lookOf } = await import('../src/ui/tower.js')
   const recorder = (calls) => ({ fillStyle: '', clearRect() {}, fillRect(x, y, w, h) { calls.push([this.fillStyle, x, y, w, h]) } })
-  const room = (step) => { const calls = []; paintRoom(recorder(calls), { state: 'working', agent: 'Codex', seed: 'same', cache: 20, step }, 0); return JSON.stringify(calls) }
+  const look = lookOf('same', 'Codex')
+  const win = (step) => { const calls = []; paintWindow(recorder(calls), { state: 'working', step, look, level: 0 }, 0); return JSON.stringify(calls) }
   const kinds = ['command', 'edit', 'read', 'search', 'subagent', 'web', 'tool']
-  assert.equal(new Set([...kinds, undefined].map(room)).size, kinds.length + 1, 'each kind of step has its own desk, and no step has a plain one')
-  assert.equal(room('something new'), room(undefined), 'a kind of step the tower does not know gets the plain desk')
-  const canvas = (calls) => { const ctx = recorder(calls); return { width: 48, height: 36, getContext: () => ctx } }
+  assert.equal(new Set([...kinds, 'none'].map(win)).size, kinds.length + 1, 'each kind of step has its own sign, and no step has a plain one')
+  assert.equal(win('something new'), win('none'), 'a kind of step the tower does not know gets the plain sign')
+  const canvas = (calls) => { const ctx = recorder(calls); return { width: 0, height: 0, getContext: () => ctx } }
   const inside = (calls, c) => calls.every(([, x, y, w, h]) => x >= 0 && y >= 0 && x + w <= c.width && y + h <= c.height)
-  const few = [], many = [], spire = []
-  const a = canvas(few), b = canvas(many), s = canvas(spire)
-  paintLibrary(a)
-  paintLibrary(b, { books: 40, frame: 3 })
+  const spire = [], door = []
+  const s = canvas(spire), d = canvas(door)
   paintSpire(s)
-  assert.deepEqual([a.width, a.height], [W, H], 'the Library is the size of a room')
-  assert.ok(few.length > 500 && inside(few, a) && inside(many, b) && inside(spire, s))
-  assert.ok(many.filter(([c]) => c === '#ecd27e').length > few.filter(([c]) => c === '#ecd27e').length, 'more of its own books show more gold bands')
+  paintDoor(d)
+  assert.ok(spire.length > 50 && inside(spire, s) && door.length > 50 && inside(door, d))
 })
 
 test('no click on the page is caught by an attribute that the page body carries', async () => {
@@ -361,23 +365,6 @@ test('no click on the page is caught by an attribute that the page body carries'
   const bodyKeys = [...app.matchAll(/document\.body\.dataset\.(\w+)/g)].map((m) => m[1].replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`))
   assert.ok(bodyKeys.includes('motion'))
   for (const key of bodyKeys) assert.ok(!app.includes(`closest('[data-${key}]')`), `a click handler matches data-${key}, which the body carries, so every click would match it`)
-})
-
-test('the hint above a room shows in full: no line limit on its padded box, and the floor keeps room for the tallest hint', async () => {
-  const { readFileSync } = await import('node:fs')
-  const css = readFileSync(new URL('../src/ui/tower.css', import.meta.url), 'utf8')
-  const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8')
-  // The body of the rule that starts a line with this selector.
-  const rule = (selector) => { const at = css.indexOf(`\n${selector} {`); return at < 0 ? '' : css.slice(at, css.indexOf('}', at)) }
-  // A line limit on a box with padding shows a part of the next line in the padding, and "overflow: hidden" cuts the tail off.
-  assert.ok(rule('.bubble'), 'the hint has a rule in tower.css')
-  assert.ok(!/line-clamp|overflow:\s*hidden/.test(rule('.bubble')), 'the hint box itself has no line limit')
-  const lines = Number(rule('.bubble > span').match(/-webkit-line-clamp:\s*(\d+)/)?.[1])
-  assert.ok(lines >= 6, 'the text holds an instruction of 16 words and "(and 2 more)", which is five lines')
-  assert.ok(app.includes('<p class="bubble"><span>'), 'the page puts the text in its own element')
-  // The hint stands outside the flow of the page, so the page measures it and the floor keeps the room.
-  assert.ok(/padding-top:[^;]*var\(--hint/.test(rule('.f-needs .rooms')) && /row-gap:[^;]*var\(--hint/.test(rule('.f-needs .rooms')))
-  assert.ok(app.includes("setProperty('--hint'") && /mountTower\([^\n]*fitHints\(\)/.test(app), 'the room is measured after every drawing of the tower')
 })
 
 test('the tower has a place for the message form, and a form that is typed in is never written over', async () => {
@@ -627,18 +614,18 @@ test('a lesson is locked until the lessons it waits for are learned, and the nex
   assert.equal(nextLesson(all, new Set(all.map((l) => l.id))), null)
 })
 
-test('the page opens what a session needs in full from its bubble and its chip, and has a Library with the credit', async () => {
+test('the page opens what a session needs in full from its card and its note, and has a Library with the credit', async () => {
   const { readFileSync } = await import('node:fs')
   const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8')
   const html = readFileSync(new URL('../src/ui/index.html', import.meta.url), 'utf8')
   const lib = readFileSync(new URL('../src/ui/library.js', import.meta.url), 'utf8')
-  assert.ok(/closest\('\.room \.bubble'\)[^\n]*\n[^\n]*openNeeds/.test(app), 'a click on the bubble opens the Needs you view')
-  assert.ok(app.includes("if (a === 'needs') openNeeds(id)") && /class="todo-chip" data-act="needs"/.test(app), 'the "decisions" chip opens it too')
+  assert.ok(app.includes("if (a === 'needs') openNeeds(id)"), 'Read it all on a note opens the Needs you view')
+  assert.ok(/e\.key === 'o' && ui\.selected\) \{[^\n]*openNeeds\(ui\.selected\)/.test(app), 'and o on the chosen card')
   const view = app.slice(app.indexOf('function needsHtml('), app.indexOf('\nfunction renderNeeds('))
   for (const want of ["itemList(s, open, 'needs'", 'summary?.explain', 'mdToHtml(full)', 'ago(s.since)', 'data-act="focus"', 'data-act="nudge"', 'closable(s)', 'nudgeBox(s)']) assert.ok(view.includes(want), want)
   assert.ok(html.includes('<dialog id="needs"') && html.includes('id="library-open" href="/library"'), 'the Library button links to the Library page')
   assert.ok(lib.includes("instructor: 'Mihail Eric'") && lib.includes('function credit()'), 'the Library credits the course')
-  assert.ok(/import\('\.\/tower\.js'\)[^\n]*paintLibrary/.test(lib), 'the tower drawing of the Library is optional')
+  assert.doesNotMatch(lib, /paintLibrary|libraryFloor|lib-room/, 'the Library is one line at the foot of the tower, with no room to paint')
   assert.ok(lib.includes("localSet('library-learned'"), 'progress is kept in the browser')
 })
 
@@ -715,12 +702,13 @@ test('the decision board lists the open items by session, most urgent first, and
   const top = decisionBoard(sessions)
   assert.equal((top.match(/data-ask="dismiss"/g) || []).length, 3)
   assert.ok(top.includes('Confirm Saturday at 06:00') && top.includes('Pick the example customer') && !top.includes('Post the notes'), 'the most urgent three, by session')
-  assert.ok(top.includes('The 3 most urgent of 5.') && top.includes('Show all 5'))
+  assert.ok(top.includes('3 of 5, the most urgent first. Every answer goes in the decision log.') && top.includes('Show all 5'), 'a short footer')
+  assert.ok(!top.includes('Decide or dismiss each one'), 'the buttons say it already')
   // More than fit: the most urgent ones, and "Show all N" for the rest, in a sheet with every item.
   const many = [...sessions, { id: 'f', name: 'mobile', state: 'yourturn', since: mins(40), actions: [item('One'), item('Two'), item('Three')] }]
   const board = decisionBoard(many)
   assert.equal((board.match(/data-ask="dismiss"/g) || []).length, BOARD_SIZE)
-  assert.ok(board.includes('data-decisions-all') && board.includes('Show all 8') && board.includes('The 3 most urgent of 8.'))
+  assert.ok(board.includes('data-decisions-all') && board.includes('Show all 8') && board.includes('3 of 8, the most urgent first.'))
   assert.ok(board.includes('and 1 more'), 'a session whose items do not all fit says how many are left out')
   assert.ok(!board.includes('Post the notes'), 'the least urgent item waits in the sheet')
   const sheet = decisionsSheet(many)
@@ -736,15 +724,15 @@ const between = (text, from, to) => text.slice(text.indexOf(from), text.indexOf(
 
 test('the tower starts with the decision board, keeps the Library at its foot above the Summon door, and never scrolls when it opens', async () => {
   const app = await readUi('app.js'), css = await readUi('tower.css')
-  const tower = between(app, 'function towerView()', '\nfunction summonDoor()')
+  const tower = between(app, 'function towerView()', '\nfunction summonDoor(')
   const at = (x) => tower.indexOf(x)
   assert.ok(at('decisionBoard(') > 0 && at('decisionBoard(') < at("floor('f-needs'"), 'the decision board is the first floor')
-  assert.ok(at('ciFloor()') < at('libraryFloor()') && at('libraryFloor()') < at('summonDoor()'), 'the Library is at the foot, above the Summon door')
+  assert.ok(at('ciFloor()') < at('libraryLine()') && at('libraryLine()') < at('summonDoor(drawn)'), 'the Library is at the foot, above the Summon door')
   assert.ok(/select\(first, true, false\)/.test(between(app, 'async function boot()', '\nboot()')), 'the first session is selected without a scroll')
-  assert.ok(/\.tower \.lib-try-now \{ display: none; \}/.test(css), 'the Try now line does not show in the tower')
+  assert.doesNotMatch(css, /lib-try-now/, 'no Try now line on the tower: it is the first card of Practice on your work')
 })
 
-test('an ask pinned on the decision board is answered there: its room shows no bubble, and its plate jumps to the note', async () => {
+test('an ask pinned on the decision board is answered there, and the details fold goal, done and needs', async () => {
   const { onBoard, BOARD_SIZE } = await import('../src/ui/decisions.js')
   const sessions = [
     { id: 'a', state: 'asks', since: mins(5), actions: [item('Say whether to merge')] },
@@ -754,12 +742,9 @@ test('an ask pinned on the decision board is answered there: its room shows no b
   ]
   const pinned = onBoard(sessions, BOARD_SIZE)
   assert.deepEqual([...pinned], [['a', 1], ['b', 6]], 'the sessions whose notes the board shows, with all their open items')
-  assert.ok(!pinned.has('c'), 'a session left off a full board keeps its bubble')
-  assert.ok(!pinned.has('d'), 'a finished turn with nothing to decide keeps its bubble')
+  assert.ok(!pinned.has('c'), 'a session left off a full board is not pinned')
+  assert.ok(!pinned.has('d'), 'a finished turn with nothing to decide is not pinned')
   const app = await readUi('app.js')
-  const room = between(app, 'function room(s)', '\nfunction fitHints()')
-  assert.ok(room.includes('need && !pinned ?') && room.includes('data-act="board-jump"') && room.includes('on the decision board'))
-  assert.ok(/a === 'board-jump'\) jumpToNote\(id\)/.test(app) && /classList\.add\('flash'\)/.test(app) && /, 2000\)/.test(between(app, 'function jumpToNote(', '\n}')))
   assert.ok(/<details class="sum-fold"/.test(between(app, 'function detailPanel()', '\nfunction typedForm()')), 'goal, done and needs fold under the plain explanation')
 })
 
@@ -785,10 +770,10 @@ test('a long message that asks at its end shows its whole question, and a questi
   assert.ok(/data-act="needs" data-id="r"/.test(qnote) && /data-act="reply" data-id="r"/.test(qnote), 'Read it all and a message instead')
   assert.match(html, /Decisions <b>2<\/b>/)
   assert.equal(counts(sessions).decisions, 2, 'the top bar counts it too')
-  assert.deepEqual([...onBoard(sessions)], [['r', 1], ['a', 1]], 'its room shows no bubble either')
+  assert.deepEqual([...onBoard(sessions)], [['r', 1], ['a', 1]], 'it is pinned on the board too')
   const app = await readUi('app.js')
   assert.ok(/fetch\(`\/api\/session\/\$\{encodeURIComponent\(s\.id\)\}`\)/.test(between(app, 'function loadWhole(', '\n}')), 'the page reads the whole message of a session that waits with nothing on its list')
-  assert.ok(/questionsOf\(text, 2\)/.test(between(app, 'function bubbleOf(', '\n}')) && app.includes('textOf: fullText'))
+  assert.ok(/questionsOf\(text, 2\)/.test(between(app, 'function waitsFor(', '\n}')) && app.includes('textOf: fullText'))
 })
 
 test('one order everywhere: questions first, then the cache that ends soonest within the hour, then the longest wait', async () => {
@@ -815,29 +800,23 @@ test('one order everywhere: questions first, then the cache that ends soonest wi
   assert.equal(cacheNote(sessions[3], now), '', 'more than an hour away: nothing to say')
   assert.equal(cacheNote({ id: 'w', state: 'working', cacheUntil: inMin(5) }, now), '', 'only on a session that needs you')
   const app = await readUi('app.js')
-  const room = between(app, 'function room(s)', '\nfunction fitHints()')
-  assert.ok(room.includes('${cacheNote(s)}') && room.includes('s.costToday > 0') && !/cache gone|cacheLeft/.test(app), 'idle plates say nothing about a cache that is gone, nor a cost of zero')
+  assert.ok(!/cache gone|cacheLeft/.test(app), 'nothing about a cache that is gone')
+  assert.match(between(app, 'function card(s)', '\n}'), /flag: quietFlag\(s, /, 'a card shows the cache only as its one flag, under 10 minutes (quiet.js)')
 })
 
-test('calm motion: only a room that just started to need you moves, for 10 seconds; working rooms are still pictures of their step', async () => {
-  const { moves, CALM_MS, MOTIONS } = await import('../src/ui/tower.js')
-  const now = Date.now()
-  assert.deepEqual(MOTIONS, ['needs', 'all', 'off'])
-  assert.equal(moves({ state: 'working' }, { now }), false, 'a working room needs nothing, so it does not move')
-  assert.equal(moves({ state: 'yourturn' }, { now }), false, 'a room that waited before the page opened stands still')
-  assert.equal(moves({ state: 'asks' }, { arrived: now - 2000, now }), true, 'a room that just started to wait moves')
-  assert.equal(moves({ state: 'asks' }, { arrived: now - CALM_MS - 1, now }), false, 'and holds still after 10 seconds')
-  assert.equal(CALM_MS, 10000)
-  assert.equal(moves({ state: 'working' }, { motion: 'all', now }), true, 'All moves every room that works or waits')
-  assert.equal(moves({ state: 'parked' }, { motion: 'all', now }), false)
-  assert.equal(moves({ state: 'asks' }, { motion: 'off', arrived: now, now }), false, 'Off moves nothing')
-  assert.equal(moves({ state: 'asks' }, { arrived: now, now, reduced: true }), false, 'nor does a system that asks for less motion')
-  const app = await readUi('app.js'), html = await readUi('index.html')
-  assert.ok(/data-step="\$\{esc\(s\.lastStep\?\.kind \|\| 'none'\)\}"/.test(app), 'the step comes from the last step, not from the words on the plate')
-  assert.ok(app.includes('mountTower(lanes, { motion: ui.motion })') && /prefers-reduced-motion: reduce\)'\)\.addEventListener\('change'/.test(app), 'the page follows a change of the system setting')
+test('calm motion: a card that just started to need you fades once, and working sessions move a little only with the default', async () => {
+  const { CALM_MS } = await import('../src/ui/tower.js')
+  const { MOTIONS, DEFAULT_MOTION, workMoves } = await import('../src/ui/look.js')
+  assert.deepEqual([...MOTIONS], ['all', 'needs', 'off'])
+  assert.equal(DEFAULT_MOTION, 'all')
+  assert.equal(workMoves('needs'), false, 'Only new needs: a working session is a still picture')
+  assert.equal(CALM_MS, 10000, 'a card counts as new for 10 seconds, the time of its fade')
+  const app = await readUi('app.js'), html = await readUi('index.html'), quiet = await readUi('quiet.js')
+  assert.ok(/data-step="\$\{esc\(s\.lastStep\?\.kind \|\| 'none'\)\}"/.test(quiet), 'the step of a window comes from the last step, not from the words on the card')
+  assert.ok(app.includes('paintPortraits(lanes, { motion: ui.motion })') && /prefers-reduced-motion: reduce\)'\)\.addEventListener\('change'/.test(app), 'the page follows a change of the system setting')
   assert.ok(!app.includes('Pause motion') && /<select id="motion">/.test(html), 'a motion choice instead of a button over the sky')
+  assert.ok(/ui\.arrived\.set\(s\.id, Date\.now\(\)\)/.test(app) && /setTimeout\(\(\) => ui\.arrived\.delete\(s\.id\), CALM_MS\)/.test(app), 'the card is new for CALM_MS, then holds still')
 })
-
 test('the details and the Needs you dialog put the ask first, keep rare actions in More, and the dialog steps through who needs you', async () => {
   const app = await readUi('app.js'), html = await readUi('index.html')
   const panel = between(app, 'function detailPanel()', '\nfunction typedForm()')
@@ -883,14 +862,13 @@ test('the top bar keeps its counts, shows the limit in amber when it warns, and 
 })
 
 test('one word list: the header, floors, plates, notes, details and dialogs name each state and action the same way', async () => {
-  const { STATE, FLOOR, WRITE, stateWord, headerCounts, forYou, KIND } = await import('../src/ui/words.js')
+  const { STATE, FLOOR, WRITE, stateWord, headerCounts, KIND } = await import('../src/ui/words.js')
   assert.equal(stateWord({ state: 'parked' }), 'Idle')
   assert.equal(stateWord({ state: 'parked' }, { open: 2 }), 'Idle, waits for you', 'an idle session with open items says so')
   assert.equal(stateWord({ state: 'background' }, { inline: true }), 'waiting on its own work')
   assert.equal(FLOOR.brewing, STATE.background, 'the floor and the plate use the same words')
   assert.equal(FLOOR.parked, 'Idle')
   assert.equal(WRITE, 'Write a message')
-  assert.equal(forYou(2), '2 for you', 'a plate counts things for you, which may mix decisions and tasks')
   assert.deepEqual(KIND, { decision: 'Decision', task: 'Task' })
   assert.deepEqual(headerCounts({ decisions: 1, needYou: 2, working: 3, idle: 1 }).map((c) => `${c.n} ${c.word}`), ['1 decision', '2 need you', '3 working', '1 idle'])
   const { decisionBoard, itemRow } = await import('../src/ui/decisions.js')
@@ -907,23 +885,24 @@ test('one word list: the header, floors, plates, notes, details and dialogs name
   assert.ok(!/\bReply\b/.test(between(html, '<dialog id="help">', '</dialog>')), 'the keys list uses the same words')
 })
 
-test('after Log it the board says the session still waits, offers Tell it now, and the plate says Not sent yet until it moves on', async () => {
-  const { stillUnsent, unsentLine } = await import('../src/ui/decisions.js')
+test('after Log it the board says the session still waits, offers Tell it now, and the card says Not sent yet until it moves on', async () => {
+  const { stillUnsent } = await import('../src/ui/decisions.js')
+  const { quietFlag } = await import('../src/ui/quiet.js')
   const entry = { text: 'Yes <b>', at: 1000, lastAt: 500, state: 'asks' }
   assert.equal(stillUnsent(entry, { state: 'asks', lastAt: 500 }), true, 'nothing new: it still waits for the answer')
   assert.equal(stillUnsent(entry, { state: 'yourturn', lastAt: 900 }), false, 'it did something new: it moved on')
   assert.equal(stillUnsent(entry, { state: 'working', lastAt: 500 }), false, 'it works again')
   assert.equal(stillUnsent(entry, { state: 'ended', lastAt: 500 }), false)
   assert.equal(stillUnsent(entry, undefined), false, 'it left the board')
-  assert.match(unsentLine(entry), /You decided: Yes &lt;b&gt;\. Not sent yet/)
-  assert.equal(unsentLine(null), '')
+  assert.equal(quietFlag({ state: 'asks' }, entry).text, 'Not sent yet')
+  assert.match(quietFlag({ state: 'asks' }, entry).tip, /^You decided: Yes <b>\. It is in the decision log/, 'the flag\'s tip says what was decided (escaped where it is drawn)')
   const app = await readUi('app.js')
   const ans = between(app, 'async function answer(', '\n}')
   assert.ok(/action === 'decide' && !r\.sent/.test(ans) && ans.includes('still waits for an answer') && ans.includes("label: 'Tell it now', run: () => tellNow(sid)"), 'Log it says the session still waits, with Tell it now')
   const tell = between(app, 'async function tellNow(', '\n}')
   assert.ok(tell.indexOf('askToConfirm(') > 0 && tell.indexOf('askToConfirm(') < tell.indexOf('sendNudge('), 'the same confirm, in the page, before anything is typed')
   assert.ok(tell.includes('decisionMessage(u.ask, u.text)'), 'the same text as Log and tell the session')
-  assert.ok(between(app, 'function room(s)', '\nfunction fitHints()').includes('unsentLine(ui.unsent.get(s.id))'), 'the plate says Not sent yet')
+  assert.ok(between(app, 'function card(s)', '\n}').includes('quietFlag(s, ui.unsent.get(s.id) || null)'), 'the card says Not sent yet')
   assert.ok(/stillUnsent\(u, b\.sessions/.test(app), 'until the session moves on')
 })
 
@@ -977,35 +956,35 @@ test('without the account a lesson of Practice or Advanced shows its title and a
   }
 })
 
-test('the mage is drawn at every rank level from 0 to 5, each level adding to the last, and inside its room', async () => {
-  const { paintRoom, paintMage, W, H, MAGE_W, MAGE_H } = await import('../src/ui/tower.js')
+test('the mage is drawn at every rank level from 0 to 5, each level adding to the last, and inside its window', async () => {
+  const { paintWindow, paintMage, lookOf, WIN_W, WIN_H, MAGE_W, MAGE_H } = await import('../src/ui/tower.js')
   const recorder = (calls) => ({ fillStyle: '', clearRect() {}, fillRect(x, y, w, h) { calls.push([this.fillStyle, x, y, w, h]) } })
+  const look = lookOf('lv', 'Claude Code')
   for (const state of ['working', 'background', 'asks', 'yourturn', 'parked', 'ended']) {
-    const drawn = []
     for (const level of [0, 1, 2, 3, 4, 5, 9, -1, undefined, 'x']) {
       const calls = []
-      assert.doesNotThrow(() => paintRoom(recorder(calls), { state, agent: 'Claude Code', seed: 'lv', cache: 30, step: 'edit', level }, 3))
-      assert.ok(calls.every(([, x, y, w, h]) => x >= 0 && y >= 0 && x + w <= W && y + h <= H), `${state} level ${level} stays in the room`)
-      drawn.push(JSON.stringify(calls))
-    }
-    if (state === 'ended') assert.equal(new Set(drawn).size, 1, 'an empty room has no mage to upgrade')
-    else {
-      assert.equal(new Set(drawn.slice(0, 6)).size, 6, `${state}: each level looks different`)
-      assert.equal(drawn[6], drawn[5], 'a level above 5 is drawn as 5')
-      assert.equal(drawn[7], drawn[0], 'a level below 0 is drawn as 0')
-      assert.equal(drawn[8], drawn[0], 'no level is level 0')
+      assert.doesNotThrow(() => paintWindow(recorder(calls), { state, step: 'edit', look, level }, 3))
+      assert.ok(calls.every(([, x, y, w, h]) => x >= 0 && y >= 0 && x + w <= WIN_W && y + h <= WIN_H), `${state} level ${level} stays in the window`)
     }
   }
-  for (const level of [0, 1, 2, 3, 4, 5]) {
+  // The mage alone, as the Library shows the person's own: each level looks different, and a level out of range is
+  // drawn as the nearest one.
+  const drawn = []
+  for (const level of [0, 1, 2, 3, 4, 5, 9, -1, undefined]) {
     const calls = []
     const canvas = { width: 0, height: 0, getContext: () => recorder(calls) }
     paintMage(canvas, { level })
     assert.deepEqual([canvas.width, canvas.height], [MAGE_W, MAGE_H])
     assert.ok(calls.length > 100 && calls.every(([, x, y, w, h]) => x >= 0 && y >= 0 && x + w <= MAGE_W && y + h <= MAGE_H))
+    drawn.push(JSON.stringify(calls))
   }
+  assert.equal(new Set(drawn.slice(0, 6)).size, 6, 'each level looks different')
+  assert.equal(drawn[6], drawn[5], 'a level above 5 is drawn as 5')
+  assert.equal(drawn[7], drawn[0], 'a level below 0 is drawn as 0')
+  assert.equal(drawn[8], drawn[0], 'no level is level 0')
   const { readFileSync } = await import('node:fs')
   const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8')
-  assert.ok(/data-level="\$\{ui\.level\}"/.test(app) && app.includes('ui.level = currentRank().level'), 'each room gets the rank level from the Library')
+  assert.ok(/level: ui\.level/.test(app) && app.includes('ui.level = currentRank().level'), 'each window gets the rank level from the Library')
 })
 
 test('a streak counts days in a row up to today or yesterday, and the badges come from clear milestones', async () => {
@@ -1326,7 +1305,7 @@ test('the Library serves practice items for the sessions that run, at most 12, a
 })
 
 test('a practice card names the session, opens its lesson, and Done hides it for 7 days and counts as a decision', async () => {
-  const { practiceCard, visiblePractice, practiceDone, withDone, tryNowLine, lessonsOf, PRACTICE_DONE_DAYS } = await import('../src/ui/library.js')
+  const { practiceCard, visiblePractice, practiceDone, withDone, lessonsOf, PRACTICE_DONE_DAYS } = await import('../src/ui/library.js')
   const { readFileSync } = await import('node:fs')
   const all = lessonsOf(JSON.parse(readFileSync(new URL('../src/library/curriculum.json', import.meta.url), 'utf8')))
   const t = Date.parse('2026-12-03T18:00:00Z')
@@ -1349,14 +1328,10 @@ test('a practice card names the session, opens its lesson, and Done hides it for
   assert.deepEqual(practiceDone(t, JSON.stringify({ aaaaaaaaaaaa: t - 864e5, bbbbbbbbbbbb: t - 9 * 864e5, '../x': t, cccccccccccc: 'x' })), { aaaaaaaaaaaa: t - 864e5 }, 'old marks and junk are dropped')
   assert.deepEqual(practiceDone(t, 'not json'), {})
   assert.deepEqual(visiblePractice([{ id: 'dddddddddddd' }, null], {}, t), [], 'an item without a session or a lesson is not shown')
-  // The tower's one line: the first card that is not done, and nothing when all are done.
-  assert.match(tryNowLine(items, done, t), /<a class="lib-try-now" href="\/library\/practice"[^>]*><b>Try now<\/b><span>s1: Try bbbbbbbbbbbb<\/span><\/a>/)
-  assert.equal(tryNowLine(items, { aaaaaaaaaaaa: t, bbbbbbbbbbbb: t, cccccccccccc: t }, t), '')
-  assert.match(tryNowLine([{ ...items[0], try: 's1 waits for you and its cache ends in 4 min.' }], {}, t), /<span>s1 waits for you/, 'no name twice')
   const lib = readFileSync(new URL('../src/ui/library.js', import.meta.url), 'utf8')
   const click = lib.slice(lib.indexOf('function practiceDoneClick('), lib.indexOf('\n}\n', lib.indexOf('function practiceDoneClick(')))
   assert.ok(click.includes("localSet('library-practice-done'") && click.includes('noteDecision()'), 'Done is kept in the browser and counts as a decision answered')
-  assert.ok(lib.includes("tab('shelf', 'Practice on your work'") && lib.includes("tab('reading', 'Courses and reading'") && lib.includes('function notesPart()') && lib.includes('${tryNowLine(S.data?.practice)}'))
+  assert.ok(lib.includes("tab('shelf', 'Practice on your work'") && lib.includes("tab('reading', 'Courses and reading'") && lib.includes('function notesPart()'))
   // Go to tab on the Library's page brings the session's tab to the front from the board the page reads.
   const page = readFileSync(new URL('../src/ui/library-page.js', import.meta.url), 'utf8')
   assert.ok(page.includes("post('/api/focus', { pid: s.pid })") && page.includes('focusTab,'))
@@ -2042,20 +2017,20 @@ test('the board knows a summoned session\'s class by its record, else by a name 
   }
 })
 
-test('the room of a summoned session wears its class: robe, banner, held item and desk prop, the agent in the buckle, the rank on top', async () => {
+test('the window of a summoned session wears its class: robe, hat and held item, the agent in the buckle, the rank on top', async () => {
   const { readFileSync } = await import('node:fs')
-  const { paintRoom, paintClassCard, paintDoor, lookOf, W, H, CARD_W, CARD_H } = await import('../src/ui/tower.js')
+  const { paintWindow, paintClassCard, paintDoor, lookOf, WIN_W, WIN_H, CARD_W, CARD_H, QUIET_DOOR_W, QUIET_DOOR_H } = await import('../src/ui/tower.js')
   const recorder = (calls) => ({ fillStyle: '', clearRect() {}, drawImage() {}, fillRect(x, y, w, h) { calls.push([this.fillStyle, x, y, w, h]) } })
   for (const id of CLASSES) {
     const look = { ...JSON.parse(readFileSync(new URL(`../src/classes/${id}.json`, import.meta.url), 'utf8')).look, id }
-    for (const state of ['working', 'background', 'asks', 'yourturn', 'parked', 'ended']) {
+    for (const state of ['working', 'background', 'asks', 'yourturn', 'parked']) {
       const calls = [], plain = []
-      paintRoom(recorder(calls), { state, agent: 'Codex', seed: 's', cache: 20, step: 'edit', level: 5, cls: look }, 3)
-      paintRoom(recorder(plain), { state, agent: 'Codex', seed: 's', cache: 20, step: 'edit', level: 5 }, 3)
-      assert.ok(calls.every(([, x, y]) => x >= -8 && x < W + 8 && y >= -8 && y < H + 8), `${id} ${state}: drawn inside the room`)
+      paintWindow(recorder(calls), { state, step: 'edit', level: 5, look: lookOf('s', 'Codex', look) }, 3)
+      paintWindow(recorder(plain), { state, step: 'edit', level: 5, look: lookOf('s', 'Codex') }, 3)
+      assert.ok(calls.every(([, x, y, w, h]) => x >= 0 && y >= 0 && x + w <= WIN_W && y + h <= WIN_H), `${id} ${state}: drawn inside the window`)
       const colors = new Set(calls.map(([c]) => c))
-      assert.ok(colors.has(look.robe[0]), `${id} ${state}: the class's robe or banner`)
-      if (state !== 'ended') assert.ok(!colors.has('#14957a'), `${id} ${state}: not the agent's robe`)
+      assert.ok(colors.has(look.robe[0]) || colors.has(look.robe[1]), `${id} ${state}: the class's robe`)
+      assert.ok(!colors.has('#14957a'), `${id} ${state}: not the agent's robe`)
       assert.notEqual(JSON.stringify(calls), JSON.stringify(plain))
     }
     const standing = lookOf('s', 'Codex', look)
@@ -2067,7 +2042,7 @@ test('the room of a summoned session wears its class: robe, banner, held item an
   }
   const door = [], d = { width: 0, height: 0, getContext: () => recorder(door) }
   paintDoor(d)
-  assert.ok(door.length > 100 && door.every(([, x, y, w, h]) => x >= 0 && y >= 0 && x + w <= 44 && y + h <= 36))
+  assert.ok(door.length > 50 && door.every(([, x, y, w, h]) => x >= 0 && y >= 0 && x + w <= QUIET_DOOR_W && y + h <= QUIET_DOOR_H))
 })
 
 test('the tower has a Summon door, the details name the class with its lesson, and the card shows the command before anything starts', async () => {
@@ -2075,11 +2050,11 @@ test('the tower has a Summon door, the details name the class with its lesson, a
   const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8')
   const summon = readFileSync(new URL('../src/ui/summon.js', import.meta.url), 'utf8')
   const html = readFileSync(new URL('../src/ui/index.html', import.meta.url), 'utf8')
-  assert.ok(app.includes('<div class="ground">${summonDoor()}</div>'), 'the door stands at the foot of the tower')
+  assert.ok(app.includes('<div class="ground">${summonDoor(drawn)}</div>'), 'the door stands at the foot of the tower')
   assert.ok(app.includes("e.key === 's'") && readFileSync(new URL('../src/ui/board-keys.js', import.meta.url), 'utf8').includes("['s', 'Summon an agent"), 's opens Summon, and the keys say so')
   assert.ok(app.includes("data-act=\"summon\"") && app.includes('Summon for this session'))
   assert.ok(app.includes("['Class', classLine(s)]") && app.includes('data-act="lesson"'))
-  assert.ok(app.includes('data-class="${esc(s.cls.id)}"') && app.includes('setClassLooks('))
+  assert.ok(readFileSync(new URL('../src/ui/quiet.js', import.meta.url), 'utf8').includes('data-class="${esc(s.cls.id)}"') && app.includes('setClassLooks('), 'a window names its class, and the page gives the classes\' looks')
   assert.ok(html.includes('<dialog id="summon"'))
   // The card shows the command, the first prompt and the rules, and only its button starts the class.
   assert.ok(summon.includes('The command it runs') && summon.includes('It may not') && summon.includes('id="sum-first"'))
@@ -2222,7 +2197,7 @@ test('the accents of the board are midnight and lavender, and their text keeps 4
     // No blue accent is left: blue is only the colour of Antigravity CLI's sessions.
     for (const key of ['--accent', '--link', '--focus']) assert.doesNotMatch(t[key], /^#(2f6fe4|6d9cf2|2a64d2)$/, `${tone} ${key}`)
   }
-  assert.ok(ratio(light['--focus-night'], '#11163a') >= 3, 'the focus ring on the night tower')
+  assert.ok(ratio(light['--focus-night'], '#11163a') >= 3, 'the focus ring on a night sky')
   // The links of the Library on its plates.
   const lib = css('library.css'), libCut = lib.indexOf('@media (prefers-color-scheme: dark)')
   const libLight = tokens(lib.slice(0, libCut)), libDark = { ...libLight, ...tokens(lib.slice(libCut)) }
@@ -2231,7 +2206,8 @@ test('the accents of the board are midnight and lavender, and their text keeps 4
   assert.match(style, /button\.primary \{ background: var\(--accent\); color: var\(--on-accent\)/)
   assert.match(style, /button\.link \{[^}]*color: var\(--link\)/)
   assert.match(style, /\.views a\[aria-current="page"\] \{ background: var\(--accent\); color: var\(--on-accent\)/)
-  assert.match(css('tower.css'), /\.room:focus-visible \{ border-color: var\(--focus-night\); \}/)
+  // A card on the tower can take the focus (Tab), and shows a ring in both looks.
+  for (const f of ['quiet-pixel.css', 'drawn.css']) assert.match(css(f), /\.room\.q-card:focus-visible \{ outline: 2px solid var\(--focus\); outline-offset: \dpx; \}/, f)
 })
 
 test('the board serves its tab icon from the logo, links it from both pages, and shows the logo in the header and on the spire', async () => {
@@ -2265,13 +2241,15 @@ test('the board serves its tab icon from the logo, links it from both pages, and
     assert.equal((await get('logo.js')).status, 200)
   } finally { server.close() }
   for (const f of ['app.js']) assert.match(readFileSync(new URL(`../src/ui/${f}`, import.meta.url), 'utf8'), /paintBoardMark\(brandMark\)/, `${f} paints the logo`)
-  // The spire wears the 16 pixel mark: its gold ring rests on the tip, inside the spire's canvas.
+  // The spire of the Quiet pixel tower wears the 16 pixel mark in Aretuza.Code's colors, centred on its tip.
   const calls = []
   const ctx = { fillStyle: '', clearRect() {}, fillRect(x, y, w, h) { calls.push([this.fillStyle, x, y, w, h]) } }
   const s = { width: 0, height: 0, getContext: () => ctx }
   paintSpire(s)
-  const ring = calls.filter(([c]) => c === 'rgb(201, 162, 74)')
-  assert.ok(ring.length && ring.every(([, x, y]) => x >= 82 && x < 98 && y >= 9 && y <= 11), 'the ring of the mark sits on the tip')
+  const { QUIET_SPIRE_W } = await import('../src/ui/tower.js')
+  const mark = calls.filter(([, , y]) => y < 12)
+  assert.ok(mark.length > 10, 'the mark above the tip')
+  assert.ok(mark.every(([, x, , w]) => x >= QUIET_SPIRE_W / 2 - 8 && x + w <= QUIET_SPIRE_W / 2 + 8), 'the mark sits on the middle of the spire')
   // docs/images/logo-pixel.png is the 256 pixel mark in Aretuza.Code's colours, as the drawing is now.
   const docs = await readPng(readFileSync(new URL('../docs/images/logo-pixel.png', import.meta.url)))
   assert.deepEqual(docs.data, markPixels(256, { palette: 'midnight', tone: 'light' }).data, 'write docs/images/logo-pixel.png again with node scripts/logo-png.mjs --assets')

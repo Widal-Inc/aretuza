@@ -104,7 +104,7 @@ window.addEventListener('hashchange', () => { S.jumped = false; draw() })
 const mark = $('.brand .mark')
 if (mark) paintBoardMark(mark)
 initSummon({ sessions: () => S.view?.sessions || [], toast, refresh: () => load() })
-// A look chosen in another tab of the board shows here at once: the list has the clean look's icons, or none.
+// A look chosen in another tab of the board shows here at once: the list has the Drawn tower's icons, or none.
 watchLook(() => draw())
 load()
 setInterval(load, 10000)

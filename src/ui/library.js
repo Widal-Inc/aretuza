@@ -34,12 +34,12 @@
 import { esc, keep, mdToHtml } from './dom.js'
 import { rankOf, TOP_LEVEL } from './rank.js'
 import { badgesOf, dayKey, pixelIcon as pixelArt, streakOf } from './rewards.js'
-import { cleanIcon, icon } from './icons.js'
-import { isClean } from './look.js'
+import { lineIcon, icon } from './icons.js'
+import { isDrawn } from './look.js'
 
-// The Library's small pictures: pixel art in the pixel look (rewards.js), the board's line icons in the clean look.
+// The Library's small pictures: pixel art in the Quiet pixel tower (rewards.js), the board's line icons in the Drawn tower.
 const LINE_ICON = { book: 'lesson', lock: 'lock', star: 'passed', flame: 'streak', hat: 'library', medal1: 'rank', medal2: 'rank', medal3: 'rank', lantern: 'decision', quill: 'note' }
-const pixelIcon = (name, scale = 2) => (isClean() ? icon(LINE_ICON[name], { size: scale >= 2 ? 20 : 16, hidden: true }) : pixelArt(name, scale))
+const pixelIcon = (name, scale = 2) => (isDrawn() ? icon(LINE_ICON[name], { size: scale >= 2 ? 20 : 16, hidden: true }) : pixelArt(name, scale))
 
 const COURSE = { course: 'CS146S: The Modern Software Developer', school: 'Stanford University', instructor: 'Mihail Eric', edition: 'Fall 2026', url: 'https://themodernsoftware.dev' }
 const KINDS = { workshop: 'Workshops', resource: 'Resources', newsletter: 'Newsletters', method: 'Methods', prompt: 'Prompts', lesson: 'Lessons', talk: 'Talks' }
@@ -54,7 +54,7 @@ const KINDS = { workshop: 'Workshops', resource: 'Resources', newsletter: 'Newsl
 // answer is being graded. checks and checking: the answers of Did I do it?, by card. ask: Ask the Library.
 // cheer: the lesson just learned by its questions, shown with a short celebration, and the rank before it.
 // scrollTo: the heading an address named, scrolled to once it is drawn.
-const S = { data: null, failed: null, view: 'lessons', lesson: null, lessonBack: null, shelf: null, from: 'shelf', doc: null, html: null, listScroll: 0, practiceScroll: 0, painter: null, portrait: null, hooks: {}, account: { connected: false }, badge: null, courses: null, connect: { state: 'idle' }, unlink: false,
+const S = { data: null, failed: null, view: 'lessons', lesson: null, lessonBack: null, shelf: null, from: 'shelf', doc: null, html: null, listScroll: 0, practiceScroll: 0, portrait: null, hooks: {}, account: { connected: false }, badge: null, courses: null, connect: { state: 'idle' }, unlink: false,
   page: false, part: null, scrollTo: null, answers: null, drafts: {}, grading: null, checks: {}, checking: null, ask: { busy: false, r: null, error: null }, cheer: null, cheerRank: null, cheerTimer: null }
 /** The views of the Library, in the order of its tabs. */
 const VIEWS = ['lessons', 'shelf', 'reading', 'notes']
@@ -261,16 +261,6 @@ export function checkLine(check, checking = false) {
   const how = check.error ? '' : check.by === 'ai' ? 'Checked by Claude Haiku from the session\'s steps.' : 'Checked from the session\'s steps, with no AI call.'
   return `<p class="lib-try-check ${kind}" role="status">${check.done === true ? pixelIcon('star', 1.5) : ''}<span>${esc(check.error || check.say)}</span>${how ? ` <span class="lib-try-how">${esc(how)}</span>` : ''}</p>`
 }
-/** The one line under the Library's room in the tower: the most useful thing to try now, or nothing. */
-export function tryNowLine(items, done = practiceDone(), now = Date.now()) {
-  const p = visiblePractice(items, done, now)[0]
-  if (!p) return ''
-  // A line that starts with the session's name, as the board's own lines do, needs no name in front.
-  const who = whoOf(p)
-  const text = p.try.startsWith(`${who} `) ? p.try : `${who}: ${p.try}`
-  return `<a class="lib-try-now" href="/library/practice" title="${esc(`${text} Lesson: ${p.lesson.title}`)}"><b>Try now</b><span>${esc(text)}</span></a>`
-}
-
 /** True when a lesson needs the free account and `account` is not connected: then only its title shows. */
 export function needsAccount(lesson, account) {
   return account?.connected !== true && !FREE_TRACKS.has(lesson?.track?.id)
@@ -406,36 +396,12 @@ async function disconnectNow() {
   root()?.querySelector('[data-lib="connect"], #library-title')?.focus?.({ preventScroll: true })
 }
 
-// ---- the room at the top of the tower
-/** The Library's floor at the top of the tower. */
-export function libraryFloor() {
-  const all = lessonsOf(S.data?.curriculum)
-  const done = learned()
-  const n = all.filter((l) => done.has(l.id)).length
-  const next = nextLesson(openLessons(all), done)
-  const notes = S.data?.fieldNotes?.length || 0
-  const tries = practiceItems().length
-  const pct = all.length ? Math.round((n / all.length) * 100) : 0
-  const meta = all.length ? [connected() ? currentRank().name : '', `${n} of ${all.length} learned`, tries ? `${tries} to practice` : '', `${notes} field ${notes === 1 ? 'note' : 'notes'}`].filter(Boolean).join(' · ') : 'Lessons, practice on your work and field notes'
-  const art = isClean() ? `<span class="lib-room-icon">${icon('lesson', { size: 22, hidden: true })}</span>` : S.painter ? '<canvas class="lib-art" data-library width="96" height="36" aria-hidden="true"></canvas>' : '<span class="lib-shelves" aria-hidden="true"><i></i><i></i><i></i></span>'
-  return `<section class="floor f-library">
-    <h2 class="sign">${cleanIcon('library', { hidden: true })}Library${all.length ? ` <b>${n} of ${all.length}</b>` : ''}</h2>
-    <a class="lib-room" href="/library" aria-label="${esc(`Open the Library. ${meta}.${next ? ` Next lesson: ${next.title}.` : ''}`)}">
-      ${art}
-      <span class="lib-plate">
-        <b class="lib-plate-title">Learn to work with coding agents</b>
-        <span class="lib-plate-what">${next ? `Next: ${esc(next.title)}` : all.length ? (n === all.length ? 'Every lesson learned' : 'Basics learned. More lessons with a free account') : 'From the basics to many agents at once'}</span>
-        ${all.length ? `<span class="lib-bar" aria-hidden="true"><i style="width:${pct}%"></i></span>` : ''}
-        <span class="lib-plate-meta">${esc(meta)}</span>
-      </span>
-    </a>
-    ${tryNowLine(S.data?.practice)}
-  </section>`
-}
+// ---- the Library at the foot of the tower
 /**
- * The Library at the foot of a quiet tower (look.js): one line with the person's rank, the lessons learned and the
- * next lesson, as a link to the Library. Its small picture is the pixel book in the quiet pixel tower, else the
- * Library's line icon.
+ * The Library at the foot of the tower: one line with the person's rank, the lessons learned and the next lesson, as
+ * a link to the Library. The floor's name has no count: the line says how many are learned. Its small picture is the
+ * pixel book in the Quiet pixel tower, drawn at 2 screen pixels a pixel like the tower's other pictures, and the
+ * Library's line icon in the Drawn tower.
  */
 export function libraryLine() {
   const all = lessonsOf(S.data?.curriculum)
@@ -445,31 +411,15 @@ export function libraryLine() {
   const rank = currentRank().name
   const what = all.length ? `${n} of ${all.length} lessons learned` : 'Lessons, practice on your work and field notes'
   const then = next ? `Next: ${next.title}` : all.length ? (n === all.length ? 'Every lesson learned' : 'More lessons with a free account') : ''
-  const art = isClean() ? icon('library', { size: 16, hidden: true }) : pixelArt('book', 1.5)
+  const art = isDrawn() ? icon('library', { size: 16, hidden: true }) : pixelArt('book', 2)
   return `<section class="floor f-library q-library">
-    <h2 class="sign">${cleanIcon('library', { hidden: true })}Library${all.length ? ` <b>${n} of ${all.length}</b>` : ''}</h2>
+    <h2 class="sign">Library</h2>
     <a class="q-lib" href="/library" aria-label="${esc(`Open the Library. ${rank}. ${what}.${then ? ` ${then}.` : ''}`)}">
       <span class="q-lib-art" aria-hidden="true">${art}</span>
       <span class="q-lib-line"><b>${esc(rank)}</b><span>${esc(what)}</span>${then ? `<span class="q-lib-next">${esc(then)}</span>` : ''}</span>
     </a>
   </section>`
 }
-/** Paints the Library's room with the tower's drawing of it, when tower.js has one. */
-export function paintLibraryRooms(root, options = {}) {
-  if (!S.painter) return
-  for (const canvas of root.querySelectorAll('canvas[data-library]')) {
-    try {
-      S.painter(canvas, { ...options, learned: learned().size, total: lessonsOf(S.data?.curriculum).length })
-      canvas.style.setProperty('--w', String(canvas.width))
-      canvas.style.setProperty('--h', String(canvas.height))
-    } catch {
-      S.painter = null
-      S.hooks.changed?.()
-      return
-    }
-  }
-}
-
 // ---- the page
 // The credit for the course the lessons follow: one line at the foot of the lessons, with a link to the course site.
 function credit() {
@@ -614,11 +564,11 @@ function rewardsStrip(all, done) {
   const pct = Math.round(rank.part * 100)
   const streakSay = streak.days ? `${streak.days === 1 ? 'day' : 'days'} in a row${streak.today ? '' : '. Learn a lesson or answer a decision today to keep it'}` : 'days in a row. Learn a lesson or answer a decision to start one'
   return `<section class="lib-rewards" aria-label="Your rank, streak and badges">
-    ${isClean() ? '' : S.portrait ? `<canvas class="lib-mage" data-mage width="38" height="42" aria-hidden="true"></canvas>` : `<span class="lib-mage">${pixelIcon('hat', 4)}</span>`}
+    ${isDrawn() ? '' : S.portrait ? `<canvas class="lib-mage" data-mage width="38" height="42" aria-hidden="true"></canvas>` : `<span class="lib-mage">${pixelIcon('hat', 4)}</span>`}
     <div class="lib-rank">
-      <p class="lib-rank-name">${cleanIcon('rank', { hidden: true })}<b>${esc(rank.name)}</b> <span>rank ${rank.level} of ${TOP_LEVEL}</span></p>
+      <p class="lib-rank-name">${lineIcon('rank', { hidden: true })}<b>${esc(rank.name)}</b> <span>rank ${rank.level} of ${TOP_LEVEL}</span></p>
       <span class="lib-bar" role="progressbar" aria-label="${esc(rank.next ? `Lessons to ${rank.next.name}` : 'Top rank')}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></span>
-      <p class="lib-rank-next">${rank.next ? `${rank.toNext} more ${rank.toNext === 1 ? 'lesson' : 'lessons'} to ${esc(rank.next.name)}.${isClean() ? '' : ' Your mages in the tower grow with your rank.'}` : 'The top rank: every lesson learned.'}</p>
+      <p class="lib-rank-next">${rank.next ? `${rank.toNext} more ${rank.toNext === 1 ? 'lesson' : 'lessons'} to ${esc(rank.next.name)}.${isDrawn() ? '' : ' Your mages in the tower grow with your rank.'}` : 'The top rank: every lesson learned.'}</p>
       ${go}
     </div>
     <p class="lib-streak${streak.days ? ' is-on' : ''}" title="${esc(`${streak.days} ${streakSay}`)}">${pixelIcon('flame')}<b>${streak.days}</b><span>${esc(streakSay)}</span></p>
@@ -832,7 +782,7 @@ export function cheer(l, all, done, account = S.account, rankBefore = S.cheerRan
   const up = account?.connected === true && rankBefore != null && rank.level > rankBefore
   const next = nextLesson(openLessons(all), done)
   return `<div class="lib-cheer" role="status">
-      <span class="lib-cheer-stars" aria-hidden="true">${isClean() ? icon('passed', { size: 22, hidden: true }) : `${pixelIcon('star', 2)}${pixelIcon('star', 1.5)}${pixelIcon('star', 2)}`}</span>
+      <span class="lib-cheer-stars" aria-hidden="true">${isDrawn() ? icon('passed', { size: 22, hidden: true }) : `${pixelIcon('star', 2)}${pixelIcon('star', 1.5)}${pixelIcon('star', 2)}`}</span>
       <p><b>Lesson learned.</b> Every question passed. ${n} of ${all.length} lessons learned${up ? `, and you are now ${esc(rank.name)}` : ''}.</p>
       ${next ? `<button type="button" class="primary" data-lesson="${esc(next.id)}">Next: ${esc(next.title)}</button>` : ''}
     </div>`
@@ -1209,15 +1159,13 @@ export function openLessonPage(id) {
 }
 
 /**
- * Wires the Library's room in the tower to the board's page. `hooks`: changed() redraws the tower,
- * summariesOn(), toast(text). The room and its Try now line are links to the Library's page.
+ * Wires the Library's line at the foot of the tower to the board's page. `hooks`: changed() redraws the tower,
+ * summariesOn(), toast(text). The line is a link to the Library's page.
  */
 export function initLibrary(hooks = {}) {
   S.hooks = hooks
   // The practice items follow the sessions, so they are read again every minute while the page is in view.
   setInterval(() => { if (document.visibilityState !== 'hidden') loadPractice() }, PRACTICE_POLL_MS)
-  // The tower's drawing of the Library, when tower.js has one: an optional export, so the page works without it.
-  import('./tower.js').then((m) => { if (typeof m.paintLibrary === 'function') { S.painter = m.paintLibrary; hooks.changed?.() } }).catch(() => {})
   loadLibrary()
   // The lessons of this browser go to the board's own server, which answers with the account too.
   sendLearned()

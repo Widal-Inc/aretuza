@@ -484,13 +484,13 @@ test('the page groups by job in the board\'s order, filters by repository and by
 test('the pull requests are not on the tower in any look, only on /prs: the top bar link counts the ones that need you, p opens the page, and the notices stay', () => {
   const ui = (f) => readFileSync(new URL(`../src/ui/${f}`, import.meta.url), 'utf8')
   const app = ui('app.js')
-  const tower = app.slice(app.indexOf('function towerView()'), app.indexOf('\nfunction summonDoor()'))
+  const tower = app.slice(app.indexOf('function towerView()'), app.indexOf('\nfunction summonDoor('))
   assert.ok(tower.includes('decisionBoard(') && tower.includes("floor('f-needs'"), 'the tower still draws its floors')
   assert.doesNotMatch(tower, /prFloor|f-prs|pull request/i, 'no Pull requests floor on the tower, in any look, since every look draws this markup')
   assert.doesNotMatch(app, /prFloor|data-pr-act|prAction/, 'no pull request button on the tower')
   assert.equal(view.prFloor, undefined)
   assert.equal(view.floorAction, undefined)
-  for (const f of ['clean.css', 'quiet.css', 'prs.css', 'tower.css']) assert.doesNotMatch(ui(f), /\.f-prs|\.pr-note|\.pr-board/, `${f} has no styles for the floor`)
+  for (const f of ['pages.css', 'quiet.css', 'quiet-pixel.css', 'drawn.css', 'prs.css', 'tower.css']) assert.doesNotMatch(ui(f), /\.f-prs|\.pr-note|\.pr-board/, `${f} has no styles for the floor`)
   // What stays: the count on the Pull requests link, the p key, and the browser notices from the tower's page.
   assert.match(app, /markPrCount\(ui\.board\?\.prs\?\.counts\?\.needs\)/)
   assert.match(app, /e\.key === 'p'\) \{ e\.preventDefault\(\); location\.href = '\/prs' \}/)

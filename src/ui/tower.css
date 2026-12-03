@@ -1,20 +1,17 @@
-/* The tower view: a night scene in pixel art. Labels stay in the page's normal font on parchment
-   plates, so they read at a glance; only the drawings are pixel art. */
+/* The base of the tower's page: the frame of the tower, the decision board, CI and deploys, the lines above the
+   floors, the top bar and the details panel's parts. Each look draws the tower its own way on top of this
+   (quiet.css, quiet-pixel.css, drawn.css); the details panel and the dialogs look as pages.css says. */
 .lanes { box-sizing: border-box; }
 /* The top bar's views and Summon an agent are in style.css: every page of the board shares them. */
 
 .scene {
   position: relative;
-  --s: 2; /* one pixel of the drawings is 2 screen pixels */
   --stone: #5b6075; --stone-dark: #474b5c; --stone-light: #6c7288; --mortar: #3c3f4c;
   --parchment: #f3e6c4; --parchment-edge: #c9b37e; --ink-dark: #2b2118; --ink-soft: #6b5a44;
-  --needs: #ffb347; --work: #59d0ff; --brew: #7be07b; --idle: #9aa3c7; --gone: #8a8f99;
   background: linear-gradient(#11163a 0, #1d2150 220px, #2a2552 520px, #2a2552);
   padding: 8px 18px 0;
   min-height: 60vh;
 }
-/* The spire is 180 by 66 pixels, 2 screen pixels each like the rooms; on a very narrow phone it shrinks. */
-.spire { display: block; margin: 0 auto -2px; width: 360px; max-width: 100%; height: auto; aspect-ratio: 180 / 66; image-rendering: pixelated; }
 .tower { max-width: 760px; margin: 0 auto; position: relative; }
 .parapet {
   height: 18px;
@@ -44,109 +41,37 @@
 .f-needs .sign { background: #8a4f12; }
 .floor-empty { margin: 0 0 4px; color: #e9e3cf; font: 14px/1.4 var(--sans); }
 
-.wing { display: flex; flex-wrap: wrap; gap: 18px 28px; }
-.wing > .part { flex: 0 1 calc(var(--n) * (96px * var(--s) + 8px) + (var(--n) - 1) * 16px); min-width: calc(96px * var(--s) + 8px); }
-.rooms { display: grid; grid-template-columns: repeat(auto-fill, calc(96px * var(--s) + 8px)); gap: 18px 16px; }
-/* Each room of this floor has a hint above it. app.js measures the tallest hint and sets --hint, and
-   the floor keeps that much room above every row. 44px is a hint of two lines, until it is measured. */
-.f-needs .rooms { padding-top: calc(var(--hint, 44px) + 10px); row-gap: calc(var(--hint, 44px) + 26px); }
-.room {
-  position: relative; cursor: pointer;
-  display: flex; flex-direction: column;
-  width: calc(96px * var(--s) + 8px);
-  background: #241b17;
-  border: 4px solid #1f1c24;
-  box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.35);
-  outline: none;
-}
-.room canvas { display: block; width: calc(96px * var(--s)); height: calc(72px * var(--s)); image-rendering: pixelated; }
-.room:hover { border-color: #3a3546; }
-.room.sel { border-color: #ffcf6b; box-shadow: 0 0 0 3px rgba(255, 207, 107, 0.35), 4px 4px 0 rgba(0, 0, 0, 0.35); }
-.room:focus-visible { border-color: var(--focus-night); }
-.plate {
-  flex: 1; min-width: 0;
-  display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; align-content: start;
-  padding: 7px 9px 8px;
-  background: var(--parchment); color: var(--ink-dark);
-  border-top: 3px solid var(--parchment-edge);
-  font: 13px/1.35 var(--sans);
-}
-.st-asks .plate, .st-yourturn .plate { border-top-color: var(--needs); }
-.st-working .plate { border-top-color: var(--work); }
-.st-background .plate { border-top-color: var(--brew); }
-.st-parked .plate { border-top-color: var(--idle); }
-.st-ended .plate { border-top-color: var(--gone); }
-.plate-title { font-size: 14px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.todo-chip { font-size: 11.5px; font-weight: 700; color: #6b3a00; background: #ffd98a; padding: 0 5px; }
-/* How long the prompt cache still lasts, on the note and the plate of a session that needs you: only within the
-   hour, and stronger under 10 minutes. Parchment is light in both themes, so the colors stay. */
-.plate .cache, .note-cache .cache { font-size: 12px; font-weight: 600; color: #7a4a10; }
-.plate .cache.soon, .note-cache .cache.soon { font-weight: 700; color: #a8321e; }
-.plate .cache.soon::before, .note-cache .cache.soon::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 5px; vertical-align: 1px; background: #c0392b; }
+/* The quieter states side by side, and the cards of each floor in a grid: each look sets its columns. */
+.wing { display: grid; gap: 18px 28px; }
+.rooms { display: grid; gap: 18px 16px; }
+/* How long the prompt cache still lasts, on the note of a session that needs you: only within the hour, and stronger
+   under 10 minutes. */
+.note-cache .cache { font-size: 12px; font-weight: 600; color: #7a4a10; }
+.note-cache .cache.soon { font-weight: 700; color: #a8321e; }
+.note-cache .cache.soon::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 5px; vertical-align: 1px; background: #c0392b; }
 .note-cache { margin: 1px 0 0; }
 .sheet-cache { margin: -8px 0 16px; color: var(--muted); font-size: 13px; }
 .sheet-cache.soon { color: var(--red); font-weight: 600; }
-/* A decision that was logged but not sent: the session still waits for it, and its plate says so. */
-.plate .unsent { font-size: 12px; font-weight: 600; color: #6b3a00; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .unsent-note { color: var(--ink); }
 .toast.with-act { display: flex; align-items: center; gap: 12px; }
 .toast-act { flex: none; padding: 3px 10px; border: 1px solid currentColor; border-radius: 6px; background: transparent; color: inherit; font: 600 12.5px/1.3 var(--sans); }
 .toast-act:hover { background: rgba(127, 127, 127, 0.2); }
 /* In a dialog the notice stands at the top, so it never covers the dialog's own buttons. */
 dialog .toast { bottom: auto; top: 12px; }
-/* A room whose asks are pinned on the decision board says so on its plate; a click jumps to the note. */
-.board-link {
-  justify-self: start; margin: 2px 0 1px; padding: 1px 7px;
-  font: 700 12.5px/1.5 var(--sans); color: #6b3a00; text-align: left;
-  background: #ffe9b0; border: 0; border-radius: 0; box-shadow: 0 0 0 1px #c9a25a;
-}
-.board-link::after { content: " \2191"; }
-.board-link:hover { background: #ffd98a; }
-.note.flash { box-shadow: 0 0 0 3px #ffcf6b, 0 0 0 5px #2b2118, 3px 3px 0 4px rgba(0, 0, 0, 0.4); }
 /* Goal, done and needs fold under the plain explanation in the details: they repeat what it says and asks. */
 .sum-fold { margin: 0 0 8px; }
 .sum-fold > summary { cursor: pointer; width: max-content; color: var(--muted); font-size: 12.5px; }
 .sum-fold > summary:hover { color: var(--ink); }
 .sum-fold .sum { margin-top: 6px; }
-.what { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.7em; }
-.meta { font-size: 12px; color: var(--ink-soft); overflow-wrap: anywhere; }
-.st-ended .plate, .st-parked .plate { background: #e7dfcc; }
-/* A session idle for hours that still waits for you stands on the Needs you floor, with the plate color of
-   what needs you, while its mage dozes. */
-.room.wants .plate { border-top-color: var(--needs); background: var(--parchment); }
 
-.bubble {
-  position: absolute; left: -2px; right: -2px; bottom: calc(100% + 10px);
-  margin: 0; padding: 6px 8px;
-  background: #fff8e6; color: var(--ink-dark);
-  font: 600 12.5px/1.3 var(--sans);
-  box-shadow: 0 0 0 2px #2b2118, 3px 3px 0 2px rgba(0, 0, 0, 0.35);
-  overflow-wrap: anywhere;
-}
-/* The hint says what the person has to do, so it shows in full. Only a very long one ends after eight
-   lines. That limit is on the text inside the padding: on the padded box, a part of the next line
-   shows in the padding, and the tail below the box is cut off. */
-.bubble > span { display: -webkit-box; -webkit-line-clamp: 8; -webkit-box-orient: vertical; overflow: hidden; }
-/* The bubble bobs for a few seconds when a session starts to need the person, then holds still. */
-.room.arrived .bubble { animation: bob 1.2s steps(2, end) 5; }
-.bubble::after {
-  content: ""; position: absolute; left: 50%; top: 100%; width: 8px; height: 8px;
-  background: #fff8e6; box-shadow: 2px 2px 0 #2b2118; transform: translate(-4px, -3px) rotate(45deg);
-}
-@keyframes bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -3px; } }
-.room.arrived { animation: arrive 0.6s steps(3, end) 2; }
-@keyframes arrive { 50% { border-color: var(--needs); } }
-/* The Library room stands at the foot of the tower, just above the Summon door. Its "Try now" line does not
-   show in the tower: the same advice is the first card of Practice on your work, inside the Library. */
+/* The Library line stands at the foot of the tower, just above the Summon door. */
 .tower .f-library { border-bottom-width: 0; }
-.tower .lib-try-now { display: none; }
 .ground { height: 22px; background: linear-gradient(#2f5a3a 0 6px, #24452d 6px); margin: 0 -18px; }
 /* On a phone the tower already spans the screen: the ground stays inside it, so the page never scrolls sideways. */
 @media (max-width: 640px) { .ground { margin: 0; } }
 
-@media (prefers-reduced-motion: reduce) { .bubble, .room.arrived { animation: none; } }
 @media (max-width: 560px) {
-  .scene { --s: 2; padding: 6px 8px 0; margin: 0; }
+  .scene { padding: 6px 8px 0; margin: 0; }
   .bar-right .search { display: none; }
   .floor { padding: 10px 10px 14px; border-left-width: 6px; border-right-width: 6px; }
   .rooms { justify-content: center; }
@@ -199,8 +124,6 @@ dialog .toast { bottom: auto; top: 12px; }
 }
 @media (max-width: 420px) { .brand { font-size: 0; gap: 0; } }
 
-/* Motion: only a room that just started to need you moves, unless the person picks All or Off in Settings. */
-body[data-motion="off"] .bubble, body[data-motion="off"] .room.arrived { animation: none !important; }
 
 .button-link { display: inline-block; padding: 6px 12px; border: 1px solid var(--rule); border-radius: 6px; color: var(--ink); text-decoration: none; background: var(--paper); }
 .button-link:hover { border-color: var(--ink); }
@@ -377,15 +300,11 @@ body[data-motion="off"] .bubble, body[data-motion="off"] .room.arrived { animati
 /* Each row says what kind of thing it is: a Decision (Decide) or a Task (Done). Small, so it never competes with the ask. */
 .ask-kind { align-self: center; margin-right: 2px; font: 600 11px/1.2 var(--sans); color: var(--muted); }
 .note .ask-kind { color: var(--ink-soft); }
-/* A floor sign stays on one line: a part of the lower floor is as wide as its sign needs ("Waiting on its own work"). */
-.wing > .part { min-width: auto; }
+/* A floor sign stays on one line ("Waiting on its own work"). */
 .wing > .part > .sign { white-space: nowrap; }
 
-/* ---- Two warnings the board's server finds (signals.js): a session that may be stuck, and two sessions that
-   changed the same files. A plate shows one such line at most, only when it fires, in the same color as "Not sent
-   yet". Parchment is light in both themes, so the color stays. */
-.plate .plate-warn { font-size: 12px; font-weight: 600; color: #6b3a00; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-/* One line at the top of the Needs you floor, only while two sessions changed the same files. Each name shows that session. */
+/* ---- Two sessions that changed the same files (signals.js): one line at the top of the Needs you floor, only while
+   two sessions changed the same files. Each name shows that session. */
 .shared-line {
   margin: 0 0 12px; padding: 6px 12px;
   background: var(--parchment); color: var(--ink-dark); font: 13px/1.4 var(--sans); overflow-wrap: anywhere;

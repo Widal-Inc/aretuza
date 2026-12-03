@@ -11,11 +11,10 @@
 import { esc } from './dom.js'
 import { askToConfirm } from './confirm.js'
 import { paintBoardMark } from './logo.js'
-import { MOTIONS } from './tower.js'
 import { browserNoticesOn, setBrowserNotices, testNotice } from './notices.js'
 import { markPrCount } from './dom.js'
-import { classIcon, cleanIcon, icon } from './icons.js'
-import { LOOK_NAMES, chooseLook, isClean, lookOptions, watchLook } from './look.js'
+import { classIcon, lineIcon, icon } from './icons.js'
+import { LOOK_NAMES, chooseLook, cleanMotion, isDrawn, lookOptions, motionOptions, watchLook } from './look.js'
 import { ANSWER_KEYS, keysList } from './board-keys.js'
 
 const $ = (s) => document.querySelector(s)
@@ -45,9 +44,9 @@ function toast(text, bad = false) {
   clearTimeout(toast.t)
   toast.t = setTimeout(() => (t.hidden = true), 4200)
 }
-// In the clean look each part's heading has its icon.
+// In the Drawn tower each part's heading has its icon.
 const HEAD_ICON = { team: 'team', hub: 'hub', linear: 'linear', keys: 'key', agents: 'helper', notifications: 'notification', prs: 'pr', board: 'board', library: 'library' }
-const head = (id, title, sub) => `<header class="set-head"><h2 id="${id}-title">${cleanIcon(HEAD_ICON[id], { hidden: true })}${esc(title)}</h2>${sub ? `<p class="set-sub">${esc(sub)}</p>` : ''}</header>`
+const head = (id, title, sub) => `<header class="set-head"><h2 id="${id}-title">${lineIcon(HEAD_ICON[id], { hidden: true })}${esc(title)}</h2>${sub ? `<p class="set-sub">${esc(sub)}</p>` : ''}</header>`
 const onOff = (id, on, label) => `<button type="button" class="set-switch" id="${id}" role="switch" aria-checked="${on}" aria-label="${esc(label)}"><span>${on ? 'On' : 'Off'}</span></button>`
 const busy = (k) => S.busy.has(k)
 const whereOf = (team) => (team ? `team ${team}` : 'Just me')
@@ -230,8 +229,8 @@ function agentsCard() {
 let painter = null
 import('./tower.js').then((m) => { painter = m.paintClassCard || null; paintArt() }).catch(() => {})
 function paintArt() {
-  // The clean look shows each class's line icon in place of its picture.
-  if (isClean()) {
+  // The Drawn tower shows each class's line icon in place of its picture.
+  if (isDrawn()) {
     for (const cv of document.querySelectorAll('canvas[data-class-art]')) if (!cv.previousElementSibling?.matches('svg.icon')) cv.insertAdjacentHTML('beforebegin', icon(classIcon(cv.dataset.classArt), { size: 28, hidden: true, cls: 'set-agent-icon' }))
     return
   }
@@ -299,13 +298,13 @@ async function savePrs(change) {
 // ---- The board: the look, summaries, motion, and the keys that answer decisions (board-keys.js).
 function boardCard() {
   const sm = S.data?.summaries || {}
-  const motion = MOTIONS.includes(localGet('motion')) ? localGet('motion') : 'needs'
+  const motion = cleanMotion(localGet('motion'))
   return `${head('board', 'The board', '')}
-    <div class="set-row"><label for="set-look"><b>Look</b><span class="set-note">The quiet pixel tower, the default, is the tower in pixel art kept still, with each session as a card with a small portrait. The drawn tower shows the cards set in a tower drawn with lines. Nothing on these two, or on the tower of cards, a column of cards shaped as a tower, moves on its own. Clean shows your sessions as calm cards with small icons, and Pixel art as mages in the rooms of a tower. All have the same features. Kept on this computer, for every browser.</span></label>
+    <div class="set-row"><label for="set-look"><b>Look</b><span class="set-note">The Quiet pixel tower, the default, shows each session as a window in a tower of pixel art, with its mage inside. The Drawn tower shows each session as a card in a tower drawn with one thin line, with small line icons. Both have the same features. Kept on this computer, for every browser.</span></label>
       <select id="set-look">${lookOptions()}</select></div>
     <div class="set-row"><span><b>Summaries</b><span class="set-note">Three lines per session from Claude Haiku, through your own Claude Code, about a tenth of a cent each, at most ${esc(sm.perHour ?? 60)} an hour.${sm.costToday ? ` $${esc(sm.costToday.toFixed(2))} today.` : ''}</span></span>${onOff('summaries-on', !!sm.on, 'Summaries')}</div>
-    <div class="set-row"><label for="set-motion"><b>Motion</b><span class="set-note">What moves on the board: in pixel art the rooms of the tower, in the clean look and the quiet towers a card that just started to need you. Your system's reduced motion setting stops all of it.</span></label>
-      <select id="set-motion"><option value="needs" ${motion === 'needs' ? 'selected' : ''}>Needs you only</option><option value="all" ${motion === 'all' ? 'selected' : ''}>All</option><option value="off" ${motion === 'off' ? 'selected' : ''}>Off</option></select></div>
+    <div class="set-row"><label for="set-motion"><b>Motion</b><span class="set-note">With working sessions, a session that works moves a little: in the Quiet pixel tower its mage writes, in the Drawn tower a small dot on its card glows. With new needs, a card that starts to need you fades once. Only new needs keeps that fade alone. Your system's reduced motion setting stops all of it.</span></label>
+      <select id="set-motion">${motionOptions(motion)}</select></div>
     <div class="set-row set-keys-row"><span><b>Keys</b><span class="set-note">Answer decisions from the keyboard on the tower, on the selected session. A key only opens a form or goes to a button: nothing is logged or typed by a key alone, and the board shows you the exact text before it types into a tab.</span>${keysList(ANSWER_KEYS)}</span><a class="button-link" href="/#keys">All keys</a></div>`
 }
 
@@ -450,7 +449,7 @@ document.addEventListener('change', (e) => {
     chooseLook(e.target.value).then((look) => { toast(`Look: ${LOOK_NAMES[look] || look}. Every page of the board shows it now`); render(force(['team', 'hub', 'linear', 'keys', 'agents', 'notifications', 'prs', 'board', 'library'])) }).catch((err) => toast(err.message, true))
     return
   }
-  if (e.target.id === 'set-motion') { localSet('motion', MOTIONS.includes(e.target.value) ? e.target.value : 'needs'); toast('Motion saved: the board follows it at once') }
+  if (e.target.id === 'set-motion') { localSet('motion', cleanMotion(e.target.value)); toast('Motion saved: the board follows it at once') }
   if (e.target.id === 'models-mode') {
     post('/api/models/mode', { mode: e.target.value }).then((m) => { models = m; toast(m.mode === 'pinned' ? 'Pinned: each tier keeps the model it means at its next start' : 'Always the newest: each tier follows new models again'); render(force(['agents'])) }).catch((err) => toast(err.message, true))
   }

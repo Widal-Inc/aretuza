@@ -35,19 +35,6 @@ export function overlapWords(o) {
 }
 
 /**
- * The one warning line of a plate, or '': the stuck line first, then the newest shared files. `title` holds
- * the whole of it (every session that shares files), since the plate shows two lines at most.
- */
-export function plateWarning(s) {
-  const stuck = stuckWords(s?.stuck)
-  if (stuck) return `<span class="plate-warn" title="${esc(stuck)}">${esc(stuck)}</span>`
-  const list = sharedWith(s)
-  if (!list.length) return ''
-  const all = list.map(overlapWords).join('. ')
-  return `<span class="plate-warn" title="${esc(all)}">${esc(overlapWords(list[0]))}${list.length > 1 ? esc(`, and ${list.length - 1} more ${list.length === 2 ? 'session' : 'sessions'}`) : ''}</span>`
-}
-
-/**
  * The pairs of sessions that changed the same files, each pair once, in the order of the sessions given:
  * [{ a, b, files, filesCount, at }], with a and b the sessions and files as paths in a's folder.
  */

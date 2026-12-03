@@ -396,8 +396,8 @@ test('the Library is its own page at /library, with an address for each part and
     assert.ok(html.includes('<canvas class="mark"') && html.includes('id="tower-view" href="/"') && html.includes('id="library-open" href="/library"') && html.includes('<details class="settings" id="settings">'))
   }
   assert.ok(/id="library-open" href="\/library" aria-current="page"/.test(page) && /id="tower-view" href="\/" aria-current="page"/.test(index), 'each page marks its own view')
-  // The tower links to the page: the room, its Try now line, the l key and a lesson named elsewhere.
-  assert.ok(lib.includes('<a class="lib-room" href="/library"') && lib.includes('href="/library/practice"'))
+  // The tower links to the page: the Library line, the l key and a lesson named elsewhere.
+  assert.ok(lib.includes('<a class="q-lib" href="/library"'))
   assert.ok(app.includes("else if (e.key === 'l') { e.preventDefault(); openLibrary() }") && lib.includes("location.href = LESSON_ID.test(lid) ? `/library/${lid}` : '/library'"))
   assert.ok(summon.includes('openLessonPage(lesson.dataset.summonLesson)'))
   // Everything the dialog had is on the page: the four tabs, connect, rank, rewards, streak and badges.

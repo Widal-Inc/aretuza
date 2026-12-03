@@ -1,26 +1,17 @@
-/* The three quiet towers (look.js, quiet.js), to choose from in Settings, Look. Each keeps the tower: the same floors
-   in the same order (Decisions, Pull requests, Needs you, Working, the quieter states side by side, CI and deploys,
-   the Library, the Summon door) and every feature. What makes them quiet:
-   - nothing in these styles moves on its own: no animation loop, no blinking; a card that just started to need you
-     fades once, only when the system allows motion and Motion is not Off (in quiet-a the windows of working sessions
-     also move a little, drawn by tower.js under the same two conditions);
+/* The rules both looks share on the tower's page (look.js, quiet.js): the Quiet pixel tower (quiet-a) and the Drawn
+   tower (quiet-b). Each keeps the tower: the same floors in the same order (Decisions, Needs you, Working, the quieter
+   states side by side, CI and deploys, the Library, the Summon door) and every feature. What both have:
    - a session is a card of two lines (its task, then the first thing it needs or what it does, with the time);
    - one warm color, amber, and only for what needs you; everything else in the midnight and lavender tokens;
-   - the decision board is a compact list: a row per session, a row per thing it asks.
+   - the decision board is a compact list: a row per session, a row per thing it asks;
+   - a card that just started to need you fades once, only when the system allows motion and Motion is not Off.
+   What else moves is each look's own: the windows of working sessions in the Quiet pixel tower (tower.js), a dot on
+   the card of a working session in the Drawn tower (drawn.css).
 
-   quiet-a  the pixel tower: muted stone, each session a window with its mage and one plaque beside it; only the
-            windows of working sessions move a little (quiet-pixel.css, and the windows in tower.js).
-   quiet-b  a line drawing of a tower with each session a card set in the wall like a window. Its own styles, all it
-            needs from the clean look, and its one sign of life (a dot on a working card) are in drawn.css, loaded
-            after this file.
-   quiet-c  a narrow column of cards shaped as a tower: a solid spire and cap above, a plinth with the door below,
-            floor names as quiet labels beside the column, much space around it.
+   Each look's own rules are in quiet-pixel.css and drawn.css, loaded after this file. Every rule here is under
+   :root[data-look^="quiet-"]. */
 
-   quiet-c takes the clean look's styles too (clean.css), for the dialogs, the lists and the other pages; quiet-a
-   takes the pixel look's (tower.css), and its own rules are in quiet-pixel.css, loaded after this file. Every rule
-   here is under :root[data-look^="quiet-"], so the other looks stay exactly as they were. */
-
-/* ---- Shared by the three: the card of two lines, the decision list, the Library line, the one fade */
+/* ---- Shared by both: the card of two lines, the decision list, the Library line, the one fade */
 :root[data-look^="quiet-"] {
   .room.q-card {
     position: relative; width: auto; min-width: 0; margin: 0; cursor: pointer; outline: none;
@@ -39,7 +30,6 @@
     grid-area: flag; justify-self: end; display: inline-flex; align-items: center; gap: 4px;
     font: 600 12px/1.3 var(--sans); white-space: nowrap;
   }
-  .q-flag svg.icon { vertical-align: 0; }
   .q-line { grid-area: line; min-width: 0; display: flex; align-items: baseline; gap: 6px; font: 13px/1.4 var(--sans); }
   .q-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .q-more { flex: none; font: 600 12px/1.4 var(--sans); }
@@ -84,10 +74,9 @@
   .q-lib-next { color: var(--link); }
   .q-lib:hover .q-lib-next { text-decoration: underline; text-underline-offset: 2px; }
   .q-lib:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-  .lib-try-now { display: none; }
 
   /* A card that just started to need you: one soft amber ring that fades, once. */
-  .room.q-card.arrived, .room.q-card.arrived .bubble { animation: none; }
+  .room.q-card.arrived { animation: none; }
   @media (prefers-reduced-motion: no-preference) {
     body:not([data-motion="off"]) .room.q-card.arrived { animation: quiet-arrive 1.6s ease-out 1; }
   }
@@ -99,89 +88,3 @@
   }
 }
 @keyframes quiet-arrive { from { box-shadow: 0 0 0 4px var(--amber-edge); } to { box-shadow: 0 0 0 0 transparent; } }
-
-/* ---- C: the tower of cards */
-:root[data-look="quiet-c"] {
-  --qc-col: 600px;
-  --qc-roof: var(--accent);
-  @media (prefers-color-scheme: dark) { --qc-roof: #3b3266; }
-
-  .lanes { container-type: inline-size; }
-  .scene { padding: 24px 24px 0; }
-  .tower { max-width: var(--qc-col); margin: 0 auto; }
-  /* The top: one solid shape, a spire behind battlements on a cap a little wider than the column. */
-  .q-roof { max-width: calc(var(--qc-col) + 24px); margin: 0 auto; display: flex; flex-direction: column; align-items: center; }
-  .q-spire { display: block; width: 72px; height: 72px; margin-bottom: -12px; }
-  .q-spire-cone { fill: var(--qc-roof); }
-  .q-spire-pole { stroke: var(--qc-roof); stroke-width: 3; stroke-linecap: round; }
-  .q-spire-window { fill: var(--desk); }
-  .q-merlons { position: relative; align-self: stretch; display: flex; justify-content: space-between; height: 12px; }
-  .q-merlons span { width: 20px; background: var(--qc-roof); }
-  .q-roof::after { content: ""; align-self: stretch; height: 10px; background: var(--qc-roof); }
-  .tower { padding-top: 28px; }
-
-  /* The floors: the cards in one column, the floor's name as a quiet label beside it. */
-  .floor { position: relative; margin: 0 0 30px; padding: 0; }
-  .wing > .part { position: relative; }
-  .f-lower .wing { display: grid; grid-template-columns: minmax(0, 1fr); gap: 30px; }
-  .sign {
-    position: absolute; right: calc(100% + 28px); top: 2px; width: 150px; margin: 0;
-    display: block; text-align: right; color: var(--muted); font: 600 13px/1.4 var(--sans); white-space: normal;
-  }
-  .wing > .part > .sign { white-space: normal; }
-  .sign svg.icon { display: none; }
-  .sign b { display: block; min-width: 0; padding: 0; border: 0; background: none; color: var(--faint); font: 500 12px/1.4 var(--sans); text-align: right; }
-  .f-decide .sign, .f-needs .sign { color: var(--ink); }
-  .f-decide .sign b, .f-needs .sign b { color: var(--amber); }
-  .ci-summary .sign { position: static; width: auto; text-align: left; }
-  .floor-empty { background: var(--paper); }
-  .rooms { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .room.q-card {
-    padding: 13px 16px 12px 14px; background: var(--paper); color: var(--ink);
-    border: 1px solid var(--rule); border-radius: 10px;
-  }
-  .room.q-card:hover { border-color: var(--faint); }
-  .room.q-card.sel { border-color: var(--link); box-shadow: 0 0 0 1px var(--link); }
-  .room.q-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-  .q-emblem { width: 18px; color: var(--faint); align-self: start; padding-top: 2px; }
-  .wants .q-emblem { color: var(--amber); }
-  .st-working .q-emblem { color: var(--link); }
-  .q-line, .q-when { color: var(--muted); }
-  .wants .q-line { color: var(--ink); }
-  .q-more, .q-flag { color: var(--amber); }
-  .q-flag.f-soon { color: var(--red); }
-  .q-flag.f-shared { color: var(--muted); }
-  .shared-line { display: block; box-shadow: none; border: 1px solid var(--rule); border-radius: 10px; background: var(--paper); color: var(--ink); font-weight: 400; color-scheme: light dark; }
-  .shared-line button.link { color: var(--link); }
-  .f-decide .notes { border-radius: 10px; }
-  .tower > .f-library { margin-bottom: 18px; }
-  .q-lib { padding: 0 2px; }
-
-  /* The base: a plinth a little wider than the column, with the door in it. */
-  .ground {
-    display: flex; justify-content: center; align-items: flex-end; height: auto; margin: 0 -12px 0; padding: 18px 0 0;
-    background: var(--qc-roof); border-radius: 2px;
-  }
-  .summon-door {
-    display: inline-flex; align-items: center; gap: 8px; margin: 0; padding: 14px 22px 10px;
-    background: var(--desk); color: var(--ink); border: 0; border-radius: 40px 40px 0 0;
-  }
-  .summon-door svg.icon { color: var(--link); }
-  .summon-door .door-sign, .summon-door:hover .door-sign, .summon-door:focus-visible .door-sign {
-    position: static; width: auto; margin: 0; text-align: left; color: var(--ink); font: 600 13px/1.3 var(--sans);
-  }
-  .summon-door:hover .door-sign { text-decoration: underline; text-underline-offset: 2px; }
-  .lanes { padding-bottom: 36px; }
-
-  /* Where there is no room beside the column, the names stand above their cards. */
-  @container (max-width: 980px) {
-    .sign { position: static; width: auto; margin: 0 0 8px; text-align: left; display: flex; align-items: baseline; gap: 8px; }
-    .sign b { display: inline; text-align: left; }
-  }
-  @media (max-width: 640px) {
-    .scene { padding: 16px 16px 0; }
-    .room.q-card { padding: 12px 14px 11px 12px; }
-    .ground { margin: 0 -6px; }
-    .q-merlons span:nth-child(even) { display: none; }
-  }
-}

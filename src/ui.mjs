@@ -42,7 +42,7 @@ import { available, fitEffort, isTier, markStarted, pickerOptions, refuseRefused
 import { keysIn } from './check-log.mjs'
 import { encodeIco, encodePng } from './png.mjs'
 import { PR_ACTIONS, PR_KEY, PullRequests, autoTellable, checksOf, prSettingsOf } from './prs.mjs'
-import { LOOKS, cleanLook } from './ui/look.js'
+import { LOOKS, OLD_LOOKS, cleanLook } from './ui/look.js'
 
 const run = promisify(execFile)
 const PUBLIC = join(ROOT, 'src', 'ui')
@@ -987,15 +987,17 @@ function saveCache() {
   try { mkdirSync(home(), { recursive: true }); writeFileSync(join(home(), 'ui-summaries.json'), JSON.stringify(cache)) } catch {}
 }
 const uiSettings = () => ({ summaries: true, ...(readJson(join(home(), 'ui.json')) || {}) })
-// ---- The look of the board: the Quiet pixel tower (quiet-a, the default, also for an install that never chose one),
-// the Drawn tower, Clean, Pixel art or the Tower of cards (look.js). Kept in ui.json in the tool's folder, so it holds
-// across browsers and restarts; a look the person chose stays. The server writes it on the html element of each page
-// it serves (pageHtml), so a page never shows another look first.
+// ---- The look of the board: the Quiet pixel tower (quiet-a, the default, also for an install that never chose one) or
+// the Drawn tower (quiet-b), look.js. Kept in ui.json in the tool's folder, so it holds across browsers and restarts; a
+// look the person chose stays. A saved look that is gone (Clean, Pixel art, the Tower of cards) shows the look that
+// came from it (OLD_LOOKS); the file keeps its old value until the person picks a look again. The server writes the
+// look on the html element of each page it serves (pageHtml), so a page never shows the other look first.
 /** The look the board shows: one of LOOKS in look.js. */
 export const boardLook = () => cleanLook(uiSettings().look)
-/** Keeps the look the person chose. Anything but a known look is refused. */
-export function setLook(look) {
-  if (!LOOKS.includes(look)) throw new Error(`The look is ${LOOKS.slice(0, -1).map((l) => `"${l}"`).join(', ')} or "${LOOKS.at(-1)}".`)
+/** Keeps the look the person chose. A look that is gone is kept as the one it became; anything else is refused. */
+export function setLook(choice) {
+  const look = LOOKS.includes(choice) ? choice : typeof choice === 'string' && Object.hasOwn(OLD_LOOKS, choice) ? OLD_LOOKS[choice] : null
+  if (!look) throw new Error(`The look is ${LOOKS.slice(0, -1).map((l) => `"${l}"`).join(', ')} or "${LOOKS.at(-1)}".`)
   mkdirSync(home(), { recursive: true })
   writeFileSync(join(home(), 'ui.json'), JSON.stringify({ ...uiSettings(), look }))
   return { look }
@@ -2588,7 +2590,7 @@ export async function settingsView() {
     // POST /api/prs/settings), and how many need the person at the newest read of the board.
     prs: { on: prsOn(), settings: prSettings(), needs: lastBoard?.prs?.counts?.needs ?? null },
     summaries: summaryStatus(),
-    // The board's look: Clean, Pixel art or a quiet tower (ui.json, changed with POST /api/look).
+    // The board's look: the Quiet pixel tower or the Drawn tower (ui.json, changed with POST /api/look).
     look: boardLook(),
     contact: CONTACT_URL,
   }

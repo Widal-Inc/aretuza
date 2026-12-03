@@ -99,12 +99,6 @@
 .step-more[open] summary::after { content: "less"; }
 .step-more code { display: block; margin: 4px 0 2px; padding: 6px 8px; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--desk); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30vh; overflow: auto; }
 
-/* What a session needs from you, as a chip that opens it in full. */
-button.todo-chip { border: 0; border-radius: 0; padding: 0 5px; font: 700 11.5px/1.6 var(--sans); color: #6b3a00; background: #ffd98a; cursor: pointer; }
-button.todo-chip:hover { background: #ffc85a; }
-.room .bubble { cursor: pointer; }
-.room .bubble:hover { box-shadow: 0 0 0 2px #8a4f12, 3px 3px 0 2px rgba(0, 0, 0, 0.35); }
-.bubble > span.bubble-more { display: block; margin-top: 4px; font: 600 11.5px/1.2 var(--sans); color: #8a4f12; text-decoration: underline; text-underline-offset: 2px; }
 
 /* Markdown shown as readable text */
 .md { font: 15px/1.55 var(--serif); overflow-wrap: anywhere; }

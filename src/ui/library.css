@@ -23,71 +23,12 @@
   }
 }
 
-/* ---- the room at the top of the tower */
+/* ---- the Library line at the foot of the tower */
 .f-library { padding-bottom: 16px; }
-.f-library .sign { background: #34406e; box-shadow: 0 0 0 2px #1c2242, 3px 3px 0 2px #11152c; }
-.lib-room {
-  display: flex; align-items: stretch;
-  width: 100%; max-width: 640px;
-  padding: 0; margin: 0;
-  text-align: left; color: inherit; font: inherit;
-  background: #241b17;
-  border: 4px solid #1f1c24; border-radius: 0;
-  box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.35);
-  cursor: pointer;
-}
-a.lib-room, a.lib-try-now { text-decoration: none; }
-.lib-room:hover { border-color: #3a3546; }
-.lib-room:focus-visible { border-color: var(--focus-night); outline: none; }
-.lib-art { display: block; flex: none; height: 104px; width: calc(104px * var(--w, 96) / var(--h, 36)); image-rendering: pixelated; }
-/* Without the tower's drawing of the Library: a plain shelf of books, drawn with gradients. */
-.lib-shelves {
-  flex: none; width: 176px; height: 104px;
-  display: grid; grid-template-rows: repeat(3, 1fr);
-  padding: 6px 8px 2px;
-  background: #2a1f1b;
-  box-shadow: inset 0 0 0 3px #3a2a22;
-}
-.lib-shelves i {
-  display: block;
-  border-bottom: 4px solid #6b4a2e;
-  background:
-    repeating-linear-gradient(90deg,
-      #a8423a 0 7px, #2a1f1b 7px 8px, #3f6fb0 8px 13px, #2a1f1b 13px 14px, #d9b44a 14px 22px, #2a1f1b 22px 23px,
-      #4f8f5a 23px 28px, #2a1f1b 28px 29px, #8a5aa8 29px 36px, #2a1f1b 36px 37px, #e9e1c8 37px 41px, #2a1f1b 41px 42px,
-      #c97a3a 42px 49px, #2a1f1b 49px 53px)
-    0 5px / 100% calc(100% - 5px) no-repeat;
-}
-.lib-shelves i:nth-child(2) { background-position: -19px 2px; background-size: calc(100% + 19px) calc(100% - 2px); }
-.lib-shelves i:nth-child(3) { background-position: -33px 7px; background-size: calc(100% + 33px) calc(100% - 7px); }
-.lib-plate {
-  flex: 1; min-width: 0;
-  display: grid; align-content: center; gap: 3px;
-  padding: 8px 12px 9px;
-  background: var(--parchment, #f3e6c4); color: var(--ink-dark, #2b2118);
-  border-left: 3px solid var(--parchment-edge, #c9b37e);
-  font: 13px/1.35 var(--sans);
-}
-.lib-plate-title { font-size: 14.5px; line-height: 1.25; }
-.lib-plate-meta { font-size: 12px; color: var(--ink-soft, #6b5a44); }
+
+/* The progress bar of a track, a lesson and the rank. */
 .lib-bar { display: block; height: 8px; background: rgba(43, 33, 24, 0.14); overflow: hidden; }
 .lib-bar i { display: block; height: 100%; background: linear-gradient(90deg, #59d0ff, #7be07b); }
-.lib-plate .lib-bar { height: 6px; margin: 2px 0; box-shadow: 0 0 0 1px rgba(43, 33, 24, 0.45); }
-/* One line under the room: the most useful thing to try now. It opens the practice cards. */
-.lib-try-now {
-  display: flex; align-items: baseline; gap: 8px;
-  width: 100%; max-width: 640px;
-  margin: 6px 0 0; padding: 5px 10px;
-  text-align: left; color: var(--parchment, #f3e6c4); font: 12.5px/1.4 var(--sans);
-  background: #241b17;
-  border: 2px solid #1f1c24; border-radius: 0;
-  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.3);
-  cursor: pointer;
-}
-.lib-try-now:hover { border-color: #3a3546; }
-.lib-try-now:focus-visible { border-color: var(--focus-night); outline: none; }
-.lib-try-now b { flex: none; color: #ffd98a; font-weight: 700; }
-.lib-try-now span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---- the page: the head with the night sky across the width, the text in a column of at most 1120 pixels */
 .lib-page { flex: 1; display: flex; flex-direction: column; min-width: 0; padding-bottom: 150px; background: var(--paper); }
@@ -450,10 +391,6 @@ a.lib-room, a.lib-try-now { text-decoration: none; }
   .lib-streak, .lib-badges-box { grid-column: 1 / -1; }
   .lib-lesson-foot button { max-width: 100%; }
   .lib-shelf, .lib-reading .lib-shelf, .lib-tries, .lib-course-list, .lib-read-list { grid-template-columns: minmax(0, 1fr); }
-}
-@media (max-width: 560px) {
-  .lib-shelves { width: 112px; }
-  .lib-art { height: 80px; width: calc(80px * var(--w, 96) / var(--h, 36)); }
 }
 
 /* A part or a question that an address or a button scrolls to stands below the sticky top bar. */

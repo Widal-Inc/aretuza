@@ -1,32 +1,31 @@
 // The board: polls /api/board every 3 seconds and draws the tower. Everything a session wrote is
 // treated as text, never as markup. The tower is this page; the Library has its own page at /library
 // (library.html) and the pull requests at /prs (prs.html), never on the tower. The top bar links all three, and
-// the tower's Library room links the Library.
+// the Library line at the foot of the tower links the Library.
 import { paintBoardMark } from './logo.js'
-import { CALM_MS, MOTIONS, mountTower, paintDoor, paintPortraits, paintSpire, setClassLooks } from './tower.js'
+import { CALM_MS, paintDoor, paintPortraits, paintSpire, setClassLooks } from './tower.js'
 import { ago, esc, keep, markPrCount, mdToHtml } from './dom.js'
-import { cacheEnds, cacheNote, CACHE_SOON, LET_IT_CHOOSE, limitsNow, stillUnsent, unsentLine, counts, decisionBoard, decisionLogSheet, limitLine, decisionMessage, decisionsSheet, floorsOf, itemList, label, lastSentences, logButton, needsYou, onBoard, openItems, questionsOf, recentLog } from './decisions.js'
+import { cacheEnds, CACHE_SOON, LET_IT_CHOOSE, limitsNow, stillUnsent, counts, decisionBoard, decisionLogSheet, limitLine, decisionMessage, decisionsSheet, floorsOf, itemList, label, lastSentences, logButton, needsYou, onBoard, openItems, questionsOf, recentLog } from './decisions.js'
 import { canType, messageForm, recommends, resumeQuestion, sendQuestion, whyNoTyping } from './reply.js'
-import { plateWarning, sharedLine, signalFacts } from './signals.js'
-import { currentRank, initLibrary, libraryFloor, libraryLine, noteDecision, openLessonPage, openLibrary, paintLibraryRooms } from './library.js'
+import { sharedLine, signalFacts } from './signals.js'
+import { currentRank, initLibrary, libraryLine, noteDecision, openLessonPage, openLibrary } from './library.js'
 import { initSummon, openSummon } from './summon.js'
 import { readHash } from './link.js'
 import { askToConfirm } from './confirm.js'
 import { browserNoticesOn, sessionNotice, setBrowserNotices } from './notices.js'
-import { ANSWERED, FLOOR, STATE, WRITE, forYou, headerCounts, lower, stateWord } from './words.js'
+import { ANSWERED, FLOOR, STATE, WRITE, headerCounts, lower, stateWord } from './words.js'
 import { notifyPrEvents } from './prs-actions.js'
-import { cleanIcon, icon, sessionIcon } from './icons.js'
 import { SAVE_EVERY, awayLongEnough, sinceLine, sinceOf, snapshotOf } from './since.js'
 import { ANSWER_KEY_SET, answerKey, keysHelp, nextToAnswer } from './board-keys.js'
-import { chooseLook, isClean, isQuiet, pageLook, showLook, watchLook } from './look.js'
+import { chooseLook, cleanMotion, isDrawn, markHidden, motionOptions, pageLook, showLook, watchLook } from './look.js'
 import { quietCard, quietFlag, quietRoof } from './quiet.js'
 const $ = (s) => document.querySelector(s)
 
 const ui = {
   board: null, selected: null, nudgeOpen: null, search: '', tab: 'requests', detail: null, towerHtml: null,
-  // The motion of the rooms: 'needs' (the default), 'all' or 'off'. An old stored "on" becomes the calm default.
-  motion: MOTIONS.includes(localGet('motion')) ? localGet('motion') : 'needs',
-  // When each session started to need the person, by id: its room moves for 10 seconds from then.
+  // The Motion setting (look.js): 'all' (the default), 'needs' or 'off'. Anything else stored becomes the default.
+  motion: cleanMotion(localGet('motion')),
+  // When each session started to need the person, by id: its card fades once from then.
   prev: new Map(), arrived: new Map(), order: [], sent: new Map(),
   needs: null, needsHtml: null, needsFrom: null, decisionsHtml: null, decisionsFrom: null, level: 0,
   // The answer form that is open, { sid, key, mode: 'decide' or 'dismiss', where }, and what is typed in it.
@@ -57,6 +56,8 @@ function localSet(k, v) { try { localStorage.setItem(k, v) } catch {} }
 const saveUnsent = () => localSet('unsent', JSON.stringify([...ui.unsent]))
 // The board had a list view until December 2026. Its stored choice is dropped: the board always shows the tower.
 try { localStorage.removeItem('view') } catch {}
+// The one mark of a hidden page, set once here: both looks stop what moves while the page is hidden (look.js).
+markHidden()
 
 const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
 const money = (s) => (s.costToday == null ? '' : `$${s.costToday < 10 ? s.costToday.toFixed(2) : Math.round(s.costToday)}`)
@@ -170,7 +171,7 @@ function cardAsks(s) {
   const open = openItems(s)
   return open.length ? itemList(s, open, 'detail', askState(), 'ask-list small') : ''
 }
-// CI and deploys: a floor at the foot of the tower, one parchment board per repository the sessions work in.
+// CI and deploys: a floor at the foot of the tower, one plate per repository the sessions work in.
 // It is folded until the person opens it; the sign says how many runs fail.
 function ciFloor() {
   const repos = ui.board?.ci || []
@@ -178,7 +179,7 @@ function ciFloor() {
   const open = localGet('fold-ci') === '1'
   const failing = repos.reduce((n, r) => n + latestFailing(r).length, 0)
   return `<section class="floor f-ci"><details class="ci-board" data-fold="ci" ${open ? 'open' : ''}>
-    <summary class="ci-summary"><span class="sign">${cleanIcon('deploy', { hidden: true })}CI and deploys <b>${repos.length}</b></span><span class="ci-note${failing ? ' bad' : ''}">${failing ? `${failing} failing` : `for the ${repos.length === 1 ? 'repository' : 'repositories'} your sessions work in`}</span></summary>
+    <summary class="ci-summary"><span class="sign">CI and deploys <b>${repos.length}</b></span><span class="ci-note${failing ? ' bad' : ''}">${failing ? `${failing} failing` : `for the ${repos.length === 1 ? 'repository' : 'repositories'} your sessions work in`}</span></summary>
     ${repos.map((r) => `<section class="repo">
       <div class="repo-head"><a href="https://github.com/${esc(r.repo)}/actions" target="_blank" rel="noopener" class="repo-name">${esc(r.repo)}</a><span class="hint">${esc(r.sessions.join(', '))}</span><span class="hint">${r.at ? `read ${esc(since(r.at))}` : 'reading…'}</span></div>
       ${r.error ? `<p class="hint">${esc(r.error)}</p>` : ''}
@@ -213,10 +214,9 @@ function summaryBlock(s, big = true) {
     <dt>${needsYou(s) ? 'Needs' : 'Now'}</dt><dd class="sum-now">${esc(m.now)}</dd>
   </dl>`
 }
-// ---- the tower view: each session a mage in a room; where it stands says what it does.
-function cacheMinutes(s) { return s.cacheUntil ? Math.max(0, Math.round((s.cacheUntil - Date.now()) / 60e3)) : 0 }
+// ---- the tower view: each session a card on the floor of what it does now.
 function roomWhat(s) {
-  // Its bubble or its note holds its words; the plate says only what kind of wait it is.
+  // Its note on the decision board holds its words; the card says only what kind of wait it is.
   if (needsYou(s)) return s.summary?.now || (s.state === 'asks' ? 'Asks you a question' : s.state === 'yourturn' ? 'Finished its turn' : 'Waits for you')
   if (s.state === 'background') return `Waiting on: ${(s.background || []).join('; ') || 'its own work'}`
   if (s.state === 'working') {
@@ -227,51 +227,23 @@ function roomWhat(s) {
   }
   return s.summary?.done || s.title || ''
 }
-// The bubble says what the session waits for: its first open item, else the questions of its whole last
-// message in full, else the end of that message, where a finished turn says what it did and what is next.
-function bubbleOf(s) {
+// What the session waits for: its first open item, else the questions of its whole last message in full, else the
+// end of that message, where a finished turn says what it did and what is next.
+function waitsFor(s) {
   const open = openItems(s)
   if (open.length) return open[0].text + (open.length > 1 ? ` (and ${open.length - 1} more)` : '')
   const text = fullText(s)
   return questionsOf(text, 2).join(' ') || lastSentences(text, 160) || (s.state === 'asks' ? 'Asks you something' : 'Finished a turn')
 }
-// A session idle for hours with things still open for you stands on the Needs you floor too: its mage
-// dozes, since its cache is cold. The decision board is the one place to answer: a room whose asks are
-// pinned there shows no speech bubble, and its plate says how many wait on the board, with a link that
-// jumps to the note. Only a session that waits with nothing on the board keeps a bubble.
-function room(s) {
-  const need = needsYou(s)
-  const open = openItems(s).length
-  const pinned = ui.pinned.get(s.id) || 0
-  const word = stateWord(s, { open, inline: true })
-  // A plate shows the cost only when there is one today, and the cache only where it matters: on a room
-  // that needs you, within the hour (cacheNote). Idle plates stay quiet.
-  // The clean look's card also names the project, when the session has another name, and the files it changed.
-  // The account a session the board started runs on: the name of its saved key, nothing for the agent's own sign-in.
-  const meta = [isClean() && s.project && s.project !== label(s) && s.project, s.cls?.name, s.account && `account ${s.account}`, `${stateWord(s, { inline: true })} ${ago(s.since || s.lastAt)}`, s.costToday > 0 && `${money(s)} today`, isClean() && s.filesCount && `${s.filesCount}${s.partial ? '+' : ''} ${s.filesCount === 1 ? 'file' : 'files'}`].filter(Boolean).join(' · ')
-  return `<article class="room st-${esc(s.state)}${need ? ' wants' : ''}${s.cls ? ` cls-${esc(s.cls.id)}` : ''}${ui.selected === s.id ? ' sel' : ''}${ui.arrived.has(s.id) ? ' arrived' : ''}" data-id="${esc(s.id)}" data-agent="${esc(s.agent)}" tabindex="-1" aria-label="${esc(`${label(s)}: ${word}. ${roomWhat(s)}`)}">
-    ${isClean() ? `<span class="card-icon">${icon(sessionIcon(s, need), { size: 18 })}</span>` : ''}
-    ${need && !pinned ? `<p class="bubble"><span>${esc(bubbleOf(s))}</span><span class="bubble-more">Read it all</span></p>` : ''}
-    <canvas data-room data-state="${esc(s.state)}" data-agent="${esc(s.agent)}" data-seed="${esc(s.id)}" data-cache="${cacheMinutes(s)}"${s.state === 'working' ? ` data-step="${esc(s.lastStep?.kind || 'none')}"` : ''}${ui.arrived.has(s.id) ? ` data-arrived="${ui.arrived.get(s.id)}"` : ''} data-level="${ui.level}"${s.cls?.look ? ` data-class="${esc(s.cls.id)}"` : ''} width="48" height="36" aria-hidden="true"></canvas>
-    <div class="plate">
-      <b class="plate-title">${esc(cleanTitle(s.title) || label(s))}</b>
-      ${pinned ? `<button type="button" class="board-link" data-act="board-jump" data-id="${esc(s.id)}" title="Answer on the decision board">${pinned} on the decision board</button>` : `<span class="what">${esc(roomWhat(s))}</span>`}
-      ${plateWarning(s)}
-      ${cacheNote(s)}
-      ${unsentLine(ui.unsent.get(s.id))}
-      <span class="meta">${open && !pinned ? `<button type="button" class="todo-chip" data-act="needs" data-id="${esc(s.id)}">${forYou(open)}</button> ` : ''}${esc([s.title ? label(s) : '', meta].filter(Boolean).join(' · '))}</span>
-    </div>
-  </article>`
-}
-// A session on a quiet tower (quiet.js): a card of two lines. The first is its task, with one short flag only when
+// A session on the tower (quiet.js): a card of two lines. The first is its task, with one short flag only when
 // something is wrong; the second is the first thing it needs from you, else what it does now, and how long ago.
-// The plate's other lines (the project, the cost, the cache, the things on the decision board) are in the details.
-function quietRoom(s) {
+// The other facts (the project, the cost, the cache, the things on the decision board) are in the details.
+function card(s) {
   const need = needsYou(s)
   const open = need ? openItems(s) : []
   return quietCard(s, {
     title: cleanTitle(s.title) || label(s),
-    line: need ? (open[0]?.text || bubbleOf(s)) : roomWhat(s) || stateWord(s, { inline: true }),
+    line: need ? (open[0]?.text || waitsFor(s)) : roomWhat(s) || stateWord(s, { inline: true }),
     more: Math.max(0, open.length - 1),
     when: ago(s.since || s.lastAt),
     word: stateWord(s, { open: open.length, inline: true }),
@@ -279,42 +251,17 @@ function quietRoom(s) {
     sel: ui.selected === s.id, arrived: ui.arrived.has(s.id), level: ui.level,
   })
 }
-const card = (s) => (isQuiet() ? quietRoom(s) : room(s))
-// A hint shows in full and stands above its room, outside the flow of the page. So the floor is told
-// how tall its tallest hint is, and keeps that much room above every row (--hint in tower.css).
-function fitHints() {
-  for (const rooms of document.querySelectorAll('.f-needs .rooms')) {
-    // A floor with no bubble keeps no room for one.
-    const tallest = Math.max(0, ...[...rooms.querySelectorAll('.bubble')].map((b) => b.offsetHeight))
-    rooms.style.setProperty('--hint', `${tallest}px`)
-  }
-}
-// "2 on the decision board" on a plate: the page scrolls to the session's note and outlines it for two seconds.
-function jumpToNote(id) {
-  const note = document.querySelector(`.f-decide .note[data-id="${CSS.escape(id)}"]`)
-  if (!note) { openNeeds(id); return }
-  const calm = ui.motion === 'off' || matchMedia('(prefers-reduced-motion: reduce)').matches
-  note.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' })
-  note.classList.add('flash')
-  note.querySelector('.note-name')?.focus({ preventScroll: true })
-  clearTimeout(jumpToNote.t)
-  jumpToNote.t = setTimeout(() => document.querySelectorAll('.note.flash').forEach((n) => n.classList.remove('flash')), 2000)
-}
-// The icon of each floor's sign in the clean look.
-const SIGN_ICON = { [FLOOR.needs]: 'needs', [FLOOR.working]: 'working', [FLOOR.brewing]: 'background', [FLOOR.parked]: 'idle', [FLOOR.ended]: 'ended' }
-const signIcon = (title) => cleanIcon(SIGN_ICON[title], { hidden: true })
 function floor(cls, title, list, empty, top = '') {
   if (!list.length && !empty) return ''
   return `<section class="floor ${cls}">
-    ${top}<h2 class="sign">${signIcon(title)}${esc(title)} <b>${list.length}</b></h2>
+    ${top}<h2 class="sign">${esc(title)} <b>${list.length}</b></h2>
     ${list.length ? `<div class="rooms">${list.map(card).join('')}</div>` : `<p class="floor-empty">${esc(empty)}</p>`}
   </section>`
 }
 // The quieter states share one floor, side by side, so the tower stays short.
 function part(title, list) {
   if (!list.length) return ''
-  // A part is as wide as up to three of its rooms side by side; parts that do not fit move to the next row.
-  return `<div class="part" style="--n:${Math.min(list.length, 3)}"><h2 class="sign">${signIcon(title)}${esc(title)} <b>${list.length}</b></h2><div class="rooms">${list.map(card).join('')}</div></div>`
+  return `<div class="part"><h2 class="sign">${esc(title)} <b>${list.length}</b></h2><div class="rooms">${list.map(card).join('')}</div></div>`
 }
 // A search shows only the rooms and decisions that match, and says so above the tower.
 function searchNote(shown, total) {
@@ -334,13 +281,14 @@ function towerView() {
   // The mages look stronger with the person's rank in the Library.
   ui.level = currentRank().level
   if (!sessions.length) return `<p class="lane-empty">No agent session runs on this Mac. Start Claude Code or Codex in a terminal and it appears here within a few seconds, or <button type="button" class="ghost link" data-summon>summon an agent</button> with a fixed role.</p>`
-  // The drawn tower and the tower of cards have a roof of their own; the pixel towers paint the spire.
+  // The Drawn tower has a roof drawn with lines; the Quiet pixel tower paints its spire and its battlements.
+  const drawn = isDrawn()
   return `<div class="scene">
-    ${isQuiet() && isClean() ? quietRoof() : ''}<canvas class="spire" width="120" height="44" aria-hidden="true"></canvas>
+    ${drawn ? quietRoof() : '<canvas class="spire" width="60" height="44" aria-hidden="true"></canvas>'}
     <div class="tower">
       ${sinceLine(ui.since && sinceOf(ui.since, sessions), { clock, name: label })}
       ${searchNote(all.length, sessions.length)}
-      <div class="parapet" aria-hidden="true"></div>
+      ${drawn ? '' : '<div class="parapet" aria-hidden="true"></div>'}
       ${decisionBoard(all, { searching: !!ui.search, ask: askState(), textOf: fullText })}
       ${floor('f-needs', FLOOR.needs, f.needs, ui.search ? 'No session that needs you matches the search.' : 'Nothing waits for you.', sharedLine(all, { name: label }))}
       ${floor('f-working', FLOOR.working, f.working, ui.search ? '' : 'No session works right now.')}
@@ -348,16 +296,17 @@ function towerView() {
         ${part(FLOOR.brewing, f.brewing)}${part(FLOOR.parked, f.parked)}${part(FLOOR.ended, f.ended)}
       </div></section>` : ''}
       ${ciFloor()}
-      ${isQuiet() ? libraryLine() : libraryFloor()}
-      <div class="ground">${summonDoor()}</div>
+      ${libraryLine()}
+      <div class="ground">${summonDoor(drawn)}</div>
     </div>
   </div>`
 }
 
-// The Summon door at the foot of the tower: it starts a session with a fixed role, such as a Judge, in a new tab.
-function summonDoor() {
+// The Summon door at the foot of the tower: it starts a session with a fixed role, such as a Judge, in a new tab. The
+// Quiet pixel tower paints its door beside the words; the Drawn tower's door is the button's own arch.
+function summonDoor(drawn = isDrawn()) {
   return `<button type="button" class="summon-door" data-summon title="Start a session with a fixed role, such as a Judge or an Enricher, in a new terminal tab (s)">
-    <canvas class="door-art" width="44" height="36" aria-hidden="true"></canvas>${cleanIcon('summon', { hidden: true })}<span class="sign door-sign">Summon an agent</span>
+    ${drawn ? '' : '<canvas class="door-art" width="32" height="36" aria-hidden="true"></canvas>'}<span class="sign door-sign">Summon an agent</span>
   </button>`
 }
 // What the details say about a session's class: the round and what it works on when the board started it,
@@ -778,13 +727,11 @@ function draw() {
     ui.towerHtml = html
     // The looks of the classes of the sessions on the board, for the rooms of the sessions started as a class.
     setClassLooks(Object.fromEntries((ui.board?.sessions || []).filter((s) => s.cls?.look).map((s) => [s.cls.id, s.cls.look])))
-    // The pixel look paints the rooms, the spire, the Library and the door; the clean look draws no picture. The quiet
-    // pixel tower paints its windows, its spire and its door; only the windows of working sessions move a little, on
-    // tower.js's one timer, and only while the Motion setting is not Off.
-    if (isQuiet()) {
-      if (!isClean()) { paintPortraits(lanes, { motion: ui.motion }); const sp = $('.spire'); if (sp) paintSpire(sp, { sky: false }); const door = $('.door-art'); if (door) paintDoor(door, { quiet: true }) }
-    } else if (!isClean()) {
-      mountTower(lanes, { motion: ui.motion }); fitHints(); const sp = $('.spire'); if (sp) paintSpire(sp); paintLibraryRooms(lanes)
+    // The Quiet pixel tower paints its windows, its spire and its door; the windows of working sessions move a little,
+    // on tower.js's one timer, with the Motion setting at its default. The Drawn tower draws no picture.
+    if (!isDrawn()) {
+      paintPortraits(lanes, { motion: ui.motion })
+      const sp = $('.spire'); if (sp) paintSpire(sp)
       const door = $('.door-art'); if (door) paintDoor(door)
     }
   }
@@ -814,7 +761,7 @@ async function refresh() {
         ui.arrived.set(s.id, Date.now())
         setTimeout(() => ui.arrived.delete(s.id), CALM_MS)
         // A notice from this browser, when Browser notices is on: a click opens this session here (notices.js).
-        sessionNotice(s.id, { title: `${label(s)} ${s.state === 'asks' ? 'asks you' : s.state === 'yourturn' ? 'finished a turn' : 'waits for you'}`, body: bubbleOf(s) }, { onTower: true })
+        sessionNotice(s.id, { title: `${label(s)} ${s.state === 'asks' ? 'asks you' : s.state === 'yourturn' ? 'finished a turn' : 'waits for you'}`, body: waitsFor(s) }, { onTower: true })
       }
       ui.prev.set(s.id, now)
     }
@@ -926,7 +873,10 @@ function select(id, open = false, scroll = true) {
   ui.selected = id
   if (open) { ui.tab = ui.tab || 'timeline'; loadDetail() }
   draw()
-  if (scroll) document.querySelector(`.room[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' })
+  const el = document.querySelector(`.room[data-id="${CSS.escape(id)}"]`)
+  if (scroll) el?.scrollIntoView({ block: 'nearest' })
+  // With the focus on a card (Tab), j and k take the focus along to the card they choose.
+  if (document.activeElement?.matches?.('.room[data-id]') && document.activeElement !== el) el?.focus({ preventScroll: true })
 }
 // Send in the message form: the board's own dialog shows the exact text and the session first, for a quick reply
 // and for a message the person typed alike. Esc or Cancel keeps the text in the box.
@@ -954,7 +904,7 @@ document.addEventListener('click', (e) => {
   for (const m of document.querySelectorAll('details.more[open], details.settings[open]')) if (!m.contains(e.target) || e.target.closest('.more-menu button')) m.open = false
   const step = e.target.closest('[data-needs-step]')
   if (step) { stepNeeds(Number(step.dataset.needsStep)); return }
-  // The Library's room at the foot of the tower and its Try now line are links to the Library's page.
+  // The Library line at the foot of the tower is a link to the Library's page.
   if (e.target.closest('[data-summon]')) { openSummon(); return }
   if (e.target.closest('[data-decisions-all]')) { openDecisions(); return }
   if (e.target.closest('[data-decision-log]')) { openLog(); return }
@@ -966,9 +916,6 @@ document.addEventListener('click', (e) => {
   if (e.target.closest('[data-ask-cancel]')) { ui.ask = null; ui.askDraft = ''; draw(); return }
   if (e.target.closest('[data-search-clear]')) { ui.search = ''; $('#search').value = ''; draw(); return }
   if (e.target.closest('[data-since-hide]')) { hideSince(); return }
-  // The speech bubble above a room that needs you opens all it needs, in full.
-  const bubble = e.target.closest('.room .bubble')
-  if (bubble) { e.stopPropagation(); openNeeds(bubble.closest('[data-id]').dataset.id); return }
   // A quick reply only fills the message box: nothing is sent until Send, and Send asks first.
   const fill = e.target.closest('[data-fill]')
   if (fill) { const f = fill.closest('form'); const input = f.elements.text; input.value = fill.dataset.fill; ui.nudgeDraft.set(f.dataset.nudge, input.value); input.focus(); return }
@@ -990,7 +937,6 @@ document.addEventListener('click', (e) => {
     if (a === 'nudge') { ui.selected = id; ui.ask = null; ui.nudgeOpen = ui.nudgeOpen === id ? null : id; draw() }
     if (a === 'open') select(id, true)
     if (a === 'needs') openNeeds(id)
-    if (a === 'board-jump') jumpToNote(id)
     if (a === 'tell') tellNow(id)
     if (a === 'close') { ui.selected = null; ui.nudgeOpen = null; draw() }
     if (a === 'copy') { navigator.clipboard?.writeText(byId(id)?.resume || ''); toast('Resume command copied') }
@@ -1069,9 +1015,11 @@ initLibrary({
 initSummon({ sessions: () => ui.board?.sessions || [], toast, refresh: () => refresh() })
 
 $('#search').addEventListener('input', (e) => { ui.search = e.target.value; draw() })
-// The motion of the rooms: needs you only, all, or off. The page body carries data-motion for the styles,
-// so no click handler may match that attribute. A change of the system's reduced motion setting is followed.
-const setMotion = (m) => { ui.motion = MOTIONS.includes(m) ? m : 'needs'; localSet('motion', ui.motion); ui.towerHtml = null; draw() }
+// Motion (look.js): working sessions and new needs (the default), only new needs, or off. The page body carries
+// data-motion for the styles, so no click handler may match that attribute. A change of the system's reduced motion
+// setting is followed.
+const setMotion = (m) => { ui.motion = cleanMotion(m); localSet('motion', ui.motion); ui.towerHtml = null; draw() }
+$('#motion').innerHTML = motionOptions(ui.motion)
 $('#motion').value = ui.motion
 $('#motion').addEventListener('change', (e) => setMotion(e.target.value))
 try { matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => { ui.towerHtml = null; draw() }) } catch {}
@@ -1194,6 +1142,9 @@ document.addEventListener('keydown', (e) => {
     if (answerKeys(e, needs, 'needs')) return
   }
   if (inField || e.metaKey || e.ctrlKey || e.altKey) return
+  // A card is in the Tab order: Enter or Space on it opens its details, as a click does.
+  const focused = e.target.closest?.('.room[data-id]')
+  if (focused && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); select(focused.dataset.id, true, false); return }
   const i = ui.order.indexOf(ui.selected)
   if (e.key === 'j' || e.key === 'ArrowDown') { e.preventDefault(); select(ui.order[Math.min(ui.order.length - 1, i + 1)] ?? ui.order[0], !!ui.selected) }
   else if (e.key === 'k' || e.key === 'ArrowUp') { e.preventDefault(); select(ui.order[Math.max(0, i - 1)] ?? ui.order[0], !!ui.selected) }

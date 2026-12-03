@@ -1,10 +1,10 @@
-// The board's own small line icons, for its clean look: drawn for this board on a grid of 20 by 20, with a line of
+// The board's own small line icons, for the Drawn tower: drawn for this board on a grid of 20 by 20, with a line of
 // 1.5 pixels in the color of the text around them (currentColor). No icon font, no image file, and no picture
 // from an icon library or any other source. Each icon has a label, the meaning it stands for in words: an icon
 // with no text beside it carries that label for screen readers, and one next to its own text is hidden from them.
-// The pixel look draws no line icon: cleanIcon() gives nothing there.
+// The Quiet pixel tower draws no line icon: lineIcon() gives nothing there, and quiet-pixel.css hides any other.
 import { esc } from './dom.js'
-import { isClean } from './look.js'
+import { isDrawn } from './look.js'
 
 // A dot: a line of no length, which the round cap draws as a dot.
 const dot = (x, y) => `<path d="M${x} ${y}h.01"/>`
@@ -86,9 +86,9 @@ export function icon(name, { size = 16, label = null, hidden = false, cls = '' }
   const a11y = hidden ? 'aria-hidden="true"' : `role="img" aria-label="${esc(words)}"`
   return `<svg class="icon i-${name}${cls ? ` ${esc(cls)}` : ''}" viewBox="0 0 20 20" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" ${a11y} focusable="false">${hidden ? '' : `<title>${esc(words)}</title>`}${i.svg}</svg>`
 }
-/** An icon in the clean look only: nothing in the pixel look and outside a page, so those stay as they were. */
-export function cleanIcon(name, options) {
-  return isClean() ? icon(name, options) : ''
+/** An icon in the Drawn tower only: nothing in the Quiet pixel tower, which has pixel art instead, and outside a page. */
+export function lineIcon(name, options) {
+  return isDrawn() ? icon(name, options) : ''
 }
 
 /** The icon of the kind of step a session is on (its last step's kind). */
