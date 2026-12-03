@@ -11,16 +11,15 @@
   --amber-bg: #fff3dd;
   --amber-edge: #e9a23b;
   --red: #b83a26;
-  /* The Aretuza colours: oxblood and brass. The accent fills the primary buttons and the chosen view; its
-     text is paper (11.9:1). A link is a lighter oxblood: 8.3:1 on the paper and 6.9:1 on the desk. Brass is
-     for edges and marks only, never for text on light: it is 3.1:1 there. --focus-night is the focus ring on
-     the night tower, which is dark in both tones (6.8:1 on its sky). */
-  --accent: #5a1e2e;
-  --on-accent: #fbf7f2;
-  --link: #8a2c44;
-  --focus: #8a2c44;
-  --brass: #b8893b;
-  --focus-night: #c99a4a;
+  /* The Aretuza colours: midnight and lavender, as on the Aretuza website. The accent (deep violet) fills the
+     primary buttons and the chosen view, with paper text on it (11.8:1). A link is violet: 7.4:1 on the paper and
+     6.2:1 on the parchment plates. Lavender (--brass, kept as the name) is for edges and marks only. */
+  --accent: #3a2a5c;
+  --on-accent: #f6f7fa;
+  --link: #5b4a92;
+  --focus: #5b4a92;
+  --brass: #7b68b5;
+  --focus-night: #c9bfe3;
   --claude: #7357e8;
   --codex: #0b775b;
   --agy: #2f6fe4;
@@ -40,13 +39,13 @@
     --amber-bg: rgba(240, 164, 58, 0.12);
     --amber-edge: #f0a43a;
     --red: #ef7a62;
-    /* In the dark the accent is a lighter oxblood with paper text on it (7.8:1), and a link is blush
-       deepened: 8.4:1 on the paper. The focus ring is brass (6.2:1). */
-    --accent: #8a2c44;
-    --on-accent: #fbf7f2;
-    --link: #e6aebc;
-    --focus: #c99a4a;
-    --brass: #c99a4a;
+    /* In the dark the accent is violet with paper text on it (6.9:1), and a link and the focus ring are pale
+       lavender (9.1:1). */
+    --accent: #5b4a92;
+    --on-accent: #f6f7fa;
+    --link: #c9bfe3;
+    --focus: #c9bfe3;
+    --brass: #c9bfe3;
     --claude: #9d8cf5;
     --codex: #34b48c;
   }

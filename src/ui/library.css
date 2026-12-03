@@ -9,7 +9,7 @@
   --lib-plate-edge: #e3cf9a;
   --lib-good: #0b775b; /* 4.9:1 on --lib-good-bg */
   --lib-good-bg: #e3f5ee;
-  --lib-link: #8a2c44; /* 7.6:1 on the plates */
+  --lib-link: #5b4a92; /* 6.2:1 on the plates */
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -18,7 +18,7 @@
     --lib-plate-edge: #4d4128;
     --lib-good: #3fc49b;
     --lib-good-bg: rgba(63, 196, 155, 0.14);
-    --lib-link: #e6aebc;
+    --lib-link: #c9bfe3;
   }
 }
 

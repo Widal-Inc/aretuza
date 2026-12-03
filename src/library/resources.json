@@ -1,564 +1,564 @@
 {
- "updated": "2026-12-03",
- "about": "Public pages to read more on the lessons, by level, each with the lessons it fits. Links only: nothing is copied, nothing here is sold or sent to subscribers only, and no video.",
- "resources": [
-  {
-   "id": "claude-code-how-it-works",
-   "title": "How Claude Code works",
-   "by": "Anthropic (Claude Code docs)",
-   "kind": "doc",
-   "level": "basics",
-   "lessons": [
-    "how-agents-work",
-    "context-window"
-   ],
-   "why": "Explains the agent loop in plain terms: the model asks for a tool, Claude Code runs it, and the result goes back into the conversation. A good first read before any other lesson.",
-   "url": "https://code.claude.com/docs/en/how-claude-code-works",
-   "published": "2026"
-  },
-  {
-   "id": "build-an-agent",
-   "title": "How to Build an Agent",
-   "by": "Thorsten Ball (Amp)",
-   "kind": "article",
-   "level": "basics",
-   "lessons": [
-    "how-agents-work"
-   ],
-   "why": "Builds a working code editing agent in under 400 lines of Go with three tools: read a file, list files and edit a file. Once you have written the loop yourself, agents stop feeling like magic.",
-   "url": "https://ampcode.com/notes/how-to-build-an-agent",
-   "published": "2025-04"
-  },
-  {
-   "id": "claude-code-best-practices",
-   "title": "Best practices for Claude Code",
-   "by": "Anthropic (Claude Code docs)",
-   "kind": "doc",
-   "level": "basics",
-   "lessons": [
-    "clear-requests",
-    "one-session-one-job",
-    "prove-it-works",
-    "context-window"
-   ],
-   "why": "The official list of habits that work: give the agent a way to check its work, explore and plan before coding, be specific, and clear the context between tasks.",
-   "url": "https://code.claude.com/docs/en/best-practices",
-   "published": "2026"
-  },
-  {
-   "id": "codex-best-practices",
-   "title": "Codex best practices",
-   "by": "OpenAI (Codex docs)",
-   "kind": "doc",
-   "level": "basics",
-   "lessons": [
-    "clear-requests",
-    "project-instructions",
-    "one-session-one-job",
-    "prove-it-works"
-   ],
-   "why": "The same lessons from the Codex side: give full context and what done looks like, plan hard tasks first, keep durable rules in AGENTS.md, and keep one chat per unit of work. Useful if your team runs more than one agent.",
-   "url": "https://learn.chatgpt.com/guides/best-practices",
-   "published": "2026"
-  },
-  {
-   "id": "claude-code-prompt-caching",
-   "title": "How Claude Code uses prompt caching",
-   "by": "Anthropic (Claude Code docs)",
-   "kind": "doc",
-   "level": "basics",
-   "lessons": [
-    "cache-and-cost"
-   ],
-   "why": "Explains why the repeated part of a conversation is cheap while the cache is warm, how long the cache lasts, and which actions break it and make the next turn expensive.",
-   "url": "https://code.claude.com/docs/en/prompt-caching",
-   "published": "2026"
-  },
-  {
-   "id": "claude-code-costs",
-   "title": "Manage costs effectively",
-   "by": "Anthropic (Claude Code docs)",
-   "kind": "doc",
-   "level": "basics",
-   "lessons": [
-    "cache-and-cost",
-    "one-session-one-job",
-    "cost-per-outcome"
-   ],
-   "why": "Shows where cost comes from and how to see it with /usage: long sessions, cache misses, model choice, subagents and idle background work. It also gives concrete ways to cut it.",
-   "url": "https://code.claude.com/docs/en/costs",
-   "published": "2026"
-  },
-  {
-   "id": "claude-code-permission-modes",
-   "title": "Choose a permission mode",
-   "by": "Anthropic (Claude Code docs)",
-   "kind": "doc",
-   "level": "basics",
-   "lessons": [
-    "answer-asks",
-    "secure-agents"
-   ],
-   "why": "Explains when Claude Code stops to ask and how each mode changes that, from asking every time to plan mode and auto mode. Read it to get fewer waits without giving up safety.",
-   "url": "https://code.claude.com/docs/en/permission-modes",
-   "published": "2026"
-  },
-  {
-   "id": "mitchellh-adoption-journey",
-   "title": "My AI Adoption Journey",
-   "by": "Mitchell Hashimoto",
-   "kind": "article",
-   "level": "basics",
-   "lessons": [
-    "one-session-one-job",
-    "parallel-sessions",
-    "agent-ready-repo"
-   ],
-   "why": "An honest step by step account from a well known engineer: from chat to agents, then handing off well understood tasks while he does other work, then fixing the repo so agents stop repeating mistakes.",
-   "url": "https://mitchellh.com/writing/my-ai-adoption-journey",
-   "published": "2026-02"
-  },
-  {
-   "id": "kent-beck-augmented-coding",
-   "title": "Augmented Coding: Beyond the Vibes",
-   "by": "Kent Beck",
-   "kind": "article",
-   "level": "basics",
-   "lessons": [
-    "prove-it-works",
-    "software-taste"
-   ],
-   "why": "The creator of test driven development builds a real library with an agent, one test at a time. He lists the warning signs to watch for: loops, features nobody asked for, and tests that get disabled or deleted.",
-   "url": "https://newsletter.kentbeck.com/p/augmented-coding-beyond-the-vibes",
-   "published": "2025-06"
-  },
-  {
-   "id": "mcp-intro",
-   "title": "What is the Model Context Protocol (MCP)?",
-   "by": "Model Context Protocol project",
-   "kind": "doc",
-   "level": "basics",
-   "lessons": [
-    "tools-and-mcp"
-   ],
-   "why": "The official starting point for MCP: what a server and a client are, and how an agent gets tools and data through them. Short, and it links to the build guides.",
-   "url": "https://modelcontextprotocol.io/docs/getting-started/intro",
-   "published": "2026"
-  },
-  {
-   "id": "ace-fca",
-   "title": "Getting AI to Work in Complex Codebases",
-   "by": "Dex Horthy (HumanLayer)",
-   "kind": "article",
-   "level": "practice",
-   "lessons": [
-    "reppit",
-    "context-window",
-    "write-a-spec"
-   ],
-   "why": "Shows how a small team gets agents to work in a large existing codebase: research first, then a written plan, then build, with the context kept small and deliberate at each step. Close to the research, plan, build lesson.",
-   "url": "https://github.com/humanlayer/advanced-context-engineering-for-coding-agents/blob/main/ace-fca.md",
-   "published": "2025-08"
-  },
-  {
-   "id": "effective-context-engineering",
-   "title": "Effective context engineering for AI agents",
-   "by": "Anthropic",
-   "kind": "article",
-   "level": "practice",
-   "lessons": [
-    "context-window",
-    "project-instructions"
-   ],
-   "why": "Explains why the context window is a limited budget and how to spend it: compact long sessions, keep notes outside the context, and hand side work to subagents with a clean context.",
-   "url": "https://www.anthropic.com/research/effective-context-engineering-for-ai-agents",
-   "published": "2025-09"
-  },
-  {
-   "id": "claude-code-memory",
-   "title": "How Claude remembers your project",
-   "by": "Anthropic (Claude Code docs)",
-   "kind": "doc",
-   "level": "practice",
-   "lessons": [
-    "project-instructions"
-   ],
-   "why": "How CLAUDE.md files load, where to put them, and what belongs in them. Read it before you write or trim your project's instruction file.",
-   "url": "https://code.claude.com/docs/en/memory",
-   "published": "2026"
-  },
-  {
-   "id": "agents-md",
-   "title": "AGENTS.md",
-   "by": "AGENTS.md project (open format)",
-   "kind": "doc",
-   "level": "practice",
-   "lessons": [
-    "project-instructions",
-    "agent-ready-repo"
-   ],
-   "why": "A plain open format for the one file that tells any coding agent how to set up, build, test and follow the rules of a repo. Many agents read it, so one file serves the whole team.",
-   "url": "https://agents.md",
-   "published": "2025"
-  },
-  {
-   "id": "claude-code-skills",
-   "title": "Extend Claude with skills",
-   "by": "Anthropic (Claude Code docs)",
-   "kind": "doc",
-   "level": "practice",
-   "lessons": [
-    "skills"
-   ],
-   "why": "How to turn a workflow you repeat into a skill: a folder with a SKILL.md and any scripts, loaded only when a task needs it. Includes the file format and where skills live.",
-   "url": "https://code.claude.com/docs/en/skills",
-   "published": "2026"
-  },
-  {
-   "id": "anthropic-skills-repo",
-   "title": "anthropics/skills",
-   "by": "Anthropic",
-   "kind": "repo",
-   "level": "practice",
-   "lessons": [
-    "skills"
-   ],
-   "why": "Real example skills to read and copy the shape of, from document tools to a skill that helps you write skills. The quickest way to see what a good SKILL.md looks like.",
-   "url": "https://github.com/anthropics/skills",
-   "published": "2025-10"
-  },
-  {
-   "id": "claude-code-hooks",
-   "title": "Automate actions with hooks",
-   "by": "Anthropic (Claude Code docs)",
-   "kind": "doc",
-   "level": "practice",
-   "lessons": [
-    "hooks-and-subagents",
-    "prove-it-works"
-   ],
-   "why": "Hooks run your own script at fixed moments, such as after every edit or before a command. Use them for rules that must always hold, like running the formatter or blocking a risky command.",
-   "url": "https://code.claude.com/docs/en/hooks-guide",
-   "published": "2026"
-  },
-  {
-   "id": "claude-code-subagents",
-   "title": "Create custom subagents",
-   "by": "Anthropic (Claude Code docs)",
-   "kind": "doc",
-   "level": "practice",
-   "lessons": [
-    "hooks-and-subagents",
-    "context-window"
-   ],
-   "why": "How to give side jobs, such as searching code or reading long logs, to a helper with its own context, so only a short summary comes back to your main session.",
-   "url": "https://code.claude.com/docs/en/sub-agents",
-   "published": "2026"
-  },
-  {
-   "id": "writing-tools-for-agents",
-   "title": "Writing effective tools for AI agents",
-   "by": "Anthropic",
-   "kind": "article",
-   "level": "practice",
-   "lessons": [
-    "tools-and-mcp"
-   ],
-   "why": "What makes a tool easy for an agent to use well: few clear tools, good names and descriptions, short useful results, and testing the tools with the agent itself. Read it before you build an MCP server.",
-   "url": "https://www.anthropic.com/research/writing-tools-for-agents",
-   "published": "2025-09"
-  },
-  {
-   "id": "hf-mcp-course",
-   "title": "Model Context Protocol (MCP) Course",
-   "by": "Hugging Face with Anthropic",
-   "kind": "course",
-   "level": "practice",
-   "lessons": [
-    "tools-and-mcp"
-   ],
-   "why": "A free, mostly written course that takes you from MCP basics to building and sharing your own server, with hands-on units and quizzes.",
-   "url": "https://huggingface.co/learn/mcp-course",
-   "published": "2025"
-  },
-  {
-   "id": "fowler-sdd-tools",
-   "title": "Understanding Spec-Driven-Development: Kiro, spec-kit, and Tessl",
-   "by": "Birgitta Böckeler (martinfowler.com)",
-   "kind": "article",
-   "level": "practice",
-   "lessons": [
-    "write-a-spec"
-   ],
-   "why": "A careful look at writing specs for agents. She agrees a spec before prompting helps, and warns that heavy spec workflows can add review work and a false sense of control. Good balance before you pick a process.",
-   "url": "https://martinfowler.com/articles/exploring-gen-ai/sdd-3-tools.html",
-   "published": "2025-10"
-  },
-  {
-   "id": "spec-kit",
-   "title": "Spec Kit",
-   "by": "GitHub",
-   "kind": "repo",
-   "level": "practice",
-   "lessons": [
-    "write-a-spec",
-    "reppit"
-   ],
-   "why": "An open toolkit that walks an agent through spec, plan, tasks and then code. Try it on a small feature to feel how a written spec changes what the agent builds.",
-   "url": "https://github.com/github/spec-kit",
-   "published": "2025-09"
-  },
-  {
-   "id": "armin-agentic-coding",
-   "title": "Agentic Coding Recommendations",
-   "by": "Armin Ronacher",
-   "kind": "article",
-   "level": "practice",
-   "lessons": [
-    "agent-ready-repo",
-    "parallel-sessions"
-   ],
-   "why": "Practical advice on shaping a codebase for agents: simple explicit code, few dependencies, fast tools with clear errors, logs the agent can read, and state kept apart so several agents can run at once.",
-   "url": "https://lucumr.pocoo.org/2025/6/12/agentic-coding/",
-   "published": "2025-06"
-  },
-  {
-   "id": "simon-vibe-engineering",
-   "title": "Vibe engineering",
-   "by": "Simon Willison",
-   "kind": "article",
-   "level": "practice",
-   "lessons": [
-    "software-taste",
-    "prove-it-works",
-    "review-by-risk"
-   ],
-   "why": "Argues that getting good results from agents takes more engineering skill, not less: tests, plans, docs, good review and knowing when to say no. A short read on the judgment side of the work.",
-   "url": "https://simonwillison.net/2025/Oct/7/vibe-engineering/",
-   "published": "2025-10"
-  },
-  {
-   "id": "openai-harness-engineering",
-   "title": "Harness engineering: leveraging Codex in an agent-first world",
-   "by": "Ryan Lopopolo (OpenAI)",
-   "kind": "article",
-   "level": "advanced",
-   "lessons": [
-    "agent-ready-repo",
-    "software-factory",
-    "loops-and-goals"
-   ],
-   "why": "A team that let agents write the code describes what they changed in the repo: a short map file pointing to real docs, linters whose errors say how to fix them, an app every worktree can boot, and background agents that open cleanup pull requests.",
-   "url": "https://openai.com/index/harness-engineering/",
-   "published": "2026-02"
-  },
-  {
-   "id": "simon-parallel-agents",
-   "title": "Embracing the parallel coding agent lifestyle",
-   "by": "Simon Willison",
-   "kind": "article",
-   "level": "advanced",
-   "lessons": [
-    "parallel-sessions",
-    "review-by-risk"
-   ],
-   "why": "Which jobs are safe to run side by side (research, proofs of concept, small chores) and how to keep review light: decide the goal yourself and review one large change at a time.",
-   "url": "https://simonwillison.net/2025/Oct/5/parallel-coding-agents/",
-   "published": "2025-10"
-  },
-  {
-   "id": "lethal-trifecta",
-   "title": "The lethal trifecta for AI agents",
-   "by": "Simon Willison",
-   "kind": "article",
-   "level": "advanced",
-   "lessons": [
-    "secure-agents"
-   ],
-   "why": "The clearest short explanation of prompt injection risk: an agent with private data, untrusted text and a way to send data out can be tricked into leaking it. Remove one of the three.",
-   "url": "https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/",
-   "published": "2025-06"
-  },
-  {
-   "id": "owasp-agentic-top-10",
-   "title": "OWASP Top 10 for Agentic Applications for 2026",
-   "by": "OWASP Gen AI Security Project",
-   "kind": "guide",
-   "level": "advanced",
-   "lessons": [
-    "secure-agents"
-   ],
-   "why": "A free, peer reviewed list of the main security risks of agents that act on their own, with ways to reduce each. A good checklist before you let agents run with fewer asks.",
-   "url": "https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/",
-   "published": "2025-12"
-  },
-  {
-   "id": "claude-code-auto-mode",
-   "title": "How we built Claude Code auto mode",
-   "by": "Anthropic",
-   "kind": "article",
-   "level": "advanced",
-   "lessons": [
-    "answer-asks",
-    "secure-agents"
-   ],
-   "why": "Explains how a classifier can approve routine actions and block risky ones, so the agent asks less without running blind. It also says where careful human review still matters.",
-   "url": "https://www.anthropic.com/research/claude-code-auto-mode",
-   "published": "2026-03"
-  },
-  {
-   "id": "designing-agentic-loops",
-   "title": "Designing agentic loops",
-   "by": "Simon Willison",
-   "kind": "article",
-   "level": "advanced",
-   "lessons": [
-    "loops-and-goals",
-    "secure-agents"
-   ],
-   "why": "How to set up a task so an agent can keep trying until a clear check passes, and how to give it the tools and a safe place to do that without risk to your machine or secrets.",
-   "url": "https://simonwillison.net/2025/Sep/30/designing-agentic-loops/",
-   "published": "2025-09"
-  },
-  {
-   "id": "claude-code-goal",
-   "title": "Keep Claude working toward a goal",
-   "by": "Anthropic (Claude Code docs)",
-   "kind": "doc",
-   "level": "advanced",
-   "lessons": [
-    "loops-and-goals",
-    "prove-it-works"
-   ],
-   "why": "How /goal keeps a session working until a condition you can check holds, such as all tests pass, and how to write that condition so a separate model can judge it.",
-   "url": "https://code.claude.com/docs/en/goal",
-   "published": "2026"
-  },
-  {
-   "id": "effective-harnesses-long-running",
-   "title": "Effective harnesses for long-running agents",
-   "by": "Anthropic",
-   "kind": "article",
-   "level": "advanced",
-   "lessons": [
-    "loops-and-goals",
-    "software-factory"
-   ],
-   "why": "How to keep an agent making steady progress across many sessions: a feature list, a progress log, one feature per session, git commits, and end to end tests in a browser.",
-   "url": "https://www.anthropic.com/research/effective-harnesses-for-long-running-agents",
-   "published": "2025-11"
-  },
-  {
-   "id": "stripe-minions",
-   "title": "Minions: Stripe's one-shot, end-to-end coding agents",
-   "by": "Alistair Gray (Stripe)",
-   "kind": "article",
-   "level": "advanced",
-   "lessons": [
-    "software-factory",
-    "parallel-sessions"
-   ],
-   "why": "A detailed account of unattended agents that start from a chat message, work in an isolated environment and end with a pull request that passes CI, at more than a thousand merged pull requests a week.",
-   "url": "https://stripe.dev/blog/minions-stripes-one-shot-end-to-end-coding-agents",
-   "published": "2026-02"
-  },
-  {
-   "id": "addy-factory-model",
-   "title": "The Factory Model: How Coding Agents Changed Software Engineering",
-   "by": "Addy Osmani",
-   "kind": "article",
-   "level": "advanced",
-   "lessons": [
-    "software-factory",
-    "review-by-risk"
-   ],
-   "why": "Describes engineers who direct many agents at once, where clear specs, sound structure and tests first give the most leverage, and checking the output, not writing it, becomes the slow step.",
-   "url": "https://addyosmani.com/blog/factory-model/",
-   "published": "2026-02"
-  },
-  {
-   "id": "cloudflare-ai-code-review",
-   "title": "Orchestrating AI Code Review at scale",
-   "by": "Cloudflare",
-   "kind": "article",
-   "level": "advanced",
-   "lessons": [
-    "review-by-risk"
-   ],
-   "why": "A real review setup that sorts each change into trivial, light or full by size and by the files it touches, and runs more reviewers on the risky ones. People still review, and can override.",
-   "url": "https://blog.cloudflare.com/ai-code-review",
-   "published": "2026-04"
-  },
-  {
-   "id": "addy-earning-judgment",
-   "title": "Earning taste and judgment",
-   "by": "Addy Osmani",
-   "kind": "article",
-   "level": "advanced",
-   "lessons": [
-    "software-taste"
-   ],
-   "why": "Practical ways to build judgment when agents write most of the code: read more code than you generate, keep a log of agent mistakes, build some things by hand, and write a quality rubric to test pull requests against.",
-   "url": "https://addyosmani.com/blog/earning-judgment/",
-   "published": "2026-07"
-  },
-  {
-   "id": "dora-2025",
-   "title": "State of AI-assisted Software Development 2025",
-   "by": "DORA (Google Cloud)",
-   "kind": "article",
-   "level": "advanced",
-   "lessons": [
-    "cost-per-outcome"
-   ],
-   "why": "A large free research report on what AI tools change in software teams. Its main finding is that AI amplifies a team's existing strengths and weaknesses, so measure outcomes, not tool use.",
-   "url": "https://dora.dev/research/2025/dora-report/",
-   "published": "2025-09"
-  },
-  {
-   "id": "claude-code-monitoring",
-   "title": "Monitoring",
-   "by": "Anthropic (Claude Code docs)",
-   "kind": "doc",
-   "level": "advanced",
-   "lessons": [
-    "cost-per-outcome"
-   ],
-   "why": "How to export Claude Code token, cost and activity metrics with OpenTelemetry, the raw data you need to measure cost per merged pull request or per fixed bug.",
-   "url": "https://code.claude.com/docs/en/monitoring-usage",
-   "published": "2026"
-  },
-  {
-   "id": "simon-newsletter",
-   "title": "Simon Willison's Newsletter",
-   "by": "Simon Willison",
-   "kind": "newsletter",
-   "level": "practice",
-   "lessons": [
-    "parallel-sessions",
-    "secure-agents",
-    "loops-and-goals",
-    "software-taste"
-   ],
-   "why": "A free newsletter from the most careful public writer on coding agents. It tests new tools and models hands-on and is honest about what does not work.",
-   "url": "https://simonw.substack.com",
-   "published": "ongoing"
-  },
-  {
-   "id": "beyond-vibe-coding",
-   "title": "Beyond Vibe Coding: A Practical Guide to AI-Assisted Development",
-   "by": "Addy Osmani (O'Reilly)",
-   "kind": "book",
-   "level": "practice",
-   "lessons": [
-    "clear-requests",
-    "write-a-spec",
-    "prove-it-works",
-    "parallel-sessions"
-   ],
-   "why": "A full book on moving from quick unreviewed prompting to careful work with agents: planning, context, tests, security and many agents at once. The text is readable on the book's site; the printed book is paid.",
-   "url": "https://beyond.addy.ie/",
-   "published": "2025"
-  }
- ]
+  "updated": "2026-12-03",
+  "about": "Public pages to read more on the lessons, by level, each with the lessons it fits. Links only: nothing is copied, nothing here is sold or sent to subscribers only, and no video.",
+  "resources": [
+    {
+      "id": "claude-code-how-it-works",
+      "title": "How Claude Code works",
+      "by": "Anthropic (Claude Code docs)",
+      "kind": "doc",
+      "level": "basics",
+      "lessons": [
+        "how-agents-work",
+        "context-window"
+      ],
+      "why": "Explains the agent loop in plain terms: the model asks for a tool, Claude Code runs it, and the result goes back into the conversation. A good first read before any other lesson.",
+      "url": "https://code.claude.com/docs/en/how-claude-code-works",
+      "published": "2026"
+    },
+    {
+      "id": "building-effective-agents",
+      "title": "Building effective agents",
+      "by": "Anthropic (engineering blog)",
+      "kind": "article",
+      "level": "basics",
+      "lessons": [
+        "how-agents-work"
+      ],
+      "why": "Shows the few simple patterns behind most working agents, from a single call with tools to a loop that plans, acts and checks, and when each one is worth its cost. It helps to see what your own coding agent does on every turn.",
+      "url": "https://www.anthropic.com/engineering/building-effective-agents",
+      "published": "2024-12-19"
+    },
+    {
+      "id": "claude-code-best-practices",
+      "title": "Best practices for Claude Code",
+      "by": "Anthropic (Claude Code docs)",
+      "kind": "doc",
+      "level": "basics",
+      "lessons": [
+        "clear-requests",
+        "one-session-one-job",
+        "prove-it-works",
+        "context-window"
+      ],
+      "why": "The official list of habits that work: give the agent a way to check its work, explore and plan before coding, be specific, and clear the context between tasks.",
+      "url": "https://code.claude.com/docs/en/best-practices",
+      "published": "2026"
+    },
+    {
+      "id": "codex-best-practices",
+      "title": "Codex best practices",
+      "by": "OpenAI (Codex docs)",
+      "kind": "doc",
+      "level": "basics",
+      "lessons": [
+        "clear-requests",
+        "project-instructions",
+        "one-session-one-job",
+        "prove-it-works"
+      ],
+      "why": "The same lessons from the Codex side: give full context and what done looks like, plan hard tasks first, keep durable rules in AGENTS.md, and keep one chat per unit of work. Useful if your team runs more than one agent.",
+      "url": "https://learn.chatgpt.com/guides/best-practices",
+      "published": "2026"
+    },
+    {
+      "id": "claude-code-prompt-caching",
+      "title": "How Claude Code uses prompt caching",
+      "by": "Anthropic (Claude Code docs)",
+      "kind": "doc",
+      "level": "basics",
+      "lessons": [
+        "cache-and-cost"
+      ],
+      "why": "Explains why the repeated part of a conversation is cheap while the cache is warm, how long the cache lasts, and which actions break it and make the next turn expensive.",
+      "url": "https://code.claude.com/docs/en/prompt-caching",
+      "published": "2026"
+    },
+    {
+      "id": "claude-code-costs",
+      "title": "Manage costs effectively",
+      "by": "Anthropic (Claude Code docs)",
+      "kind": "doc",
+      "level": "basics",
+      "lessons": [
+        "cache-and-cost",
+        "one-session-one-job",
+        "cost-per-outcome"
+      ],
+      "why": "Shows where cost comes from and how to see it with /usage: long sessions, cache misses, model choice, subagents and idle background work. It also gives concrete ways to cut it.",
+      "url": "https://code.claude.com/docs/en/costs",
+      "published": "2026"
+    },
+    {
+      "id": "claude-code-permission-modes",
+      "title": "Choose a permission mode",
+      "by": "Anthropic (Claude Code docs)",
+      "kind": "doc",
+      "level": "basics",
+      "lessons": [
+        "answer-asks",
+        "secure-agents"
+      ],
+      "why": "Explains when Claude Code stops to ask and how each mode changes that, from asking every time to plan mode and auto mode. Read it to get fewer waits without giving up safety.",
+      "url": "https://code.claude.com/docs/en/permission-modes",
+      "published": "2026"
+    },
+    {
+      "id": "mitchellh-adoption-journey",
+      "title": "My AI Adoption Journey",
+      "by": "Mitchell Hashimoto",
+      "kind": "article",
+      "level": "basics",
+      "lessons": [
+        "one-session-one-job",
+        "parallel-sessions",
+        "agent-ready-repo"
+      ],
+      "why": "An honest step by step account from a well known engineer: from chat to agents, then handing off well understood tasks while he does other work, then fixing the repo so agents stop repeating mistakes.",
+      "url": "https://mitchellh.com/writing/my-ai-adoption-journey",
+      "published": "2026-02"
+    },
+    {
+      "id": "kent-beck-augmented-coding",
+      "title": "Augmented Coding: Beyond the Vibes",
+      "by": "Kent Beck",
+      "kind": "article",
+      "level": "basics",
+      "lessons": [
+        "prove-it-works",
+        "software-taste"
+      ],
+      "why": "The creator of test driven development builds a real library with an agent, one test at a time. He lists the warning signs to watch for: loops, features nobody asked for, and tests that get disabled or deleted.",
+      "url": "https://newsletter.kentbeck.com/p/augmented-coding-beyond-the-vibes",
+      "published": "2025-06"
+    },
+    {
+      "id": "mcp-intro",
+      "title": "What is the Model Context Protocol (MCP)?",
+      "by": "Model Context Protocol project",
+      "kind": "doc",
+      "level": "basics",
+      "lessons": [
+        "tools-and-mcp"
+      ],
+      "why": "The official starting point for MCP: what a server and a client are, and how an agent gets tools and data through them. Short, and it links to the build guides.",
+      "url": "https://modelcontextprotocol.io/docs/getting-started/intro",
+      "published": "2026"
+    },
+    {
+      "id": "ace-fca",
+      "title": "Getting AI to Work in Complex Codebases",
+      "by": "Dex Horthy (HumanLayer)",
+      "kind": "article",
+      "level": "practice",
+      "lessons": [
+        "reppit",
+        "context-window",
+        "write-a-spec"
+      ],
+      "why": "Shows how a small team gets agents to work in a large existing codebase: research first, then a written plan, then build, with the context kept small and deliberate at each step. Close to the research, plan, build lesson.",
+      "url": "https://github.com/humanlayer/advanced-context-engineering-for-coding-agents/blob/main/ace-fca.md",
+      "published": "2025-08"
+    },
+    {
+      "id": "effective-context-engineering",
+      "title": "Effective context engineering for AI agents",
+      "by": "Anthropic",
+      "kind": "article",
+      "level": "practice",
+      "lessons": [
+        "context-window",
+        "project-instructions"
+      ],
+      "why": "Explains why the context window is a limited budget and how to spend it: compact long sessions, keep notes outside the context, and hand side work to subagents with a clean context.",
+      "url": "https://www.anthropic.com/research/effective-context-engineering-for-ai-agents",
+      "published": "2025-09"
+    },
+    {
+      "id": "claude-code-memory",
+      "title": "How Claude remembers your project",
+      "by": "Anthropic (Claude Code docs)",
+      "kind": "doc",
+      "level": "practice",
+      "lessons": [
+        "project-instructions"
+      ],
+      "why": "How CLAUDE.md files load, where to put them, and what belongs in them. Read it before you write or trim your project's instruction file.",
+      "url": "https://code.claude.com/docs/en/memory",
+      "published": "2026"
+    },
+    {
+      "id": "agents-md",
+      "title": "AGENTS.md",
+      "by": "AGENTS.md project (open format)",
+      "kind": "doc",
+      "level": "practice",
+      "lessons": [
+        "project-instructions",
+        "agent-ready-repo"
+      ],
+      "why": "A plain open format for the one file that tells any coding agent how to set up, build, test and follow the rules of a repo. Many agents read it, so one file serves the whole team.",
+      "url": "https://agents.md",
+      "published": "2025"
+    },
+    {
+      "id": "claude-code-skills",
+      "title": "Extend Claude with skills",
+      "by": "Anthropic (Claude Code docs)",
+      "kind": "doc",
+      "level": "practice",
+      "lessons": [
+        "skills"
+      ],
+      "why": "How to turn a workflow you repeat into a skill: a folder with a SKILL.md and any scripts, loaded only when a task needs it. Includes the file format and where skills live.",
+      "url": "https://code.claude.com/docs/en/skills",
+      "published": "2026"
+    },
+    {
+      "id": "anthropic-skills-repo",
+      "title": "anthropics/skills",
+      "by": "Anthropic",
+      "kind": "repo",
+      "level": "practice",
+      "lessons": [
+        "skills"
+      ],
+      "why": "Real example skills to read and copy the shape of, from document tools to a skill that helps you write skills. The quickest way to see what a good SKILL.md looks like.",
+      "url": "https://github.com/anthropics/skills",
+      "published": "2025-10"
+    },
+    {
+      "id": "claude-code-hooks",
+      "title": "Automate actions with hooks",
+      "by": "Anthropic (Claude Code docs)",
+      "kind": "doc",
+      "level": "practice",
+      "lessons": [
+        "hooks-and-subagents",
+        "prove-it-works"
+      ],
+      "why": "Hooks run your own script at fixed moments, such as after every edit or before a command. Use them for rules that must always hold, like running the formatter or blocking a risky command.",
+      "url": "https://code.claude.com/docs/en/hooks-guide",
+      "published": "2026"
+    },
+    {
+      "id": "claude-code-subagents",
+      "title": "Create custom subagents",
+      "by": "Anthropic (Claude Code docs)",
+      "kind": "doc",
+      "level": "practice",
+      "lessons": [
+        "hooks-and-subagents",
+        "context-window"
+      ],
+      "why": "How to give side jobs, such as searching code or reading long logs, to a helper with its own context, so only a short summary comes back to your main session.",
+      "url": "https://code.claude.com/docs/en/sub-agents",
+      "published": "2026"
+    },
+    {
+      "id": "writing-tools-for-agents",
+      "title": "Writing effective tools for AI agents",
+      "by": "Anthropic",
+      "kind": "article",
+      "level": "practice",
+      "lessons": [
+        "tools-and-mcp"
+      ],
+      "why": "What makes a tool easy for an agent to use well: few clear tools, good names and descriptions, short useful results, and testing the tools with the agent itself. Read it before you build an MCP server.",
+      "url": "https://www.anthropic.com/research/writing-tools-for-agents",
+      "published": "2025-09"
+    },
+    {
+      "id": "hf-mcp-course",
+      "title": "Model Context Protocol (MCP) Course",
+      "by": "Hugging Face with Anthropic",
+      "kind": "course",
+      "level": "practice",
+      "lessons": [
+        "tools-and-mcp"
+      ],
+      "why": "A free, mostly written course that takes you from MCP basics to building and sharing your own server, with hands-on units and quizzes.",
+      "url": "https://huggingface.co/learn/mcp-course",
+      "published": "2025"
+    },
+    {
+      "id": "fowler-sdd-tools",
+      "title": "Understanding Spec-Driven-Development: Kiro, spec-kit, and Tessl",
+      "by": "Birgitta Böckeler (martinfowler.com)",
+      "kind": "article",
+      "level": "practice",
+      "lessons": [
+        "write-a-spec"
+      ],
+      "why": "A careful look at writing specs for agents. She agrees a spec before prompting helps, and warns that heavy spec workflows can add review work and a false sense of control. Good balance before you pick a process.",
+      "url": "https://martinfowler.com/articles/exploring-gen-ai/sdd-3-tools.html",
+      "published": "2025-10"
+    },
+    {
+      "id": "spec-kit",
+      "title": "Spec Kit",
+      "by": "GitHub",
+      "kind": "repo",
+      "level": "practice",
+      "lessons": [
+        "write-a-spec",
+        "reppit"
+      ],
+      "why": "An open toolkit that walks an agent through spec, plan, tasks and then code. Try it on a small feature to feel how a written spec changes what the agent builds.",
+      "url": "https://github.com/github/spec-kit",
+      "published": "2025-09"
+    },
+    {
+      "id": "armin-agentic-coding",
+      "title": "Agentic Coding Recommendations",
+      "by": "Armin Ronacher",
+      "kind": "article",
+      "level": "practice",
+      "lessons": [
+        "agent-ready-repo",
+        "parallel-sessions"
+      ],
+      "why": "Practical advice on shaping a codebase for agents: simple explicit code, few dependencies, fast tools with clear errors, logs the agent can read, and state kept apart so several agents can run at once.",
+      "url": "https://lucumr.pocoo.org/2025/6/12/agentic-coding/",
+      "published": "2025-06"
+    },
+    {
+      "id": "simon-vibe-engineering",
+      "title": "Vibe engineering",
+      "by": "Simon Willison",
+      "kind": "article",
+      "level": "practice",
+      "lessons": [
+        "software-taste",
+        "prove-it-works",
+        "review-by-risk"
+      ],
+      "why": "Argues that getting good results from agents takes more engineering skill, not less: tests, plans, docs, good review and knowing when to say no. A short read on the judgment side of the work.",
+      "url": "https://simonwillison.net/2025/Oct/7/vibe-engineering/",
+      "published": "2025-10"
+    },
+    {
+      "id": "openai-harness-engineering",
+      "title": "Harness engineering: leveraging Codex in an agent-first world",
+      "by": "Ryan Lopopolo (OpenAI)",
+      "kind": "article",
+      "level": "advanced",
+      "lessons": [
+        "agent-ready-repo",
+        "software-factory",
+        "loops-and-goals"
+      ],
+      "why": "A team that let agents write the code describes what they changed in the repo: a short map file pointing to real docs, linters whose errors say how to fix them, an app every worktree can boot, and background agents that open cleanup pull requests.",
+      "url": "https://openai.com/index/harness-engineering/",
+      "published": "2026-02"
+    },
+    {
+      "id": "simon-parallel-agents",
+      "title": "Embracing the parallel coding agent lifestyle",
+      "by": "Simon Willison",
+      "kind": "article",
+      "level": "advanced",
+      "lessons": [
+        "parallel-sessions",
+        "review-by-risk"
+      ],
+      "why": "Which jobs are safe to run side by side (research, proofs of concept, small chores) and how to keep review light: decide the goal yourself and review one large change at a time.",
+      "url": "https://simonwillison.net/2025/Oct/5/parallel-coding-agents/",
+      "published": "2025-10"
+    },
+    {
+      "id": "lethal-trifecta",
+      "title": "The lethal trifecta for AI agents",
+      "by": "Simon Willison",
+      "kind": "article",
+      "level": "advanced",
+      "lessons": [
+        "secure-agents"
+      ],
+      "why": "The clearest short explanation of prompt injection risk: an agent with private data, untrusted text and a way to send data out can be tricked into leaking it. Remove one of the three.",
+      "url": "https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/",
+      "published": "2025-06"
+    },
+    {
+      "id": "owasp-agentic-top-10",
+      "title": "OWASP Top 10 for Agentic Applications for 2026",
+      "by": "OWASP Gen AI Security Project",
+      "kind": "guide",
+      "level": "advanced",
+      "lessons": [
+        "secure-agents"
+      ],
+      "why": "A free, peer reviewed list of the main security risks of agents that act on their own, with ways to reduce each. A good checklist before you let agents run with fewer asks.",
+      "url": "https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/",
+      "published": "2025-12"
+    },
+    {
+      "id": "claude-code-auto-mode",
+      "title": "How we built Claude Code auto mode",
+      "by": "Anthropic",
+      "kind": "article",
+      "level": "advanced",
+      "lessons": [
+        "answer-asks",
+        "secure-agents"
+      ],
+      "why": "Explains how a classifier can approve routine actions and block risky ones, so the agent asks less without running blind. It also says where careful human review still matters.",
+      "url": "https://www.anthropic.com/research/claude-code-auto-mode",
+      "published": "2026-03"
+    },
+    {
+      "id": "designing-agentic-loops",
+      "title": "Designing agentic loops",
+      "by": "Simon Willison",
+      "kind": "article",
+      "level": "advanced",
+      "lessons": [
+        "loops-and-goals",
+        "secure-agents"
+      ],
+      "why": "How to set up a task so an agent can keep trying until a clear check passes, and how to give it the tools and a safe place to do that without risk to your machine or secrets.",
+      "url": "https://simonwillison.net/2025/Sep/30/designing-agentic-loops/",
+      "published": "2025-09"
+    },
+    {
+      "id": "claude-code-goal",
+      "title": "Keep Claude working toward a goal",
+      "by": "Anthropic (Claude Code docs)",
+      "kind": "doc",
+      "level": "advanced",
+      "lessons": [
+        "loops-and-goals",
+        "prove-it-works"
+      ],
+      "why": "How /goal keeps a session working until a condition you can check holds, such as all tests pass, and how to write that condition so a separate model can judge it.",
+      "url": "https://code.claude.com/docs/en/goal",
+      "published": "2026"
+    },
+    {
+      "id": "effective-harnesses-long-running",
+      "title": "Effective harnesses for long-running agents",
+      "by": "Anthropic",
+      "kind": "article",
+      "level": "advanced",
+      "lessons": [
+        "loops-and-goals",
+        "software-factory"
+      ],
+      "why": "How to keep an agent making steady progress across many sessions: a feature list, a progress log, one feature per session, git commits, and end to end tests in a browser.",
+      "url": "https://www.anthropic.com/research/effective-harnesses-for-long-running-agents",
+      "published": "2025-11"
+    },
+    {
+      "id": "stripe-minions",
+      "title": "Minions: Stripe's one-shot, end-to-end coding agents",
+      "by": "Alistair Gray (Stripe)",
+      "kind": "article",
+      "level": "advanced",
+      "lessons": [
+        "software-factory",
+        "parallel-sessions"
+      ],
+      "why": "A detailed account of unattended agents that start from a chat message, work in an isolated environment and end with a pull request that passes CI, at more than a thousand merged pull requests a week.",
+      "url": "https://stripe.dev/blog/minions-stripes-one-shot-end-to-end-coding-agents",
+      "published": "2026-02"
+    },
+    {
+      "id": "addy-factory-model",
+      "title": "The Factory Model: How Coding Agents Changed Software Engineering",
+      "by": "Addy Osmani",
+      "kind": "article",
+      "level": "advanced",
+      "lessons": [
+        "software-factory",
+        "review-by-risk"
+      ],
+      "why": "Describes engineers who direct many agents at once, where clear specs, sound structure and tests first give the most leverage, and checking the output, not writing it, becomes the slow step.",
+      "url": "https://addyosmani.com/blog/factory-model/",
+      "published": "2026-02"
+    },
+    {
+      "id": "cloudflare-ai-code-review",
+      "title": "Orchestrating AI Code Review at scale",
+      "by": "Cloudflare",
+      "kind": "article",
+      "level": "advanced",
+      "lessons": [
+        "review-by-risk"
+      ],
+      "why": "A real review setup that sorts each change into trivial, light or full by size and by the files it touches, and runs more reviewers on the risky ones. People still review, and can override.",
+      "url": "https://blog.cloudflare.com/ai-code-review",
+      "published": "2026-04"
+    },
+    {
+      "id": "addy-earning-judgment",
+      "title": "Earning taste and judgment",
+      "by": "Addy Osmani",
+      "kind": "article",
+      "level": "advanced",
+      "lessons": [
+        "software-taste"
+      ],
+      "why": "Practical ways to build judgment when agents write most of the code: read more code than you generate, keep a log of agent mistakes, build some things by hand, and write a quality rubric to test pull requests against.",
+      "url": "https://addyosmani.com/blog/earning-judgment/",
+      "published": "2026-07"
+    },
+    {
+      "id": "dora-2025",
+      "title": "State of AI-assisted Software Development 2025",
+      "by": "DORA (Google Cloud)",
+      "kind": "article",
+      "level": "advanced",
+      "lessons": [
+        "cost-per-outcome"
+      ],
+      "why": "A large free research report on what AI tools change in software teams. Its main finding is that AI amplifies a team's existing strengths and weaknesses, so measure outcomes, not tool use.",
+      "url": "https://dora.dev/research/2025/dora-report/",
+      "published": "2025-09"
+    },
+    {
+      "id": "claude-code-monitoring",
+      "title": "Monitoring",
+      "by": "Anthropic (Claude Code docs)",
+      "kind": "doc",
+      "level": "advanced",
+      "lessons": [
+        "cost-per-outcome"
+      ],
+      "why": "How to export Claude Code token, cost and activity metrics with OpenTelemetry, the raw data you need to measure cost per merged pull request or per fixed bug.",
+      "url": "https://code.claude.com/docs/en/monitoring-usage",
+      "published": "2026"
+    },
+    {
+      "id": "simon-newsletter",
+      "title": "Simon Willison's Newsletter",
+      "by": "Simon Willison",
+      "kind": "newsletter",
+      "level": "practice",
+      "lessons": [
+        "parallel-sessions",
+        "secure-agents",
+        "loops-and-goals",
+        "software-taste"
+      ],
+      "why": "A free newsletter from the most careful public writer on coding agents. It tests new tools and models hands-on and is honest about what does not work.",
+      "url": "https://simonw.substack.com",
+      "published": "ongoing"
+    },
+    {
+      "id": "beyond-vibe-coding",
+      "title": "Beyond Vibe Coding: A Practical Guide to AI-Assisted Development",
+      "by": "Addy Osmani (O'Reilly)",
+      "kind": "book",
+      "level": "practice",
+      "lessons": [
+        "clear-requests",
+        "write-a-spec",
+        "prove-it-works",
+        "parallel-sessions"
+      ],
+      "why": "A full book on moving from quick unreviewed prompting to careful work with agents: planning, context, tests, security and many agents at once. The text is readable on the book's site; the printed book is paid.",
+      "url": "https://beyond.addy.ie/",
+      "published": "2025"
+    }
+  ]
 }

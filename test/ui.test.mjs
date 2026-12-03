@@ -2223,36 +2223,36 @@ test('the logo paints every palette at every size inside its canvas, in its own 
   assert.deepEqual([canvas.width, canvas.height], [32, 32])
 })
 
-test('Aretuza.Code wears the oxblood palette: the header mark, the filled tab icon, and the app icon in assets/ as the drawing makes it', async () => {
+test('Aretuza.Code wears the midnight palette: the header mark, the filled tab icon, and the app icon in assets/ as the drawing makes it', async () => {
   const { readFileSync } = await import('node:fs')
   const { BRAND, PALETTES, markPixels, paintBoardMark, iconPixels, iconSvg } = await import('../src/ui/logo.js')
-  assert.equal(BRAND, 'oxblood')
-  assert.deepEqual(PALETTES.oxblood.light, { tower: '#5a1e2e', globe: '#b8893b', surface: '#fbf7f2' })
-  assert.deepEqual(PALETTES.oxblood.dark, { tower: '#fbf7f2', globe: '#c99a4a', surface: '#24142b' })
-  // The header: with no dark setting it paints oxblood and brass, nothing of the stone board.
+  assert.equal(BRAND, 'midnight')
+  assert.deepEqual(PALETTES.midnight.light, { tower: '#0e1630', globe: '#7b68b5', surface: '#f6f7fa' })
+  assert.deepEqual(PALETTES.midnight.dark, { tower: '#f6f7fa', globe: '#c9bfe3', surface: '#0e1630' })
+  // The header: with no dark setting it paints midnight and lavender, nothing of the stone board.
   const calls = []
   const ctx = { fillStyle: '', clearRect() {}, fillRect(x, y, w, h) { calls.push([this.fillStyle, x, y, w, h]) } }
   paintBoardMark({ width: 0, height: 0, getContext: () => ctx })
-  assert.deepEqual([...new Set(calls.map(([c]) => c))].sort(), ['rgb(184, 137, 59)', 'rgb(90, 30, 46)'])
-  // The filled mark: every pixel opaque, plum where the mark is not, paper where it is.
+  assert.deepEqual([...new Set(calls.map(([c]) => c))].sort(), ['rgb(123, 104, 181)', 'rgb(14, 22, 48)'])
+  // The filled mark: every pixel opaque, midnight where the mark is not, paper where it is.
   for (const size of [16, 32]) {
-    const { data } = markPixels(size, { palette: 'oxblood', tone: 'dark', fill: true })
+    const { data } = markPixels(size, { palette: 'midnight', tone: 'dark', fill: true })
     for (let i = 3; i < data.length; i += 4) assert.equal(data[i], 255)
-    assert.deepEqual([...data.subarray(0, 3)], [0x24, 0x14, 0x2b], `the corner of the ${size} pixel icon is plum`)
+    assert.deepEqual([...data.subarray(0, 3)], [0x0e, 0x16, 0x30], `the corner of the ${size} pixel icon is midnight`)
     const colours = new Set(); for (let i = 0; i < data.length; i += 4) colours.add(`${data[i]},${data[i + 1]},${data[i + 2]}`)
-    assert.deepEqual([...colours].sort(), ['201,154,74', '251,247,242', '36,20,43'], `the ${size} pixel icon is plum, paper and brass`)
+    assert.deepEqual([...colours].sort(), ['14,22,48', '201,191,227', '246,247,250'], `the ${size} pixel icon is midnight, paper and lavender`)
   }
   // The app icon: rounded corners that are see-through, the mark inside an edge of a sixteenth.
   const icon = iconPixels(512)
   assert.deepEqual([icon.width, icon.height], [512, 512])
   assert.equal(icon.data[3], 0, 'the corner is see-through')
   const at = (x, y) => [...icon.data.subarray((y * 512 + x) * 4, (y * 512 + x) * 4 + 4)]
-  assert.deepEqual(at(256, 10), [0x24, 0x14, 0x2b, 255], 'the edge above the mark is plum')
-  assert.deepEqual(at(256, 280), [0xc9, 0x9a, 0x4a, 255], 'the globe is brass')
+  assert.deepEqual(at(256, 10), [0x0e, 0x16, 0x30, 255], 'the edge above the mark is midnight')
+  assert.deepEqual(at(256, 280), [0xc9, 0xbf, 0xe3, 255], 'the globe is pale lavender')
   assert.throws(() => iconPixels(500), /16, 32 and 64/)
   const svg = iconSvg()
-  assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 72 72" shape-rendering="crispEdges"><rect width="72" height="72" rx="9" fill="#24142b"\/>/)
-  assert.ok(svg.includes('fill="#c99a4a"') && svg.includes('fill="#fbf7f2"') && !/#5a1e2e|#3c3f4c/.test(svg))
+  assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 72 72" shape-rendering="crispEdges"><rect width="72" height="72" rx="9" fill="#0e1630"\/>/)
+  assert.ok(svg.includes('fill="#c9bfe3"') && svg.includes('fill="#f6f7fa"') && !/#3c3f4c/.test(svg))
   // The files in assets/ are what the drawing makes now: node scripts/logo-png.mjs --assets writes them.
   const file = (name) => readFileSync(new URL(`../assets/${name}`, import.meta.url))
   for (const size of [512, 1024]) assert.deepEqual((await readPng(file(`aretuza-code-${size}.png`))).data, iconPixels(size).data, `assets/aretuza-code-${size}.png`)
@@ -2261,7 +2261,7 @@ test('Aretuza.Code wears the oxblood palette: the header mark, the filled tab ic
   assert.equal(JSON.parse(readFileSync(new URL('../.claude-plugin/plugin.json', import.meta.url), 'utf8')).icon, './assets/aretuza-code-512.png')
 })
 
-test('the accents of the board are oxblood and brass, and their text keeps 4.5:1 in light and dark', async () => {
+test('the accents of the board are midnight and lavender, and their text keeps 4.5:1 in light and dark', async () => {
   const { readFileSync } = await import('node:fs')
   const css = (f) => readFileSync(new URL(`../src/ui/${f}`, import.meta.url), 'utf8')
   // The tokens of the first :root block (light) and of the block for the dark setting.
@@ -2270,8 +2270,8 @@ test('the accents of the board are oxblood and brass, and their text keeps 4.5:1
   const light = tokens(style.slice(0, cut)), dark = { ...light, ...tokens(style.slice(cut, style.indexOf('}\n}', cut))) }
   const lum = (hex) => { const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] }
   const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05) }
-  assert.deepEqual([light['--accent'], light['--on-accent'], light['--brass']], ['#5a1e2e', '#fbf7f2', '#b8893b'])
-  assert.equal(dark['--focus'], '#c99a4a')
+  assert.deepEqual([light['--accent'], light['--on-accent'], light['--brass']], ['#3a2a5c', '#f6f7fa', '#7b68b5'])
+  assert.equal(dark['--focus'], '#c9bfe3')
   for (const [tone, t] of [['light', light], ['dark', dark]]) {
     assert.ok(ratio(t['--on-accent'], t['--accent']) >= 4.5, `${tone}: the text on the accent`)
     for (const ground of ['--paper', '--desk']) assert.ok(ratio(t['--link'], t[ground]) >= 4.5, `${tone}: a link on ${ground}`)
@@ -2306,7 +2306,7 @@ test('the board serves its tab icon from the logo, links it from both pages, and
       const at = 6 + 16 * i, len = ico.body.readUInt32LE(at + 8), offset = ico.body.readUInt32LE(at + 12)
       assert.deepEqual([ico.body[at], ico.body[at + 1]], [size, size])
       const img = await readPng(ico.body.subarray(offset, offset + len))
-      assert.deepEqual(img.data, markPixels(size, { palette: 'oxblood', tone: 'dark', fill: true }).data, `the ${size} pixel icon is the logo, light on plum`)
+      assert.deepEqual(img.data, markPixels(size, { palette: 'midnight', tone: 'dark', fill: true }).data, `the ${size} pixel icon is the logo, light on midnight`)
     }
     for (const [path, size] of [['favicon.png', 32], ['favicon-16.png', 16]]) {
       const png = await get(path)
@@ -2331,7 +2331,7 @@ test('the board serves its tab icon from the logo, links it from both pages, and
   assert.ok(ring.length && ring.every(([, x, y]) => x >= 82 && x < 98 && y >= 9 && y <= 11), 'the ring of the mark sits on the tip')
   // docs/images/logo-pixel.png is the 256 pixel mark in Aretuza.Code's colours, as the drawing is now.
   const docs = await readPng(readFileSync(new URL('../docs/images/logo-pixel.png', import.meta.url)))
-  assert.deepEqual(docs.data, markPixels(256, { palette: 'oxblood', tone: 'light' }).data, 'write docs/images/logo-pixel.png again with node scripts/logo-png.mjs --assets')
+  assert.deepEqual(docs.data, markPixels(256, { palette: 'midnight', tone: 'light' }).data, 'write docs/images/logo-pixel.png again with node scripts/logo-png.mjs --assets')
   for (const f of ['src/ui/logo.js', 'src/png.mjs', 'scripts/logo-png.mjs', 'src/ui/index.html', 'src/ui/style.css']) assert.ok(!/[\u2013\u2014]/.test(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')), `no en or em dash in ${f}`)
 })
 

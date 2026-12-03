@@ -8,7 +8,7 @@
   --rule: #d3d9e0;
   --amber: #b86a00;
   --amber-bg: #fff3dd;
-  --focus: #8a2c44;
+  --focus: #5b4a92;
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   /* the scene, the same in both settings */
   --night-0: #0e1130; --night-1: #1d2150; --night-2: #2a2552;
@@ -22,12 +22,12 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --desk: #14181d; --paper: #1d232a; --ink: #e6eaef; --muted: #9ba6b3; --rule: #2b333c;
-    --amber: #f0a43a; --amber-bg: rgba(240, 164, 58, 0.14); --focus: #c99a4a;
+    --amber: #f0a43a; --amber-bg: rgba(240, 164, 58, 0.14); --focus: #c9bfe3;
   }
 }
 :root[data-theme="dark"] {
   --desk: #14181d; --paper: #1d232a; --ink: #e6eaef; --muted: #9ba6b3; --rule: #2b333c;
-  --amber: #f0a43a; --amber-bg: rgba(240, 164, 58, 0.14); --focus: #c99a4a;
+  --amber: #f0a43a; --amber-bg: rgba(240, 164, 58, 0.14); --focus: #c9bfe3;
 }
 
 * { box-sizing: border-box; }

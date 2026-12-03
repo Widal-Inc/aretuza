@@ -148,7 +148,7 @@ const TOWER = 'dtTLH', RING = 'rRQ', BALL = 'gGW'
  * others are the website's palettes, flat like the website's mark: tower and ring in one colour, the globe
  * in its highlight. `surface` is the colour each tone is shown on; `name` is the colour of the name.
  *
- * Aretuza.Code's own colours are `oxblood` (BRAND): the board's header, the browser tab's icon and the
+ * Aretuza.Code's own colours are `midnight` (BRAND), midnight and lavender like the Aretuza website: the board's header, the browser tab's icon and the
  * icons of the plugin and the desktop extension. The night tower keeps `board` on its spire.
  */
 // The board's colours, in the order of the letters: the stone and mortar of the tower's walls (tower.css),
@@ -157,7 +157,7 @@ const STONE = ['#3c3f4c', '#474b5c', '#5b6075', '#6c7288', '#8a90a8']
 const GOLD = ['#8a6a2a', '#c9a24a', '#ecd27e']
 const LAVENDER = ['#9a86e8', '#c9b8ff', '#f4f0ff']
 
-export const BRAND = 'oxblood'
+export const BRAND = 'midnight'
 
 export const PALETTES = {
   board: {
@@ -349,7 +349,7 @@ export function paintMark(target, { size = 32, palette = 'board', tone = 'dark',
 
 /**
  * Paints the mark in Aretuza.Code's colours (BRAND) on a canvas of the page's header, in the page's tone:
- * oxblood and brass when the computer is set to light, paper and brass when it is set to dark. It paints
+ * midnight and lavender when the computer is set to light, paper and pale lavender when it is set to dark. It paints
  * again when that setting changes.
  */
 export function paintBoardMark(canvas, { size = 32 } = {}) {

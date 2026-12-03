@@ -1778,7 +1778,7 @@ export function useBoardConnect(c) {
 // ---- HTTP
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' }
 
-// The browser tab's icon: the logo in Aretuza.Code's colours, a light mark on plum that reads on a light and
+// The browser tab's icon: the logo in Aretuza.Code's colours, a light mark on midnight that reads on a light and
 // a dark tab, drawn by the page's own logo.js, at 16 and 32 pixels, as one ICO file and as two PNG files.
 // Made at the first request and kept.
 let icons = null
