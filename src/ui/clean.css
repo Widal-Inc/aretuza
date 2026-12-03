@@ -204,6 +204,20 @@
   .f-ci .runrow { color: var(--ink); border-top-color: var(--rule); }
   .f-ci .runrow .st, .f-ci .runrow .br, .f-ci .runrow .ag { color: var(--muted); }
 
+  /* ---- Since you looked: one line at the top of the tower after the person was away */
+  .since-line {
+    align-items: center; margin: 0 0 18px; padding: 8px 12px; background: var(--paper); color: var(--ink);
+    border: 1px solid var(--rule); border-radius: var(--card-r); box-shadow: none; color-scheme: light dark; font: var(--t-sm)/1.45 var(--sans);
+  }
+  .since-line > svg.icon { color: var(--link); }
+  .since-line b { font-weight: 600; }
+  .since-line button.link { color: var(--link); font-weight: 600; }
+  .since-line .since-hide {
+    padding: var(--small-btn); font: var(--t-sm)/1.4 var(--sans); color: var(--ink);
+    background: var(--paper); border: 1px solid var(--rule); border-radius: var(--btn-r); box-shadow: none;
+  }
+  .since-line .since-hide:hover { border-color: var(--faint); }
+
   /* ---- The search note above the tower */
   .search-note {
     margin: 0 0 18px; padding: 8px 12px; background: var(--paper); color: var(--ink);

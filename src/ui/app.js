@@ -17,6 +17,7 @@ import { ANSWERED, FLOOR, STATE, WRITE, forYou, headerCounts, lower, stateWord }
 import { prFloor } from './prs-view.js'
 import { notifyPrEvents, prAction } from './prs-actions.js'
 import { cleanIcon, icon, sessionIcon } from './icons.js'
+import { SAVE_EVERY, awayLongEnough, sinceLine, sinceOf, snapshotOf } from './since.js'
 import { chooseLook, isClean, pageLook, showLook, watchLook } from './look.js'
 const $ = (s) => document.querySelector(s)
 
@@ -44,6 +45,9 @@ const ui = {
   // waits for them, and its plate says so until it moves on. Kept in this browser, so a reload keeps them.
   unsent: (() => { try { return new Map(JSON.parse(localGet('unsent') || '[]')) } catch { return new Map() } })(),
   readings: (() => { try { return JSON.parse(localGet('limit-readings') || '[]') } catch { return [] } })(),
+  // Since you looked: the look at the board that the line compares with (since.js), while the line shows, and when
+  // this page last kept a look.
+  since: null, seenAt: 0,
 }
 function localGet(k) { try { return localStorage.getItem(k) } catch { return null } }
 function localSet(k, v) { try { localStorage.setItem(k, v) } catch {} }
@@ -312,6 +316,7 @@ function towerView() {
   return `<div class="scene">
     <canvas class="spire" width="120" height="44" aria-hidden="true"></canvas>
     <div class="tower">
+      ${sinceLine(ui.since && sinceOf(ui.since, sessions), { clock, name: label })}
       ${searchNote(all.length, sessions.length)}
       <div class="parapet" aria-hidden="true"></div>
       ${decisionBoard(all, { searching: !!ui.search, ask: askState(), textOf: fullText })}
@@ -677,6 +682,7 @@ async function answer({ sid, key, action, text = '', send = false, where = ui.as
     const item = (s?.actions || []).find((a) => a.key === key)
     if (item) item.done = true // it leaves the board now; the next read of the board agrees
     noteDecision() // a decision answered, dismissed or done: it counts for the streak
+    hideSince() // the first answer takes the Since you looked line away
     if (action === 'decide' && !r.sent && s) {
       // Logged only: the session still waits for this answer. Say so, and offer to send the same text now.
       ui.unsent.set(sid, { key, ask: item?.text || r.ask || '', text, at: Date.now(), lastAt: s.lastAt || 0, state: s.state })
@@ -777,6 +783,7 @@ async function refresh() {
       ui.prev.set(s.id, now)
     }
     ui.board = b
+    noteLook()
     // A look chosen on another page or in another browser shows here at the next read.
     if (b.look && !ui.choosingLook && showLook(b.look)) relook()
     // A notice for a pull request that started to need you (the same switch as for the sessions).
@@ -794,6 +801,34 @@ async function loadDetail() {
     if (ui.selected === id) { ui.detail = d; detailPanel(); renderNeeds() }
   } catch {}
 }
+// ---- Since you looked (since.js): the page keeps a look at the board every minute while it is in front, and when it
+// is hidden or closed. Back in front after 30 minutes or more, the line compares that look with the board now.
+function readSeen() { try { return JSON.parse(localGet('seen') || 'null') } catch { return null } }
+function saveSeen(force = false) {
+  if (!ui.board || (!force && Date.now() - ui.seenAt < SAVE_EVERY)) return
+  ui.seenAt = Date.now()
+  localSet('seen', JSON.stringify(snapshotOf(ui.board.sessions, ui.seenAt)))
+}
+/** While the page is in front: the line starts when the kept look is 30 minutes old or more, then a new look is kept. */
+function noteLook() {
+  if (document.hidden || !ui.board) return
+  const before = readSeen()
+  if (!ui.since && awayLongEnough(before)) ui.since = before
+  saveSeen()
+}
+function hideSince() {
+  if (!ui.since) return
+  ui.since = null
+  saveSeen(true)
+  draw()
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { saveSeen(true); return }
+  noteLook()
+  draw()
+})
+window.addEventListener('pagehide', () => saveSeen(true))
+
 async function post(path, data) {
   const r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) })
   const j = await r.json()
@@ -872,6 +907,7 @@ async function sendNudge(id, text) {
     ui.sent.set(id, { text: r.sent, at: Date.now() }); ui.nudgeOpen = null; ui.nudgeDraft.delete(id)
     if (ui.unsent.delete(id)) saveUnsent() // the person wrote to it: it does not wait for a decision that was not sent
     if (needsYou(s)) noteDecision() // an answer to a session that waited for the person
+    hideSince()
     toast(`Sent to ${label(s)} in ${r.app}`); draw()
   } catch (e) { toast(e.message, true) }
 }
@@ -895,6 +931,7 @@ document.addEventListener('click', (e) => {
   if (choice) { const input = choice.closest('form').elements.text; input.value = choice.dataset.choice; ui.askDraft = input.value; input.focus(); return }
   if (e.target.closest('[data-ask-cancel]')) { ui.ask = null; ui.askDraft = ''; draw(); return }
   if (e.target.closest('[data-search-clear]')) { ui.search = ''; $('#search').value = ''; draw(); return }
+  if (e.target.closest('[data-since-hide]')) { hideSince(); return }
   // The speech bubble above a room that needs you opens all it needs, in full.
   const bubble = e.target.closest('.room .bubble')
   if (bubble) { e.stopPropagation(); openNeeds(bubble.closest('[data-id]').dataset.id); return }
