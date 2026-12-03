@@ -2,16 +2,19 @@
 // small canvas and animated by its state. Everything here is drawn from code: no image files, and
 // nothing taken from any game. The page builds the rooms' HTML; this module paints the canvases.
 //
-//   working     casts at a desk; a rune circle turns under the mage
+//   working     casts at a desk; what stands on the desk shows the step it is on (see PROPS)
 //   background  watches a cauldron: it waits for work it started itself
-//   asks/yourturn  holds up a lantern at the top of the tower: it waits for the person
-//   parked      sleeps in an armchair
-//   ended       an empty, dark room
+//   asks/yourturn  holds up a lantern: it waits for the person
+//   parked      dozes in an armchair by a low fire
+//   ended       an empty, dark room with a cold hearth
 //
-// The candle on each desk burns down with the minutes the session's cache stays warm.
+// The candle in each room burns down with the minutes the session's cache stays warm.
+// A room is 96 by 72 pixels, and tower.css shows each pixel as 2 by 2 screen pixels.
 
-export const W = 48, H = 36
+export const W = 96, H = 72
 const FPS = 6
+const FLOOR = 53 // the first row of the floor
+const DESK = 44 // the top of the desk
 
 // Robes by agent; hats, hair and skin vary by session so that two mages look different.
 const ROBES = {
@@ -25,10 +28,33 @@ const BANDS = ['#e8c45a', '#d9d9e6', '#e07a5f', '#7bd389', '#8fc7ff', '#f2a7d0']
 const HAIR = ['#2b1d14', '#5a3a22', '#a8642a', '#d8b56a', '#c9c9cf', '#7a2a1f', '#1b1b25']
 const SKIN = [['#f2d0b0', '#d9a982'], ['#e0b08a', '#c08860'], ['#b97c50', '#97603b'], ['#8a5634', '#6c4025'], ['#5e3a24', '#472a19']]
 
+// The colors of the room.
+const C = {
+  line: '#140d12',
+  mortar: '#2a2024', stone: ['#4a3c3e', '#45383a', '#4f4143', '#413537'], stoneHi: '#5c4c4e', stoneLo: '#382c2f',
+  woodDark: '#33200f', wood: '#5a3a22', woodLight: '#7a5232', woodHi: '#956640',
+  plank: ['#4c321f', '#553823'], seam: '#2f1e10', plankHi: '#654430',
+  sky: ['#10173c', '#17204e', '#202c64'], star: '#ece9ff', starDim: '#8f8bc8', moon: '#f4efd2', moonLo: '#d6cda4',
+  frame: '#6d5d5a', frameHi: '#877573', frameLo: '#4f4240',
+  parchment: '#efe3c2', parchmentLo: '#cdbb92', ink: '#3a2c22',
+  brass: '#c9a24a', brassLo: '#8a6a2a', brassHi: '#ecd27e',
+  wax: '#efe6d2', waxLo: '#cfc3a8', flame: '#ffb347', flameHi: '#fff0b0',
+}
+const BOOKS = ['#a8423a', '#3f6fb0', '#d9b44a', '#4f8f5a', '#8a5aa8', '#c97a3a', '#2f8a8a', '#b04a6a', '#6a6ab0', '#7a5a3a', '#3a5a4a', '#9a3a2a']
+const RUGS = [['#7a2f3a', '#a8463f', '#e0b860'], ['#2f4a6a', '#3f6a8f', '#d9c27a'], ['#3f5a3a', '#5a7d4a', '#e0c070'], ['#5a3a6a', '#7a4f8f', '#e0b0d0'], ['#6a4a2a', '#8f6a3a', '#e8d090']]
+// The color of the magic shows the kind of step: the rune circle, the sparks and the staff's gem.
+const GLOW = { command: '#5fe08a', edit: '#ffd27a', read: '#ffe9b0', search: '#59d0ff', subagent: '#c9b8ff', web: '#9fe0ff', tool: '#ffcf6b', none: '#59d0ff' }
+
 function hash(s) {
   let h = 2166136261
   for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) }
   return h >>> 0
+}
+// A small random number source that gives the same numbers for the same seed, so a room keeps its
+// books, its rug and its sky from one drawing to the next.
+function rng(seed) {
+  let s = hash(seed) || 1
+  return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296 }
 }
 export function lookOf(seed, agent) {
   const h = hash(seed)
@@ -41,244 +67,699 @@ export function lookOf(seed, agent) {
   }
 }
 
-// ---- the mage, 14 by 20 pixels. Letters: H hat, h hat shade, b hat band, A hair, S skin, s skin
-// shade, E eye, R robe, r robe shade, B trim, T staff, G gem, K boots, M hand.
-const STAND = [
-  '......H.......',
-  '.....HH.......',
-  '.....HHh......',
-  '....HHHh......',
-  '....HHHHh.....',
-  '...bbbbbbb....',
-  '..HHHHHHHHh...',
-  '...ASSSSSA....',
-  '...ASESESA..G.',
-  '...ASSSSSA..T.',
-  '....ASsSA...T.',
-  '...RRRBRRR..T.',
-  '..RRRRBRRRRMT.',
-  '..RRRRBRRRr.T.',
-  '..RRRRRRRRr.T.',
-  '..RRRRRRRRr.T.',
-  '..RRRRRRRRr.T.',
-  '...RRRRRRr..T.',
-  '...KK..KK...T.',
-  '............T.',
-]
-const RAISE = [
-  '......H....G..',
-  '.....HH....T..',
-  '.....HHh...T..',
-  '....HHHh...T..',
-  '....HHHHh..T..',
-  '...bbbbbbb.T..',
-  '..HHHHHHHHhT..',
-  '...ASSSSSA.M..',
-  '...ASESESARR..',
-  '...ASSSSSARR..',
-  '....ASsSARR...',
-  '...RRRBRRR....',
-  '..RRRRBRRR....',
-  '..RRRRBRRRr...',
-  '..RRRRRRRRr...',
-  '..RRRRRRRRr...',
-  '..RRRRRRRRr...',
-  '...RRRRRRr....',
-  '...KK..KK.....',
-  '..............',
-]
-
-function styled(rows, style) {
-  const g = rows.map((r) => r.split(''))
-  const set = (y, x, c) => { if (g[y] && g[y][x] !== undefined) g[y][x] = c }
-  if (style === 1) for (const y of [11, 12, 13]) { set(y, 2, 'A'); set(y, 9, 'A') }
-  if (style === 2) { for (let x = 4; x <= 8; x++) set(10, x, 'A'); set(11, 6, 'A'); set(10, 6, 's') }
-  if (style === 3) for (const y of [11, 12, 13, 14]) set(y, 2, 'A')
-  return g
+// ---- drawing helpers. Every rectangle is cut to the canvas, so nothing is drawn outside it.
+let CW = W, CH = H
+function px(ctx, x, y, c, w = 1, h = 1) {
+  if (x < 0) { w += x; x = 0 }
+  if (y < 0) { h += y; y = 0 }
+  if (x + w > CW) w = CW - x
+  if (y + h > CH) h = CH - y
+  if (w <= 0 || h <= 0) return
+  ctx.fillStyle = c
+  ctx.fillRect(x, y, w, h)
 }
-
-function paletteOf(look, gem) {
-  return {
-    H: look.hat[0], h: look.hat[1], b: look.band, A: look.hair, S: look.skin[0], s: look.skin[1], M: look.skin[0],
-    E: '#1a1420', R: look.robe[0], r: look.robe[1], B: look.robe[2], T: '#8a5a32', G: gem, K: '#2a2024',
+const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16))
+const rgba = (c, a) => `rgba(${hex(c).join(', ')}, ${a})`
+// Mixes a color towards white (t above 0) or black (t below 0).
+function tint(c, t) {
+  const to = t > 0 ? 255 : 0, k = Math.abs(t)
+  return '#' + hex(c).map((v) => Math.round(v + (to - v) * k).toString(16).padStart(2, '0')).join('')
+}
+function disc(ctx, cx, cy, r, c) {
+  for (let dy = -r; dy <= r; dy++) { const w = Math.round(Math.sqrt(r * r - dy * dy)); px(ctx, cx - w, cy + dy, c, w * 2 + 1, 1) }
+}
+// A soft round light: rings of see-through color, brighter towards the middle.
+function glow(ctx, cx, cy, c, rings) {
+  for (const [r, a] of rings) disc(ctx, cx, cy, r, rgba(c, a))
+}
+// A shape with a round top, such as a window, an arch or the back of a chair.
+function arch(ctx, x, y, w, h, r, c) {
+  for (let dy = 0; dy < h; dy++) {
+    const k = dy < r ? r - Math.round(Math.sqrt(r * r - (r - dy) * (r - dy))) : 0
+    px(ctx, x + k, y + dy, c, w - 2 * k, 1)
   }
 }
 
-function sprite(ctx, grid, x0, y0, pal, flip = false, eyesShut = false) {
-  const w = grid[0].length
-  for (let y = 0; y < grid.length; y++) {
-    for (let x = 0; x < w; x++) {
-      let c = grid[y][x]
-      if (c === '.') continue
-      if (eyesShut && c === 'E') c = 's'
-      const color = pal[c]
-      if (!color) continue
-      ctx.fillStyle = color
-      ctx.fillRect(flip ? x0 + w - 1 - x : x0 + x, y0 + y, 1, 1)
+// ---- the mage, 18 by 34 pixels. Letters: H hat, h hat shade, j hat light, b hat band, A hair,
+// S skin, s skin shade, W eye white, E eye, R robe, r robe shade, B trim, Y belt, y buckle, K boots, M hand.
+// The staff is drawn apart, behind the hand, in column 15.
+const STAND = [
+  '........H.........',
+  '.......HHh........',
+  '.......HHh........',
+  '......jHHHh.......',
+  '......jHHHh.......',
+  '.....jHHHHHh......',
+  '.....jHHHHHh......',
+  '....bbbbbbbbb.....',
+  '..HHHHHHHHHHHHh...',
+  '...hhAAAAAAAhh....',
+  '....AASSSSSAA.....',
+  '....ASSSSSSSA.....',
+  '....ASWESSWEA.....',
+  '....ASSSSSsSA.....',
+  '.....SSSSSSs......',
+  '.....ASSssSA......',
+  '......BSSSB.......',
+  '....RRRBBBRRR.....',
+  '...RRRRRBRRRRr....',
+  '...RRRRRBRRRRrr...',
+  '..RRRRRRBRRRRrrM..',
+  '..RRRRRRBRRRRr.M..',
+  '..RRRRYYyYYRRr....',
+  '..RRRRRRBRRRRr....',
+  '..RRRRRRBRRRRr....',
+  '..RRRrRRBRRrRr....',
+  '.RRRRrRRBRRrRRr...',
+  '.RRRRrRRBRRrRRr...',
+  '.RRRrRRRBRRRrRr...',
+  '.RRRrRRRBRRRrRr...',
+  '.BBBBBBBBBBBBBB...',
+  '..rrrrrrrrrrrr....',
+  '...KKK...KKK......',
+  '...KKK...KKKK.....',
+]
+// The same mage with the staff's arm raised: it casts, or holds up a lantern.
+const CAST = STAND.slice(0, 9).concat([
+  '...hhAAAAAAAhh.M..',
+  '....AASSSSSAA.rM..',
+  '....ASSSSSSSArr...',
+  '....ASWESSWEArr...',
+  '....ASSSSSsSArr...',
+  '.....SSSSSSsRr....',
+  '.....ASSssSARr....',
+  '......BSSSBRRr....',
+  '....RRRBBBRRRr....',
+  '...RRRRRBRRRRr....',
+  '...RRRRRBRRRRr....',
+  '..RRRRRRBRRRRr....',
+  '..RRRRRRBRRRRr....',
+], STAND.slice(22))
+// Asleep in a chair, hands folded, 18 by 28.
+const SIT = [
+  '..........H.......',
+  '.........HHh......',
+  '........jHHh......',
+  '.......jHHHHh.....',
+  '......jHHHHHh.....',
+  '....bbbbbbbbb.....',
+  '..HHHHHHHHHHHHh...',
+  '...hhAAAAAAAhh....',
+  '....AASSSSSAA.....',
+  '....ASSSSSSSA.....',
+  '....ASWESSWEA.....',
+  '....ASSSSSsSA.....',
+  '.....SSSssSs......',
+  '.....ASSSSSA......',
+  '....RRBSSSBRR.....',
+  '...RRRRBBBRRRR....',
+  '..RRRRRRBRRRRRr...',
+  '..RRRMMMBMMMRRr...',
+  '..RRRRRRBRRRRRr...',
+  '.RRRRRRRBRRRRRRr..',
+  '.RRRRRRRRRRRRRRr..',
+  '.BBBBBBBBBBBBBBr..',
+  '..rrrrr...rrrrr...',
+  '..RRRRR...RRRRR...',
+  '..RRRRR...RRRRR...',
+  '..rrrrr...rrrrr...',
+  '..KKKKK...KKKKK...',
+  '.KKKKKK...KKKKKK..',
+]
+// A small owl, the familiar that stands for a helper agent. o dark feather, w feather, f face,
+// Y eye, k beak and feet, b belly, c belly spot.
+const OWL = [
+  'o.......o',
+  'oo.....oo',
+  'owwwwwwwo',
+  'wfffwfffw',
+  'wfYfwfYfw',
+  'wfffkfffw',
+  'wwwbbbwww',
+  'owbcbcbwo',
+  'owbbbbbwo',
+  'owwbcbwwo',
+  '.ow...wo.',
+  '..k...k..',
+]
+
+// Hair styles change a few pixels of the head; `dy` moves them for a mage that sits lower.
+function styled(rows, style, dy = 0) {
+  const g = rows.map((r) => r.split(''))
+  const set = (y, x, c) => { if (g[y + dy] && g[y + dy][x] !== undefined) g[y + dy][x] = c }
+  if (style === 1) { for (const y of [14, 15]) { set(y, 4, 'A'); set(y, 12, 'A') } for (const y of [16, 17, 18]) { set(y, 4, 'A'); set(y, 3, 'A') } }
+  if (style === 2) { for (let x = 5; x <= 11; x++) set(14, x, 'A'); set(14, 8, 's'); for (let x = 6; x <= 10; x++) set(15, x, 'A'); for (let x = 7; x <= 9; x++) set(16, x, 'A'); set(17, 8, 'A') }
+  if (style === 3) { for (let y = 14; y <= 20; y++) set(y, 3, 'A'); set(21, 3, 'b') }
+  return g
+}
+
+function paletteOf(look) {
+  return {
+    H: look.hat[0], h: look.hat[1], j: tint(look.hat[0], 0.22), b: look.band, A: look.hair, S: look.skin[0], s: look.skin[1], M: look.skin[0],
+    W: '#f4f0e8', E: '#1a1420', R: look.robe[0], r: look.robe[1], B: look.robe[2], Y: '#3a2a1c', y: C.brass, K: '#2a2024',
+  }
+}
+
+// Draws a grid of letters with a dark outline around it, so the figure stands out from the room.
+function sprite(ctx, grid, x0, y0, pal, shut = false) {
+  const h = grid.length, w = grid[0].length
+  const on = (x, y) => y >= 0 && y < h && x >= 0 && x < w && grid[y][x] !== '.'
+  for (let y = -1; y <= h; y++) {
+    for (let x = -1; x <= w; x++) {
+      if (!on(x, y) && (on(x - 1, y) || on(x + 1, y) || on(x, y - 1) || on(x, y + 1))) px(ctx, x0 + x, y0 + y, C.line)
+    }
+  }
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w;) {
+      const k = grid[y][x]
+      let n = 1
+      while (x + n < w && grid[y][x + n] === k) n++
+      if (k !== '.') { const c = pal[shut && k === 'E' ? 's' : shut && k === 'W' ? 'S' : k]; if (c) px(ctx, x0 + x, y0 + y, c, n, 1) }
+      x += n
     }
   }
 }
 
-// ---- the room
-const px = (ctx, x, y, c, w = 1, h = 1) => { ctx.fillStyle = c; ctx.fillRect(x, y, w, h) }
+function staff(ctx, x, top, bottom, gem) {
+  px(ctx, x, top + 2, '#8a5a32', 1, bottom - top - 2)
+  px(ctx, x + 1, top + 3, C.line, 1, bottom - top - 3)
+  px(ctx, x - 1, top + 2, C.brassLo, 3, 1)
+  px(ctx, x, top, gem, 1, 2); px(ctx, x - 1, top + 1, gem); px(ctx, x + 1, top + 1, tint(gem, -0.3))
+  px(ctx, x, top, '#ffffff')
+}
 
-function wall(ctx, dim) {
-  px(ctx, 0, 0, '#3b2e29', W, 30)
-  for (let y = 4; y < 30; y += 5) px(ctx, 0, y, '#30251f', W, 1)
-  for (let row = 0; row < 6; row++) for (let x = (row % 2) * 5; x < W; x += 10) px(ctx, x, row * 5, '#30251f', 1, 4)
-  px(ctx, 0, 30, '#6b4a2e', W, 6)
-  for (let x = 0; x < W; x += 8) px(ctx, x, 31, '#57391f', 1, 5)
-  px(ctx, 0, 30, '#7d5836', W, 1)
-  // An arched window with the night sky.
-  px(ctx, 3, 5, '#1d1715', 9, 12)
-  px(ctx, 4, 7, '#1b2347', 7, 9)
-  px(ctx, 5, 6, '#1b2347', 5, 1)
-  px(ctx, 7, 7, '#1d1715', 1, 9)
-  px(ctx, 4, 11, '#1d1715', 7, 1)
-  px(ctx, 5, 8, '#e9e6ff'); px(ctx, 9, 13, '#c8c4f0')
-  // A shelf with books.
-  px(ctx, 37, 6, '#2a1f1b', 9, 15)
-  for (const y of [11, 16, 20]) px(ctx, 37, y, '#6b4a2e', 9, 1)
-  const books = ['#a8423a', '#3f6fb0', '#d9b44a', '#4f8f5a', '#8a5aa8', '#c97a3a']
-  for (let i = 0; i < 4; i++) px(ctx, 38 + i * 2, 7 + (i % 2), books[i], 2, 4 - (i % 2))
-  for (let i = 0; i < 4; i++) px(ctx, 38 + i * 2, 12 + ((i + 1) % 2), books[(i + 2) % 6], 2, 4 - ((i + 1) % 2))
-  if (dim) { ctx.fillStyle = `rgba(8, 10, 30, ${dim})`; ctx.fillRect(0, 0, W, H) }
+function mage(ctx, look, pose, x0, y0, gem) {
+  const lifted = pose === CAST
+  staff(ctx, x0 + 15, lifted ? y0 - 6 : y0 + 2, lifted ? y0 + 21 : y0 + 34, gem)
+  sprite(ctx, styled(pose, look.style), x0, y0, paletteOf(look))
+}
+
+// ---- the room: the same wall, window, shelf and floor in every state, so a session keeps its room.
+function wall(ctx) {
+  px(ctx, 0, 0, C.mortar, W, FLOOR)
+  for (let row = 0, y = 4; y < FLOOR - 3; row++, y += 6) {
+    for (let x = row % 2 ? -7 : 0, i = 0; x < W; i++) {
+      const bw = 11 + ((row * 5 + i * 3) % 4)
+      px(ctx, x + 1, y + 1, C.stone[(row * 3 + i * 2) % C.stone.length], bw - 1, 5)
+      px(ctx, x + 1, y + 1, C.stoneHi, bw - 2, 1)
+      px(ctx, x + bw - 1, y + 2, C.stoneLo, 1, 4)
+      if ((row * 7 + i * 11) % 9 === 0) { px(ctx, x + 4, y + 3, C.stoneLo, 2, 1); px(ctx, x + 6, y + 4, C.stoneLo) } // a crack
+      x += bw
+    }
+  }
+  // The beam under the ceiling, with its brackets.
+  px(ctx, 0, 0, C.wood, W, 3); px(ctx, 0, 0, C.woodLight, W, 1); px(ctx, 0, 3, C.woodDark, W, 1)
+  for (let x = 6; x < W; x += 17) px(ctx, x, 1, C.woodDark, 3, 1)
+  for (const x of [0, 92]) { px(ctx, x, 4, C.woodDark, 4, 2); px(ctx, x + (x ? 2 : 0), 6, C.woodDark, 2, 2) }
+  // The skirting board and the floor of planks, the rows taller towards the front.
+  px(ctx, 0, FLOOR - 3, C.woodDark, W, 3); px(ctx, 0, FLOOR - 3, C.wood, W, 1)
+  ;[[FLOOR, 3], [FLOOR + 3, 4], [FLOOR + 7, 5], [FLOOR + 12, 7]].forEach(([y, h], i) => {
+    px(ctx, 0, y, C.plank[i % 2], W, h)
+    px(ctx, 0, y, C.seam, W, 1)
+    px(ctx, 0, y + 1, C.plankHi, W, 1)
+    for (let x = (i * 13) % 23; x < W; x += 23 + i * 3) px(ctx, x, y + 1, C.seam, 1, h - 1)
+  })
+  px(ctx, 0, FLOOR, 'rgba(0, 0, 0, 0.3)', W, 2)
+}
+
+function skyWindow(ctx, x, y, r) {
+  const w = 18, h = 27
+  arch(ctx, x, y, w, h, 7, C.frameLo)
+  arch(ctx, x + 1, y + 1, w - 2, h - 1, 6, C.frame)
+  arch(ctx, x + 3, y + 3, w - 6, h - 5, 4, C.sky[0])
+  px(ctx, x + 3, y + 11, C.sky[1], w - 6, 7)
+  px(ctx, x + 3, y + 18, C.sky[2], w - 6, 5)
+  // The moon is new, a crescent or full, a different one in each room.
+  const moon = Math.floor(r() * 4), mx = x + 12, my = y + 7
+  for (let dy = -2; dy <= 2 && moon; dy++) {
+    for (let dx = -2; dx <= 2; dx++) {
+      const lit = dx * dx + dy * dy <= 5
+      const cut = moon === 1 ? (dx - 1) ** 2 + (dy + 1) ** 2 <= 4 : moon === 2 ? (dx + 1) ** 2 + (dy + 1) ** 2 <= 4 : false
+      if (lit && !cut) px(ctx, mx + dx, my + dy, dx === -1 && dy === 0 && moon === 3 ? C.moonLo : C.moon)
+    }
+  }
+  for (let i = 0; i < 6; i++) {
+    const sx = x + 3 + Math.floor(r() * (w - 6)), sy = y + 4 + Math.floor(r() * (h - 8))
+    px(ctx, sx, sy, i % 3 ? C.starDim : C.star)
+  }
+  // The window bars, the light on the frame, and the sill.
+  px(ctx, x + 8, y + 2, C.frameLo, 2, h - 3); px(ctx, x + 3, y + 13, C.frameLo, w - 6, 1)
+  px(ctx, x + 2, y + 3, C.frameHi, 1, h - 5)
+  px(ctx, x - 1, y + h, C.frameHi, w + 2, 1); px(ctx, x - 1, y + h + 1, C.frame, w + 2, 1); px(ctx, x - 1, y + h + 2, 'rgba(0, 0, 0, 0.3)', w + 2, 1)
+}
+
+// A star map pinned to the wall: dots joined by lines, a different sky in each room.
+function starMap(ctx, x, y, r) {
+  px(ctx, x, y, C.parchmentLo, 13, 10); px(ctx, x + 1, y + 1, C.parchment, 11, 8)
+  let [lx, ly] = [x + 2 + Math.floor(r() * 3), y + 2 + Math.floor(r() * 5)]
+  for (let i = 0; i < 4; i++) {
+    const nx = Math.min(x + 10, lx + 2 + Math.floor(r() * 3)), ny = y + 2 + Math.floor(r() * 6)
+    for (let t = 1; t < 4; t++) px(ctx, Math.round(lx + (nx - lx) * t / 4), Math.round(ly + (ny - ly) * t / 4), '#9a8a6a')
+    px(ctx, lx, ly, '#3a4a8a'); lx = nx; ly = ny
+  }
+  px(ctx, lx, ly, '#3a4a8a')
+  px(ctx, x + 1, y, '#a8423a'); px(ctx, x + 11, y, '#a8423a')
+}
+
+// A banner in the color of the agent's robes.
+function banner(ctx, x, y, robe) {
+  px(ctx, x - 2, y, C.woodDark, 14, 1); px(ctx, x - 3, y, C.brass); px(ctx, x + 12, y, C.brass)
+  px(ctx, x, y + 1, robe[0], 10, 15)
+  px(ctx, x, y + 1, tint(robe[0], 0.15), 1, 15); px(ctx, x + 9, y + 1, robe[1], 1, 15)
+  px(ctx, x, y + 2, robe[2], 10, 1); px(ctx, x, y + 14, robe[2], 10, 1)
+  for (let i = 0; i < 4; i++) { px(ctx, x, y + 16 + i, robe[0], 4 - i, 1); px(ctx, x + 6 + i, y + 16 + i, robe[1], 4 - i, 1) }
+  const cx = x + 4, cy = y + 8
+  px(ctx, cx, cy - 3, robe[2], 2, 7); px(ctx, cx - 2, cy, robe[2], 6, 1); px(ctx, cx - 1, cy - 1, robe[2], 4, 3)
+}
+
+// A small round bottle on a shelf or desk.
+function bottle(ctx, x, base, c) {
+  px(ctx, x + 1, base - 5, '#c9c2b0', 1, 1); px(ctx, x + 1, base - 4, rgba(c, 0.9), 1, 1)
+  px(ctx, x, base - 3, c, 3, 3); px(ctx, x, base - 3, tint(c, 0.4))
+}
+
+// A bookcase: `own` books with a gold band come first (the Library's own books), the rest are plain.
+function bookcase(ctx, x, y, w, h, r, { own = 0, plain = true } = {}) {
+  px(ctx, x - 1, y - 2, C.woodLight, w + 2, 2); px(ctx, x - 1, y - 2, C.woodHi, w + 2, 1)
+  px(ctx, x, y, C.wood, w, h); px(ctx, x, y, C.woodLight, 1, h)
+  px(ctx, x + 2, y + 1, '#1e130b', w - 4, h - 2)
+  let gilded = 0
+  for (let sy = y + 10; sy < y + h - 2; sy += 10) {
+    px(ctx, x + 1, sy, C.woodLight, w - 2, 1); px(ctx, x + 1, sy + 1, C.woodDark, w - 2, 1)
+    px(ctx, x + 2, sy - 9, 'rgba(0, 0, 0, 0.35)', w - 4, 1)
+    for (let bx = x + 2; bx < x + w - 2;) {
+      const t = r()
+      const mine = gilded < own
+      if (!mine && !plain) break
+      if (!mine && t < 0.07 && bx + 3 < x + w - 2) { bottle(ctx, bx, sy, BOOKS[Math.floor(r() * BOOKS.length)]); bx += 4; continue }
+      if (!mine && t < 0.12) { bx += 2; continue }
+      const bw = t < 0.55 ? 2 : 3, bh = 6 + Math.floor(r() * 3)
+      if (bx + bw > x + w - 2) {
+        // A book that leans on the side of the case fills the gap at the end of the shelf.
+        if (x + w - 2 - bx === 1 && !mine) px(ctx, bx, sy - 5, BOOKS[Math.floor(r() * BOOKS.length)], 1, 5)
+        break
+      }
+      const c = BOOKS[Math.floor(r() * BOOKS.length)]
+      px(ctx, bx, sy - bh, c, bw, bh)
+      px(ctx, bx, sy - bh, 'rgba(255, 255, 255, 0.18)', 1, bh)
+      px(ctx, bx + bw - 1, sy - bh + 1, 'rgba(0, 0, 0, 0.25)', 1, bh - 1)
+      if (mine) { px(ctx, bx, sy - bh + 2, C.brassHi, bw, 1); px(ctx, bx + Math.floor(bw / 2), sy - bh + 4, C.brass); gilded++ } else if (t > 0.8) px(ctx, bx, sy - bh + 2, 'rgba(0, 0, 0, 0.3)', bw, 1)
+      bx += bw
+    }
+  }
+}
+
+function rug(ctx, x, y, w, h, colors) {
+  const [body, field, trim] = colors
+  px(ctx, x, y, body, w, h)
+  px(ctx, x + 1, y + 1, trim, w - 2, 1); px(ctx, x + 1, y + h - 2, trim, w - 2, 1)
+  px(ctx, x + 3, y + 3, field, w - 6, h - 6)
+  for (let dx = 6; dx < w - 6; dx += 6) { const cx = x + dx; px(ctx, cx, y + Math.floor(h / 2) - 1, trim, 1, 3); px(ctx, cx - 1, y + Math.floor(h / 2), trim, 3, 1) }
+  for (let dy = 0; dy < h; dy += 2) { px(ctx, x - 1, y + dy, trim); px(ctx, x + w, y + dy, trim) }
+  px(ctx, x, y + h, 'rgba(0, 0, 0, 0.25)', w, 1)
+}
+
+function desk(ctx, x = 46, w = 32) {
+  px(ctx, x + 1, 60, 'rgba(0, 0, 0, 0.3)', w - 2, 2)
+  for (const lx of [x + 2, x + w - 5]) { px(ctx, lx, DESK + 5, C.woodDark, 3, 11); px(ctx, lx, DESK + 5, C.wood, 1, 11) }
+  px(ctx, x + 4, 56, C.woodDark, w - 8, 1)
+  px(ctx, x, DESK, C.woodHi, w, 1); px(ctx, x, DESK + 1, C.woodLight, w, 2)
+  px(ctx, x - 1, DESK + 3, C.wood, w + 2, 2); px(ctx, x - 1, DESK + 5, C.woodDark, w + 2, 1)
+  px(ctx, x + 8, DESK + 6, C.wood, w - 16, 3); px(ctx, x + 8, DESK + 6, C.woodLight, w - 16, 1)
+  px(ctx, x + Math.floor(w / 2) - 1, DESK + 7, C.brass, 2, 1)
 }
 
 function candle(ctx, x, base, minutes, frame) {
-  const wax = minutes > 0 ? Math.max(1, Math.round(Math.min(60, minutes) / 60 * 8)) : 1
-  px(ctx, x - 1, base, '#6b5a4a', 4, 1)
-  px(ctx, x, base - wax, '#efe6d2', 2, wax)
-  if (minutes > 0) {
-    const tall = frame % 4 < 2
-    px(ctx, x, base - wax - 2, '#ffb347', 2, 2)
-    px(ctx, x + (frame % 6 < 3 ? 0 : 1), base - wax - (tall ? 3 : 2), '#ffe28a', 1, 1)
+  const lit = minutes > 0
+  const wax = lit ? Math.max(2, Math.round(Math.min(60, minutes) / 60 * 12)) : 2
+  const top = base - 2 - wax
+  if (lit) glow(ctx, x + 1, top - 3, '#ffbe64', [[7, 0.05], [4, 0.09]])
+  px(ctx, x - 2, base - 1, C.brassLo, 6, 1); px(ctx, x - 1, base - 2, C.brass, 4, 1); px(ctx, x + 4, base - 3, C.brassLo, 1, 2)
+  px(ctx, x, top, C.wax, 2, wax); px(ctx, x + 1, top, C.waxLo, 1, wax)
+  if (wax > 4) px(ctx, x - 1, top + 1, C.wax, 1, 2)
+  px(ctx, x, top - 1, '#2a2024')
+  if (lit) {
+    const sway = frame % 6 < 3 ? 0 : 1
+    px(ctx, x, top - 3, C.flame, 2, 2)
+    px(ctx, x + sway, top - 4 - (frame % 4 < 2 ? 1 : 0), C.flame, 1, 1 + (frame % 4 < 2 ? 1 : 0))
+    px(ctx, x, top - 2, C.flameHi, 1, 1)
   } else {
-    px(ctx, x + 1, base - wax - 2 - (frame % 8 < 4 ? 0 : 1), 'rgba(200,200,210,0.6)', 1, 1)
+    for (let i = 0; i < 4; i++) px(ctx, x + [0, 1, 1, 0][i], top - 2 - i * 2, `rgba(200, 200, 210, ${0.5 - i * 0.1})`)
   }
 }
 
-function desk(ctx) {
-  px(ctx, 24, 22, '#8d6440', 13, 2)
-  px(ctx, 25, 24, '#6b4a2e', 2, 6); px(ctx, 34, 24, '#6b4a2e', 2, 6)
-  px(ctx, 26, 20, '#efe6d2', 5, 2); px(ctx, 26, 20, '#d9ccb0', 1, 2) // a scroll
-  px(ctx, 30, 18, '#e9e9f2', 1, 2) // a quill
+// ---- what stands on the desk shows the step the session is on.
+function terminal(ctx, x, b, f) {
+  glow(ctx, x + 8, b - 9, '#5fe08a', [[11, 0.04], [8, 0.06]])
+  px(ctx, x + 4, b - 1, C.brassLo, 9, 1); px(ctx, x + 6, b - 3, C.brassLo, 5, 2)
+  px(ctx, x, b - 16, C.brassLo, 17, 13); px(ctx, x, b - 16, C.brass, 17, 1); px(ctx, x, b - 16, C.brass, 1, 13)
+  px(ctx, x + 2, b - 14, '#07130d', 13, 9)
+  const g = '#5fe08a', d = '#2e8a55'
+  ;[[0, 8, d], [2, 10, d], [4, 6, g]].forEach(([dy, n, c]) => px(ctx, x + 3, b - 13 + dy, c, n, 1))
+  px(ctx, x + 3, b - 7, g)
+  const n = f ? (f >> 1) % 8 : 5
+  if (n) px(ctx, x + 5, b - 7, g, n, 1)
+  if (!f || f % 6 < 3) px(ctx, x + 5 + n + (n ? 1 : 0), b - 7, '#c8ffd8', 2, 1)
 }
 
-function runeCircle(ctx, cx, cy, frame, color) {
+function quillAndPage(ctx, x, b, f) {
+  px(ctx, x + 1, b - 3, C.wood, 13, 3); px(ctx, x + 1, b - 3, C.woodLight, 13, 1)
+  px(ctx, x + 2, b - 14, C.parchment, 11, 11); px(ctx, x + 12, b - 14, C.parchmentLo, 1, 11); px(ctx, x + 2, b - 4, C.parchmentLo, 11, 1)
+  const lines = [7, 6, 7, 4, 6], n = f ? 1 + ((f >> 2) % 5) : 5
+  for (let i = 0; i < n; i++) px(ctx, x + 4, b - 12 + i * 2, C.ink, lines[i], 1)
+  px(ctx, x + 14, b - 4, '#20202e', 4, 4); px(ctx, x + 14, b - 4, '#3a3a50', 4, 1); px(ctx, x + 15, b - 5, '#20202e', 2, 1)
   for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2 + frame * 0.08
-    px(ctx, Math.round(cx + Math.cos(a) * 8), Math.round(cy + Math.sin(a) * 2), i % 3 === 0 ? color : 'rgba(89,208,255,0.45)')
+    const qx = x + 16 + Math.floor(i / 4), qy = b - 6 - i
+    px(ctx, qx, qy, '#f4f4fa')
+    if (i > 2 && i < 9) px(ctx, qx - 1, qy, '#c9c9dc')
   }
 }
 
-function sparks(ctx, x, y, frame, color) {
-  for (let i = 0; i < 2; i++) {
-    const t = (frame + i * 3) % 12
-    const a = i * 1.7 + t * 0.4
-    const r = 1 + t * 0.35
-    if (t < 9) px(ctx, Math.round(x + Math.cos(a) * r), Math.round(y - t * 0.4 + Math.sin(a) * r), t < 4 ? '#ffffff' : color)
+function openBook(ctx, x, b, f) {
+  px(ctx, x + 6, b - 3, C.woodDark, 6, 3); px(ctx, x + 4, b - 1, C.woodDark, 10, 1)
+  px(ctx, x, b - 12, '#7a2f3a', 18, 9)
+  px(ctx, x + 1, b - 12, C.parchment, 8, 8); px(ctx, x + 9, b - 12, C.parchment, 8, 8)
+  px(ctx, x + 1, b - 13, C.parchment, 3, 1); px(ctx, x + 14, b - 13, C.parchment, 3, 1)
+  px(ctx, x + 8, b - 12, C.parchmentLo, 2, 8)
+  const at = f ? (f >> 3) % 8 : -1
+  for (let i = 0; i < 8; i++) {
+    const right = i >= 4, row = b - 11 + (i % 4) * 2
+    px(ctx, right ? x + 10 : x + 2, row, i === at ? C.ink : '#a8977a', i % 4 === 3 ? 3 : 5, 1)
+  }
+  px(ctx, x + 9, b - 4, '#c0392b', 1, 3)
+}
+
+function scryingOrb(ctx, x, b, f) {
+  const cx = x + 9, cy = b - 10
+  glow(ctx, cx, cy, '#59d0ff', [[9, 0.05], [7, 0.07]])
+  px(ctx, cx - 4, b - 2, C.brassLo, 9, 2); px(ctx, cx - 3, b - 3, C.brass, 7, 1)
+  disc(ctx, cx, cy, 5, '#2a4f8a'); disc(ctx, cx, cy, 4, '#3f7fc0'); disc(ctx, cx - 1, cy - 1, 2, '#8fd0f5')
+  const a = f * 0.35
+  px(ctx, Math.round(cx + Math.cos(a) * 3), Math.round(cy + Math.sin(a) * 2), '#e6fbff')
+  px(ctx, Math.round(cx - Math.cos(a) * 3), Math.round(cy - Math.sin(a) * 2), '#bfeaff')
+  px(ctx, cx - 2, cy - 3, '#ffffff')
+  px(ctx, cx - 5, cy + 2, C.brass, 1, 3); px(ctx, cx + 5, cy + 2, C.brass, 1, 3)
+}
+
+function familiar(ctx, x, b, f) {
+  px(ctx, x + 2, b - 3, '#3f6fb0', 14, 1); px(ctx, x + 2, b - 2, C.parchment, 13, 1); px(ctx, x + 2, b - 1, '#3f6fb0', 14, 1)
+  px(ctx, x + 4, b - 6, '#a8423a', 11, 1); px(ctx, x + 4, b - 5, C.parchment, 10, 1); px(ctx, x + 4, b - 4, '#a8423a', 11, 1)
+  const blink = f && f % 20 < 2
+  const pal = { o: '#5a4430', w: '#8a6a4a', f: '#d8c39a', Y: blink ? '#5a4430' : '#ffd25a', k: '#e0a040', b: '#c8b08a', c: '#8a6a4a' }
+  sprite(ctx, OWL.map((r) => r.split('')), x + 5, b - 18, pal)
+}
+
+function skyMirror(ctx, x, b, f) {
+  const cx = x + 9, cy = b - 10
+  px(ctx, cx - 1, b - 4, C.brassLo, 3, 3); px(ctx, cx - 4, b - 1, C.brassLo, 9, 1)
+  disc(ctx, cx, cy, 7, C.brassLo); disc(ctx, cx, cy, 6, C.brass)
+  disc(ctx, cx, cy, 5, '#6fb6ea')
+  for (let dy = 1; dy <= 5; dy++) { const w = Math.round(Math.sqrt(25 - dy * dy)); px(ctx, cx - w, cy + dy, '#9fd4f5', w * 2 + 1, 1) }
+  px(ctx, cx + 2, cy - 3, '#fff2a8', 2, 2)
+  const off = f ? ((f >> 2) % 12) - 6 : -2
+  for (const [dx, dy, n] of [[-2, 1, 5], [-1, 0, 3]]) {
+    for (let i = 0; i < n; i++) { const qx = cx + off + dx + i, qy = cy + dy; if ((qx - cx) ** 2 + (qy - cy) ** 2 <= 20) px(ctx, qx, qy, '#ffffff') }
+  }
+  px(ctx, cx - 3, cy - 2, '#2a3a5a'); px(ctx, cx - 2, cy - 3, '#2a3a5a'); px(ctx, cx - 1, cy - 2, '#2a3a5a')
+}
+
+function gear(ctx, cx, cy, r, a, c, d) {
+  for (let i = 0; i < 8; i++) { const t = a + (i * Math.PI) / 4; px(ctx, Math.round(cx + Math.cos(t) * (r + 1)), Math.round(cy + Math.sin(t) * (r + 1)), c) }
+  disc(ctx, cx, cy, r, c); disc(ctx, cx, cy, r - 2, d); px(ctx, cx, cy, '#2a2024')
+}
+function gears(ctx, x, b, f) {
+  px(ctx, x + 1, b - 1, C.woodDark, 16, 1)
+  gear(ctx, x + 6, b - 8, 5, f * 0.12, C.brass, C.brassLo)
+  gear(ctx, x + 13, b - 5, 3, 0.3 - f * 0.2, '#b0b8c8', '#6a7080')
+}
+
+// No step is known: a rolled scroll and two closed books.
+function scrollAndBooks(ctx, x, b) {
+  px(ctx, x + 1, b - 3, '#4f8f5a', 11, 3); px(ctx, x + 2, b - 2, C.parchment, 9, 1)
+  px(ctx, x + 2, b - 6, '#8a5aa8', 9, 3); px(ctx, x + 3, b - 5, C.parchment, 7, 1)
+  px(ctx, x + 13, b - 4, C.parchment, 6, 3); px(ctx, x + 13, b - 2, C.parchmentLo, 6, 1)
+  px(ctx, x + 12, b - 4, C.parchmentLo, 1, 3); px(ctx, x + 19, b - 4, C.parchmentLo, 1, 3); px(ctx, x + 15, b - 4, '#a8423a', 1, 3)
+}
+
+const PROPS = { command: terminal, edit: quillAndPage, read: openBook, search: scryingOrb, subagent: familiar, web: skyMirror, tool: gears, none: scrollAndBooks }
+
+function runes(ctx, cx, cy, frame, color) {
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 + frame * 0.06
+    px(ctx, Math.round(cx + Math.cos(a) * 13), Math.round(cy + Math.sin(a) * 3), i % 4 === 0 ? color : rgba(color, 0.4))
+  }
+}
+
+function sparks(ctx, gx, gy, tx, ty, frame, color) {
+  for (let i = 0; i < 3; i++) {
+    const t = ((frame + i * 4) % 12) / 12
+    px(ctx, Math.round(gx + (tx - gx) * t), Math.round(gy + (ty - gy) * t - Math.sin(t * Math.PI) * 5), t < 0.3 ? '#ffffff' : color)
   }
 }
 
 function cauldron(ctx, frame) {
-  px(ctx, 26, 23, '#1e1e24', 11, 6); px(ctx, 25, 24, '#1e1e24', 13, 4)
-  px(ctx, 27, 22, '#2e2e36', 9, 1)
-  px(ctx, 27, 23, '#5fd36a', 9, 1)
-  px(ctx, 28, 29, frame % 2 ? '#ff8a3a' : '#ffb347', 7, 1) // the fire under it
+  const cx = 60
+  glow(ctx, cx, 42, '#7be07b', [[14, 0.04], [10, 0.06]])
+  // The fire under it.
+  px(ctx, cx - 7, 60, '#4a2a14', 14, 2); px(ctx, cx - 6, 60, '#6a3a1a', 5, 1); px(ctx, cx + 2, 61, '#6a3a1a', 5, 1)
+  for (let i = 0; i < 5; i++) {
+    const h = 2 + ((i * 7 + (frame >> 1)) % 3)
+    px(ctx, cx - 5 + i * 2 + (i > 2 ? 1 : 0), 60 - h, i % 2 ? C.flame : '#ff7a3a', 2, h)
+  }
+  px(ctx, cx - 1, 57, C.flameHi, 2, 2)
+  // The legs, the pot and the brew.
+  px(ctx, cx - 10, 52, '#1e1e24', 2, 10); px(ctx, cx + 8, 52, '#1e1e24', 2, 10)
+  for (let dy = -6; dy <= 6; dy++) { const w = Math.round(10 * Math.sqrt(1 - (dy / 7) ** 2)); px(ctx, cx - w, 51 + dy, '#25252d', w * 2 + 1, 1) }
+  for (let dy = -4; dy <= 5; dy++) { const w = Math.round(9 * Math.sqrt(1 - (dy / 7) ** 2)); px(ctx, cx - w, 51 + dy, '#31313b', 3, 1) }
+  px(ctx, cx - 11, 44, '#3b3b46', 23, 2); px(ctx, cx - 10, 44, '#55556a', 21, 1)
+  px(ctx, cx - 9, 45, '#5fd36a', 19, 1); px(ctx, cx - 5, 45, '#9ff09a', 4, 1)
   for (let i = 0; i < 3; i++) {
-    const t = (frame + i * 4) % 12
-    if (t < 9) px(ctx, 28 + i * 3, 22 - t, t < 5 ? '#7be07b' : 'rgba(123,224,123,0.5)')
+    const t = (frame + i * 5) % 15
+    if (t < 11) px(ctx, cx - 5 + i * 5 + (t % 4 < 2 ? 0 : 1), 43 - t, t < 6 ? '#9ff09a' : 'rgba(123, 224, 123, 0.45)', t < 3 ? 2 : 1, t < 3 ? 2 : 1)
   }
 }
 
-function armchair(ctx) {
-  px(ctx, 9, 14, '#7a2f3a', 16, 6) // back
-  px(ctx, 8, 20, '#8f3a46', 18, 6) // seat
-  px(ctx, 7, 18, '#6a2832', 3, 9); px(ctx, 24, 18, '#6a2832', 3, 9) // arms
-  px(ctx, 9, 26, '#3a1e1a', 2, 4); px(ctx, 23, 26, '#3a1e1a', 2, 4)
+function hearth(ctx, lit) {
+  const x = 48, y = 27, w = 25
+  px(ctx, x, y, C.frameLo, w, FLOOR - y)
+  for (let row = 0; y + 1 + row * 5 < FLOOR; row++) {
+    for (let bx = x + (row % 2 ? 0 : 3); bx < x + w - 1; bx += 6) px(ctx, bx, y + 1 + row * 5, row % 2 ? C.frame : C.frameHi, Math.min(5, x + w - 1 - bx), 4)
+  }
+  arch(ctx, x + 4, y + 7, w - 8, FLOOR - y - 7, 8, '#120c0a')
+  px(ctx, x - 3, y - 3, C.woodLight, w + 6, 2); px(ctx, x - 3, y - 3, C.woodHi, w + 6, 1); px(ctx, x - 2, y - 1, C.woodDark, w + 4, 1)
+  px(ctx, x - 2, FLOOR, C.frameLo, w + 4, 2); px(ctx, x - 2, FLOOR, C.frame, w + 4, 1)
+  const log = lit ? '#5a3418' : '#2a2220'
+  px(ctx, x + 6, FLOOR - 3, log, 13, 2); px(ctx, x + 8, FLOOR - 5, log, 9, 2)
+  px(ctx, x + 6, FLOOR - 3, lit ? '#8a5a2a' : '#3a3030', 1, 2); px(ctx, x + 16, FLOOR - 5, lit ? '#8a5a2a' : '#3a3030', 1, 2)
+  if (lit) {
+    for (const [ex, ey, c] of [[9, -3, '#ff7a3a'], [12, -2, '#ffb347'], [15, -3, '#ff5a2a'], [11, -5, '#ff9a3a'], [14, -4, '#ffd27a']]) px(ctx, x + ex, FLOOR + ey, c)
+    px(ctx, x + 10, FLOOR - 8, '#ff7a3a', 2, 3); px(ctx, x + 13, FLOOR - 7, C.flame, 2, 2); px(ctx, x + 11, FLOOR - 7, C.flameHi)
+  } else {
+    for (let i = 0; i < 12; i++) px(ctx, x + 6 + i, FLOOR - 1, i % 3 ? '#5a5a62' : '#46464e')
+    px(ctx, x + 9, FLOOR - 2, '#6a6a72', 3, 1)
+  }
 }
 
-function zzz(ctx, x, y, frame) {
+function armchair(ctx, x, y, front) {
+  const back = '#7a2f3a', seat = '#8f3a46', side = '#6a2832', dark = '#4e1c24', hi = '#a34b56'
+  if (front) {
+    for (const ax of [x - 1, x + 27]) { arch(ctx, ax, y + 8, 6, 15, 3, side); px(ctx, ax + 1, y + 10, hi, 1, 11) }
+    return
+  }
+  arch(ctx, x + 2, y, 28, 16, 7, back)
+  px(ctx, x + 4, y + 3, hi, 1, 12)
+  for (const ty of [y + 5, y + 10]) for (let tx = x + 8; tx < x + 28; tx += 6) px(ctx, tx, ty, dark)
+  px(ctx, x + 1, y + 15, seat, 30, 6); px(ctx, x + 1, y + 15, hi, 30, 1)
+  px(ctx, x, y + 21, dark, 32, 3)
+  px(ctx, x + 1, y + 24, C.woodDark, 2, 3); px(ctx, x + 29, y + 24, C.woodDark, 2, 3)
+  px(ctx, x, y + 27, 'rgba(0, 0, 0, 0.3)', 32, 1)
+}
+
+function zzz(ctx, x, y) {
   const glyph = [[0, 0], [1, 0], [2, 0], [3, 0], [2, 1], [1, 2], [0, 3], [1, 3], [2, 3], [3, 3]]
-  for (let i = 0; i < 2; i++) {
-    const t = (frame + i * 8) % 16
-    const gx = x + i * 4 + Math.round(t / 5), gy = y - Math.round(t / 2)
-    if (t < 13) for (const [dx, dy] of glyph) px(ctx, gx + dx, gy + dy, t < 9 ? '#e9e6ff' : 'rgba(233,230,255,0.45)')
+  ;[[0, 4, 1], [5, 0, 0.6]].forEach(([dx, dy, a]) => { for (const [gx, gy] of glyph) px(ctx, x + dx + gx, y + dy + gy, `rgba(233, 230, 255, ${a})`) })
+}
+
+function lantern(ctx, x, y, strong) {
+  glow(ctx, x + 2, y + 5, '#ffb347', [[18, 0.05], [13, 0.07], [8, strong ? 0.18 : 0.12], [4, 0.12]])
+  px(ctx, x + 1, y, '#2a2024', 3, 1)
+  px(ctx, x, y + 1, C.brassLo, 5, 1); px(ctx, x + 1, y + 1, C.brass, 3, 1)
+  px(ctx, x, y + 2, '#ffcf6b', 5, 5)
+  px(ctx, x + 2, y + 3, '#fff6d6', 1, 3)
+  px(ctx, x, y + 2, C.brassLo, 1, 5); px(ctx, x + 4, y + 2, C.brassLo, 1, 5)
+  px(ctx, x, y + 7, C.brassLo, 5, 1); px(ctx, x + 1, y + 8, C.brass, 3, 1)
+}
+
+// A rolled letter with a red seal: there is something for the person to read.
+function letter(ctx, x, b) {
+  px(ctx, x, b - 4, C.parchment, 14, 3); px(ctx, x, b - 2, C.parchmentLo, 14, 1)
+  px(ctx, x - 1, b - 4, C.parchmentLo, 1, 3); px(ctx, x + 14, b - 4, C.parchmentLo, 1, 3)
+  px(ctx, x + 6, b - 4, '#a8423a', 1, 3); disc(ctx, x + 7, b - 3, 1, '#c0392b'); px(ctx, x + 7, b - 3, '#e0604a')
+}
+
+// ---- one room for one session. The back layer never moves, so the loop below draws it once per
+// room and keeps a copy; the front layer is drawn on every frame.
+function back(ctx, room) {
+  const look = lookOf(room.seed, room.agent)
+  const r = rng(`${room.seed}:room`)
+  const state = room.state
+  wall(ctx)
+  skyWindow(ctx, 3, 8, r)
+  starMap(ctx, 26, 8, r)
+  banner(ctx, 56, 4, look.robe)
+  bookcase(ctx, 76, 8, 18, 44, r)
+  rug(ctx, 14, 59, 44, 9, RUGS[Math.floor(r() * RUGS.length)])
+  if (state === 'parked' || state === 'ended') {
+    hearth(ctx, state === 'parked')
+    armchair(ctx, 12, 34)
+    if (state === 'parked') sprite(ctx, styled(SIT, look.style, -2), 19, 30, paletteOf(look), true)
+    armchair(ctx, 12, 34, true)
+    candle(ctx, 70, 24, state === 'parked' ? room.cache : 0, 0)
+    if (state === 'parked') { ctx.fillStyle = 'rgba(8, 10, 30, 0.32)'; ctx.fillRect(0, 0, W, H); glow(ctx, 60, 48, '#ff8c3c', [[12, 0.06], [7, 0.08]]); zzz(ctx, 38, 22) }
+    else {
+      ctx.fillStyle = 'rgba(6, 8, 24, 0.58)'; ctx.fillRect(0, 0, W, H)
+      for (let i = 0; i < 9; i++) px(ctx, 6 + i + Math.floor(i / 2), FLOOR + 3 + i, 'rgba(170, 180, 255, 0.10)', 14, 1)
+    }
+    return
+  }
+  if (state === 'background') return
+  desk(ctx)
+  if (state !== 'working') {
+    letter(ctx, 57, DESK + 2)
+    ctx.fillStyle = 'rgba(255, 179, 71, 0.07)'; ctx.fillRect(0, 0, W, H)
   }
 }
 
-function lantern(ctx, x, y, frame) {
-  // A soft round glow: three rings of pixels, brighter towards the lantern.
-  const strong = frame % 8 < 4
-  for (const [r, a] of [[7, 0.08], [5, 0.12], [3, strong ? 0.22 : 0.16]]) {
-    ctx.fillStyle = `rgba(255, 179, 71, ${a})`
-    for (let dy = -r; dy <= r; dy++) { const w = Math.round(Math.sqrt(r * r - dy * dy)); ctx.fillRect(x + 1 - w, y + 1 + dy, w * 2 + 1, 1) }
-  }
-  px(ctx, x, y - 1, '#2a2024', 3, 1)
-  px(ctx, x, y, '#ffcf6b', 3, 3)
-  px(ctx, x + 1, y + 1, '#fff2c4', 1, 1)
-  px(ctx, x, y + 3, '#2a2024', 3, 1)
-}
-
-/** Paints one room for one session at one frame. */
-export function paintRoom(ctx, room, frame) {
+function front(ctx, room, frame) {
   const look = lookOf(room.seed, room.agent)
   const state = room.state
-  ctx.clearRect(0, 0, W, H)
-  if (state === 'ended') {
-    wall(ctx, 0.55)
-    px(ctx, 14, 21, '#4a3a33', 10, 2); px(ctx, 15, 23, '#3a2c26', 2, 7); px(ctx, 21, 23, '#3a2c26', 2, 7)
-    candle(ctx, 30, 29, 0, frame)
-    return
-  }
-  if (state === 'parked') {
-    wall(ctx, 0.38)
-    armchair(ctx)
-    sprite(ctx, styled(STAND, look.style).slice(0, 15), 10, 8, paletteOf(look, '#59d0ff'), false, true)
-    candle(ctx, 31, 29, room.cache, frame)
-    zzz(ctx, 21, 7, 0) // idle sessions stay still
-    return
-  }
-  wall(ctx, 0)
+  const f = room.still ? 0 : frame
   if (state === 'working') {
-    desk(ctx)
-    candle(ctx, 33, 21, room.cache, frame)
-    runeCircle(ctx, 14, 31, room.still ? 0 : frame, '#59d0ff')
+    const step = Object.hasOwn(PROPS, room.step || '') ? room.step : 'none'
+    const color = GLOW[step]
+    runes(ctx, 35, 64, f, color)
+    PROPS[step](ctx, 51, DESK + 2, f)
+    candle(ctx, 72, DESK + 2, room.cache, f)
     const cast = room.still || frame % 24 < 18
-    sprite(ctx, styled(cast ? RAISE : STAND, look.style), 7, 10, paletteOf(look, cast ? '#9fe8ff' : '#59d0ff'))
-    if (!room.still) sparks(ctx, cast ? 18 : 19, cast ? 10 : 18, frame, '#59d0ff')
+    mage(ctx, look, cast ? CAST : STAND, 26, 29, cast ? tint(color, 0.4) : color)
+    if (!room.still && cast) sparks(ctx, 41, 23, 59, DESK - 6, frame, color)
     return
   }
   if (state === 'background') {
-    cauldron(ctx, room.still ? 0 : frame)
-    candle(ctx, 21, 29, room.cache, frame)
-    sprite(ctx, styled(STAND, look.style), 6, 10, paletteOf(look, '#7be07b'))
+    cauldron(ctx, f)
+    candle(ctx, 19, 35, room.cache, f)
+    mage(ctx, look, STAND, 22, 29, '#7be07b')
     return
   }
-  // asks or yourturn: the mage holds up a lantern and waits for the person.
-  ctx.fillStyle = 'rgba(255, 179, 71, 0.10)'
-  ctx.fillRect(0, 0, W, H)
-  candle(ctx, 33, 29, room.cache, frame)
-  const pal = paletteOf(look, '#ffcf6b')
-  pal.T = 'transparent'
-  sprite(ctx, styled(RAISE, look.style), 13, 10, pal)
-  // A question pulses the lantern; a finished turn keeps it steady.
-  const pulse = state === 'asks' && !room.still
-  lantern(ctx, 23, 9 + (pulse && frame % 8 >= 4 ? 1 : 0), pulse ? frame : 0)
+  if (state === 'asks' || state === 'yourturn') {
+    candle(ctx, 72, DESK + 2, room.cache, f)
+    // A question pulses the lantern and makes it sway; a finished turn keeps it steady.
+    const pulse = state === 'asks' && !room.still
+    const sway = pulse && frame % 8 >= 4 ? 1 : 0
+    mage(ctx, look, CAST, 28, 29, '#ffcf6b')
+    px(ctx, 43, 23, '#8a5a32', 4, 1)
+    lantern(ctx, 45, 24 + sway, pulse && frame % 8 < 4)
+  }
 }
 
-// ---- the animation loop: one timer for all canvases, eight frames a second, stopped while the
-// page is hidden, and no motion at all when the person asked for less motion.
+/** Paints one room for one session at one frame. `room.step` is the kind of step a working session is on. */
+export function paintRoom(ctx, room, frame) {
+  CW = W; CH = H
+  ctx.clearRect(0, 0, W, H)
+  back(ctx, room)
+  front(ctx, room, frame)
+}
+
+/**
+ * Paints the Library: tall shelves full of books, a ladder, a reading desk with an open book, a warm
+ * lamp and a globe, on a canvas the size of a room. `books` of the books on the shelves have a gold
+ * band: the Library's own books. The other places on the shelves hold plain books, so the shelves
+ * always look full. `frame` moves the lamp's flame.
+ */
+export function paintLibrary(canvas, { books = 12, frame = 0 } = {}) {
+  if (canvas.width !== W) canvas.width = W
+  if (canvas.height !== H) canvas.height = H
+  const ctx = canvas.getContext('2d')
+  CW = W; CH = H
+  ctx.clearRect(0, 0, W, H)
+  const r = rng('library')
+  wall(ctx)
+  // Three tall bookcases cover the back wall; the gold books fill them from the left.
+  let left = Math.max(0, Math.floor(books))
+  for (const x of [3, 34, 65]) {
+    const before = left
+    bookcase(ctx, x, 6, 28, 46, r, { own: left })
+    left = Math.max(0, before - 4 * 9)
+  }
+  rug(ctx, 22, 60, 52, 9, RUGS[0])
+  // The ladder leans on the middle case.
+  for (let i = 0; i < 52; i++) {
+    const y = 9 + i, dx = Math.round(i * 0.16)
+    if (i % 6 === 4) { px(ctx, 55 + dx, y, '#b8854f', 7, 1); px(ctx, 55 + dx, y + 1, C.woodDark, 7, 1) }
+    px(ctx, 54 + dx, y, '#c8925a'); px(ctx, 62 + dx, y, '#c8925a')
+    px(ctx, 53 + dx, y, C.line); px(ctx, 55 + dx, y, C.woodDark); px(ctx, 63 + dx, y, C.woodDark)
+  }
+  px(ctx, 53, 8, C.brass, 11, 1)
+  // The globe on its stand.
+  const gx = 84, gy = 44
+  px(ctx, gx - 1, gy + 7, C.woodDark, 3, 9); px(ctx, gx - 4, FLOOR + 6, C.woodDark, 9, 2)
+  disc(ctx, gx, gy, 6, '#2f6fa8')
+  for (const [dx, dy, w] of [[-4, -3, 3], [-3, -2, 4], [-2, -1, 3], [1, 0, 3], [2, 1, 3], [1, 2, 2], [-3, 3, 2]]) px(ctx, gx + dx, gy + dy, '#5a9a4a', w, 1)
+  px(ctx, gx - 3, gy - 4, 'rgba(255, 255, 255, 0.5)', 2, 1)
+  for (let dy = -7; dy <= 7; dy++) px(ctx, gx + Math.round(Math.sqrt(49 - dy * dy)), gy + dy, C.brass)
+  px(ctx, gx, gy - 8, C.brass, 1, 2)
+  // The reading desk with an open book and a lamp.
+  desk(ctx, 8, 30)
+  openBook(ctx, 12, DESK + 2, 0)
+  const lx = 33, ly = DESK
+  glow(ctx, lx + 1, ly - 9, '#ffbe64', [[18, 0.04], [12, 0.06], [7, frame % 6 < 3 ? 0.1 : 0.08]])
+  px(ctx, lx - 2, ly - 1, C.brassLo, 6, 1); px(ctx, lx, ly - 4, C.brass, 2, 3)
+  px(ctx, lx - 2, ly - 9, '#e8d090', 6, 5); px(ctx, lx - 2, ly - 9, C.brassHi, 6, 1); px(ctx, lx + 3, ly - 8, C.brassLo, 1, 4)
+  px(ctx, lx, ly - 11 - (frame % 4 < 2 ? 1 : 0), C.flame, 2, 2 + (frame % 4 < 2 ? 1 : 0)); px(ctx, lx, ly - 10, C.flameHi)
+}
+
+// ---- the animation loop: one timer for all canvases, a few frames a second, stopped while the page
+// is hidden. Only rooms that move are drawn again: idle and ended rooms stay still. Nothing moves at
+// all when the person paused the motion or asked their system for less motion.
 let frame = 0
 let timer = null
+const MOVES = new Set(['working', 'background', 'asks', 'yourturn'])
 const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+
+// The kind of step a working session is on. The page may give it as data-step on the canvas; without
+// it, the room reads the first word of what its plate says the session does.
+const KINDS = [
+  ['command', /^(running|run|build|install|deploy|test|start|execut|compil|lint|check)/],
+  ['search', /^(searching|search|find|grep|look(s|ing)? for|hunt|trac|scan)/],
+  ['read', /^(reading|read|review|stud|inspect|look(s|ing)? (at|over|through|into)|compar|open)/],
+  ['edit', /^(editing|edit|writ|chang|fix|add|updat|refactor|renam|remov|mov|creat|implement|patch|replac|delet|clean)/],
+  ['subagent', /^(subagent|hand|delegat|spawn)/],
+  ['web', /^(web|brows|fetch|look(s|ing)? up|download|visit)/],
+  ['tool', /^tool/],
+]
+function stepOf(c) {
+  if (c.dataset.step) return c.dataset.step
+  const text = (c.closest?.('.room')?.querySelector('.what')?.textContent || '').trim().toLowerCase()
+  return KINDS.find(([, re]) => re.test(text))?.[0] || 'none'
+}
 
 function roomsIn(root) {
   return [...root.querySelectorAll('canvas[data-room]')].map((c) => {
+    if (c.width !== W) c.width = W
+    if (c.height !== H) c.height = H
     const ctx = c.getContext('2d')
-    return { ctx, room: { state: c.dataset.state, agent: c.dataset.agent, seed: c.dataset.seed, cache: Number(c.dataset.cache) || 0 } }
+    const room = { state: c.dataset.state, agent: c.dataset.agent, seed: c.dataset.seed, cache: Number(c.dataset.cache) || 0 }
+    if (room.state === 'working') room.step = stepOf(c)
+    return { ctx, room, back: null }
   })
+}
+
+function draw(p) {
+  CW = W; CH = H
+  p.ctx.clearRect(0, 0, W, H)
+  if (p.back) p.ctx.drawImage(p.back, 0, 0)
+  else back(p.ctx, p.room)
+  front(p.ctx, p.room, frame)
 }
 
 let painted = []
@@ -286,34 +767,67 @@ let painted = []
 export function mountTower(root, { paused = false } = {}) {
   painted = roomsIn(root)
   const s = paused || still()
-  for (const p of painted) { p.room.still = s; paintRoom(p.ctx, p.room, frame) }
+  for (const p of painted) {
+    p.room.still = s
+    paintRoom(p.ctx, p.room, frame)
+    if (!s && MOVES.has(p.room.state)) {
+      const copy = document.createElement('canvas')
+      copy.width = W; copy.height = H
+      const cx = copy.getContext('2d')
+      if (cx) { back(cx, p.room); p.back = copy }
+    }
+  }
   if (s) { if (timer) { clearInterval(timer); timer = null } return }
   if (!timer) {
     timer = setInterval(() => {
       if (document.hidden) return
       frame++
-      for (const p of painted) if (p.ctx.canvas.isConnected) paintRoom(p.ctx, p.room, frame)
+      for (const p of painted) if (MOVES.has(p.room.state) && p.ctx.canvas.isConnected) draw(p)
     }, 1000 / FPS)
   }
 }
 
-/** Paints the spire on top of the tower, the moon and a few stars, on a 120 by 44 canvas. */
+/** Paints the spire on top of the tower: slate tiles, a lit window, the moon and stars, on a 180 by 66 canvas. */
 export function paintSpire(canvas) {
+  const SW = 180, SH = 66
+  if (canvas.width !== SW) canvas.width = SW
+  if (canvas.height !== SH) canvas.height = SH
   const ctx = canvas.getContext('2d')
-  ctx.clearRect(0, 0, 120, 44)
-  // Stars and the moon.
-  for (const [x, y] of [[8, 6], [22, 14], [31, 4], [92, 20], [111, 30], [14, 30], [84, 6]]) px(ctx, x, y, '#e9e6ff')
-  for (let y = -6; y <= 6; y++) for (let x = -6; x <= 6; x++) if (x * x + y * y <= 36) px(ctx, 102 + x, 10 + y, '#f4efd2')
-  px(ctx, 99, 8, '#ddd6b4', 2, 2); px(ctx, 104, 12, '#ddd6b4', 3, 2); px(ctx, 101, 14, '#ddd6b4')
-  // The spire: a stepped cone of slate tiles with a lit window and an orb on top.
-  for (let y = 8; y < 44; y++) {
-    const half = Math.round((y - 8) * 0.62) + 1
-    px(ctx, 60 - half, y, '#3e4a6b', half * 2, 1)
-    px(ctx, 60 - half, y, '#2f3852', 2, 1)
-    if (y % 5 === 0) px(ctx, 60 - half, y, '#2f3852', half * 2, 1)
+  CW = SW; CH = SH
+  ctx.clearRect(0, 0, SW, SH)
+  // Stars, some brighter with a small cross, and the moon with its shadows.
+  const r = rng('spire')
+  for (let i = 0; i < 26; i++) {
+    const x = Math.floor(r() * SW), y = Math.floor(r() * 50)
+    if (Math.abs(x - 90) < 30 && y > 8) continue
+    px(ctx, x, y, i % 4 ? C.starDim : C.star)
+    if (i % 7 === 0) { px(ctx, x - 1, y, rgba(C.star, 0.4)); px(ctx, x + 1, y, rgba(C.star, 0.4)); px(ctx, x, y - 1, rgba(C.star, 0.4)); px(ctx, x, y + 1, rgba(C.star, 0.4)) }
   }
-  px(ctx, 58, 2, '#c9b8ff', 4, 4); px(ctx, 59, 1, '#c9b8ff', 2, 6); px(ctx, 59, 3, '#ffffff')
-  px(ctx, 59, 6, '#8a8fa8', 2, 3)
-  px(ctx, 56, 26, '#1d1715', 8, 10); px(ctx, 57, 27, '#ffcf6b', 6, 8); px(ctx, 57, 26, '#1d1715', 1, 1); px(ctx, 62, 26, '#1d1715', 1, 1)
-  px(ctx, 60, 27, '#1d1715', 1, 8); px(ctx, 57, 31, '#1d1715', 6, 1)
+  glow(ctx, 152, 15, '#f4efd2', [[13, 0.04], [11, 0.05]])
+  disc(ctx, 152, 15, 9, C.moon)
+  disc(ctx, 148, 12, 2, C.moonLo); disc(ctx, 155, 18, 3, C.moonLo); px(ctx, 151, 20, C.moonLo, 2, 1); px(ctx, 157, 11, C.moonLo, 2, 2)
+  // The spire: rows of slate tiles that widen towards the base, lit by the moon on the right.
+  for (let y = 12; y < SH; y++) {
+    const half = Math.round((y - 12) * 0.62) + 1
+    const row = Math.floor((y - 12) / 3)
+    px(ctx, 90 - half, y, '#3e4a6b', half * 2, 1)
+    px(ctx, 90, y, '#4a5880', half, 1)
+    if ((y - 12) % 3 === 0) px(ctx, 90 - half, y, '#2a3350', half * 2, 1)
+    else for (let x = 90 - half + (row % 2 ? 2 : 5); x < 90 + half - 1; x += 6) px(ctx, x, y, '#2f3852')
+    px(ctx, 90 - half, y, '#262e48', 1, 1); px(ctx, 90 + half - 1, y, '#5a6a94', 1, 1)
+  }
+  // The finial with its orb, and a small flag.
+  px(ctx, 89, 4, '#8a8fa8', 2, 9)
+  disc(ctx, 90, 4, 3, '#c9b8ff'); px(ctx, 89, 2, '#ffffff'); px(ctx, 91, 5, '#9a86e8')
+  px(ctx, 91, -1, '#8a8fa8', 1, 3)
+  // A lit window in a small roof of its own.
+  const wx = 84, wy = 40
+  for (let i = 0; i < 6; i++) px(ctx, wx + 5 - i, wy - 6 + i, '#2f3852', 2 + i * 2, 1)
+  px(ctx, wx - 1, wy - 1, '#262e48', 14, 2)
+  px(ctx, wx, wy + 1, '#1d1715', 12, 14)
+  glow(ctx, wx + 6, wy + 8, '#ffcf6b', [[10, 0.05]])
+  px(ctx, wx + 1, wy + 2, '#ffcf6b', 10, 12)
+  px(ctx, wx + 1, wy + 2, '#ffe9a8', 4, 5)
+  px(ctx, wx + 5, wy + 2, '#1d1715', 2, 12); px(ctx, wx + 1, wy + 7, '#1d1715', 10, 1)
+  px(ctx, wx - 1, wy + 15, '#5a6a94', 14, 1)
 }
