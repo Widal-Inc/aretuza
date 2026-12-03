@@ -1,5 +1,6 @@
 // The board: polls /api/board every 3 seconds and draws the tower. Everything a session wrote is
 // treated as text, never as markup. The board has two views: the tower, and the Library in its dialog.
+import { paintBoardMark } from './logo.js'
 import { mountTower, paintSpire } from './tower.js'
 import { ago, esc, keep, mdToHtml } from './dom.js'
 import { counts, decisionBoard, decisionsSheet, floorsOf, label, needsYou, openItems } from './decisions.js'
@@ -709,6 +710,9 @@ ui.selected = fromHash()
 window.addEventListener('hashchange', () => { const id = fromHash(); if (id) select(id, true) })
 let firstDraw = true
 const _refresh = refresh
+// The logo before the product's name, in the board's colours.
+const brandMark = $('.brand .mark')
+if (brandMark) paintBoardMark(brandMark)
 async function boot() {
   await _refresh()
   if (firstDraw && !ui.selected && window.innerWidth >= 1280) {

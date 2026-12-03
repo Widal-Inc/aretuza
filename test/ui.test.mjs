@@ -841,3 +841,123 @@ test('the rewards strip shows only with the account, and the board counts answer
   assert.ok(/if \(needsYou\(s\)\) noteDecision\(\)/.test(app) && /if \(box\.checked\) noteDecision\(\)/.test(app))
   for (const f of ['library.js', 'rank.js', 'rewards.js', 'tower.js', 'library.css']) assert.ok(!/[\u2013\u2014]/.test(readFileSync(new URL(`../src/ui/${f}`, import.meta.url), 'utf8')), `no en or em dash in ${f}`)
 })
+
+// Reads a PNG that encodePng wrote (8 bit RGBA, no filter on any row) back to its pixels.
+async function readPng(buf) {
+  const { inflateSync } = await import('node:zlib')
+  assert.deepEqual([...buf.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 'a PNG signature')
+  let at = 8, width = 0, height = 0
+  const idat = []
+  while (at < buf.length) {
+    const len = buf.readUInt32BE(at), type = buf.toString('ascii', at + 4, at + 8), body = buf.subarray(at + 8, at + 8 + len)
+    if (type === 'IHDR') { width = body.readUInt32BE(0); height = body.readUInt32BE(4); assert.deepEqual([body[8], body[9]], [8, 6]) }
+    if (type === 'IDAT') idat.push(body)
+    at += 12 + len
+  }
+  const raw = inflateSync(Buffer.concat(idat)), data = new Uint8ClampedArray(width * height * 4)
+  for (let y = 0; y < height; y++) { assert.equal(raw[y * (width * 4 + 1)], 0); data.set(raw.subarray(y * (width * 4 + 1) + 1, (y + 1) * (width * 4 + 1)), y * width * 4) }
+  return { width, height, data }
+}
+
+test('the logo paints every palette at every size inside its canvas, in its own colours, and mirrors left to right', async () => {
+  const { MARK_SIZES, NAME_SIZES, PALETTES, markPixels, paintMark, paintBoardMark, nameRows, namePixels, lockupPixels } = await import('../src/ui/logo.js')
+  const hex = (c) => `rgb(${[1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)).join(', ')})`
+  assert.deepEqual(MARK_SIZES, [16, 32, 64])
+  assert.deepEqual(Object.keys(PALETTES), ['board', 'oxblood', 'forest', 'midnight', 'teal'])
+  for (const palette of Object.keys(PALETTES)) {
+    for (const tone of ['light', 'dark']) {
+      for (const size of [16, 32, 64, 256, 48, 128]) {
+        const calls = []
+        const ctx = { fillStyle: '', clearRect() {}, fillRect(x, y, w, h) { calls.push([this.fillStyle, x, y, w, h]) } }
+        const canvas = { width: 0, height: 0, getContext: () => ctx }
+        paintMark(canvas, { size, palette, tone })
+        assert.deepEqual([canvas.width, canvas.height], [size, size], `${palette} ${tone} ${size}`)
+        assert.ok(calls.length > 20 && calls.every(([, x, y, w, h]) => x >= 0 && y >= 0 && w >= 1 && h === 1 && x + w <= size && y + h <= size), `${palette} ${tone} ${size} is drawn inside`)
+        const p = PALETTES[palette][tone]
+        const colors = new Set(calls.map(([c]) => c))
+        for (const c of [p.tower, p.ring, p.globe].flat().filter(Boolean)) if (size >= 64 || !Array.isArray(p.tower)) assert.ok(colors.has(hex(c)), `${palette} ${tone} ${size} uses ${c}`)
+        // The same picture drawn at a point of another canvas.
+        const at = []
+        paintMark({ fillStyle: '', fillRect(x, y, w, h) { at.push([this.fillStyle, x - 5, y - 7, w, h]) } }, { size, palette, tone, x: 5, y: 7 })
+        assert.deepEqual(at, calls)
+      }
+    }
+  }
+  // Each drawing mirrors left to right: the same part (tower, ring or globe) on both sides, in a flat palette.
+  for (const size of MARK_SIZES) {
+    const { data } = markPixels(size, { palette: 'midnight', tone: 'light' })
+    for (let y = 0; y < size; y++) for (let x = 0; x < size / 2; x++) {
+      const a = (y * size + x) * 4, b = (y * size + size - 1 - x) * 4
+      assert.deepEqual([...data.subarray(a, a + 4)], [...data.subarray(b, b + 4)], `the ${size} drawing mirrors at ${x}, ${y}`)
+    }
+  }
+  // The globe glows only on the board's dark tone, and only inside the A, above the ring.
+  const glowOf = (img) => { const out = []; for (let i = 0; i < img.width * img.height; i++) { const a = img.data[i * 4 + 3]; if (a > 0 && a < 255) out.push([i % img.width, Math.floor(i / img.width)]) } return out }
+  assert.ok(glowOf(markPixels(32, { palette: 'board', tone: 'dark' })).length > 10)
+  assert.ok(glowOf(markPixels(32, { palette: 'board', tone: 'dark' })).every(([x, y]) => y < 21 && x > 5 && x < 26), 'the glow stays inside the A')
+  assert.equal(glowOf(markPixels(32, { palette: 'board', tone: 'dark', glow: false })).length, 0)
+  for (const palette of Object.keys(PALETTES)) assert.equal(glowOf(markPixels(64, { palette, tone: 'light' })).length, 0)
+  assert.throws(() => markPixels(24), /16, 32 and 64/)
+  assert.throws(() => markPixels(32, { palette: 'neon' }), /no palette/)
+  // The name: Aretuza with a capital A of 9 or 18 pixels, and an r whose arm stands apart from its stem.
+  assert.deepEqual(NAME_SIZES, [9, 18])
+  for (const [cap, stem, arm, width] of [[9, 10, 12, 48], [18, 19, 22, 93]]) {
+    const rows = nameRows(cap)
+    assert.equal(rows.length, cap)
+    assert.equal(rows[0].length, width)
+    const armRow = rows.findIndex((r) => r[arm] === '#')
+    assert.ok(armRow > 0 && rows[armRow][stem] === '#' && rows[armRow][stem + 1] === '.', `the r of the ${cap} pixel name is cut loose`)
+    assert.ok(rows.every((r) => /^[#.]+$/.test(r)))
+    assert.equal(namePixels(cap, { palette: 'teal', tone: 'dark', scale: 2 }).width, width * 2)
+  }
+  assert.throws(() => nameRows(12), /9 or 18/)
+  for (const size of [16, 32, 64]) assert.equal(lockupPixels(size, { palette: 'forest', tone: 'light' }).height, size)
+  // On a page, the board's own mark follows the page's tone; without a page it is the light one.
+  const canvas = { width: 0, height: 0, getContext: () => ({ clearRect() {}, fillRect() {} }) }
+  paintBoardMark(canvas)
+  assert.deepEqual([canvas.width, canvas.height], [32, 32])
+})
+
+test('the board serves its tab icon from the logo, links it from both pages, and shows the logo in the header and on the spire', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { markPixels } = await import('../src/ui/logo.js')
+  const { paintSpire } = await import('../src/ui/tower.js')
+  const { server, url } = await startUi({ port: 0, open: false, log: false })
+  try {
+    const get = async (path) => { const r = await fetch(url + path); return { status: r.status, type: r.headers.get('content-type'), body: Buffer.from(await r.arrayBuffer()) } }
+    const ico = await get('favicon.ico')
+    assert.equal(ico.status, 200)
+    assert.equal(ico.type, 'image/x-icon')
+    assert.deepEqual([ico.body.readUInt16LE(0), ico.body.readUInt16LE(2), ico.body.readUInt16LE(4)], [0, 1, 2], 'an icon file with two pictures')
+    for (const [i, size] of [[0, 16], [1, 32]]) {
+      const at = 6 + 16 * i, len = ico.body.readUInt32LE(at + 8), offset = ico.body.readUInt32LE(at + 12)
+      assert.deepEqual([ico.body[at], ico.body[at + 1]], [size, size])
+      const img = await readPng(ico.body.subarray(offset, offset + len))
+      assert.deepEqual(img.data, markPixels(size, { palette: 'board', tone: 'light' }).data, `the ${size} pixel icon is the logo`)
+    }
+    for (const [path, size] of [['favicon.png', 32], ['favicon-16.png', 16]]) {
+      const png = await get(path)
+      assert.equal(png.status, 200)
+      assert.equal(png.type, 'image/png')
+      assert.equal((await readPng(png.body)).width, size)
+    }
+    for (const page of ['', 'v2']) {
+      const html = (await get(page)).body.toString()
+      assert.match(html, /<link rel="icon" type="image\/png" sizes="32x32" href="\/favicon\.png">/, `the page at /${page} links the icon`)
+      assert.match(html, /<div class="brand"><canvas class="mark" width="32" height="32" aria-hidden="true"><\/canvas>Widal\.Code/, `the page at /${page} shows the logo before the name`)
+    }
+    assert.equal((await get('logo.js')).status, 200)
+  } finally { server.close() }
+  for (const f of ['app.js', 'v2/v2.js']) assert.match(readFileSync(new URL(`../src/ui/${f}`, import.meta.url), 'utf8'), /paintBoardMark\(brandMark\)/, `${f} paints the logo`)
+  // The spire wears the 16 pixel mark: its gold ring rests on the tip, inside the spire's canvas.
+  const calls = []
+  const ctx = { fillStyle: '', clearRect() {}, fillRect(x, y, w, h) { calls.push([this.fillStyle, x, y, w, h]) } }
+  const s = { width: 0, height: 0, getContext: () => ctx }
+  paintSpire(s)
+  const ring = calls.filter(([c]) => c === 'rgb(201, 162, 74)')
+  assert.ok(ring.length && ring.every(([, x, y]) => x >= 82 && x < 98 && y >= 9 && y <= 11), 'the ring of the mark sits on the tip')
+  // docs/images/logo-pixel.png is the 256 pixel mark in the board's colours, as the drawing is now.
+  const docs = await readPng(readFileSync(new URL('../docs/images/logo-pixel.png', import.meta.url)))
+  assert.deepEqual(docs.data, markPixels(256, { palette: 'board', tone: 'light' }).data, 'write docs/images/logo-pixel.png again with scripts/logo-png.mjs')
+  for (const f of ['src/ui/logo.js', 'src/png.mjs', 'scripts/logo-png.mjs', 'src/ui/index.html', 'src/ui/style.css']) assert.ok(!/[\u2013\u2014]/.test(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')), `no en or em dash in ${f}`)
+})

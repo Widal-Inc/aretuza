@@ -9,6 +9,7 @@
 // Everything a session wrote is treated as text, never as markup. Nothing is typed into a terminal and no
 // session ends without a second click that asks first.
 import { W, H, paintRoom, paintSpire } from '/tower.js'
+import { paintBoardMark } from '/logo.js'
 import { NEEDS, STATE_WORD, openItems, needsYou, questionsOf, lastSentences, queueOrder, overlapsOf, stuckOf, forecast, changesSince, snapshotOf } from '/v2/logic.js'
 
 const $ = (s) => document.querySelector(s)
@@ -751,6 +752,9 @@ function fromHash() {
   return { v, id: m ? decodeURIComponent(m[1]) : null }
 }
 window.addEventListener('hashchange', () => { const h = fromHash(); if (h.v && h.v !== ui.view) setView(h.v); if (h.id) openScroll(h.id) })
+// The logo before the product's name, in the board's colours.
+const brandMark = $('.brand .mark')
+if (brandMark) paintBoardMark(brandMark)
 async function boot() {
   const h = fromHash()
   if (h.v) ui.view = h.v

@@ -15,6 +15,7 @@
 //   1 a gold trim on the robe's hem   2 a belt with a small gem   3 a glowing staff tip
 //   4 a cat beside the mage           5 a faint starry pattern on the robe and a calm glow around it
 // None of it moves on its own: it moves only with a room that already moves.
+import { paintMark } from './logo.js'
 import { TOP_LEVEL } from './rank.js'
 
 export const W = 96, H = 72
@@ -883,7 +884,10 @@ export function paintMage(canvas, { level = 0, seed = 'library', agent = 'Claude
   mage(ctx, lookOf(seed, agent), STAND, 15, 6, gem, levelOf(level))
 }
 
-/** Paints the spire on top of the tower: slate tiles, a lit window, the moon and stars, on a 180 by 66 canvas. */
+/**
+ * Paints the spire on top of the tower: slate tiles, a lit window, the moon and stars, on a 180 by 66 canvas.
+ * The logo crowns it: the 16 pixel mark, whose ring rests on the spire's tip and whose globe glows.
+ */
 export function paintSpire(canvas) {
   const SW = 180, SH = 66
   if (canvas.width !== SW) canvas.width = SW
@@ -895,7 +899,7 @@ export function paintSpire(canvas) {
   const r = rng('spire')
   for (let i = 0; i < 26; i++) {
     const x = Math.floor(r() * SW), y = Math.floor(r() * 50)
-    if (Math.abs(x - 90) < 30 && y > 8) continue
+    if ((Math.abs(x - 90) < 30 && y > 8) || (Math.abs(x - 90) < 11 && y < 18)) continue
     px(ctx, x, y, i % 4 ? C.starDim : C.star)
     if (i % 7 === 0) { px(ctx, x - 1, y, rgba(C.star, 0.4)); px(ctx, x + 1, y, rgba(C.star, 0.4)); px(ctx, x, y - 1, rgba(C.star, 0.4)); px(ctx, x, y + 1, rgba(C.star, 0.4)) }
   }
@@ -912,10 +916,8 @@ export function paintSpire(canvas) {
     else for (let x = 90 - half + (row % 2 ? 2 : 5); x < 90 + half - 1; x += 6) px(ctx, x, y, '#2f3852')
     px(ctx, 90 - half, y, '#262e48', 1, 1); px(ctx, 90 + half - 1, y, '#5a6a94', 1, 1)
   }
-  // The finial with its orb, and a small flag.
-  px(ctx, 89, 4, '#8a8fa8', 2, 9)
-  disc(ctx, 90, 4, 3, '#c9b8ff'); px(ctx, 89, 2, '#ffffff'); px(ctx, 91, 5, '#9a86e8')
-  px(ctx, 91, -1, '#8a8fa8', 1, 3)
+  // The logo on the tip, in the board's own colours, with its legs on either side of the tip.
+  paintMark(ctx, { size: 16, palette: 'board', tone: 'dark', x: 82, y: 0 })
   // A lit window in a small roof of its own.
   const wx = 84, wy = 40
   for (let i = 0; i < 6; i++) px(ctx, wx + 5 - i, wy - 6 + i, '#2f3852', 2 + i * 2, 1)
