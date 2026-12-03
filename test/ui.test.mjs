@@ -2335,6 +2335,9 @@ test('the board serves its tab icon from the logo, links it from both pages, and
   // docs/images/logo-pixel.png is the 256 pixel mark in Aretuza.Code's colours, as the drawing is now.
   const docs = await readPng(readFileSync(new URL('../docs/images/logo-pixel.png', import.meta.url)))
   assert.deepEqual(docs.data, markPixels(256, { palette: 'midnight', tone: 'light' }).data, 'write docs/images/logo-pixel.png again with node scripts/logo-png.mjs --assets')
+  // logo-pixel-dark.png is the same mark for a dark page, which the README shows in GitHub's dark mode.
+  const docsDark = await readPng(readFileSync(new URL('../docs/images/logo-pixel-dark.png', import.meta.url)))
+  assert.deepEqual(docsDark.data, markPixels(256, { palette: 'midnight', tone: 'dark' }).data, 'write docs/images/logo-pixel-dark.png again with node scripts/logo-png.mjs --assets')
   for (const f of ['src/ui/logo.js', 'src/png.mjs', 'scripts/logo-png.mjs', 'src/ui/index.html', 'src/ui/style.css']) assert.ok(!/[\u2013\u2014]/.test(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')), `no en or em dash in ${f}`)
 })
 

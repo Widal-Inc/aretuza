@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Aretuza.Code: shows what AI coding agents on this machine spend, what the money pays for, and
-// holds a limit. It reads the session logs of Claude Code, of Codex, and of Cowork sessions that
+// Aretuza.Code: shows the AI coding agents on this machine on one board (aretuza ui), what they spend,
+// what the money pays for, and holds a limit. It reads the session logs of Claude Code, of Codex, and of Cowork sessions that
 // ran on this computer, and what it records of Antigravity CLI sessions (src/antigravity.mjs). Nothing leaves the machine, unless the person links it to a team board
 // ("aretuza board login"): then it sends what it records to that board, never the text of a session.
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
@@ -37,7 +37,7 @@ import { settingsCommand } from '../src/settings.mjs'
 import { load, logFiles } from '../src/store.mjs'
 import { top } from '../src/top.mjs'
 
-const USAGE = `aretuza: what your AI coding agents spend, and what the money pays for.
+const USAGE = `aretuza: your AI coding agents on one board, what they spend, and what the money pays for.
 
   aretuza summary [--days 7]     spend by day, project and model, and what it paid for
   aretuza summary --json         today and the period as data, for the pane in Claude Code
@@ -144,7 +144,9 @@ computer, and what Aretuza.Code records of Antigravity CLI sessions through agy'
 spend. On a subscription they are API value: what the same use would cost by the token, not what
 you pay. Everything stays on this machine, unless you link it
 to a team board with "aretuza board login": then Aretuza.Code sends what it records to that board.
-It never sends the text of prompts, answers, tool results or files.`
+It never sends the text of prompts, answers, tool results or files. The sessions board talks to a hub
+and to Linear only once you connect them on its Settings page, and its Library reads a public list of
+courses from code.widal.com once a day, with nothing about you.`
 
 const argv = process.argv.slice(2)
 const flag = (name, fallback) => {
