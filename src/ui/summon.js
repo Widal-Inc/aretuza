@@ -17,11 +17,16 @@ import { classIcon, cleanIcon } from './icons.js'
 const S = { step: 'pick', classes: null, folder: null, team: null, errors: [], cls: null, target: null, dir: null, plan: null, request: null, busy: false, error: null, edited: false, hooks: {}, places: null, where: 'mac', result: null, agents: null }
 const dialog = () => document.getElementById('summon')
 const inner = () => document.getElementById('summon-in')
-const MODELS = [['haiku', 'Haiku'], ['sonnet', 'Sonnet'], ['opus', 'Opus'], ['fable', 'Fable']]
+const MODELS = [{ value: 'strongest', label: 'Strongest' }, { value: 'everyday', label: 'Everyday' }, { value: 'fast', label: 'Fast' }, { value: 'haiku', label: 'Haiku' }, { value: 'sonnet', label: 'Sonnet' }, { value: 'opus', label: 'Opus' }, { value: 'fable', label: 'Fable' }]
+const TIERS = ['strongest', 'everyday', 'fast']
 const cap = (t) => String(t || '').charAt(0).toUpperCase() + String(t || '').slice(1)
+// A class names a tier, which always means the newest model of that tier; on Claude Code that is Claude Code's own
+// name for its newest model of a family: "Strongest (Opus), high effort".
+const CLAUDE_TIER = { strongest: 'Opus', everyday: 'Sonnet', fast: 'Haiku' }
+const modelWord = (m) => (TIERS.includes(m) ? `${cap(m)} (${CLAUDE_TIER[m]})` : cap(m))
 const an = (name) => `${/^[AEIOU]/i.test(String(name)) ? 'an' : 'a'} ${name}`
 const VERB = { judge: 'review', warden: 'review for security', tester: 'test', scribe: 'document', builder: 'build from' }
-const modelLine = (c) => `${cap(c.model)}${c.effort ? `, ${c.effort} effort` : ''}`
+const modelLine = (c) => `${modelWord(c.model)}${c.effort ? `, ${c.effort} effort` : ''}`
 const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Antigravity CLI' }
 // The other agents a class also runs on, for its card: "also on Codex and Antigravity CLI".
 const alsoOn = (c) => { const o = ['codex', 'gemini'].filter((a) => c.agents?.[a]?.ok).map((a) => AGENT_NAMES[a]); return o.length ? `also on ${o.join(' and ')}` : '' }
@@ -232,11 +237,14 @@ function confirmView() {
     ['Effort', p.effort || 'the model\'s default'],
     [agent === 'codex' ? 'Sandbox' : 'Permission mode', agent === 'codex' ? p.mode : modeWords],
     ['Your settings', p.yourSettings || 'Not loaded: only the rules below count, and your hooks do not run in this session'],
-    p.key && ['Sign-in', `Your saved ${p.key.name} ${p.key.kind}, ending in ${p.key.last4}, in its environment only`],
+    p.key && ['Sign-in', `Your saved ${p.key.what} "${p.key.name}", ending in ${p.key.last4}, in its environment only`],
     ['Session name', p.name],
   ].filter(Boolean)
   const agents = p.agents || [{ id: 'claude', name: 'Claude Code', ok: true }]
   const models = p.models || MODELS
+  const choice = p.modelChoice || p.model
+  // The saved keys of the agent's provider and its own sign-in: the choice shows when there is more than one.
+  const accounts = p.accounts || []
   const notHere = agents.filter((a) => a.id !== agent && !agentUsable(a))
   return `${head('Check before it starts', `Summon ${an(c.name)}`, `In a new terminal tab, in ${p.folder}.`)}
     <div class="sheet-body" data-scroll="summon-confirm">
@@ -247,7 +255,8 @@ function confirmView() {
         <dt>Agent</dt><dd><select data-summon-agent aria-label="Agent">${agents.map((a) => `<option value="${esc(a.id)}" ${a.id === agent ? 'selected' : ''} ${agentUsable(a) || a.id === agent ? '' : 'disabled'}>${esc(a.name)} (${esc(a.maker || '')}) · ${esc(agentWords(a))}</option>`).join('')}</select>
           ${p.agentReason ? `<span class="hint">${esc(p.agentReason)}</span>` : ''}
           ${notHere.length ? `<ul class="sum-agents-off">${notHere.map((a) => `<li>${esc(a.ok === false ? a.why : `${a.name}: ${agentWords(a)}`)}</li>`).join('')}</ul>` : ''}</dd>
-        <dt>Model</dt><dd><select data-summon-model aria-label="Model">${models.map(([v, n]) => `<option value="${esc(v)}" ${String(p.model).startsWith(v) ? 'selected' : ''}>${esc(n)}</option>`).join('')}${models.some(([v]) => String(p.model).startsWith(v)) ? '' : `<option value="${esc(p.model)}" selected>${esc(p.model)}</option>`}</select> <span class="hint">${esc(p.modelReason)}</span></dd>
+        ${accounts.length > 1 ? `<dt>Account</dt><dd><select data-summon-account aria-label="Account">${accounts.map((a) => `<option value="${esc(a.value)}" ${a.value === p.account ? 'selected' : ''}>${esc(a.label)}</option>`).join('')}</select> <span class="hint">The saved key it runs on, or the agent's own sign-in. Settings, Keys adds more.</span></dd>` : ''}
+        <dt>Model</dt><dd><select data-summon-model aria-label="Model">${models.map((m) => `<option value="${esc(m.value)}" ${m.value === choice ? 'selected' : ''} ${m.disabled ? 'disabled' : ''}>${esc(m.label)}</option>`).join('')}${models.some((m) => m.value === choice) ? '' : `<option value="${esc(choice)}" selected>${esc(choice)}</option>`}</select> <span class="hint">${esc(p.modelReason)}</span></dd>
         ${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}
       </dl>
       <div class="sum-rules">
@@ -330,15 +339,17 @@ async function post(body) {
   if (!r.ok) throw new Error(j.error || 'failed')
   return j
 }
-async function preview(model, agent) {
+async function preview(model, agent, account) {
   S.busy = true
   try {
-    // A new agent starts from the class's model for it, and from its own first prompt.
-    if (agent) { S.request.agent = agent; S.request.model = null; S.edited = false }
+    // A new agent starts from the class's model for it, its default account, and its own first prompt.
+    if (agent) { S.request.agent = agent; S.request.model = null; S.request.account = null; S.edited = false }
+    if (account) S.request.account = account
     const body = { ...S.request, model: model || S.request.model || undefined, dry: true }
     S.plan = await post(body)
     S.request.model = model || S.request.model || null
     S.request.agent = S.plan.agent || S.request.agent || null
+    S.request.account = S.plan.account || S.request.account || null
     S.error = null
     S.step = 'confirm'
   } catch (e) { S.error = e.message } finally { S.busy = false }
@@ -399,8 +410,8 @@ export function initSummon(hooks = {}) {
       S.busy = true; render(null)
       const first = inner().querySelector('#sum-first')?.value
       try {
-        const r = await post({ ...S.request, agent: S.plan.agent, model: S.plan.model, firstPrompt: first })
-        hooks.toast?.(`Summoned ${an(r.class)}${r.agent && r.agent !== 'claude' ? ` on ${r.agentName}` : ''} in a new ${r.app} tab, as ${r.name}`)
+        const r = await post({ ...S.request, agent: S.plan.agent, model: S.plan.modelChoice || S.plan.model, account: S.plan.account, firstPrompt: first })
+        hooks.toast?.(`Summoned ${an(r.class)}${r.agent && r.agent !== 'claude' ? ` on ${r.agentName}` : ''} in a new ${r.app} tab, as ${r.name}${r.model ? `, on ${r.model}` : ''}${r.account ? `, with your key "${r.account}"` : ''}`)
         dlg.close()
         hooks.refresh?.()
       } catch (err) { S.error = err.message; S.busy = false; render('.sum-error') }
@@ -409,6 +420,7 @@ export function initSummon(hooks = {}) {
   dlg.addEventListener('change', (e) => {
     if (e.target.matches('[data-summon-agent]')) return preview(null, e.target.value)
     if (e.target.matches('[data-summon-model]')) { S.firstPrompt = inner().querySelector('#sum-first')?.value; return preview(e.target.value) }
+    if (e.target.matches('[data-summon-account]')) { S.firstPrompt = inner().querySelector('#sum-first')?.value; return preview(null, null, e.target.value) }
     // A session picked as the target brings its own folder, so the folder field hides.
     if (e.target.matches('#sum-target')) { const f = inner().querySelector('[data-folder-field]'); if (f) f.hidden = !!e.target.value }
     // This Mac or the hub: the form is written again with what is typed in it, and the note for the hub.

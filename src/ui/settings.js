@@ -133,8 +133,9 @@ function linearCard() {
     </form>`
 }
 
-// ---- Keys: a key per model provider for the agents the person starts. The key goes to the board's server once
-// and never comes back: the page sees the provider, its kind, when it was saved and its last 4 characters.
+// ---- Keys: keys per model provider for the agents the person starts, several each, one the default. A key goes to
+// the board's server once and never comes back: the page sees each key's name, kind, last 4 characters, when it was
+// saved and whether it is the default.
 const day = (t) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
 function agentState(a) {
   if (!a) return 'Reading…'
@@ -143,36 +144,72 @@ function agentState(a) {
   if (a.signedIn === false) return `installed, not signed in`
   return `installed; ${a.how || 'the board cannot see its sign-in'}`
 }
+const kindOf = (k) => (k === 'setup-token' ? 'Subscription (setup-token)' : cap(k))
+// How to get each kind of key, said once under the Add form.
+const HOW_TO = {
+  claude: 'For a Claude subscription: run claude setup-token in a terminal and sign in with that subscription\'s account. It prints a token that starts with sk-ant-oat; paste it here. Do this once per subscription, each under its own name. An Anthropic API key (sk-ant-api…) works too.',
+  openai: 'Make one at platform.openai.com, API keys. With a key, Codex can use the models your ChatGPT sign-in refuses, such as GPT-6.2.',
+  gemini: 'Make one in Google AI Studio, Get API key.',
+}
+function keyRow(x, k) {
+  return `<li data-key-name="${esc(k.name)}">
+      <p class="set-text"><i class="set-dot on" aria-hidden="true"></i><b>${esc(k.name)}</b>${k.default ? ' <span class="set-tag">Default</span>' : ''} <span class="set-note">${esc(kindOf(k.kind))}, ending in <b class="set-code">${esc(k.last4)}</b>, saved ${esc(day(k.savedAt))}. Sessions get it as ${esc(k.env)}.</span></p>
+      <p class="set-acts">${k.default ? '' : `<button type="button" data-do="key-default" data-provider="${esc(x.provider)}" data-name="${esc(k.name)}">Make default</button>`}<button type="button" data-do="key-remove" data-provider="${esc(x.provider)}" data-name="${esc(k.name)}">Remove</button></p></li>`
+}
 function keysCard() {
   const k = S.data?.keys
   if (!k) return `${head('keys', 'Keys', 'For the agents you start')}<p class="set-wait">Reading…</p>`
   const rows = k.keys.map((x) => {
     const a = (S.agents || []).find((y) => y.id === x.agent)
-    const what = `<p class="set-text"><b>${esc(x.name)}</b> <span class="set-note">for ${esc(x.agentName)}: ${esc(agentState(a))}</span></p>`
-    if (x.saved) {
-      return `<li class="set-key" data-key-provider="${esc(x.provider)}">${what}
-        <p class="set-text"><i class="set-dot on" aria-hidden="true"></i>${esc(cap(x.kind))} ending in <b class="set-code">${esc(x.last4)}</b>, saved ${esc(day(x.savedAt))}. Sessions get it as ${esc(x.env)}.</p>
-        <p class="set-acts"><button type="button" data-do="key-remove" data-provider="${esc(x.provider)}">Remove</button></p></li>`
-    }
-    return `<li class="set-key" data-key-provider="${esc(x.provider)}">${what}
+    const list = x.keys || []
+    const b = `key-${x.provider}`
+    return `<li class="set-key" data-key-provider="${esc(x.provider)}">
+      <p class="set-text"><b>${esc(x.name)}</b> <span class="set-note">for ${esc(x.agentName)}: ${esc(agentState(a))}</span></p>
+      ${list.length ? `<ul class="set-last">${list.map((y) => keyRow(x, y)).join('')}</ul>` : `<p class="set-note">No key saved: ${esc(x.agentName)} signs in its own way.</p>`}
       <form class="set-form set-inline" data-form="key" data-provider="${esc(x.provider)}" autocomplete="off">
+        <label for="key-name-${esc(x.provider)}">${list.length ? 'Add another key: its name' : 'Its name'}</label>
+        <input id="key-name-${esc(x.provider)}" name="name" type="text" required spellcheck="false" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{0,31}" placeholder="such as work or team-2" value="${list.length ? '' : 'Default'}">
         <label for="key-${esc(x.provider)}">Paste ${esc(x.what)}</label>
         <input id="key-${esc(x.provider)}" name="key" type="password" required spellcheck="false" autocomplete="new-password">
-        <button type="submit" ${busy(`key-${x.provider}`) ? 'disabled' : ''}>${busy(`key-${x.provider}`) ? 'Saving…' : 'Save'}</button>
+        <button type="submit" ${busy(b) ? 'disabled' : ''}>${busy(b) ? 'Saving…' : 'Save'}</button>
       </form>
-      <p class="set-note">No key saved: ${esc(x.agentName)} signs in its own way.</p></li>`
+      <p class="set-note">${esc(HOW_TO[x.provider] || '')} The key is never shown again. A key saved under a name that is there already takes its place.</p></li>`
   }).join('')
   return `${head('keys', 'Keys', 'For the agents you start: Claude Code, Codex and Antigravity CLI')}
     <ul class="set-keys">${rows}</ul>
-    <p class="set-note">A key goes to the board on this Mac once, is kept in ${esc(k.place)}, and is never shown again. Sessions you start with that agent (Summon, Split off, Resume, aretuza start) get it in their environment only, and it is on no command line. In a terminal: aretuza keys.</p>`
+    <p class="set-note">A key goes to the board on this Mac once, is kept in ${esc(k.place)}, and is never shown again. Sessions you start with that agent (Summon, Split off, Resume, aretuza start) get the default key in their environment only, and it is on no command line; Summon lets you pick another key, and Split off and Resume keep the key the session ran on. In a terminal: aretuza keys.</p>`
 }
 async function loadAgents(fresh = false) {
   try { S.agents = (await getJson(`/api/agents${fresh ? '?fresh=1' : ''}`)).agents } catch { S.agents = [] }
   render(['keys'])
 }
 
-// ---- Default agents: the Summon classes, with their art, what each does and may change.
+// ---- Default agents: the Summon classes, with their art, what each does and may change. Each class names a tier
+// (strongest, everyday or fast) per agent; Models says whether a tier always means the newest model (the default)
+// or stays pinned, and what each tier means now.
 const cap = (t) => String(t || '').charAt(0).toUpperCase() + String(t || '').slice(1)
+const TIER_WORDS = { strongest: 'Strongest', everyday: 'Everyday', fast: 'Fast' }
+const CLAUDE_TIER = { strongest: 'Opus', everyday: 'Sonnet', fast: 'Haiku' }
+const tierOf = (m, claude = false) => (TIER_WORDS[m] ? `${TIER_WORDS[m]}${claude ? ` (${CLAUDE_TIER[m]})` : ''}` : cap(m))
+let models = null
+async function loadModels(fresh = false) {
+  try { models = await getJson(`/api/models${fresh ? '?fresh=1' : ''}`) } catch { models = { error: true, lanes: [], newer: [] } }
+  render(['agents'])
+}
+function modelsPart() {
+  if (!models) return '<p class="set-wait">Reading the models…</p>'
+  const lanes = (models.lanes || []).filter((l) => !l.error)
+  const line = (l) => {
+    const who = `${l.agentName}${l.account && l.account !== 'own' && l.agent === 'codex' ? ` with your OpenAI key "${l.account}"` : ''}`
+    const parts = (l.tiers || []).map((t) => `${TIER_WORDS[t.tier]}: <b>${esc(t.name)}</b>`)
+    const notes = [...new Set((l.tiers || []).map((t) => t.note).filter(Boolean))]
+    return `<li><b>${esc(who)}</b><br>${parts.join(' · ')}<span class="set-note">${esc(models.mode === 'pinned' ? 'Pinned.' : `${cap(l.words)}.`)}${notes.length ? ` ${esc(notes.join('; '))}.` : ''}</span></li>`
+  }
+  return `<div class="set-row"><label for="models-mode"><b>Models</b><span class="set-note">Always the newest: each tier starts on the newest model the agent can use with how it signs in. Pinned: each tier keeps the model it meant at its first start after you pin.</span></label>
+      <select id="models-mode"><option value="newest" ${models.mode !== 'pinned' ? 'selected' : ''}>Always the newest (default)</option><option value="pinned" ${models.mode === 'pinned' ? 'selected' : ''}>Pinned</option></select></div>
+    <ul class="set-last">${lanes.map(line).join('')}</ul>
+    ${(models.newer || []).length ? `<p class="set-note" role="status">${esc(models.newer[0])}${models.newer.length > 1 ? ` (and ${models.newer.length - 1} more)` : ''}</p>` : ''}`
+}
 function agentsCard() {
   const list = S.classes
   const body = !list ? '<p class="set-wait">Reading the classes…</p>' : `<ul class="set-agents">${list.map((c) => `<li class="set-agent">
@@ -180,13 +217,14 @@ function agentsCard() {
       <div class="set-agent-text">
         <b>${esc(c.name)}${c.source === 'person' ? ' <span class="set-tag">Your own</span>' : ''}</b>
         <span>${esc(c.purpose)}</span>
-        <span class="set-agent-meta">${esc(cap(c.model))}${c.effort ? `, ${esc(c.effort)} effort` : ''}${['codex', 'gemini'].filter((a) => c.agents?.[a]?.ok).map((a) => `; on ${a === 'codex' ? 'Codex' : 'Antigravity CLI'} ${esc(c.agents[a].model)}`).join('')} · May change: ${esc(c.short)}</span>
+        <span class="set-agent-meta">${esc(tierOf(c.model, true))}${c.effort ? `, ${esc(c.effort)} effort` : ''}${['codex', 'gemini'].filter((a) => c.agents?.[a]?.ok).map((a) => `; on ${a === 'codex' ? 'Codex' : 'Antigravity CLI'} ${esc(tierOf(c.agents[a].model).toLowerCase())}`).join('')} · May change: ${esc(c.short)}</span>
       </div>
       <a class="button-link" href="/#summon=${encodeURIComponent(c.id)}">Summon</a>
     </li>`).join('')}</ul>`
   return `${head('agents', 'Default agents', 'Summon a session with a fixed role, on this Mac or on your hub')}
+    ${modelsPart()}
     ${body}
-    <p class="set-note">Summon opens the board with the class picked: you say what it works on, then check what it may do before anything starts. Your own class files in ~/.aretuza/classes change these or add more.</p>`
+    <p class="set-note">Summon opens the board with the class picked: you say what it works on, then check what it may do before anything starts. Your own class files in ~/.aretuza/classes change these or add more, with a tier or a fixed model.</p>`
 }
 let painter = null
 import('./tower.js').then((m) => { painter = m.paintClassCard || null; paintArt() }).catch(() => {})
@@ -356,13 +394,23 @@ async function act(what, el) {
       render(force(['linear']))
     } else if (what === 'key-remove') {
       const x = (S.data?.keys?.keys || []).find((k) => k.provider === el.dataset.provider)
-      if (!x) return
-      const ok = await askToConfirm({ title: `Remove the ${x.name} key?`, lead: `The board deletes it from ${S.data.keys.place}. Sessions you start with ${x.agentName} after this sign in its own way. The key stays valid with ${x.name} until you revoke it there.`, yes: 'Remove the key', no: 'Keep it', danger: true })
+      const one = x?.keys?.find((k) => k.name === el.dataset.name)
+      if (!x || !one) return
+      const next = x.keys.filter((k) => k.name !== one.name)
+      const after = !next.length ? `Sessions you start with ${x.agentName} after this sign in its own way.` : one.default ? `The key "${[...next].sort((a, b) => a.savedAt - b.savedAt)[0].name}" becomes the default.` : 'The default stays as it is.'
+      const ok = await askToConfirm({ title: `Remove the ${x.name} key "${one.name}"?`, lead: `The board deletes it from ${S.data.keys.place}. ${after} The key stays valid with ${x.name} until you revoke it there.`, yes: 'Remove the key', no: 'Keep it', danger: true })
       if (!ok) return
-      S.data.keys = await post('/api/keys/remove', { provider: x.provider })
-      toast(`Removed the ${x.name} key`)
+      S.data.keys = await post('/api/keys/remove', { provider: x.provider, name: one.name })
+      toast(`Removed the ${x.name} key "${one.name}"`)
       render(force(['keys']))
       loadAgents(true)
+      loadModels()
+    } else if (what === 'key-default') {
+      S.data.keys = await post('/api/keys/default', { provider: el.dataset.provider, name: el.dataset.name })
+      toast(`"${el.dataset.name}" is the default key now`)
+      render(force(['keys']))
+      loadAgents(true)
+      loadModels()
     } else if (what === 'notify-test') {
       S.test = { browser: null, answer: null }
       render(force(['notifications']))
@@ -401,6 +449,9 @@ document.addEventListener('change', (e) => {
     return
   }
   if (e.target.id === 'set-motion') { localSet('motion', MOTIONS.includes(e.target.value) ? e.target.value : 'needs'); toast('Motion saved: the board follows it at once') }
+  if (e.target.id === 'models-mode') {
+    post('/api/models/mode', { mode: e.target.value }).then((m) => { models = m; toast(m.mode === 'pinned' ? 'Pinned: each tier keeps the model it means at its next start' : 'Always the newest: each tier follows new models again'); render(force(['agents'])) }).catch((err) => toast(err.message, true))
+  }
 })
 document.addEventListener('submit', async (e) => {
   const f = e.target.closest('form[data-form]')
@@ -423,14 +474,16 @@ document.addEventListener('submit', async (e) => {
       render(force(['linear']))
     } else if (kind === 'key') {
       const provider = f.dataset.provider
-      S.busy.add(`key-${provider}`); render(force(['keys']))
-      const key = f.elements.key.value
+      const key = f.elements.key.value, name = f.elements.name.value.trim()
       f.elements.key.value = ''
-      try { S.data.keys = await post('/api/keys/add', { provider, key }) } finally { S.busy.delete(`key-${provider}`) }
+      S.busy.add(`key-${provider}`); render(force(['keys']))
+      try { S.data.keys = await post('/api/keys/add', { provider, key, name }) } finally { S.busy.delete(`key-${provider}`) }
       const x = S.data.keys.keys.find((k) => k.provider === provider)
-      toast(`Saved the ${x?.name || provider} key, ending in ${x?.last4 || '…'}`)
+      const y = x?.keys?.find((k) => k.name === name)
+      toast(`Saved the ${x?.name || provider} key "${name}", ending in ${y?.last4 || '…'}${y?.default ? ', the default' : ''}`)
       render(force(['keys']))
       loadAgents(true)
+      loadModels()
     } else if (kind === 'linear-team') {
       if (!f.elements.id.value) return toast('Pick a team first.', true)
       S.data.linear = await post('/api/linear/team', { id: f.elements.id.value })
@@ -452,6 +505,7 @@ if (mark) paintBoardMark(mark)
 load()
 loadClasses()
 loadAgents()
+loadModels()
 // ---- The tabs. Each has its own address, /settings#<tab>, and so has each part: /settings#linear (from the Summon
 // card) opens the tab that holds it, at that part. A click on a tab is a new entry in the browser's history, so
 // Back goes to the tab before. The arrow keys, Home and End move between the tabs.

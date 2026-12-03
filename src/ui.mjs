@@ -36,8 +36,9 @@ import { LibraryCourses, readingList } from './library-courses.mjs'
 import { BoardConnect } from './board-connect.mjs'
 import { EXPLAIN, LibraryTutor, answerInput, askInput, lessonsIn, publicCurriculum, said } from './library-learn.mjs'
 import { CLASS_ID, canRun, classArgs, classRecords, cleanRunFiles, codexClassArgs, effortFor, fillTemplate, geminiClassArgs, geminiFirstPrompt, geminiSettings, isCheckRule, loadClasses, pickAgent, pickModel, plainRules, plainRulesOn, readsOnly, realDir, recordByName, rulesOf, runFileOf, saveRecord, sessionName, settingsFileOf, shortMay, slugOf, trusted, trustTeam, writeRunFile, writeSettingsFile } from './classes.mjs'
-import { AGENTS, AGENT_IDS, CODEX_KEY_ARGS, GEMINI_LEVELS, LEVELS, MODELS, agentId, agentStatus, agentsStatus, forgetStatus, levelsOf, needAgent, pickModelFor, promptFlagOf, readyOrThrow, signInSettings, startArgs } from './agents.mjs'
-import { keyEntry, keyEnv, keysPlace, listKeys, providerOf, removeKey, saveKey } from './keys.mjs'
+import { AGENTS, AGENT_IDS, CODEX_KEY_ARGS, GEMINI_LEVELS, LEVELS, agentId, agentStatus, agentsStatus, forgetStatus, geminiBase, levelsOf, needAgent, pickModelFor, promptFlagOf, readyOrThrow, savedWords, signInSettings, startArgs } from './agents.mjs'
+import { OWN, PROVIDERS, chooseAccount, keyEnv, keysPlace, kindWords, listKeys, providerOf, removeKey, saveKey, setDefaultKey } from './keys.mjs'
+import { available, fitEffort, isTier, markStarted, pickerOptions, refuseRefused, resolveModel, setModelMode, tiersView } from './model-tiers.mjs'
 import { keysIn } from './check-log.mjs'
 import { encodeIco, encodePng } from './png.mjs'
 import { PR_ACTIONS, PR_KEY, PullRequests, autoTellable, checksOf, prSettingsOf } from './prs.mjs'
@@ -739,6 +740,8 @@ export async function board() {
   const hub = envSetting('UI_HUB') === '0' ? { connected: false, sessions: [] } : hubView()
   const sessions = [...live, ...ended, ...hub.sessions]
   for (const s of sessions) {
+    // The saved key a session the board started runs on, by its name only; nothing for the agent's own sign-in.
+    if (!s.hub) { const a = accountOfSession(s, procs); s.account = a && a !== OWN ? a : null }
     const c = summaryCache().items[s.id]
     if (c) s.summary = c
     s.repo = await repoOf(s.cwd)
@@ -1407,7 +1410,7 @@ export function programLine({ program = 'claude', args = [], prompt = false, pro
   if (!PROGRAMS.has(program)) throw new Error('That is not an agent\'s program.')
   const flags = prompt && program === 'claude' ? endOptions(args) : args
   const vars = Object.entries(env || {}).map(([k, v]) => {
-    if (!ENV_NAME.test(k) || !/^\$\((security find-generic-password -s [a-z-]+ -a [a-z]+ -w|cat '[^']+') 2>\/dev\/null\)$/.test(String(v))) throw new Error('A key of the launch is not right.')
+    if (!ENV_NAME.test(k) || !/^\$\((security find-generic-password -s [a-z-]+ -a [a-z]+(:[A-Za-z0-9][A-Za-z0-9_.-]{0,31})? -w|cat '[^']+') 2>\/dev\/null\)$/.test(String(v))) throw new Error('A key of the launch is not right.')
     return `${k}="${v}"`
   })
   const tail = prompt ? [promptFlag ? `"${promptFlag}$p"` : '"$p"'] : []
@@ -1454,26 +1457,101 @@ export async function launch({ cwd, program = 'claude', args = [], prompt = null
  * computer where the agents may not be.
  */
 const checksAgents = () => envSetting('UI_DRY_LAUNCH') !== '1' || !!envSetting('AGENT_PATH')
-async function ready(agent) {
-  if (checksAgents()) readyOrThrow(await agentStatus(agent))
-}
-/** What a new tab sets for an agent's key, and whether a key is saved: { env, keyed }. */
-function keyFor(agent) {
-  const provider = providerOf(agent)
-  return { env: keyEnv(provider), keyed: !!keyEntry(provider)?.saved }
+async function ready(agent, own = false) {
+  if (checksAgents()) readyOrThrow(await agentStatus(agent, { own }))
 }
 /**
- * Starts a plain session of an agent in a new tab, with no class: `aretuza start`, and Split off. `carried` are
- * flags of a running Claude Code to keep (carriedFlags), for Claude Code only.
+ * The account a new session of an agent runs on, and what its tab sets for it: { env, keyed, account, key }.
+ * `choice` is a saved key's name, OWN for the agent's own sign-in, or nothing for the provider's default key.
+ * `account` is the key's name, or OWN.
  */
-export async function startAgent({ agent = 'claude', cwd, model = null, effort = null, prompt = null, carried = [], procs = null }) {
+function keyFor(agent, choice = null) {
+  const provider = providerOf(agent)
+  const a = chooseAccount(provider, choice)
+  return { env: a.key ? keyEnv(provider, a.key.name) : {}, keyed: !!a.key, account: a.account, key: a.key }
+}
+/** How the agent signs in by itself, in words, for the lists of models (ChatGPT for Codex), from the status read last. */
+async function ownHow(agent) {
+  try { return (await agentsStatus()).find((x) => x.id === agent)?.ownHow || null } catch { return null }
+}
+
+// ---- Which account each session the board started runs on. A class session keeps it in its record; a plain
+// start (aretuza start, Split off) in ui-starts.json: a Claude Code session by the id the board gave it, a Codex or
+// Antigravity CLI session by its folder and the time it started, since the board does not choose their ids.
+const startsFile = () => join(home(), 'ui-starts.json')
+let startsRead = null
+const starts = () => (startsRead ??= readJson(startsFile()) || {})
+function saveStart(id, record) {
+  const r = starts()
+  r[id] = record
+  const old = Date.now() - 30 * 864e5
+  for (const [k, v] of Object.entries(r)) if (!v?.at || v.at < old) delete r[k]
+  mkdirSync(home(), { recursive: true })
+  writeFileSync(startsFile(), JSON.stringify(r))
+}
+/** Forgets the start records read from disk (for tests). */
+export const forgetStarts = () => { startsRead = null }
+const matched = new Map() // "<agent>-<pid>" -> start record, once found
+/**
+ * The account of a session on the board: a saved key's name, OWN, or null when the board did not start it or
+ * does not know. `procs` gives a running Codex or agy process its start time.
+ */
+export function accountOfSession(s, procs = null) {
+  const r = classRecords()[s.recordId || s.id]
+  if (r && typeof r.account === 'string') return r.account
+  const own = starts()[s.id]
+  if (own && typeof own.account === 'string') return own.account
+  const agent = agentId(s.agent)
+  if (agent === 'claude' || !s.pid || !s.cwd) return null
+  if (matched.has(s.id)) return matched.get(s.id).account
+  const started = procs?.get(s.pid)?.started
+  if (!Number.isFinite(started)) return null
+  // The process starts after the board opened its tab: within 90 seconds of the record, in the same folder.
+  const hit = Object.values(starts()).filter((x) => x?.agent === agent && x.cwd === s.cwd && started >= x.at - 2000 && started <= x.at + 90e3).sort((a, b) => Math.abs(started - a.at) - Math.abs(started - b.at))[0]
+  if (hit) matched.set(s.id, hit)
+  return hit && typeof hit.account === 'string' ? hit.account : null
+}
+
+/**
+ * The model and effort a session starts on: { model, effort, tier, lane, name, note, words }. `model` is a tier
+ * (strongest, everyday, fast), a fixed model, or nothing for the agent's default. A tier becomes the newest model
+ * the agent can use with the account it runs on (model-tiers.mjs). A fixed model that the sign-in refuses, such
+ * as GPT-6.2 with a ChatGPT sign-in, is refused here with a plain sentence. `fit` lowers an effort that the model
+ * does not offer to the next one it does, for a class's own effort; an effort the person picked is checked.
+ */
+async function modelFor(agent, { model = null, effort = null, account = null, fit = false } = {}) {
+  const m = model == null || model === '' ? null : String(model).trim()
+  if (m && !isTier(m)) pickModelFor(agent, { model: m, effort: agent === 'gemini' ? null : effort })
+  const how = agent === 'codex' ? await ownHow('codex') : null
+  const av = agent === 'claude' ? null : await available(agent, { account, how })
+  if (m && !isTier(m) && av) refuseRefused(agent, m, av)
+  const r = await resolveModel(agent, m, { account, how, list: av })
+  const base = agent === 'gemini' && r.model ? geminiBase(r.model) : r.model
+  const listed = av?.models.find((x) => x.value === base)
+  const levels = r.levels || listed?.levels || null
+  const e = fit ? fitEffort(effort, levels) : effort
+  const p = pickModelFor(agent, { model: r.model, effort: e, levels: agent === 'gemini' ? levels : null })
+  return { ...r, model: p.model, base, effort: p.effort, levels }
+}
+
+/**
+ * Starts a plain session of an agent in a new tab, with no class: `aretuza start`, and Split off. `carried` are
+ * flags of a running Claude Code to keep (carriedFlags), for Claude Code only. `account` picks the saved key it
+ * runs on (keys.mjs); `model` may be a tier. A Claude Code session gets an id from the board, so that the board
+ * knows its account; the account of every start is kept in ui-starts.json.
+ */
+export async function startAgent({ agent = 'claude', cwd, model = null, effort = null, prompt = null, carried = [], procs = null, account = null }) {
   const a = needAgent(agent)
-  await ready(a)
-  const { env, keyed } = keyFor(a)
-  const p = pickModelFor(a, { model, effort })
-  const args = a === 'claude' ? [...carried, ...startArgs(a, { model, effort })] : startArgs(a, { model, effort, dir: cwd, keyed })
-  const r = await launch({ cwd, program: AGENTS[a].program, args, prompt, promptFlag: promptFlagOf(a), env, procs })
-  return { ...r, agent: a, agentName: AGENTS[a].name, model: p.model, effort: p.effort, keyed }
+  const k = keyFor(a, account)
+  await ready(a, !k.keyed)
+  const p = await modelFor(a, { model, effort, account: k.account })
+  const sessionId = a === 'claude' ? randomUUID() : null
+  const args = a === 'claude' ? [...carried, '--session-id', sessionId, ...startArgs(a, { model: p.model, effort: p.effort })] : startArgs(a, { model: p.model, effort: p.effort, dir: cwd, keyed: k.keyed })
+  const r = await launch({ cwd, program: AGENTS[a].program, args, prompt, promptFlag: promptFlagOf(a), env: k.env, procs })
+  const at = Date.now()
+  saveStart(sessionId || `${a}@${at}`, { agent: a, account: k.account, cwd: realDir(cwd) || cwd, at, model: p.model })
+  markStarted({ ...p, model: p.base })
+  return { ...r, agent: a, agentName: AGENTS[a].name, model: p.model, tier: p.tier, modelName: p.name, effort: p.effort, keyed: k.keyed, account: k.keyed ? k.account : null, sessionId }
 }
 
 // ---- Resume a session whose process has ended, on its own agent, in a new tab in its folder: `claude --resume`
@@ -1485,8 +1563,21 @@ async function resume(id) {
   if (s.state !== 'ended') throw new Error('That session still runs: use Go to tab.')
   if (!s.cwd || !existsSync(s.cwd)) throw new Error('The folder the session ran in is not there any more.')
   const plan = resumePlan(s)
-  await ready(plan.agent)
-  return { ...await launch({ cwd: s.cwd, ...plan }), agent: plan.agent }
+  await ready(plan.agent, !plan.keyed)
+  const { keyed, account, note, ...how } = plan
+  return { ...await launch({ cwd: s.cwd, ...how }), agent: plan.agent, account: keyed ? account : null, note }
+}
+/**
+ * The account a session starts again on: the one it ran on, when the board knows it and that key is still saved;
+ * else the default. { env, keyed, account, note }: `note` says when the key it ran on is gone.
+ */
+function resumeKey(agent, s) {
+  const was = accountOfSession(s)
+  if (!was) return { ...keyFor(agent), note: null }
+  try { return { ...keyFor(agent, was), note: null } } catch {
+    const k = keyFor(agent)
+    return { ...k, note: `The key "${was}" it ran on is no longer saved, so it starts on ${k.keyed ? `your default key "${k.account}"` : `${AGENTS[agent].name}'s own sign-in`}.` }
+  }
 }
 /**
  * How a session starts again, always on the agent it ran on: { agent, program, args, vars, env }. A class session
@@ -1496,7 +1587,8 @@ async function resume(id) {
 export function resumePlan(s) {
   const agent = agentId(s.agent) || 'claude'
   const r = classRecords()[s.recordId || s.id]
-  const { env, keyed } = keyFor(agent)
+  const { env, keyed, account, note } = resumeKey(agent, s)
+  const tail = { keyed, account, note }
   if (agent === 'codex') {
     if (!s.ownId) throw new Error('The board does not know this Codex session\'s own id: use codex resume in its folder.')
     const args = ['resume']
@@ -1513,7 +1605,7 @@ export function resumePlan(s) {
     }
     if (keyed) args.push(...CODEX_KEY_ARGS)
     args.push(s.ownId)
-    return { agent, program: 'codex', args, vars, env }
+    return { agent, program: 'codex', args, vars, env, ...tail }
   }
   if (agent === 'gemini') {
     if (!s.ownId) throw new Error('The board does not know this Antigravity CLI conversation: use agy --continue in its folder.')
@@ -1522,14 +1614,14 @@ export function resumePlan(s) {
     if (r?.mode) args.push('--mode', r.mode)
     if (r?.class) args.push('--settings', JSON.stringify(geminiSettings(agySettings(), { keyed })))
     else if (keyed) args.push('--settings', JSON.stringify({ modelProvider: 'gemini' }))
-    return { agent, program: 'agy', args, vars: {}, env }
+    return { agent, program: 'agy', args, vars: {}, env, ...tail }
   }
   const flags = resumeFlags(s.id)
   if (r?.class) {
     const signIn = signInSettings()
     if (signIn) flags.splice(flags.indexOf('--setting-sources') + 2, 0, '--settings', writeSettingsFile(s.id, signIn))
   }
-  return { agent, program: 'claude', args: ['--resume', s.id, ...flags], vars: {}, env }
+  return { agent, program: 'claude', args: ['--resume', s.id, ...flags], vars: {}, env, ...tail }
 }
 /** Antigravity CLI's own settings (read only), for a class session's permission rules. */
 const agySettings = () => readJson(join(HOME(), '.gemini', 'antigravity-cli', 'settings.json')) || {}
@@ -1589,10 +1681,13 @@ async function split(id, key, pick = {}) {
   const agent = pick.agent ? needAgent(pick.agent) : agentId(s.agent) || 'claude'
   const p = s.pid ? procs.get(s.pid) : null
   const carried = agent === 'claude' && agentId(s.agent) === 'claude' && p ? carriedFlags(p.command) : []
-  const r = await startAgent({ agent, cwd: s.cwd, model: pick.model || null, effort: pick.effort || null, prompt: handoff(s, t), carried, procs })
+  // The new session keeps the account of the one it splits from, on the same agent, while that key is saved.
+  let account = pick.account || null
+  if (!account && agent === agentId(s.agent)) { const was = accountOfSession(s, procs); try { if (was) { chooseAccount(providerOf(agent), was); account = was } } catch {} }
+  const r = await startAgent({ agent, cwd: s.cwd, model: pick.model || null, effort: pick.effort || null, prompt: handoff(s, t), carried, procs, account })
   const m = splitMarks()
   m[id] = m[id] || {}
-  m[id][key] = { at: Date.now(), agent, model: pick.model || null, effort: pick.effort || null }
+  m[id][key] = { at: Date.now(), agent, model: r.model || pick.model || null, effort: pick.effort || null, account: r.account }
   mkdirSync(home(), { recursive: true })
   writeFileSync(join(home(), 'ui-threads.json'), JSON.stringify(m))
   return { ...r, title: t.title }
@@ -1771,20 +1866,26 @@ export async function summonPlan(body = {}, { sessions = null } = {}) {
   const can = canRun(c, agent)
   if (!can.ok) throw new Error(can.why)
 
-  // The model, and the effort it takes, for that agent.
+  // The account it runs on: a saved key of the agent's provider, or the agent's own sign-in (keys.mjs).
+  const k = keyFor(agent, filled(body.account) ? String(body.account) : null)
+
+  // The model, and the effort it takes, for that agent. A class names a tier (strongest, everyday or fast), which
+  // becomes the newest model the agent can use with that account; the person may pick a tier or a model.
   const chosen = filled(body.model) ? String(body.model).trim() : null
   if (filled(body.effort) && !EFFORT_LEVELS.includes(body.effort)) throw new Error(`The effort is one of ${EFFORT_LEVELS.join(', ')}.`)
-  let pick, effort
+  let pick, effort, resolved
   if (agent === 'claude') {
-    if (chosen && !MODEL_NAME.test(chosen)) throw new Error('That is not a model name for Claude Code, such as sonnet, opus or claude-haiku-5-5.')
-    pick = pickModel(c, target?.model, chosen)
-    effort = effortFor(pick.model, filled(body.effort) ? body.effort : c.agents.claude.effort)
+    if (chosen && !MODEL_NAME.test(chosen) && !isTier(chosen)) throw new Error('That is not a model name for Claude Code, such as strongest, sonnet, opus or claude-haiku-5-5.')
+    const base = pickModel(c, target?.model, chosen)
+    resolved = await modelFor('claude', { model: base.model, effort: filled(body.effort) ? body.effort : c.agents.claude.effort, account: k.account, fit: !filled(body.effort) })
+    pick = { ...base, model: resolved.model, reason: resolved.tier && !chosen && !base.ask ? `${base.reason} Now that is ${resolved.name}, ${resolved.words}.` : base.reason }
+    effort = effortFor(resolved.model, resolved.effort)
   } else {
     const own = c.agents[agent]
-    const m = pickModelFor(agent, { model: chosen || own.model, effort: filled(body.effort) ? body.effort : own.effort || null })
-    const label = (MODELS[agent].find(([v]) => m.model.startsWith(v)) || [])[1] || m.model
-    pick = { model: m.model, reason: chosen ? 'You picked this model.' : `The ${c.name} runs on ${label} on ${AGENTS[agent].name} unless you pick another model.`, ask: false }
-    effort = m.effort
+    resolved = await modelFor(agent, { model: chosen || own.model, effort: filled(body.effort) ? body.effort : own.effort || null, account: k.account, fit: !filled(body.effort) })
+    const what = resolved.tier ? `the newest ${resolved.tier} model, ${resolved.name}, ${resolved.words}` : resolved.name
+    pick = { model: resolved.model, reason: chosen ? `You picked ${what}.` : `The ${c.name} runs on ${what}, on ${AGENTS[agent].name}, unless you pick another model.`, ask: false }
+    effort = resolved.effort
   }
   values.model = pick.model
 
@@ -1806,7 +1907,7 @@ export async function summonPlan(body = {}, { sessions = null } = {}) {
 
   const runFile = runFileOf(sessionId)
   const web = values.web !== false
-  const { env, keyed } = keyFor(agent)
+  const { env, keyed } = k
   const rules = rulesOf(c, values, { web })
   const signIn = agent === 'claude' ? signInSettings() : null
   let args, recordArgs = null, vars = {}, mode, words
@@ -1831,6 +1932,7 @@ export async function summonPlan(body = {}, { sessions = null } = {}) {
   // settings file of the person or the project loads in its session, and only the class's own rules count.
   const warnings = []
   if (pick.ask) warnings.push(pick.reason)
+  if (resolved.note) warnings.push(`${resolved.note}: ${AGENTS[agent].name} with ${k.keyed ? 'that key' : 'its own sign-in'} cannot use ${resolved.note.includes(' and ') ? 'them' : 'it'}, so the ${c.name} runs on ${resolved.name}.`)
   // The note of a class that edits on an agent without rules per path says what it could change there.
   if (agent !== 'claude' && c.agents[agent].note && !readsOnly(c)) warnings.push(c.agents[agent].note)
   const st = statuses.get(agent)
@@ -1841,16 +1943,18 @@ export async function summonPlan(body = {}, { sessions = null } = {}) {
     ? `Not loaded: only the rules below count, and your hooks do not run in this session.${signIn ? ` Only your sign-in comes along: ${[...Object.keys(signIn).filter((k) => k !== 'env'), ...Object.keys(signIn.env || {})].join(', ')}.` : ''}`
     : agent === 'codex' ? 'Your Codex settings load as usual; the flags below win over them.' : 'Your Antigravity CLI settings load as usual; the rules below are added to your deny rules for this session only.'
   return {
-    c, dir, facts, target, values, round, head, sessionId, name, runFile, args, recordArgs: recordArgs || args, vars, env, program, promptFlag, agent, signIn, systemPrompt, firstPrompt: first, effort, pick, rules, web, warnings, team, mode,
+    c, dir, facts, target, values, round, head, sessionId, name, runFile, args, recordArgs: recordArgs || args, vars, env, program, promptFlag, agent, signIn, systemPrompt, firstPrompt: first, effort, pick, rules, web, warnings, team, mode, account: k.account, resolved,
     view: {
       class: { id: c.id, name: c.name, source: c.source, lesson: c.lesson?.id ? { id: c.lesson.id, title: lessonTitle(c.lesson.id) } : null },
       folder: shortPath(dir), dir, branch: facts.branch, base: values.base || null, pr: values.pr || null,
       target: target ? { id: target.id, name: values.target_session, agent: target.agent || null, branch: target.branch || null, model: target.model || null } : null,
       agent, agentName: AGENTS[agent].name, agentReason: choice.reason,
       agents: AGENT_IDS.map((a) => ({ id: a, name: AGENTS[a].name, maker: AGENTS[a].maker, ...canRun(c, a), installed: statuses.get(a)?.installed ?? null, signedIn: statuses.get(a)?.signedIn ?? null, how: statuses.get(a)?.how || null })),
-      models: MODELS[agent], levels: levelsOf(agent, pick.model),
-      model: pick.model, modelReason: pick.reason, modelAsk: pick.ask, effort, mode, round, maxRounds: c.maxRounds || null,
-      ...words, warnings, name, yourSettings, key: keyed ? { ...keyEntry(providerOf(agent)), place: keysPlace() } : null,
+      models: await pickerOptions(agent, { account: k.account, how: agent === 'codex' ? await ownHow('codex') : null }), levels: resolved.levels || levelsOf(agent, pick.model),
+      model: pick.model, modelChoice: chosen || resolved.tier || pick.model, modelName: resolved.name, tier: resolved.tier, modelReason: pick.reason, modelAsk: pick.ask, effort, mode, round, maxRounds: c.maxRounds || null,
+      ...words, warnings, name, yourSettings,
+      accounts: accountChoices(agent), account: k.account,
+      key: keyed ? { name: k.key.name, providerName: PROVIDERS[providerOf(agent)].name, kind: k.key.kind, what: savedWords(agent, k.key.kind), last4: k.key.last4, env: k.key.env, place: keysPlace() } : null,
       command: `cd ${sh(dir)} && ${programLine({ program, args, prompt: true, promptFlag, env })}`,
       firstPrompt: first, systemPrompt, team: { pending: pendingView(team) },
     },
@@ -1884,13 +1988,13 @@ export async function summon(body = {}) {
   const plan = await summonPlan(body)
   if (body.dry) return plan.view
   const { c, dir, facts, target, values, sessionId, name, runFile, args, recordArgs, vars, env, program, promptFlag, agent, signIn, systemPrompt, firstPrompt: first, effort, pick, round, head, mode } = plan
-  await ready(agent)
+  await ready(agent, plan.account === OWN)
   writeRunFile(sessionId, systemPrompt)
   if (signIn) writeSettingsFile(sessionId, signIn)
   saveRecord(sessionId, {
     class: c.id, className: c.name, source: c.source, version: c.version, sessionName: name, folder: dir, repoKey: facts.repoKey,
     branch: facts.branch, targetBranch: values.target_branch || null, target: target ? { id: target.id, name: values.target_session, agent: target.agent || null, branch: target.branch || null, model: target.model || null } : null,
-    pr: values.pr || null, round, maxRounds: c.maxRounds || null, head, agent, model: pick.model, effort,
+    pr: values.pr || null, round, maxRounds: c.maxRounds || null, head, agent, model: pick.model, effort, account: plan.account,
     mode: agent === 'claude' ? c.agents.claude.permissionMode : agent === 'gemini' ? c.agents.gemini.mode : mode,
     // The flags without the key's: Resume adds the key that is saved then.
     args: recordArgs,
@@ -1903,7 +2007,18 @@ export async function summon(body = {}) {
   if (body.fromPr && PR_KEY.test(String(body.fromPr)) && prBoard) {
     try { const p = prBoard.find(String(body.fromPr), lastBoard?.sessions || []); logPrLine(prBoard.logEntry(p, { action: 'summon', text: `${c.name}, as ${name}` })) } catch {}
   }
-  return { ...r, sessionId, name, class: c.name, agent, agentName: AGENTS[agent].name }
+  markStarted({ ...plan.resolved, model: plan.resolved.base })
+  return { ...r, sessionId, name, class: c.name, agent, agentName: AGENTS[agent].name, model: pick.model, account: plan.account === OWN ? null : plan.account }
+}
+/**
+ * The accounts a session of an agent can run on, for the Account choice: each saved key of its provider (name,
+ * kind, last 4 characters, default), then the agent's own sign-in. The choice shows when there is more than one.
+ */
+function accountChoices(agent) {
+  const provider = providerOf(agent)
+  const keys = listKeys().find((x) => x.provider === provider)?.keys || []
+  return [...keys.map((x) => ({ value: x.name, label: `${x.name}: ${kindWords(x.kind)} ending in ${x.last4}${x.default ? ', default' : ''}`, default: x.default })),
+    { value: OWN, label: `${AGENTS[agent].name}'s own sign-in`, default: !keys.length }]
 }
 
 // ---- Ask: the person's own Claude Code answers from a summary of the board. A few cents per question.
@@ -2425,20 +2540,44 @@ export function hubDisconnect() {
   resetHubView()
   return { connected: false, place: tokenPlace(), forgot: had?.url || null }
 }
-/** The agents a session can start with, and whether each is installed and signed in. Never a key. */
+/**
+ * The agents a session can start with, whether each is installed and signed in, and the options of each agent's
+ * model picker for its default account: the tiers first, then the models it may use, then the ones its sign-in
+ * refuses, which cannot be picked. Never a key.
+ */
 export async function agentsView({ fresh = false } = {}) {
-  return { agents: await agentsStatus({ fresh }), models: MODELS, levels: LEVELS, geminiLevels: GEMINI_LEVELS }
+  const agents = await agentsStatus({ fresh })
+  const how = agents.find((a) => a.id === 'codex')?.ownHow || null
+  const pickers = {}
+  for (const id of AGENT_IDS) { try { pickers[id] = await pickerOptions(id, { how: id === 'codex' ? how : null }) } catch { pickers[id] = [] } }
+  return { agents, pickers, levels: LEVELS, geminiLevels: GEMINI_LEVELS }
 }
-/** The keys saved for the agents (provider, kind, when, last 4 characters), never a key. */
+/** What each tier means now for each agent, the setting (always the newest, or pinned) and the newer models since the last start. */
+export async function modelsView({ fresh = false } = {}) {
+  return tiersView({ fresh, how: { codex: await ownHow('codex') } })
+}
+/** Sets the models to always the newest, or pinned; answers as modelsView. */
+export async function modelsMode(b = {}) {
+  setModelMode(String(b.mode ?? ''))
+  return modelsView()
+}
+/** The keys saved for the agents (provider, name, kind, when, last 4 characters, default), never a key. */
 export const keysView = () => ({ keys: listKeys(), place: keysPlace() })
-/** Saves a key the page sent once; answers with the keys as keysView shows them, never with the key. */
+/** Saves a key the page sent once, under its name; answers with the keys as keysView shows them, never with the key. */
 export function keyAdd(b = {}) {
-  saveKey(String(b.provider ?? ''), b.key)
+  saveKey(String(b.provider ?? ''), b.key, { name: b.name == null || b.name === '' ? undefined : String(b.name) })
   forgetStatus()
   return keysView()
 }
+/** Deletes one saved key, by its provider and name. */
 export function keyRemove(b = {}) {
-  removeKey(String(b.provider ?? ''))
+  removeKey(String(b.provider ?? ''), b.name == null || b.name === '' ? null : String(b.name))
+  forgetStatus()
+  return keysView()
+}
+/** Makes one saved key its provider's default. */
+export function keyDefault(b = {}) {
+  setDefaultKey(String(b.provider ?? ''), String(b.name ?? ''))
   forgetStatus()
   return keysView()
 }
@@ -2526,6 +2665,10 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       if (url.pathname === '/api/agents') return send(res, 200, await agentsView({ fresh: url.searchParams.get('fresh') === '1' }))
       if (req.method === 'POST' && url.pathname === '/api/keys/add') return send(res, 200, keyAdd(await body(req)))
       if (req.method === 'POST' && url.pathname === '/api/keys/remove') return send(res, 200, keyRemove(await body(req)))
+      if (req.method === 'POST' && url.pathname === '/api/keys/default') return send(res, 200, keyDefault(await body(req)))
+      // The models behind the tiers: what each means now, and the setting Always the newest or Pinned.
+      if (url.pathname === '/api/models') return send(res, 200, await modelsView({ fresh: url.searchParams.get('fresh') === '1' }))
+      if (req.method === 'POST' && url.pathname === '/api/models/mode') return send(res, 200, await modelsMode(await body(req)))
       // Learning by answering: the questions, Explain it back, Ask the Library and Did I do it?
       if (url.pathname === '/api/library/answers') return send(res, 200, answersView())
       if (req.method === 'POST' && url.pathname === '/api/library/answer') return send(res, 200, await answerFromPage(await body(req)))
@@ -2548,7 +2691,7 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       }
       if (req.method === 'POST' && url.pathname === '/api/focus') return send(res, 200, await focus((await body(req)).pid))
       if (req.method === 'POST' && url.pathname === '/api/nudge') { const b = await body(req); return send(res, 200, await nudge(b.pid, b.text)) }
-      if (req.method === 'POST' && url.pathname === '/api/split') { const b = await body(req); return send(res, 200, await split(b.id, b.key, { agent: b.agent || null, model: b.model || null, effort: b.effort || null })) }
+      if (req.method === 'POST' && url.pathname === '/api/split') { const b = await body(req); return send(res, 200, await split(b.id, b.key, { agent: b.agent || null, model: b.model || null, effort: b.effort || null, account: b.account || null })) }
       if (req.method === 'POST' && url.pathname === '/api/action') { const b = await body(req); return send(res, 200, markAction(b.id, b.key, b.done)) }
       if (req.method === 'POST' && url.pathname === '/api/decision') return send(res, 200, await recordDecision(await body(req)))
       if (req.method === 'POST' && url.pathname === '/api/summaries') return send(res, 200, setSummaries((await body(req)).on))

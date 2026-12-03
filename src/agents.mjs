@@ -54,7 +54,10 @@ export const CLAUDE_MODEL = /^(haiku|sonnet|opus|fable|claude-[a-z0-9][a-z0-9.-]
 export const CODEX_MODEL = /^(gpt-[a-z0-9][a-z0-9.-]{0,40}|o\d[a-z0-9.-]{0,30}|codex-[a-z0-9][a-z0-9.-]{0,40})$/
 export const GEMINI_MODEL = /^gemini-[a-z0-9][a-z0-9.-]{0,40}$/
 export const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max']
-/** The models the pickers offer per agent: [value, label]. Any other model name of the agent's kind is taken too. */
+/**
+ * The models the board knew on 3 Dec 2026 per agent: [value, label]. The pickers offer what the agent can use now
+ * (model-tiers.mjs), with the tiers first; any other model name of the agent's kind is taken too.
+ */
 export const MODELS = {
   claude: [['haiku', 'Haiku'], ['sonnet', 'Sonnet'], ['opus', 'Opus'], ['fable', 'Fable']],
   codex: [['gpt-6.2-sol', 'GPT-6.2 Sol'], ['gpt-6.2-astra', 'GPT-6.2 Astra'], ['gpt-5.6-sol', 'GPT-5.6 Sol'], ['gpt-5.6-terra', 'GPT-5.6 Terra'], ['gpt-5.6-luna', 'GPT-5.6 Luna']],
@@ -75,7 +78,9 @@ export function levelsOf(agent, model) {
   if (agent === 'gemini') return GEMINI_LEVELS[geminiBase(model)] || LEVELS
   return LEVELS
 }
-const geminiBase = (m) => {
+const geminiName = (base) => String(base).replace(/^gemini-(\d+(?:\.\d+)*)-([a-z])([a-z]*)$/, (x, v, a, b) => `Gemini ${v} ${a.toUpperCase()}${b}`)
+/** The Gemini model of a name without its level: gemini-4-neon-high and neon are both gemini-4-neon. */
+export const geminiBase = (m) => {
   const s = String(m || '').toLowerCase()
   const short = { neon: 'gemini-4-neon', hydrogen: 'gemini-4-hydrogen', carbon: 'gemini-4-carbon' }[s]
   if (short) return short
@@ -89,7 +94,7 @@ const geminiBase = (m) => {
  * (gemini-4-neon-high), from `effort` or the name, medium when neither gives one; a short name (neon) is taken.
  * Throws a plain sentence when the model is not one of the agent's, or the level is not one it offers.
  */
-export function pickModelFor(agent, { model = null, effort = null } = {}) {
+export function pickModelFor(agent, { model = null, effort = null, levels: offered = null } = {}) {
   const m = model == null || model === '' ? null : String(model).trim()
   const e = effort == null || effort === '' ? null : String(effort).trim()
   if (e && !LEVELS.includes(e)) throw new Error(`The effort is one of ${LEVELS.join(', ')}.`)
@@ -106,8 +111,8 @@ export function pickModelFor(agent, { model = null, effort = null } = {}) {
     if (!GEMINI_MODEL.test(base)) throw new Error(`Antigravity CLI runs Gemini models, such as gemini-4-neon, gemini-4-hydrogen or gemini-4-carbon, not "${String(m).slice(0, 40)}".`)
     const named = String(m || '').toLowerCase().match(/-(low|medium|high|xhigh|max)$/)?.[1] || null
     const level = e || named || 'medium'
-    const levels = GEMINI_LEVELS[base]
-    if (levels && !levels.includes(level)) throw new Error(`${MODELS.gemini.find(([v]) => v === base)?.[1] || base} has the levels ${levels.join(', ')} in Antigravity CLI, not ${level}.`)
+    const levels = offered?.length ? offered : GEMINI_LEVELS[base]
+    if (levels && !levels.includes(level)) throw new Error(`${MODELS.gemini.find(([v]) => v === base)?.[1] || geminiName(base)} has the levels ${levels.join(', ')} in Antigravity CLI, not ${level}.`)
     return { model: `${base}-${level}`, effort: level }
   }
   throw new Error('That is not an agent.')
@@ -135,16 +140,25 @@ const agyDir = () => join(homedir(), '.gemini', 'antigravity-cli')
  * Whether an agent is installed and signed in: { id, name, maker, installed, path, signedIn, how }. signedIn is
  * true, false, or null when the board cannot tell (a Google sign-in of Antigravity CLI is kept in its own
  * keyring). `how` says how it signs in, in words. Asks only read-only commands: `claude auth status --json` and
- * `codex login status`. A key saved with `aretuza keys` counts as signed in.
+ * `codex login status`. A key saved with `aretuza keys` counts as signed in: the default key, unless `own` asks
+ * for the agent's own sign-in. `ownHow` always says how the agent signs in by itself, when the board can tell.
  */
-export async function agentStatus(id, { env = process.env, exec = run } = {}) {
+export async function agentStatus(id, { env = process.env, exec = run, own = false } = {}) {
   const a = AGENTS[id]
   const path = findProgram(a.program, env)
-  const key = keyEntry(providerOf(id))
-  const out = { id, name: a.name, maker: a.maker, family: a.family, program: a.program, installed: !!path, path, signedIn: null, how: null, key: key?.saved ? { kind: key.kind, last4: key.last4 } : null }
+  const key = own ? null : keyEntry(providerOf(id))
+  const out = { id, name: a.name, maker: a.maker, family: a.family, program: a.program, installed: !!path, path, signedIn: null, how: null, ownHow: null, key: key ? { name: key.name, kind: key.kind, last4: key.last4 } : null }
   if (!path) return out
   const ask = async (args) => { try { return { ok: true, ...(await exec(path, args, { timeout: 8000, maxBuffer: 1e6, env })) } } catch (e) { return { ok: false, stdout: String(e.stdout || ''), stderr: String(e.stderr || ''), code: e.code } } }
-  if (key?.saved) return { ...out, signedIn: true, how: `your saved ${id === 'claude' ? `Claude ${key.kind}` : `${a.family} key`}, ending in ${key.last4}` }
+  const self = await ownSignIn(id, a, ask, env)
+  if (key) return { ...out, signedIn: true, how: `your saved ${savedWords(id, key.kind)} "${key.name}", ending in ${key.last4}`, ownHow: self.how }
+  return { ...out, ...self, ownHow: self.how }
+}
+/** What a saved key is, in words: a Claude subscription token, an Anthropic API key, an OpenAI key or a Gemini key. */
+export const savedWords = (agent, kind) => (agent === 'claude' ? (kind === 'setup-token' ? 'Claude subscription token' : 'Anthropic API key') : agent === 'codex' ? 'OpenAI key' : 'Gemini key')
+/** How an agent signs in by itself, without a saved key: { signedIn, how }. */
+async function ownSignIn(id, a, ask, env) {
+  const out = { signedIn: null, how: null }
   if (id === 'claude') {
     const r = await ask(['auth', 'status', '--json'])
     let j = null

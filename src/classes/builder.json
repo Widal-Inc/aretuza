@@ -60,7 +60,7 @@
   ],
   "agents": {
     "claude": {
-      "model": "sonnet",
+      "model": "everyday",
       "effort": "medium",
       "permissionMode": "acceptEdits",
       "allow": [
@@ -133,13 +133,13 @@
       ]
     },
     "codex": {
-      "model": "gpt-5.6-terra",
+      "model": "everyday",
       "effort": "medium",
       "sandbox": "workspace-write",
       "approval": "on-request"
     },
     "gemini": {
-      "model": "gemini-4-neon",
+      "model": "everyday",
       "effort": "medium",
       "mode": "accept-edits"
     }

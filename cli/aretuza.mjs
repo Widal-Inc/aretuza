@@ -56,12 +56,20 @@ const USAGE = `aretuza: your AI coding agents on one board, what they spend, and
                                  /prs lists your pull requests on GitHub, each with your job (through your own gh);
                                  notifications come from the menu bar app on macOS (scripts/build-macos-app.sh)
   aretuza start <task>           a new session in a new terminal tab with your task: --agent claude (the default), codex or gemini
-                                 (Antigravity CLI), with --model, --effort and --dir
-  aretuza keys                   the keys saved for the agents: provider, kind, when, last 4 characters
-  aretuza keys add claude|openai|gemini
-                                 save a Claude setup-token or API key, an OpenAI key or a Gemini key in your login keychain
-                                 (pasted, never shown); sessions you start with that agent get it in their environment only
-  aretuza keys remove <provider> delete a saved key
+                                 (Antigravity CLI), with --model (a tier: strongest, everyday or fast, or a model), --effort,
+                                 --dir and --account (the name of a saved key, or own for the agent's own sign-in)
+  aretuza models tiers [newest|pinned]
+                                 what strongest, everyday and fast mean now for each agent, and where that came from;
+                                 newest (the default) or pinned sets whether they follow new models
+  aretuza keys                   the keys saved for the agents: provider, name, kind, when, last 4 characters, the default
+  aretuza keys add claude|openai|gemini [--name <name>]
+                                 save a Claude subscription's setup-token (from: claude setup-token) or API key, an OpenAI key
+                                 or a Gemini key in your login keychain (pasted, never shown), several per provider, each with
+                                 a name; sessions you start with that agent get the default one in their environment only
+  aretuza keys default <provider> <name>
+                                 the key sessions use when you pick none
+  aretuza keys remove <provider> [<name>]
+                                 delete a saved key
   aretuza hub connect <address>  show your sessions on a Widal.Factory hub on the board (asks for the token from its Set up page;
                                  or paste the token on the board's Settings page)
   aretuza hub                    whether this computer is connected to a hub; aretuza hub disconnect forgets the token
@@ -465,15 +473,16 @@ async function main() {
     return console.log(checkCommand({ json: flag('--json') === true, run: flag('--run') === true, exportFile: flag('--export') }))
   }
   if (cmd === 'start') {
-    const model = flag('--model'), effort = flag('--effort'), dir = flag('--dir'), agent = flag('--agent')
-    for (const [name, v] of [['--model', model], ['--effort', effort], ['--dir', dir], ['--agent', agent]]) if (v === true) throw new Error(`${name} needs a value.`)
+    const model = flag('--model'), effort = flag('--effort'), dir = flag('--dir'), agent = flag('--agent'), account = flag('--account')
+    for (const [name, v] of [['--model', model], ['--effort', effort], ['--dir', dir], ['--agent', agent], ['--account', account]]) if (v === true) throw new Error(`${name} needs a value.`)
     const { startAgent } = await import('../src/ui.mjs')
     const { resolve } = await import('node:path')
     const task = argv.join(' ').trim() || null
-    const r = await startAgent({ agent: agent || 'claude', cwd: typeof dir === 'string' ? resolve(dir) : process.cwd(), model: model || null, effort: effort || null, prompt: task })
+    const r = await startAgent({ agent: agent || 'claude', cwd: typeof dir === 'string' ? resolve(dir) : process.cwd(), model: model || null, effort: effort || null, prompt: task, account: account || null })
     if (r.command) console.log(r.command)
-    return console.log(`Started a new ${r.agentName} session in ${r.app}${task ? ' with your task' : ''}${r.model ? `, on ${r.model}` : ''}${r.effort ? `, ${r.effort} effort` : ''}${r.keyed ? ', with your saved key' : ''}.`)
+    return console.log(`Started a new ${r.agentName} session in ${r.app}${task ? ' with your task' : ''}${r.model ? `, on ${r.model}${r.tier ? ` (the newest ${r.tier} model)` : ''}` : ''}${r.effort ? `, ${r.effort} effort` : ''}${r.keyed ? `, with your saved key "${r.account}"` : ''}.`)
   }
+  if (cmd === 'models' && argv[0] === 'tiers') return tiersCommand(argv.slice(1))
   if (cmd === 'keys') return keysCommand(argv)
   if (cmd === 'hub') return hubCommand(argv)
   if (cmd === 'ui') {
@@ -1056,27 +1065,75 @@ async function hubCommand(args) {
     console.log(`Connected to ${h.url} since ${new Date(h.savedAt).toLocaleDateString()}: ${list.length} ${list.length === 1 ? 'session' : 'sessions'} of yours there now.`)
   } catch (e) { console.log(`Connected to ${h.url}, but: ${e.message}`) }
 }
-/** `aretuza keys`, `aretuza keys add <provider>` and `aretuza keys remove <provider>`: the agents' keys, never printed. */
+/**
+ * `aretuza keys`, `aretuza keys add <provider> [--name <name>]`, `aretuza keys default <provider> <name>` and
+ * `aretuza keys remove <provider> [<name>]`: the agents' keys, several per provider, never printed.
+ */
 async function keysCommand(args) {
   const keys = await import('../src/keys.mjs')
   const sub = args[0]
   const when = (t) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
-  if (sub === 'add') {
+  const provider = (verb) => {
     const p = keys.PROVIDERS[args[1]]
-    if (!p) throw new Error(`aretuza keys add takes ${keys.PROVIDER_IDS.join(', ')}.`)
+    if (!p) throw new Error(`aretuza keys ${verb} takes ${keys.PROVIDER_IDS.join(', ')}.`)
+    return p
+  }
+  if (sub === 'add') {
+    // The flag is read first: reading it takes it out of the list, so the provider is the word after "add".
+    const name = flag('--name')
+    if (name === true) throw new Error('--name needs a value, such as --name work.')
+    const p = provider('add')
+    const had = keys.keyNames(p.id)
     const key = (process.stdin.isTTY ? await hiddenPrompt(`Paste ${p.what} (it is not shown): `) : await readStdin()).trim()
-    const e = keys.saveKey(p.id, key)
-    return console.log(`Saved the ${p.name} ${e.kind}, ending in ${e.last4}, in ${keys.keysPlace()}. Sessions you start with ${p.agentName} (aretuza start, Summon, Split off) get it as ${e.env}, in their environment only.`)
+    const e = keys.saveKey(p.id, key, { name: name || keys.DEFAULT_NAME })
+    const again = had.includes(e.name)
+    return console.log(`${again ? 'Replaced' : 'Saved'} the ${p.name} key "${e.name}" (${keys.kindWords(e.kind)}), ending in ${e.last4}, in ${keys.keysPlace()}.${e.default ? ` It is the default: sessions you start with ${p.agentName} (aretuza start, Summon, Split off) get it as ${e.env}, in their environment only.` : ` Start a session on it with --account ${e.name}, or make it the default with: aretuza keys default ${p.id} ${e.name}`}`)
+  }
+  if (sub === 'default') {
+    const p = provider('default')
+    if (!args[2]) throw new Error(`Name the key: aretuza keys default ${p.id} <name>. The saved ones: ${keys.keyNames(p.id).join(', ') || 'none'}.`)
+    keys.setDefaultKey(p.id, args[2])
+    return console.log(`The ${p.name} key "${args[2]}" is the default now: sessions you start with ${p.agentName} without --account run on it.`)
   }
   if (sub === 'remove') {
-    const p = keys.PROVIDERS[args[1]]
-    if (!p) throw new Error(`aretuza keys remove takes ${keys.PROVIDER_IDS.join(', ')}.`)
-    return console.log(keys.removeKey(p.id) ? `Deleted the ${p.name} key. ${p.agentName} signs in its own way again.` : `No ${p.name} key was saved.`)
+    const p = provider('remove')
+    const left = () => keys.keyEntry(p.id)
+    if (!keys.removeKey(p.id, args[2] || null)) return console.log(args[2] ? `There is no ${p.name} key named "${args[2]}".` : `No ${p.name} key was saved.`)
+    const d = left()
+    return console.log(`Deleted the ${p.name} key${args[2] ? ` "${args[2]}"` : ''}. ${d ? `Sessions you start with ${p.agentName} use the key "${d.name}" now.` : `${p.agentName} signs in its own way again.`}`)
   }
-  if (sub !== undefined && sub !== 'list') throw new Error('aretuza keys takes nothing, add <provider> or remove <provider>.')
+  if (sub !== undefined && sub !== 'list') throw new Error('aretuza keys takes nothing, add <provider> [--name <name>], default <provider> <name> or remove <provider> [<name>].')
   console.log(`Keys for the agents, kept in ${keys.keysPlace()}:`)
-  for (const k of keys.listKeys()) console.log(`  ${k.provider.padEnd(7)} ${k.saved ? `${k.kind}, ending in ${k.last4}, saved ${when(k.savedAt)}, for ${k.agentName} as ${k.env}` : `none saved: ${k.agentName} signs in its own way`}`)
-  console.log('Save one with: aretuza keys add claude|openai|gemini (a Claude key can be a setup-token from: claude setup-token)')
+  for (const k of keys.listKeys()) {
+    if (!k.saved) { console.log(`  ${k.provider.padEnd(7)} none saved: ${k.agentName} signs in its own way`); continue }
+    for (const x of k.keys) console.log(`  ${k.provider.padEnd(7)} ${x.name}${x.default ? ' (default)' : ''}: ${keys.kindWords(x.kind)}, ending in ${x.last4}, saved ${when(x.savedAt)}, for ${k.agentName} as ${x.env}`)
+  }
+  console.log('Save one with: aretuza keys add claude|openai|gemini --name <name>. For a Claude subscription, run claude setup-token and sign in with that subscription\'s account, then paste the token it prints.')
+}
+/** `aretuza models tiers [newest|pinned] [--fresh] [--json]`: what each tier means now for each agent, and where that came from. */
+async function tiersCommand(args) {
+  const fresh = flag('--fresh') === true, json = flag('--json') === true
+  const mode = args.find((a) => a === 'newest' || a === 'pinned')
+  const other = args.find((a) => a !== 'newest' && a !== 'pinned' && !a.startsWith('--'))
+  if (other) throw new Error('aretuza models tiers takes newest, pinned or nothing.')
+  const { setModelMode, TIERS, TIER_NAMES } = await import('../src/model-tiers.mjs')
+  if (mode) setModelMode(mode)
+  const { modelsView } = await import('../src/ui.mjs')
+  const v = await modelsView({ fresh })
+  if (json) return console.log(JSON.stringify(v, null, 2))
+  if (mode) console.log(mode === 'pinned' ? 'Pinned: each tier keeps the model it means at its next start.' : 'Always the newest: each tier follows the newest model again.')
+  console.log(`Models: ${v.mode === 'pinned' ? 'pinned' : 'always the newest (the default)'}. Change it with: aretuza models tiers ${v.mode === 'pinned' ? 'newest' : 'pinned'}`)
+  for (const l of v.lanes) {
+    console.log('')
+    if (l.error) { console.log(`${l.agentName}: ${l.error}`); continue }
+    console.log(`${l.agentName}${l.account && l.account !== 'own' ? ` with your OpenAI key "${l.account}"` : ''}, ${v.mode === 'pinned' ? 'pinned' : l.words}:`)
+    for (const tier of TIERS) {
+      const t = l.tiers.find((x) => x.tier === tier)
+      if (t) console.log(`  ${TIER_NAMES[tier].padEnd(10)} ${String(t.model).padEnd(18)} ${t.name}${t.note ? `. ${t.note}` : ''}`)
+    }
+  }
+  for (const line of v.newer) console.log(`\n${line}`)
+  console.log(`\nThe built-in list (${v.date}) is used when an agent's own list cannot be read.`)
 }
 function readStdin() {
   return new Promise((ok) => { let d = ''; process.stdin.on('data', (c) => (d += c)); process.stdin.on('end', () => ok(d)) })
