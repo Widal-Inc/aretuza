@@ -29,9 +29,10 @@ test('a busy session works; an idle one asks when its last message is a question
   assert.equal(stateOf({ status: 'idle', statusUpdatedAt: now - (YOUR_TURN_HOURS + 1) * 3600e3 }, { lastText: 'Done?' }, now).state, 'parked')
 })
 
-test('a message is one line without control characters, at most 500 characters, and never empty', () => {
+test('a message is one line without control characters, at most 2,000 characters, and never empty', () => {
   assert.equal(cleanMessage('  go on\nand finish\u0007 '), 'go on and finish')
-  assert.equal(cleanMessage('x'.repeat(600)).length, 500)
+  assert.equal(cleanMessage('x'.repeat(2000)).length, 2000)
+  assert.throws(() => cleanMessage('x'.repeat(2001)), /at most 2000 fit/)
   assert.throws(() => cleanMessage(' \n\t '), /Type what to send/)
 })
 
