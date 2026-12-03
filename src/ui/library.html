@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Library · Aretuza.Code</title>
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/tower.css">
+<link rel="stylesheet" href="/sheet.css">
+<link rel="stylesheet" href="/library.css">
+</head>
+<body class="lib-page-body">
+<header class="bar">
+  <div class="brand"><canvas class="mark" width="32" height="32" aria-hidden="true"></canvas>Aretuza.Code <span class="brand-sub">sessions on this Mac</span></div>
+  <a class="counts" id="counts" href="/" aria-live="polite" title="Your sessions, on the tower"></a>
+  <span class="limit" id="limit"></span>
+  <div class="bar-right">
+    <nav class="views" aria-label="View"><a id="tower-view" href="/" title="Your sessions as a tower, what needs you at the top (t)">Tower</a><a id="library-open" href="/library" aria-current="page" title="Lessons on working with coding agents with questions to answer, things to practice on your sessions, courses and reading, and field notes">Library</a></nav>
+    <details class="settings" id="settings">
+      <summary title="Summaries, desktop notices, motion and the experimental board">Settings</summary>
+      <div class="settings-menu">
+        <button type="button" class="set-row" id="summaries" aria-pressed="false" title="Three lines per session from Claude Haiku: the goal, what is done, what it does or needs now. They also give the practice cards"><span>Summaries</span><b>Off</b></button>
+        <button type="button" class="set-row" id="notify" aria-pressed="false" title="A desktop notice when a session needs you, also while you read the Library"><span>Desktop notices</span><b>Off</b></button>
+        <label class="set-row motion-pick" title="What moves: on the tower, and the celebration when a lesson is learned"><span>Motion</span><select id="motion"><option value="needs">Needs you only</option><option value="all">All</option><option value="off">Off</option></select></label>
+        <a class="set-row" href="/v2" title="An experimental board with new ideas"><span>Board v2</span><b>experiment</b></a>
+      </div>
+    </details>
+  </div>
+</header>
+
+<main class="lib-page" id="library" aria-label="Library"></main>
+
+<form class="ask lib-ask" id="lib-ask">
+  <div class="ask-answer lib-ask-answer" id="lib-ask-answer" aria-live="polite" hidden></div>
+  <div class="ask-row">
+    <label class="sr" for="lib-ask-input">Ask the Library</label>
+    <input id="lib-ask-input" maxlength="500" placeholder="Ask the Library: when should I compact, how do I keep two sessions apart, what is a skill" autocomplete="off">
+    <button type="submit">Ask</button>
+  </div>
+  <p class="ask-note">Answered from the lessons and the reading list by your own Claude Code with Claude Haiku, with the lessons it used. Nothing else leaves this Mac.</p>
+</form>
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="/library-page.js" type="module"></script>
+</body>
+</html>

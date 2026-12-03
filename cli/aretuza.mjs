@@ -50,7 +50,8 @@ const USAGE = `aretuza: what your AI coding agents spend, and what the money pay
   aretuza branch [name]          one branch (default: the one checked out here), with a line for the pull request
   aretuza tickets [--days 7]     spend per ticket, from the git branch that each call names
   aretuza top [--once]           every agent session on this computer now, drawn again every 2 seconds (q ends it)
-  aretuza ui [--no-open]         the sessions board in your browser: what waits for you, each session's tab (--port to change 4777)
+  aretuza ui [--no-open]         the sessions board in your browser: what waits for you, each session's tab (--port to change 4777),
+                                 and the Library at /library, with lessons whose questions your own Claude Code grades
   aretuza start <task>           a new Claude Code session in a new terminal tab with your task (--model, --effort, --dir)
   aretuza hub connect <address>  show your sessions on a Widal.Factory hub on the board (asks for the token from its Set up page)
   aretuza hub                    whether this computer is connected to a hub; aretuza hub disconnect forgets the token

@@ -1,5 +1,6 @@
-/* The Library: its room at the top of the tower, and its dialog with the lessons, the practice cards, the
-   courses and reading, and the field notes. The dialog's head carries the tower's night sky; plates use the tower's parchment. */
+/* The Library: its room at the top of the tower, and its own page (/library) with the lessons and their
+   questions, the practice cards, the courses and reading, the field notes and Ask the Library. The page's head
+   carries the tower's night sky; plates use the tower's parchment. */
 :root {
   --lib-night: #11163a;
   --lib-night-2: #26306b;
@@ -35,6 +36,7 @@
   box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.35);
   cursor: pointer;
 }
+a.lib-room, a.lib-try-now { text-decoration: none; }
 .lib-room:hover { border-color: #3a3546; }
 .lib-room:focus-visible { border-color: var(--focus-night); outline: none; }
 .lib-art { display: block; flex: none; height: 104px; width: calc(104px * var(--w, 96) / var(--h, 36)); image-rendering: pixelated; }
@@ -87,20 +89,30 @@
 .lib-try-now b { flex: none; color: #ffd98a; font-weight: 700; }
 .lib-try-now span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* ---- the dialog */
-.lib-sheet { width: min(1120px, calc(100vw - 32px)); height: min(920px, calc(100dvh - 48px)); }
+/* ---- the page: the head with the night sky across the width, the text in a column of at most 1120 pixels */
+.lib-page { flex: 1; display: flex; flex-direction: column; min-width: 0; padding-bottom: 150px; background: var(--paper); }
 .lib-head {
   flex: none;
-  padding: 18px 28px 0;
+  padding: 22px max(28px, calc((100% - 1120px) / 2)) 0;
   background: linear-gradient(160deg, var(--lib-night) 0, var(--lib-night-2) 100%);
   color: var(--lib-parch);
 }
-.lib-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin: 0 0 14px; }
-.lib-head h2 { margin: 0; font: 750 23px/1.2 var(--sans); letter-spacing: -0.01em; color: #fff3d6; }
-.lib-head h2:focus { outline: none; }
+.lib-top { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; margin: 0 0 14px; }
+.lib-head h1 { margin: 0; font: 750 25px/1.2 var(--sans); letter-spacing: -0.01em; color: #fff3d6; }
+.lib-head h1:focus { outline: none; }
 .lib-tag { margin: 3px 0 0; font-size: 14.5px; color: rgba(243, 230, 196, 0.9); }
-.lib-close { flex: none; border: 0; background: transparent; color: rgba(243, 230, 196, 0.8); font-size: 26px; line-height: 1; padding: 0 6px; }
-.lib-close:hover { color: #fff; }
+/* The rank, the lessons learned and the streak, at the top of every part. */
+.lib-standing {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px;
+  margin: 2px 0 0; padding: 6px 12px;
+  background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.16);
+  font-size: 13.5px; color: rgba(243, 230, 196, 0.92);
+}
+.lib-standing > span { display: inline-flex; align-items: center; gap: 5px; }
+.lib-standing b { color: #fff3d6; font-weight: 700; }
+.lib-standing .px-icon { flex: none; }
+.lib-stand-streak:not(.is-on) .px-icon { filter: grayscale(1); opacity: 0.5; }
+.lib-stand-streak.is-on b { color: #ffd98a; }
 .lib-nav { display: flex; gap: 4px; flex-wrap: wrap; }
 /* On a phone a tab shows its short name, so the three tabs stay on one row (below). */
 .lib-tab-short { display: none; }
@@ -116,7 +128,7 @@
 .lib-private { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 999px; font: 650 11px/1.7 var(--sans); background: rgba(255, 207, 107, 0.2); color: #ffd98a; vertical-align: 1px; }
 .lib-nav [aria-selected="true"] .lib-private, .lib-crumb .lib-private { background: var(--amber-bg); color: var(--amber); }
 
-.lib-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 22px 28px 44px; background: var(--paper); }
+.lib-body { flex: 1; padding: 26px max(28px, calc((100% - 1120px) / 2)) 48px; background: var(--paper); }
 .lib-body:focus { outline: none; }
 .lib-empty { color: var(--muted); padding: 16px 18px; border: 1px dashed var(--rule); border-radius: 10px; max-width: 80ch; }
 /* The credit for the course, one line at the foot of the lessons. */
@@ -425,10 +437,6 @@
   .lib-side { position: static; padding-top: 18px; }
 }
 @media (max-width: 640px) {
-  .lib-sheet { width: 100vw; height: 100dvh; }
-  /* On a phone the head scrolls away with the text, so the reading gets the screen. */
-  .lib-sheet .sheet-in { overflow: auto; overscroll-behavior: contain; }
-  .lib-sheet .lib-body { flex: none; overflow: visible; }
   .lib-head { padding: 14px 16px 0; }
   .lib-top { margin-bottom: 12px; }
   .lib-tag { font-size: 13.5px; }
@@ -447,3 +455,118 @@
   .lib-shelves { width: 112px; }
   .lib-art { height: 80px; width: calc(80px * var(--w, 96) / var(--h, 36)); }
 }
+
+/* ---- how far each track is */
+.lib-track-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 4px 0 8px; font-size: 13px; color: var(--muted); }
+.lib-track-bar > span:last-child { display: inline-flex; align-items: center; gap: 5px; }
+.lib-track-bar .lib-bar { width: 180px; max-width: 50vw; height: 8px; box-shadow: 0 0 0 1px rgba(43, 33, 24, 0.25); }
+.lib-track-bar.is-done > span:last-child { color: var(--lib-good); font-weight: 600; }
+
+/* ---- learning a lesson: the side box, the questions, the grades, Explain it back */
+.lib-learn-box { display: grid; gap: 8px; padding: 12px 14px; background: var(--desk); border: 1px solid var(--rule); }
+.lib-learn-count { margin: 0; font-size: 14px; }
+.lib-learn-box .lib-bar { height: 8px; }
+.lib-learn-note { margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+.lib-learn-hand { justify-self: start; font-size: 12.5px; padding: 3px 9px; }
+.lib-quiz {
+  margin: 30px 0 0; padding: 18px 20px 16px;
+  background: var(--lib-plate); color: var(--lib-plate-ink);
+  border: 1px solid var(--lib-plate-edge); border-left: 4px solid var(--brass);
+}
+.lib-quiz h4 { margin: 0 0 4px; font: 700 17px/1.3 var(--sans); color: inherit; }
+.lib-quiz h4:focus { outline: none; }
+.lib-quiz h4 span { margin-left: 8px; font-weight: 500; font-size: 13px; opacity: 0.75; }
+.lib-quiz-lead { margin: 0 0 12px; max-width: 72ch; font-size: 13.5px; line-height: 1.45; opacity: 0.88; }
+.lib-qs { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.lib-q { padding: 12px 0 0; border-top: 1px solid var(--lib-plate-edge); }
+.lib-q:first-child { padding-top: 2px; border-top: 0; }
+.lib-q-ask { display: flex; align-items: baseline; gap: 10px; margin: 0 0 8px; font: 16px/1.45 var(--serif); }
+.lib-q-n { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; font: 700 12.5px/1 var(--sans); background: #1b2150; color: #fff3d6; transform: translateY(-1px); }
+.lib-q.is-passed .lib-q-n { background: transparent; }
+.lib-answer { margin: 0; }
+.lib-answer textarea {
+  display: block; width: 100%; min-height: 64px; resize: vertical;
+  padding: 8px 10px; font: 15px/1.45 var(--sans); color: var(--ink);
+  background: var(--paper); border: 1px solid var(--rule); border-radius: 6px;
+}
+.lib-answer textarea[readonly] { opacity: 0.7; }
+.lib-answer-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 6px 0 0; }
+.lib-answer-row button.ghost { color: var(--lib-plate-ink); border-color: var(--lib-plate-edge); }
+.lib-answer-wait { font-size: 12.5px; opacity: 0.85; }
+.lib-grade { margin: 0 0 10px; padding: 10px 12px; background: var(--paper); color: var(--ink); border: 1px solid var(--rule); border-left: 4px solid var(--faint); font-size: 14px; line-height: 1.45; }
+.lib-grade.is-full, .lib-grade.is-pass { border-left-color: var(--lib-good); }
+.lib-grade.is-near, .lib-grade.is-miss { border-left-color: var(--amber-edge); }
+.lib-grade-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 0; }
+.lib-dots { display: inline-flex; gap: 3px; }
+.lib-dots i { display: block; width: 12px; height: 12px; border: 2px solid var(--faint); }
+.lib-dots i.on { background: var(--lib-good); border-color: var(--lib-good); }
+.lib-grade.is-near .lib-dots i.on, .lib-grade.is-miss .lib-dots i.on { background: var(--amber-edge); border-color: var(--amber-edge); }
+.lib-grade-when { color: var(--faint); font-size: 12px; }
+.lib-grade-k { margin: 8px 0 2px; font: 650 12px/1.3 var(--sans); color: var(--muted); }
+.lib-grade ul { margin: 0; padding-left: 18px; }
+.lib-grade li { margin: 1px 0; }
+.lib-grade-right li::marker { color: var(--lib-good); }
+.lib-grade-missing li::marker { color: var(--amber); }
+.lib-grade-hint { margin: 8px 0 0; }
+.lib-grade-hint b { margin-right: 4px; color: var(--link); }
+.lib-grade-next { margin: 4px 0 0; color: var(--muted); }
+.lib-grade-points { margin: 8px 0 0; font-size: 13px; }
+.lib-grade-points summary { cursor: pointer; color: var(--link); }
+.lib-grade-points ul { margin-top: 4px; }
+/* A passed question folds its answer box away, so the page stays calm; it opens to answer again. */
+.lib-again > summary { cursor: pointer; width: max-content; font-size: 13px; color: var(--lib-link); }
+.lib-again[open] > summary { margin-bottom: 6px; }
+.lib-explain { margin: 18px 0 0; padding: 14px 0 0; border-top: 2px dashed var(--lib-plate-edge); }
+.lib-ai-note { margin: 14px 0 0; max-width: 84ch; font-size: 12px; line-height: 1.45; opacity: 0.78; }
+
+/* The short celebration when the questions made a lesson learned. The stars move once; with reduced motion,
+   or with Motion off on the board, nothing moves. */
+.lib-cheer {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px;
+  margin: 26px 0 0; padding: 12px 16px;
+  background: #1b2150; color: #fff3d6;
+  border: 2px solid #c9a24a; box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.25);
+  animation: lib-cheer-in 420ms ease-out both;
+}
+.lib-cheer p { flex: 1 1 260px; margin: 0; }
+.lib-cheer button.primary { background: #c9a24a; color: #1b1430; border-color: #c9a24a; }
+.lib-cheer-stars { display: inline-flex; align-items: flex-end; gap: 4px; }
+.lib-cheer-stars svg { animation: lib-twinkle 700ms ease-in-out 2 both; }
+.lib-cheer-stars svg:nth-child(2) { animation-delay: 120ms; }
+.lib-cheer-stars svg:nth-child(3) { animation-delay: 240ms; }
+@keyframes lib-cheer-in { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes lib-twinkle { 0%, 100% { transform: none; } 50% { transform: translateY(-3px) scale(1.2); } }
+@media (prefers-reduced-motion: reduce) {
+  .lib-cheer, .lib-cheer-stars svg { animation: none; }
+}
+body[data-motion="off"] .lib-cheer, body[data-motion="off"] .lib-cheer-stars svg { animation: none; }
+
+/* ---- Did I do it? under a practice card */
+.lib-try-check { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; padding: 6px 10px; font-size: 13px; line-height: 1.4; background: var(--desk); border-left: 3px solid var(--faint); }
+.lib-try-check.is-yes { background: var(--lib-good-bg); border-left-color: var(--lib-good); }
+.lib-try-check.is-no { background: var(--amber-bg); border-left-color: var(--amber-edge); }
+.lib-try-check.is-err { border-left-color: var(--red); }
+.lib-try-how { color: var(--faint); font-size: 12px; }
+.lib-try.is-did { border-color: var(--lib-good); }
+
+/* ---- Ask the Library, at the foot of the page as the board's Ask bar, in the same column as the text */
+.lib-ask { padding-left: max(24px, calc((100% - 1120px) / 2)); padding-right: max(24px, calc((100% - 1120px) / 2)); }
+.lib-ask .ask-row, .lib-ask .ask-note, .lib-ask .ask-answer { max-width: none; }
+.lib-ask-answer { white-space: normal; }
+.lib-ask-text { margin: 0; white-space: pre-wrap; }
+.lib-ask-cites { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 0; font: 13px/1.3 var(--sans); }
+.lib-ask-cites > span { color: var(--muted); margin-right: 2px; }
+.lib-ask-cites a.lib-chip { text-decoration: none; color: var(--link); }
+.lib-ask-err { margin: 0; color: var(--red); font-family: var(--sans); font-size: 14px; }
+
+@media (prefers-color-scheme: dark) {
+  .lib-track-bar .lib-bar, .lib-learn-box .lib-bar { background: rgba(239, 228, 198, 0.12); box-shadow: 0 0 0 1px rgba(239, 228, 198, 0.3); }
+}
+@media (max-width: 640px) {
+  .lib-ask { padding-left: 16px; padding-right: 16px; }
+  .lib-quiz { padding: 14px 14px 12px; }
+  .lib-standing { font-size: 12.5px; gap: 4px 10px; }
+}
+/* On the Library's page the counts in the top bar link to the tower. */
+a.counts { color: var(--muted); text-decoration: none; }
+a.counts:hover b { text-decoration: underline; }

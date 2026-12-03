@@ -18,7 +18,7 @@
   <div class="counts" id="counts" aria-live="polite"></div>
   <span class="limit" id="limit"></span>
   <div class="bar-right">
-    <span class="views" role="group" aria-label="View"><button class="ghost" id="tower-view" aria-pressed="true" title="Your sessions as a tower, what needs you at the top">Tower</button><button class="ghost" id="library-open" aria-pressed="false" title="Lessons on working with coding agents, things to practice on your sessions, courses and reading, and field notes (l)">Library</button></span>
+    <nav class="views" aria-label="View"><a id="tower-view" href="/" aria-current="page" title="Your sessions as a tower, what needs you at the top">Tower</a><a id="library-open" href="/library" title="Lessons on working with coding agents with questions to answer, things to practice on your sessions, courses and reading, and field notes (l)">Library</a></nav>
     <label class="search"><span class="sr">Search sessions</span><input id="search" type="search" placeholder="Search  /" autocomplete="off"></label>
     <details class="settings" id="settings">
       <summary title="Summaries, desktop notices, motion and the experimental board">Settings</summary>
@@ -51,7 +51,6 @@
 <dialog id="needs" class="sheet needs-sheet" aria-labelledby="needs-title"><div class="sheet-in" id="needs-in"></div></dialog>
 <dialog id="decisions" class="sheet decisions-sheet" aria-labelledby="decisions-title"><div class="sheet-in" id="decisions-in"></div></dialog>
 <dialog id="decision-log" class="sheet log-sheet" aria-labelledby="log-title"><div class="sheet-in" id="decision-log-in"></div></dialog>
-<dialog id="library" class="sheet lib-sheet" aria-labelledby="library-title"><div class="sheet-in" id="library-in"></div></dialog>
 <dialog id="summon" class="sheet summon-sheet" aria-labelledby="summon-title"><div class="sheet-in" id="summon-in"></div></dialog>
 
 <dialog id="help">
@@ -65,7 +64,7 @@
     <dt>o</dt><dd>Read in full what a session that needs you asks</dd>
     <dt>left / right</dt><dd>In that view: the previous or next session that needs you</dd>
     <dt>d</dt><dd>Show all decisions</dd>
-    <dt>l</dt><dd>Open the Library</dd>
+    <dt>l</dt><dd>Go to the Library</dd>
     <dt>s</dt><dd>Summon an agent with a fixed role, such as a Judge</dd>
     <dt>a</dt><dd>Ask about your sessions</dd>
     <dt>/</dt><dd>Search</dd>

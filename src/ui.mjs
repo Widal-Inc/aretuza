@@ -1,7 +1,8 @@
 // The sessions board: `aretuza ui` opens a page in the browser that shows every coding agent session on
 // this computer, sorted by what needs the person, and lets them bring a session's terminal tab to the
 // front or type a one-line message into it. The page listens on 127.0.0.1 only and sends nothing
-// anywhere, except the Ask bar, which runs the person's own `claude -p` with a small model, and the
+// anywhere, except the summaries, the Ask bar and the Library's grades, Ask the Library and Did I do it?
+// (src/library-learn.mjs), which run the person's own `claude -p` with a small model, and the
 // Library's parts that talk to code.widal.com, all from this server: on a computer linked there (with
 // "aretuza board login" or the Library's Connect button, src/board-connect.mjs), the ids and titles of the
 // lessons learned, with the computer's token (src/library-sync.mjs); and once a day the public list of
@@ -24,6 +25,7 @@ import { hubView } from './hub.mjs'
 import { LibrarySync } from './library-sync.mjs'
 import { LibraryCourses, readingList } from './library-courses.mjs'
 import { BoardConnect } from './board-connect.mjs'
+import { EXPLAIN, LibraryTutor, answerInput, askInput, lessonsIn, publicCurriculum, said } from './library-learn.mjs'
 import { CLASS_ID, classArgs, classRecords, cleanRunFiles, effortFor, fillTemplate, isCheckRule, loadClasses, pickModel, plainRules, realDir, rulesOf, runFileOf, saveRecord, sessionName, shortMay, slugOf, trusted, trustTeam, writeRunFile } from './classes.mjs'
 import { keysIn } from './check-log.mjs'
 import { encodeIco, encodePng } from './png.mjs'
@@ -80,7 +82,7 @@ const askLines = new Map() // session id -> [text]
 // ---- reading a session log incrementally (they reach 100+ MB, so only the tail first, then new bytes)
 const logs = new Map() // file -> { offset, state }
 export function freshState() {
-  return { title: null, lastPrompt: null, lastText: null, lastTextAt: null, steps: [], files: new Map(), prs: new Map(), branch: null, lastAt: null, model: null, errors: 0, partial: false, calls: new Map(), bg: new Map(), bgDone: new Set(), unanswered: new Map() }
+  return { title: null, lastPrompt: null, lastText: null, lastTextAt: null, steps: [], files: new Map(), prs: new Map(), branch: null, lastAt: null, model: null, errors: 0, partial: false, calls: new Map(), bg: new Map(), bgDone: new Set(), unanswered: new Map(), compacts: [] }
 }
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
 function stepOf(name, input = {}) {
@@ -231,6 +233,8 @@ export function eat(state, line) {
   if (o.type === 'queue-operation' && typeof o.content === 'string') noteBackground(state, o.content, at)
   if (typeof o.attachment?.prompt === 'string') noteBackground(state, o.attachment.prompt, at)
   if (o.type === 'pr-link' && o.prUrl) state.prs.set(o.prUrl, { number: o.prNumber, url: o.prUrl, repo: o.prRepository })
+  // When the conversation was compacted, by /compact or on its own: a practice card about the context checks it.
+  if (o.type === 'system' && o.subtype === 'compact_boundary' && at) { state.compacts.push(at); if (state.compacts.length > 50) state.compacts.shift() }
   const m = o.message
   if (!m || typeof m !== 'object') return
   if (o.type === 'user') noteBackground(state, m.content, at)
@@ -1732,9 +1736,143 @@ export function shelfView() {
 export const shelfItem = (id) => privateItem(shelfDir(), id)
 /** One talk of the shelf with its text, or null. */
 export const talkItem = (id) => privateItem(talksDir(), id)
-/** The Library as the page reads it. The reading list ships with the tool (src/library/resources.json). */
+/**
+ * The Library as the page reads it. The reading list ships with the tool (src/library/resources.json). The
+ * lessons come without the rubrics of their questions and without their key points (publicCurriculum), and
+ * with the last result of each question the person answered (answers).
+ */
 export async function library() {
-  return { curriculum: libraryCurriculum(), practice: await practiceNow(), fieldNotes: notesOf(summaryCache().items), shelf: shelfView(), reading: readingList() }
+  return { curriculum: publicCurriculum(libraryCurriculum()), practice: await practiceNow(), fieldNotes: notesOf(summaryCache().items), shelf: shelfView(), reading: readingList(), answers: answersView() }
+}
+
+// ---- Learning by answering (src/library-learn.mjs): the questions of each lesson, Explain it back and Ask the
+// Library, graded and answered by the person's own Claude Code with Claude Haiku, one call at a time and at most
+// LIBRARY_AI_PER_HOUR an hour, with the cost counted. Nothing of the person's shelf or notes goes to the model.
+let tutor = null
+const libraryTutor = () => (tutor ??= new LibraryTutor())
+/** For a test: the tutor that the server uses (with a stand in for Claude Code), or null for a new one. */
+export function useLibraryTutor(t) {
+  tutor = t
+}
+/**
+ * The last result of each question the person answered, with the key points of that question (its rubric, or
+ * the lesson's key points for Explain it back): once a question is answered, the page may show what a full
+ * answer covers. Questions not answered yet show nothing of their rubric.
+ */
+export function answersView() {
+  const v = libraryTutor().view()
+  const lessons = lessonsIn(libraryCurriculum())
+  const results = {}
+  for (const [id, qs] of Object.entries(v.results || {})) {
+    const l = lessons.find((x) => x.id === id)
+    if (!l || !qs || typeof qs !== 'object') continue
+    for (const [qid, r] of Object.entries(qs)) {
+      const points = qid === EXPLAIN ? l.keyPoints : (l.questions || []).find((q) => q.id === qid)?.rubric
+      if (points && r && typeof r === 'object') (results[id] ??= {})[qid] = { ...r, points }
+    }
+  }
+  return { ...v, results }
+}
+/** Whether the person may open a lesson: the Basics track is open to everyone, the rest with the free account. */
+const canOpen = (lesson) => lesson.trackId === 'basics' || account()?.connected === true
+/**
+ * Grades an answer to one question, or an Explain it back, and keeps its result. When the answer passes the
+ * last question of the lesson, the lesson counts as learned: it is added to the progress, which goes to the
+ * account as Mark as learned does.
+ */
+export async function answerFromPage(body) {
+  const input = answerInput(body, libraryCurriculum(), canOpen)
+  const r = await libraryTutor().grade(input)
+  if (r.passed && !r.was) librarySync().learned({ learned: [input.lesson.id] })
+  return r
+}
+/** Ask the Library: an answer from the lessons the person may open and the titles of the reading list. */
+export async function askLibrary(body) {
+  const question = askInput(body)
+  const lessons = lessonsIn(libraryCurriculum()).filter(canOpen)
+  const reading = (readingList().resources || []).filter((r) => r?.id && r.title && /^https:\/\//.test(String(r.url || '')))
+  return { ...(await libraryTutor().ask(question, lessons, reading)), lessons: lessons.length, all: lessonsIn(libraryCurriculum()).length }
+}
+
+// ---- Did I do it? A practice card checked against what its session did since the card came. Rules over the
+// session's steps and the board's own signals tell for most cards, with no model call; only a card that no
+// rule fits goes to Claude Haiku, under the Library's limit.
+/** A command that checks work: a test run, a linter, a type check or a build. */
+export const CHECK_COMMAND = /(^|[\s;&|(])((npm|pnpm|yarn|bun)\s+(run\s+)?(test|check|lint|typecheck|type-check|build|verify)\b|npx\s+(tsc|eslint|vitest|jest|playwright|mocha)\b|node\s+--test\b|(pytest|jest|vitest|mocha|tsc|eslint|ruff|mypy|rspec|phpunit|tox)\b|go\s+(test|vet)\b|cargo\s+(test|check|clippy)\b|make\s+(test|check|lint)\b|\.?\/?(gradlew|gradle|mvn)\s+\S*test|dotnet\s+test\b|swift\s+test\b|gh\s+pr\s+checks\b)/
+const minsAgo = (at, now) => { const m = Math.max(0, Math.round((now - at) / 60e3)); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago` }
+const commandOf = (x) => short(x.detail || x.what, 60)
+/**
+ * Whether the person did what a practice card asks, from rules: { done: true or false, say, rule }, or null
+ * when no rule fits the card. `card` is { lesson, signal, at }; `session` the session on the board now, `log`
+ * its log as readLog keeps it, `sessions` every session on the board. Only steps since the card came count.
+ *   - check: the lesson on proving work, or failing CI: a check command (CHECK_COMMAND) after the newest edit;
+ *   - compact: the lesson on the context window, or a full context: a compaction, or a context under the line;
+ *   - answered: a cache about to end, or many asks: the session no longer waits, or has no open asks;
+ *   - apart: sessions that share a folder, a branch or files: a git worktree made, or no overlap now;
+ *   - unstuck: a session that seemed stuck no longer does.
+ */
+export function practiceCheck({ card, session: s, log, sessions = [], now = Date.now() }) {
+  const since = Number.isFinite(card?.at) && card.at > 0 ? card.at : now - 2 * 3600e3
+  const steps = (log?.steps || []).filter((x) => !x.sub && x.at && x.at >= since)
+  const { lesson, signal } = card || {}
+  const yes = (say, rule) => ({ done: true, say: `Yes: ${say}`, rule })
+  const notYet = (say, rule) => ({ done: false, say: `Not yet: ${say}`, rule })
+  if (signal === 'ci' || lesson === 'prove-it-works') {
+    let last = -1
+    steps.forEach((x, i) => { if (x.kind === 'edit') last = i })
+    const checks = steps.filter((x, i) => i > last && x.kind === 'command' && CHECK_COMMAND.test(x.detail || x.what || ''))
+    const ok = checks.filter((x) => !x.err)
+    if (ok.length) return yes(`after its ${last >= 0 ? 'last change' : 'work'} it ran ${commandOf(ok.at(-1))}, ${minsAgo(ok.at(-1).at, now)}, and it passed.`, 'check')
+    if (checks.length) return notYet(`it ran ${commandOf(checks.at(-1))} after its last change, but the check failed.`, 'check')
+    if (last >= 0) return notYet('it changed files, and ran no check after the last change.', 'check')
+    return notYet('it has changed no file and run no check since this card came.', 'check')
+  }
+  if (signal === 'context' || lesson === 'context-window') {
+    const c = (log?.compacts || []).filter((t) => t >= since)
+    if (c.length) return yes(`it was compacted ${minsAgo(c.at(-1), now)}.`, 'compact')
+    if (signal === 'context' && Number.isFinite(s?.ctx) && s.ctx > 0 && s.ctx < SIGNAL.contextTokens) return yes(`its context is down to about ${Math.round(s.ctx / 1000)}k tokens.`, 'compact')
+    return notYet('it was not compacted or started fresh since this card came.', 'compact')
+  }
+  if (signal === 'cache' || signal === 'asks' || lesson === 'answer-asks') {
+    if (s?.state === 'ended') return yes('the session is closed.', 'answered')
+    const open = (s?.actions || []).filter((a) => !a.done).length
+    if (!WAITS.has(s?.state)) return yes('you answered it, and it works again.', 'answered')
+    if (signal !== 'cache' && open === 0) return yes('it has no open asks now.', 'answered')
+    return notYet(open ? `it still waits for you, with ${open} open ${open === 1 ? 'ask' : 'asks'}.` : 'it still waits for you.', 'answered')
+  }
+  if (signal === 'parallel' || lesson === 'parallel-sessions') {
+    if (steps.some((x) => x.kind === 'command' && /\bgit\s+worktree\s+add\b/.test(x.detail || x.what || ''))) return yes('it made a git worktree.', 'apart')
+    const o = (overlapsOf(sessions, now).get(s?.id) || [])[0]
+    if (!o) return yes('it no longer shares a folder, a branch or files with another session.', 'apart')
+    return notYet(`it still ${o.sameFolder ? 'works in the same folder as' : o.filesCount ? 'changes the same files as' : 'works on the same branch as'} ${o.name}.`, 'apart')
+  }
+  if (signal === 'stuck') {
+    if (!s?.stuck) return yes('it no longer runs the same commands without getting further.', 'unstuck')
+    return notYet('it still runs commands without changing a file.', 'unstuck')
+  }
+  return null
+}
+const PRACTICE_SIGNALS = new Set(['ci', 'context', 'cache', 'asks', 'cost', 'stuck', 'parallel'])
+/** Did I do it? on a practice card: from the rules, else from Claude Haiku, else "the board cannot tell". */
+export async function checkPractice(body) {
+  const c = body?.card
+  const sid = typeof c?.session === 'string' ? c.session : null
+  if (!sid || sid.length > 100 || !/^[\w.-]+$/.test(sid)) throw said('That is not a practice card.')
+  const lesson = lessonById(c.lesson)
+  if (!lesson) throw said('That is not a practice card.')
+  const card = { lesson: lesson.id, signal: PRACTICE_SIGNALS.has(c.signal) ? c.signal : null, at: Number.isFinite(Number(c.at)) ? Number(c.at) : null, try: short(typeof c.try === 'string' ? c.try : '', 400) }
+  const b = await board()
+  const s = b.sessions.find((x) => x.id === sid)
+  if (!s) return { done: null, say: 'That session is not on the board any more, so the board cannot tell. Mark it Done when you did it.', by: 'rule' }
+  const file = s.agent === 'Claude Code' ? (s.cwd ? join(projectDir(s.cwd), `${s.id}.jsonl`) : logOf(s.id)) : null
+  const log = file && existsSync(file) ? readLog(file) : null
+  const ruled = practiceCheck({ card, session: s, log, sessions: b.sessions })
+  if (ruled) return { ...ruled, by: 'rule' }
+  if (!log || !card.try) return { done: null, say: 'The board cannot see what this session did, so only you can tell. Mark it Done when you did it.', by: 'rule' }
+  const since = card.at || Date.now() - 2 * 3600e3
+  const steps = log.steps.filter((x) => !x.sub && x.at && x.at >= since).slice(-40)
+  const requests = readRequests(file).filter((r) => r.at && r.at >= since).slice(-10).map((r) => r.text)
+  return libraryTutor().check({ text: card.try, lesson: lesson.title, requests, steps })
 }
 
 // ---- the free account on code.widal.com
@@ -1794,6 +1932,8 @@ async function iconFiles() {
   }
   return icons
 }
+/** Whether an address is the Library's page: /library, or /library/ and one part or lesson id. */
+export const libraryPage = (path) => /^\/library(\/([a-z0-9]+(-[a-z0-9]+)*)?)?\/?$/.test(String(path)) && String(path).length <= 90
 const send = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) }
 const body = (req) => new Promise((ok) => { let d = ''; req.on('data', (c) => (d += c)); req.on('end', () => { try { ok(JSON.parse(d || '{}')) } catch { ok({}) } }) })
 
@@ -1823,6 +1963,11 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       if (url.pathname === '/api/connect') return send(res, 200, connector().view())
       if (req.method === 'POST' && url.pathname === '/api/disconnect') return send(res, 200, { ...(await connector().disconnect()), account: account() })
       if (req.method === 'POST' && url.pathname === '/api/library/learned') return send(res, 200, learnedFromPage(await body(req)))
+      // Learning by answering: the questions, Explain it back, Ask the Library and Did I do it?
+      if (url.pathname === '/api/library/answers') return send(res, 200, answersView())
+      if (req.method === 'POST' && url.pathname === '/api/library/answer') return send(res, 200, await answerFromPage(await body(req)))
+      if (req.method === 'POST' && url.pathname === '/api/library/ask') return send(res, 200, await askLibrary(await body(req)))
+      if (req.method === 'POST' && url.pathname === '/api/library/check') return send(res, 200, await checkPractice(await body(req)))
       if (url.pathname === '/api/decisions') return send(res, 200, readDecisions())
       if (url.pathname === '/api/classes') return send(res, 200, await classesView(url.searchParams.get('dir')))
       if (url.pathname.startsWith('/api/library/shelf/')) {
@@ -1855,13 +2000,14 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
         res.writeHead(200, { 'content-type': icon.type, 'cache-control': 'max-age=3600' })
         return res.end(icon.body)
       }
-      // The experimental board v2 is at /v2, with its files under src/ui/v2.
-      const page = url.pathname === '/' ? 'index.html' : url.pathname === '/v2' || url.pathname === '/v2/' ? 'v2/index.html' : url.pathname.replace(/\.\./g, '')
+      // The experimental board v2 is at /v2, with its files under src/ui/v2. The Library is its own page at
+      // /library, and /library/<part or lesson> opens it there (libraryPage).
+      const page = url.pathname === '/' ? 'index.html' : url.pathname === '/v2' || url.pathname === '/v2/' ? 'v2/index.html' : libraryPage(url.pathname) ? 'library.html' : url.pathname.replace(/\.\./g, '')
       const file = resolve(PUBLIC, `.${page.startsWith('/') ? '' : '/'}${page}`)
       if (file.startsWith(PUBLIC + sep) && existsSync(file) && statSync(file).isFile()) { res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'text/plain' }); return res.end(readFileSync(file)) }
       send(res, 404, { error: 'not found' })
     } catch (e) {
-      send(res, 400, { error: e.message })
+      send(res, Number.isInteger(e.status) && e.status >= 400 && e.status < 600 ? e.status : 400, { error: e.message })
     }
   })
   // When the board stops, its Library sync starts nothing more, and a code that waits is no longer polled.
