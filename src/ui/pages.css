@@ -236,6 +236,11 @@
   .lib-short .lib-summary { margin: 0; font: 17px/1.65 var(--sans); }
   .lib-short h4 { margin-top: 18px; }
   .lib-short .lib-board { margin-top: 18px; }
+  /* A lesson's video, above In short: as wide as the column, 16 by 9, dark until it plays. */
+  .lib-video { margin: 6px 0 18px; }
+  .lib-video video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #000; border-radius: var(--card-r); }
+  .lib-video-note { margin: 8px 0 0; color: var(--muted); font: var(--t-sm)/1.5 var(--sans); }
+  .lib-video-note.is-bad { color: var(--red); }
   .lib-tut-wait { margin-top: 32px; }
   .lib-part { margin: 44px 0 0; }
   .lib-part + .lib-part { padding-top: 36px; border-top: 1px solid var(--rule); }

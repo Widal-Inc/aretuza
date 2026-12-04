@@ -52,7 +52,7 @@ const USAGE = `aretuza: your AI coding agents on one board, what they spend, and
   aretuza top [--once]           every agent session on this computer now, drawn again every 2 seconds (q ends it)
   aretuza ui [--no-open]         the sessions board in your browser: what waits for you, each session's tab (--port to change 4777);
                                  its Settings page (/settings) connects the Team dashboard, a hub and Linear, and sets its notifications;
-                                 the Library at /library has lessons with in-depth tutorials, and questions your own Claude Code grades;
+                                 the Library at /library has lessons with a short video, in-depth tutorials, and questions your own Claude Code grades;
                                  /prs, a page of its own, lists your pull requests on GitHub, each with your job (through your own gh);
                                  notifications come from the menu bar app on macOS (scripts/build-macos-app.sh)
   aretuza start <task>           a new session in a new terminal tab with your task: --agent claude (the default), codex or gemini
@@ -162,7 +162,8 @@ you pay. Everything stays on this machine, unless you link it
 to a team board with "aretuza board login": then Aretuza.Code sends what it records to that board.
 It never sends the text of prompts, answers, tool results or files. The sessions board talks to a hub
 and to Linear only once you connect them on its Settings page, and its Library reads a public list of
-courses from code.widal.com once a day, with nothing about you.`
+courses from code.widal.com once a day, with nothing about you. A lesson's video loads from code.widal.com
+only when you press play, with nothing about you.`
 
 const argv = process.argv.slice(2)
 const flag = (name, fallback) => {

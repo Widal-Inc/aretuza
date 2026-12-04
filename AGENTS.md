@@ -25,7 +25,12 @@ Rules for anyone who changes this repo, people and coding agents alike.
 - This repo is public. Nothing proprietary, no private notes, and no names or ids of clients. Do not name
   other tools that measure or cut what agents cost, or other coding agents, except the agents the tool
   supports: Claude Code, Codex, Cowork and Antigravity CLI.
-- The Library links articles, docs and course pages. It never links a video.
+- The Library links articles, docs and course pages. It never links a video site such as YouTube or Vimeo.
+  The one video it shows is each lesson's own, about a minute, which the page plays from
+  `https://code.widal.com/library/videos/<id>.mp4` with its captions in `<id>.vtt` (Nils, 4 Dec 2026). Nothing of it
+  loads before the person presses play, and the pages' Content-Security-Policy (`PAGE_CSP` in `src/ui.mjs`) allows
+  media from code.widal.com only. The files live in the board's Blob store, not in this repo; each lesson in
+  `curriculum.json` names its video's length (`"video": { "seconds" }`).
 - A lesson's tutorial (`src/library/lessons/<id>.md`) has a front matter (id, title, minutes) and the seven parts in
   order, and uses only the Markdown the board shows: `##` and `###` headings, paragraphs, `-` and `1.` lists, code
   blocks that name bash, text, json, markdown or yaml, inline code, bold and links to https. Its more questions

@@ -13,7 +13,7 @@
 // Reading: public pages to read more on the lessons, by level, each with the lessons it fits
 // (src/library/resources.json). They ship with the tool and are not read from the network.
 //
-// The Library never links a video: a link to a video site is dropped, from the list read and from the copy.
+// The Library never links a video site: a link to one is dropped, from the list read and from the copy.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { ROOT } from './app.mjs'
