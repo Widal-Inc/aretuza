@@ -1699,8 +1699,13 @@ export function resumeFlags(id) {
 // ---- Split off: one thread of a session goes into a new session of its own, with a handoff prompt.
 let splits = null
 const splitMarks = () => (splits ??= readJson(join(home(), 'ui-threads.json')) || {})
-/** The first prompt of a session that takes over one thread of another. */
-export function handoff(s, t) {
+/**
+ * The first prompt of a session that takes over one thread of another. With `tell`, the new session first tells
+ * the session it splits from that it took the thread, so that two agents do not work on it: the board itself never
+ * types into that session's tab without the person's confirm, but Claude Code sessions on one computer can send
+ * each other a message (ListAgents, SendMessage), and the first session sees it as a message from a peer.
+ */
+export function handoff(s, t, { tell = false } = {}) {
   const lines = [
     `You take over one thread of the ${s.agent || 'Claude Code'} session "${s.name || s.project}" (folder ${s.cwd}${s.branch ? `, branch ${s.branch}` : ''}). It was split off with Aretuza.Code's sessions board, so that each session keeps one job. Work only on this thread.`,
     '',
@@ -1713,6 +1718,11 @@ export function handoff(s, t) {
   const files = (s.files || []).slice(0, 10).map((f) => f.file)
   if (files.length) lines.push('', `Files the other session changed lately: ${files.join(', ')}`)
   if (s.prs?.length) lines.push(`Its pull requests: ${s.prs.map((p) => p.url).join(', ')}`)
+  if (tell) {
+    lines.push('', `Before anything else, tell the session "${s.name}" that you took this thread, so that two agents do not work on it. Find it with ListAgents and send it this one line with SendMessage:`,
+      `I took over the thread "${t.title}", split off on the Aretuza.Code board. Leave it to me and do not work on it.`,
+      'If it is not listed, or the message does not reach it, say so in your two lines.')
+  }
   lines.push('', 'Read what you need first, then say in two lines what you will do.')
   return lines.join('\n')
 }
@@ -1734,7 +1744,9 @@ async function split(id, key, pick = {}) {
   // The new session keeps the account of the one it splits from, on the same agent, while that key is saved.
   let account = pick.account || null
   if (!account && agent === agentId(s.agent)) { const was = accountOfSession(s, procs); try { if (was) { chooseAccount(providerOf(agent), was); account = was } } catch {} }
-  const r = await startAgent({ agent, cwd: s.cwd, model: pick.model || null, effort: pick.effort || null, prompt: handoff(s, t), carried, procs, account })
+  // Only Claude Code sessions can message each other, and only a running session with a name can be found.
+  const tell = agent === 'claude' && agentId(s.agent) === 'claude' && !!s.name && s.state !== 'ended'
+  const r = await startAgent({ agent, cwd: s.cwd, model: pick.model || null, effort: pick.effort || null, prompt: handoff(s, t, { tell }), carried, procs, account })
   const m = splitMarks()
   m[id] = m[id] || {}
   m[id][key] = { at: Date.now(), agent, model: r.model || pick.model || null, effort: pick.effort || null, account: r.account }
