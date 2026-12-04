@@ -418,7 +418,7 @@ test('the dialog: each session\'s checks, Ask it to commit and push through the 
   assert.match(html, /<q>Commit your work on branch fix and push it to origin, then say so\.<\/q>/)
   assert.match(html, /Continue: Fix &lt;b&gt;/)
   assert.match(html, /text &lt;script&gt;/)
-  assert.doesNotMatch(html, /<script>/)
+  assert.equal(html.toLowerCase().indexOf('<script'), -1, 'what a session wrote is text, never markup')
   // No tab to type into: the person asks it by hand.
   html = moveRowHtml({ ...notReady, canType: false }, { one: true })
   assert.doesNotMatch(html, /data-move-ask/)
