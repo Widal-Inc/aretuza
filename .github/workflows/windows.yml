@@ -1,0 +1,32 @@
+# Checks on a Windows machine of GitHub's that the sessions board starts there, shows a Claude Code session from its
+# own files and says what it cannot do on Windows yet, and that the command runs. The rest of the tests are written
+# for macOS and Linux (made-up programs as shell scripts) and run on a Mac before each release. No secret is needed.
+name: Windows
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  board:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v5
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: The sessions board on Windows
+        run: node --test --test-reporter=spec test/windows.test.mjs
+
+      - name: The command runs
+        run: node cli/aretuza.mjs help

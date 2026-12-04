@@ -14,7 +14,7 @@ export const canType = (s) => !!s && !s.hub && s.state !== 'ended' && !!(s.termi
  */
 export function whyNoTyping(s) {
   if (!s || s.hub || s.state === 'ended' || canType(s)) return ''
-  if (!s.terminal) return 'The board cannot type here: it types into Terminal and iTerm2 tabs and tmux panes, and this session runs in none of them. Answer it in its own window, or start your agents inside tmux.'
+  if (!s.terminal) return 'The board cannot type here: it types into Terminal and iTerm2 tabs and tmux panes, and this session runs in none of them. Answer it in its own window, or start your agents inside tmux (on Windows, inside WSL).'
   return 'The board cannot type here: the agent is not the program in front of its tab. Go to the tab and answer there.'
 }
 

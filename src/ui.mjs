@@ -143,16 +143,20 @@ function noteBackground(state, content, at) {
  *   - sharedFileHours: how long a change to a file counts when two sessions changed it (overlapsOf).
  */
 export const SIGNAL = Object.freeze({ contextTokens: 150_000, cacheMinutes: 10, asks: 3, costToday: 20, stuckRepeat: 4, stuckRepeatFailed: 6, stuckRepeatMinutes: 10, stuckCommands: 15, stuckMinutes: 25, sharedFileHours: 2 })
-/** The states in which the board looks for a session that seems stuck: it runs now. */
-export const STUCK_STATES = new Set(['working', 'background'])
+/**
+ * The states in which the board looks for a session that seems stuck: it runs now. A session that waits on its
+ * own background work (state "background") waits by design, so it is never marked, however long its last turn ran.
+ */
+export const STUCK_STATES = new Set(['working'])
 /**
  * Whether a session seems stuck, from the steps of its own thread (not its helper agents), or null:
  *   - repeat: it ran the same command at least SIGNAL.stuckRepeat times in the last SIGNAL.stuckRepeatMinutes
  *     minutes without changing a file in between, or at least SIGNAL.stuckRepeatFailed times in that time with
  *     SIGNAL.stuckRepeat or more of them failing, changes or not (a fix that keeps failing);
  *   - run: it ran at least SIGNAL.stuckCommands commands since it last changed a file, the first of them at
- *     least SIGNAL.stuckMinutes minutes ago. Only for a session that changes files: one that only reads, such
- *     as a review, runs commands by design.
+ *     least SIGNAL.stuckMinutes minutes ago, and SIGNAL.stuckRepeat or more of them failed. Only for a session
+ *     that changes files: one that only reads, such as a review, runs commands by design. A long run in which
+ *     nothing fails is work such as watching checks, a deploy or reading code, not a loop.
  * Returns { kind: 'repeat' or 'run', n: how many runs, minutes: since the first of them, since: when that was,
  * what: the repeated command's description (null for a run), failed: how many of the n failed }.
  */
@@ -179,8 +183,9 @@ export function stuckOf(log, now = Date.now()) {
   if (again) return { kind: 'repeat', n: again.n, minutes: Math.max(1, Math.round((now - again.since) / 60e3)), since: again.since, what: again.what, failed: again.failed }
   const cmds = sinceEdit.filter((x) => x.kind === 'command')
   const first = cmds.find((x) => x.at)?.at
-  if (log?.files?.size && cmds.length >= SIGNAL.stuckCommands && first && now - first >= SIGNAL.stuckMinutes * 60e3) {
-    return { kind: 'run', n: cmds.length, minutes: Math.round((now - first) / 60e3), since: first, what: null, failed: cmds.filter((x) => x.err).length }
+  const failedCmds = cmds.filter((x) => x.err).length
+  if (log?.files?.size && cmds.length >= SIGNAL.stuckCommands && first && now - first >= SIGNAL.stuckMinutes * 60e3 && failedCmds >= SIGNAL.stuckRepeat) {
+    return { kind: 'run', n: cmds.length, minutes: Math.round((now - first) / 60e3), since: first, what: null, failed: failedCmds }
   }
   return null
 }
@@ -340,7 +345,12 @@ async function terminals(procs) {
   terms = { at: Date.now(), map }
   return map
 }
+/** What the board cannot do yet on Windows, where it shows Claude Code sessions from their own files only. */
+export const WINDOWS_NOTE = 'Starting a session, Go to tab and typing into a session are not built for Windows yet. Run your agents in WSL inside tmux to use them there.'
 async function processes() {
+  // Windows has no ps. Until the board reads its process list another way, it sees no processes there: Claude Code
+  // sessions still show from their own files, without a terminal, and Codex and Antigravity CLI sessions do not.
+  if (process.platform === 'win32') return new Map()
   const { stdout } = await run('ps', ['-axo', 'pid=,ppid=,tty=,stat=,lstart=,command='])
   const out = new Map()
   for (const line of stdout.split('\n')) {
@@ -765,7 +775,7 @@ export async function board() {
   // The pull requests: read in the background, never waited for here; the tower shows the ones that need you.
   let prView = { state: 'off', needs: [], counts: { open: 0, needs: 0 }, events: [] }
   if (prsOn()) { pullRequests().refresh(sessions); prView = pullRequests().boardView(sessions) }
-  lastBoard = { at: Date.now(), sessions, limits, look: boardLook(), summaries: summaryStatus(), ci: ciView(sessions), prs: prView, hub: { connected: hub.connected, url: hub.url || null, at: hub.at || null, error: hub.error || null } }
+  lastBoard = { at: Date.now(), note: process.platform === 'win32' ? WINDOWS_NOTE : null, sessions, limits, look: boardLook(), summaries: summaryStatus(), ci: ciView(sessions), prs: prView, hub: { connected: hub.connected, url: hub.url || null, at: hub.at || null, error: hub.error || null } }
   return lastBoard
 }
 
@@ -784,6 +794,7 @@ async function tabOf(pid) {
   // Only an agent session that is on the board, never any other process.
   const onBoard = (await board()).sessions.some((s) => s.pid === Number(pid) && s.state !== 'ended')
   if (!onBoard) throw new Error('That process is not an agent session on the board.')
+  if (process.platform === 'win32') throw new Error(WINDOWS_NOTE)
   const procs = await processes()
   const p = procs.get(Number(pid))
   if (!p || p.tty === '??') throw new Error('This session has no terminal: it may run in an editor or the desktop app.')
@@ -1441,6 +1452,7 @@ export function launchCommand({ cwd, program = 'claude', args = [], prompt = nul
 }
 /** Why the board cannot start a session in a new tab here, or null when it can: Terminal or iTerm2 on macOS, tmux elsewhere. */
 export function startRefusal(platform = process.platform) {
+  if (platform === 'win32') return WINDOWS_NOTE
   if (platform === 'darwin' || tmuxProgram()) return null
   return 'Starting a session in a new tab needs tmux on this computer (or Terminal or iTerm2 on macOS). Install tmux, for example with sudo apt install tmux, and try again.'
 }
@@ -2780,8 +2792,9 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
   const url = `http://127.0.0.1:${server.address().port}/`
   if (log) console.log(`The sessions board runs at ${url}\nIt shows the agent sessions on this computer and refreshes every 3 seconds. Ctrl-C stops it.`)
   if (open) {
-    const opener = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? null : 'xdg-open'
-    if (opener) execFile(opener, [url], () => {})
+    // Windows opens an address with the program that its settings name for it, through url.dll.
+    const [opener, args] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', url]] : ['xdg-open', [url]]
+    execFile(opener, args, () => {})
   }
   return { server, url }
 }

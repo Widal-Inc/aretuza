@@ -336,13 +336,13 @@ export function computerName() {
   return text(hostname().replace(/\.local$/, ''), 80) ?? 'A computer'
 }
 
-/** Opens a page in the browser: `open` on macOS, `xdg-open` on Linux. Nothing on another system, or when it fails. */
+/** Opens a page in the browser: `open` on macOS, `xdg-open` on Linux, url.dll on Windows. Nothing on another system, or when it fails. */
 export function openBrowser(url) {
   if (envSetting('NO_BROWSER')) return false
-  const program = process.platform === 'darwin' ? 'open' : process.platform === 'linux' ? 'xdg-open' : undefined
+  const [program, args] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'linux' ? ['xdg-open', [url]] : process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', url]] : []
   if (!program) return false
   try {
-    const child = spawn(program, [url], { detached: true, stdio: 'ignore' })
+    const child = spawn(program, args, { detached: true, stdio: 'ignore' })
     child.on('error', () => {})
     child.unref()
     return true

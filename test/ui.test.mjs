@@ -1116,7 +1116,9 @@ test('each rule finds its practice item in made-up board data, and none in a cal
 })
 
 test('a session seems stuck when it runs the same command again and again, or many commands without changing a file', async () => {
-  const { stuckOf, SIGNAL } = await import('../src/ui.mjs')
+  const { stuckOf, SIGNAL, STUCK_STATES } = await import('../src/ui.mjs')
+  // A session that waits on its own background work waits by design and is never marked (Nils, 4 Dec 2026).
+  assert.deepEqual([...STUCK_STATES], ['working'])
   const t = Date.parse('2026-12-03T18:00:00Z'), min = 60e3
   const ran = (m, err = false, extra = {}) => ({ at: t - m * min, kind: 'command', what: 'Run the nightly job tests', detail: 'pytest tests/test_nightly.py', err, ...extra })
   const edit = (m) => ({ at: t - m * min, kind: 'edit', what: '/w/jobs/nightly.py', file: '/w/jobs/nightly.py' })
@@ -1140,6 +1142,10 @@ test('a session seems stuck when it runs the same command again and again, or ma
   assert.deepEqual(stuckOf(run, t), { kind: 'run', n: 20, minutes: 40, since: t - 40 * min, what: null, failed: 4 })
   assert.equal(stuckOf({ ...run, files: new Map() }, t), null, 'a session that only reads, such as a review, runs commands by design')
   assert.equal(stuckOf({ steps: run.steps.slice(0, 10), files }, t), null, 'fewer than 15 commands')
+  // The same long run with nothing failing is work, such as watching checks or a deploy (Nils, 4 Dec 2026).
+  assert.equal(stuckOf({ ...run, steps: run.steps.map((x) => ({ ...x, err: false })) }, t), null, 'a long run where nothing fails')
+  const three = { ...run, steps: run.steps.map((x, i) => ({ ...x, err: x.err && i < 12 })) }
+  assert.equal(stuckOf(three, t), null, 'three failures are fewer than SIGNAL.stuckRepeat')
   // The log marks the step of a command that failed.
   const s = freshState()
   eat(s, JSON.stringify({ type: 'assistant', timestamp: '2026-12-03T17:59:00Z', message: { content: [{ type: 'tool_use', id: 'a1', name: 'Bash', input: { command: 'npm test' } }, { type: 'tool_use', id: 'a2', name: 'Bash', input: { command: 'npm run lint' } }] } }))
