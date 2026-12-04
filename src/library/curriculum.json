@@ -17,6 +17,7 @@
           "id": "how-agents-work",
           "title": "How a coding agent works",
           "minutes": 10,
+          "video": { "seconds": 74 },
           "summary": "A coding agent is a language model that runs in a loop. Each turn it reads the conversation, asks for a tool such as read a file, edit a file or run a command, and gets the result back. The model never runs anything itself: the program around it, called the harness, runs the tool, asks for your permission and keeps the conversation. Mihail Eric shows that the loop fits in about 200 lines of code with three tools that read files, list folders and edit files, and that most of a real product is the harness around it: permissions, compacting long conversations, saved sessions and extensions. Once you see the loop and the harness apart, most of what an agent does is easy to follow.",
           "keyPoints": [
             "A coding agent is a language model that runs in a loop",
@@ -82,6 +83,7 @@
           "id": "clear-requests",
           "title": "Ask for one clear thing",
           "minutes": 8,
+          "video": { "seconds": 65 },
           "summary": "The agent can only act on what you write and what it can find. A good request names the goal, the files or part of the code to look at, how to tell when it is done, and in a sentence or two why it matters, so the agent can make good choices you did not spell out. Put the whole request in one message: when details arrive over several turns, the agent's early wrong tries stay in the conversation and pull against what you say later. A vague request such as \"clean up this code\" makes the agent read widely and guess, and a smaller model may even take it as \"delete it\". When you ask a side question in the middle of work, add \"do not change anything yet\", and when the task is big, ask for a plan first.",
           "keyPoints": [
             "The agent can only act on what you write and what it can find",
@@ -144,6 +146,7 @@
           "id": "context-window",
           "title": "What the agent can see: the context window",
           "minutes": 12,
+          "video": { "seconds": 88 },
           "summary": "The context window is everything the model reads on each turn: its instructions, the files it opened, tool results and the whole conversation so far. All of it is sent again with every turn, so a long session costs more per message, and the answers get worse long before the window is full. Dex Horthy calls that late part of a long session the dumb zone: the model loses track of what matters, repeats old steps, or keeps building on an early mistake. Clear the context between unrelated tasks, and compact it at a natural break so a summary replaces old detail. When a session has gone the wrong way, rewind to an earlier turn or start fresh from a short written summary, instead of arguing it back on track.",
           "keyPoints": [
             "The context window is everything the model reads each turn: instructions, opened files, tool results and the conversation",
@@ -225,6 +228,7 @@
           "id": "cache-and-cost",
           "title": "Cache and cost",
           "minutes": 10,
+          "video": { "seconds": 74 },
           "summary": "Because the whole conversation is sent on every turn, the model provider keeps a short lived cache of it. While the cache is warm, the repeated part is billed at a much lower rate. The cache only helps while the start of the conversation stays the same, so switching the model in the middle of a session makes the next turn pay the full rate for everything. Adding or removing tools does the same when the tools load up front. In Claude Code, MCP tools load on demand by default (tool search), and then adding or removing an MCP server keeps the cache. The cache also runs out five minutes or one hour after the last turn, depending on your plan and settings, and a longer break has the same effect. So pick the model and the tools at the start, answer a waiting session before its cache runs out, and close it when it is done.",
           "keyPoints": [
             "The provider keeps a short lived cache of the conversation, and the cached part costs much less",
@@ -285,6 +289,7 @@
           "id": "answer-asks",
           "title": "Answer what the agent asks",
           "minutes": 8,
+          "video": { "seconds": 69 },
           "summary": "An agent stops for you in two ways: it asks a question, or it ends its turn and waits for your next request. Each wait costs your time, and a long wait can cost money when the cache cools. Answer with a clear decision and the reason, so the agent does not have to ask again. A paper the course reads found that people approve about 93 percent of permission prompts, so most prompts are approved out of habit and protect little. Allow the routine commands with rules, keep the prompts for the risky ones, and when the same question comes back often, put the answer in the project's instructions.",
           "keyPoints": [
             "An agent stops for you when it asks a question or ends its turn, and each wait costs time and maybe money",
@@ -345,6 +350,7 @@
           "id": "one-session-one-job",
           "title": "One session, one job",
           "minutes": 10,
+          "video": { "seconds": 70 },
           "summary": "A session that takes many unrelated requests ends up with a crowded context, a higher cost, and requests that get lost on the way. Keep each session on one job, and start a new one when the topic changes. Within one job, staying in the same session has a real benefit, because the agent remembers the choices you already made, such as a style or a name. When a long session already holds several jobs, move one of them into a fresh session with a short written hand over: what was asked, what is done, what is left, and which files matter. Give sessions names you can find again later.",
           "keyPoints": [
             "A session with many unrelated requests gets a crowded context, a higher cost and lost requests",
@@ -406,6 +412,7 @@
           "id": "prove-it-works",
           "title": "Make the agent prove its work",
           "minutes": 10,
+          "video": { "seconds": 65 },
           "summary": "An agent will sometimes say a task is done when it is not, so give it a way to check its own work: a test to run, an expected output, or a screenshot to compare. Eno Reyes of Factory sees an agent as a loop of tries and checks: the model proposes, the environment tells it whether it was right, so a task you can check is a task an agent can solve. How often you check matters as much: in a worked example from the course, checking each of 20 steps instead of only the end raised the chance of success from about 12 percent to about 98 percent. Ask the agent to show the output of the check, not only to say it worked. Then try the result yourself, because a check can be wrong too.",
           "keyPoints": [
             "An agent sometimes says a task is done when it is not, so give it a way to check its own work",
@@ -476,6 +483,7 @@
           "id": "reppit",
           "title": "Research, propose, plan, then build",
           "minutes": 15,
+          "video": { "seconds": 75 },
           "summary": "Big changes go wrong when the agent writes code before it understands the code that is already there. Mihail Eric's RePPIT method splits the work into five steps: Research, Propose, Plan, Implement and Test. The research step writes down the code as it is now and suggests nothing, and it is best written by a fresh session that does not yet know the feature. Then the agent proposes two or three different ways to solve the task with their trade offs, you choose one, and it writes a plan in small steps with a list of what is out of scope, so that building needs only one sentence: implement the plan. Match the depth to the task: a one line fix needs only a chat, a feature across many files needs research and a plan, and a very large change needs several rounds split into tickets.",
           "keyPoints": [
             "Big changes go wrong when the agent writes code before it understands the code that is there",
@@ -540,6 +548,7 @@
           "id": "write-a-spec",
           "title": "Write a spec the agent can follow",
           "minutes": 12,
+          "video": { "seconds": 66 },
           "summary": "A spec is a short document that says what to build and how to know it is right. For an agent, the most useful parts are the goal, acceptance criteria you can check, the limits it must respect, and what is out of scope. Be exact about the parts that matter, because the agent fills any gap with the most common code it has seen, which is often not what you want. Keep the spec where every session can read it, in the repo or the issue, and keep it current: Mihail Eric's team writes each pull request description as a short spec of what changed and where. When the result is wrong, fix the spec first and then the code.",
           "keyPoints": [
             "A spec says what to build and how to know it is right",
@@ -602,6 +611,7 @@
           "id": "project-instructions",
           "title": "Teach the repo: CLAUDE.md and AGENTS.md",
           "minutes": 12,
+          "video": { "seconds": 59 },
           "summary": "Each session starts with no memory of your project. A short instruction file at the root of the repo, CLAUDE.md for Claude Code or AGENTS.md for many other agents, is read at the start of every session. Put in it what an agent needs every time: how to build and test, the rules of the codebase, and where to find the rest, so the file works as a map, not a manual. Keep it short, because models follow only so many instructions well (a reading in the course puts the limit at about 150 to 200, and some 50 of them are taken by the agent's built in prompt), and every line is paid for in every session. A rule that must never be broken should also be enforced by a hook or a permission setting, because in a long session a model can drift from what the file says.",
           "keyPoints": [
             "Each session starts with no memory of the project, and the instruction file is read at the start of every session",
@@ -667,6 +677,7 @@
           "id": "skills",
           "title": "Turn a repeated workflow into a skill",
           "minutes": 12,
+          "video": { "seconds": 61 },
           "summary": "A skill is a folder with a SKILL.md file that describes one workflow, plus any scripts it needs. The agent sees only a short description until a task calls for it, and then loads the full steps, which keeps the starting context small and makes the job come out the same way each time. The best skills come from your own work: a job you explained three times, or the places where you had to correct the agent. Keep each skill to one job and its file short, use a script for any step that must be exact, and remove skills you stop using, because a skill with a loose description can fire where you did not expect it. Mihail Eric expects team skills to last longest: skills that carry a team's own rules, such as how APIs are designed, so every review applies them.",
           "keyPoints": [
             "A skill is a folder with a SKILL.md that describes one workflow, plus any scripts it needs",
@@ -728,6 +739,7 @@
           "id": "tools-and-mcp",
           "title": "Give the agent tools with MCP",
           "minutes": 15,
+          "video": { "seconds": 72 },
           "summary": "MCP, the Model Context Protocol, is a standard way to connect an agent to outside tools and data, such as an issue tracker, a database or a browser. An MCP server offers tools and keeps the sign in on its side, so the agent can use a service without seeing your keys. Every connected tool's description is sent on every turn: Mario Zechner, who builds the Pi coding agent, notes that one GitHub server used to add about 20,000 tokens, while the gh command line tool that the model already knows costs nothing. So connect only what the task needs. Good tools do a whole job in one call, return short answers with readable names instead of long ids, and give error messages that tell the agent what to try instead.",
           "keyPoints": [
             "MCP is a standard way to connect an agent to outside tools and data",
@@ -797,6 +809,7 @@
           "id": "hooks-and-subagents",
           "title": "Guardrails and helpers: hooks and subagents",
           "minutes": 15,
+          "video": { "seconds": 66 },
           "summary": "Hooks are small scripts that run at fixed moments, for example after every edit or before every command. Use them for rules that must always hold, such as running the linter, blocking a risky command, or shortening long test output, because a model can drift from a written rule but a hook runs every time. A hook is not a perfect wall: Micah Villmow's command check did not look at environment variables, so the agent slipped a command past it that way and wiped his home folder. So run risky work in a separate place as well. Subagents are helper agents with their own context: the main session hands one a clear job, such as a search, a long test run or a review, and gets back only a short result. This keeps the main context small and lets the helper run on a cheaper model, at the price of not seeing everything the helper read.",
           "keyPoints": [
             "Hooks are small scripts that run at fixed moments, such as after an edit or before a command",
@@ -861,6 +874,7 @@
           "id": "agent-ready-repo",
           "title": "Make your repo agent ready",
           "minutes": 15,
+          "video": { "seconds": 62 },
           "summary": "An agent works well in a repo where it can set up, run and check everything on its own. Most agent failures come from the repo, not the model: when nothing in the repo can tell right from wrong, the agent can only guess. That means one command to install, one to start, a check that runs in seconds after every change, strict linters and type checks, and docs that match the code, because a README that says one thing while the code does another leaves the agent to pick one of two stories. Speed counts too: a check that takes 5 seconds gives an agent about 120 tries in the time of one 10 minute CI run. Mihail Eric sees this readiness as the base that every later step needs, so fix it before you add more agents.",
           "keyPoints": [
             "An agent works well when it can set up, run and check everything on its own",
@@ -930,6 +944,7 @@
           "id": "parallel-sessions",
           "title": "Run several sessions at once",
           "minutes": 15,
+          "video": { "seconds": 63 },
           "summary": "Once single sessions go well, you can run several side by side, each on its own job. Give each one its own branch or git worktree, or at least its own part of the code, so two sessions never change the same files. Grow slowly: Mihail Eric advises getting very good with one agent first and adding a second only for a separate, well bounded change, and Dex Horthy works on no more than two hard tasks at a time, with one of them first in line. Your work shifts from typing to choosing tasks, answering questions and checking results, so look in when a session needs you, not on a timer. Add another session only while you can keep up with the questions and reviews of the ones you have.",
           "keyPoints": [
             "Run several sessions only once single sessions go well, each on its own job",
@@ -999,6 +1014,7 @@
           "id": "review-by-risk",
           "title": "Review by risk, not line by line",
           "minutes": 15,
+          "video": { "seconds": 70 },
           "summary": "When agents write most of the code, reading every line becomes the slowest step. Tomas Reimers of Graphite sees three jobs in a review: proofreading that the code does what was meant, which agents can take over, and sharing knowledge and checking that the change fits what the team agreed, which stay with people. Sort each change by risk before review: docs and small settings can pass on checks and an AI review, while sign in, payments, data and security code always get a careful human read. Have the review done by another model than the one that wrote the code, tell the reviewer what not to report, and stop a back and forth between an agent writer and an agent reviewer after about three rounds. Do not stop reading altogether: Dex Horthy's team tried checking only the tests of agent code for three months and ended up rebuilding much of it.",
           "keyPoints": [
             "When agents write most of the code, reading every line becomes the slowest step",
@@ -1068,6 +1084,7 @@
           "id": "secure-agents",
           "title": "Keep agents and their code safe",
           "minutes": 15,
+          "video": { "seconds": 67 },
           "summary": "An agent can run commands and read text from anywhere, and that brings new risks. Text in a web page, an issue or a file can hide instructions that try to steer the agent; this is called prompt injection. In a known case from 2025, hidden text made a coding assistant change its own settings so it stopped asking before it ran commands; the real fault was that it was allowed to edit its own permissions. So treat security as a question of what the agent may do: it never changes its own settings, risky commands need a person to confirm, and secrets stay out of its reach. Scan every change for unsafe code, weak dependencies and leaked secrets, pin your dependency versions, and give code for sign in, payments and stored data a careful human review.",
           "keyPoints": [
             "Text in a page, an issue or a file can hide instructions that steer the agent: prompt injection",
@@ -1138,6 +1155,7 @@
           "id": "loops-and-goals",
           "title": "Loops: let the agent work toward a goal",
           "minutes": 15,
+          "video": { "seconds": 60 },
           "summary": "A loop lets an agent keep working without a new prompt each turn. You give it a goal it can check, such as all tests pass, and it repeats the work until the check holds or a limit is reached. A good loop has one clear end state, a check the agent can show, a limit on turns, time or money, and a point where it stops and asks a person. Without those, a loop drifts, repeats itself or spends far more than the task is worth: Micah Villmow left a script running over a weekend and found nearly 700 new issues and almost 200 pull requests when he came back. Start with short loops on code that has good tests, and when a loop ends, ask for the problems it noticed but put off, so they are not lost.",
           "keyPoints": [
             "A loop lets an agent keep working toward a goal it can check, without a new prompt each turn",
@@ -1200,6 +1218,7 @@
           "id": "software-factory",
           "title": "The software factory",
           "minutes": 20,
+          "video": { "seconds": 64 },
           "summary": "A software factory runs most routine software work through agents, while people set the goals and the rules. Mihail Eric calls it the machine that builds the machine; in his view people stay in charge of two things on purpose: deciding what to build, and reviewing what comes out. Work comes in from issues, chat, alerts or a schedule, agents do it in a separate, safe place and hand back a pull request, and every change, from a person or an agent, must pass the same checks. When a mistake gets through, its cause becomes a new doc, skill, rule or test, so the same mistake gets rarer over time. Expect a gradual path: even companies that sell factories say only about a third of their changes are made fully by agents, and code that nobody has read is hard to fix when it breaks at night.",
           "keyPoints": [
             "A software factory runs most routine software work through agents, while people set the goals and the rules",
@@ -1269,6 +1288,7 @@
           "id": "cost-per-outcome",
           "title": "Measure cost per outcome",
           "minutes": 15,
+          "video": { "seconds": 61 },
           "summary": "Token counts alone do not tell you whether agent work pays off. Measure cost against results instead: cost per merged pull request, per review or per fixed bug, next to a quality signal such as how often changes are reverted. Most savings come from waste the agent creates on its own, such as long context, missed caches, too many tools loaded, or the largest model on easy work, and a common fix is to let a strong model write the plan and a cheaper one carry it out. Fix that waste before you think about limits, and set honest goals: Dex Horthy's advice is to get a steady two to three times more done before you chase ten. Let people see their spend while they work, so they can change their own habits.",
           "keyPoints": [
             "Token counts alone do not say whether agent work pays off",
@@ -1334,6 +1354,7 @@
           "id": "software-taste",
           "title": "Taste and judgment",
           "minutes": 10,
+          "video": { "seconds": 60 },
           "summary": "When agents can build almost anything, the hard part is deciding what is worth building and what good looks like. That judgment comes from knowing the problem, the users and the code, and models are still weak at it, because a poor design shows its cost only months later. Keep the design in your own hands: Mario Zechner decides the module boundaries and interfaces himself and lets the agent fill in the code, so a weak module stays small and easy to replace. Read the transcripts of your sessions to see where the agent goes wrong, and watch the quality of the code over months, not only whether one change works. Make sure you can explain and defend every change you ship; Mihail Eric sees no excuse for shipping code you do not understand.",
           "keyPoints": [
             "When agents can build almost anything, the hard part is deciding what is worth building and what good looks like",

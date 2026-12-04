@@ -7,7 +7,8 @@
 //     every question of a lesson passes, the lesson counts as learned. "Explain it back" grades the person's
 //     own telling of the whole lesson the same way. "Mark as learned" by hand stays. What is learned is kept
 //     in this browser and sent to the board's own server, which keeps it in the tool's folder and, on a
-//     computer linked to code.widal.com, on the person's account. The page never calls code.widal.com itself.
+//     computer linked to code.widal.com, on the person's account. The page never calls code.widal.com itself,
+//     but for a lesson's video when the person presses play.
 //   - Practice on your work: cards that each name a session that runs now, a lesson it can practice and one
 //     thing to try in it, from the summaries and from what the board sees (GET /api/library, "practice").
 //     "Did I do it?" asks the board's server, which looks at the session's steps since the card came
@@ -26,6 +27,9 @@
 //     made from the file's Markdown, with every text escaped (GET /api/library/lessons/<id>). The lesson's page
 //     shows the short text first, as In short, then the tutorial with a list of its parts, then every question.
 //     The list marks the parts the person scrolled through: kept in this browser only, never sent anywhere.
+//   - The videos: each lesson has a video of about a minute, with the captions in the picture, above its short
+//     text. It plays from code.widal.com, the one place the page may load media from (ui.mjs), and nothing of it
+//     loads before the person presses play. A redraw of the page keeps it playing.
 // Each part has an address: /library (the lessons), /library/practice, /library/courses, /library/reading,
 // /library/notes, and /library/<lesson id> (or /library#<lesson id>) for one lesson, with /library/<lesson
 // id>#<part> for a part of its tutorial, such as /library/context-window#walkthrough. The tower's Library room,
@@ -63,9 +67,10 @@ const KINDS = { workshop: 'Workshops', resource: 'Resources', newsletter: 'Newsl
 // scrollTo: the heading an address named, scrolled to once it is drawn.
 // tutorials: each lesson's tutorial as the page read it, { state: 'loading', 'ok' or 'error', parts, error }.
 // seen: the ranges of the open lesson's page that the person scrolled through, for the parts read.
+// videoFailed: the id of the lesson whose video could not be loaded, for a line under it.
 const S = { data: null, failed: null, view: 'lessons', lesson: null, lessonBack: null, shelf: null, from: 'shelf', doc: null, html: null, listScroll: 0, practiceScroll: 0, portrait: null, hooks: {}, account: { connected: false }, badge: null, courses: null, connect: { state: 'idle' }, unlink: false,
   page: false, part: null, scrollTo: null, answers: null, drafts: {}, grading: null, checks: {}, checking: null, ask: { busy: false, r: null, error: null }, cheer: null, cheerRank: null, cheerTimer: null,
-  tutorials: {}, seen: null }
+  tutorials: {}, seen: null, videoFailed: null }
 /** The views of the Library, in the order of its tabs. */
 const VIEWS = ['lessons', 'shelf', 'reading', 'notes']
 /** The parts of the Library with an address of their own, /library/<part>, and the view each one opens. */
@@ -117,7 +122,8 @@ const safeUrl = (url) => (/^https:\/\//.test(String(url || '')) ? String(url) : 
 export function shelfParts(shelf) {
   return { notes: Array.isArray(shelf?.items) ? shelf.items : [], talks: Array.isArray(shelf?.talks?.items) ? shelf.talks.items : [] }
 }
-// The Library never links a video (Nils, 3 Dec 2026): in a note or a talk, a link to a video site shows as its text.
+// The Library never links a video site (Nils, 3 Dec 2026): in a note or a talk, a link to one shows as its text. The
+// lessons' own videos, from code.widal.com, are not links (lessonVideo).
 const VIDEO_LINK = /<a href="https?:\/\/(?:[\w-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtu\.be|vimeo\.com)[/"?#][^"]*"[^>]*>([\s\S]*?)<\/a>/gi
 /** HTML without any link to a video site; the text of such a link stays. */
 export function noVideoLinks(html) { return String(html ?? '').replace(VIDEO_LINK, '$1') }
@@ -650,14 +656,15 @@ const lessonFoot = (prev, next) => `<nav class="lib-lesson-foot" aria-label="Oth
     </nav>`
 /**
  * One lesson. A lesson that needs the account shows its title, what its track teaches and the lock, and
- * none of its text: no summary, no tutorial, no steps, no links and no Mark as learned. `back` is 'practice' when the
- * lesson was opened from a practice card, or 'reading' from the reading list, so its Back button goes there.
+ * none of its text: no video, no summary, no tutorial, no steps, no links and no Mark as learned. `back` is
+ * 'practice' when the lesson was opened from a practice card, or 'reading' from the reading list, so its Back button goes there.
  * `reading` is the reading list, whose pages that fit the lesson go under Read more. `tutorial` is the lesson's
  * tutorial as the page read it ({ state, parts }), or null before it was asked for.
  *
- * An open lesson: its short text first, as In short (the summary, the steps to try and where to see it on the
- * board), then the tutorial's parts, then Read more and every question. Beside it on a wide screen, the list of
- * the parts (it stays in view) and how far the questions are; on a narrow one, the list folds under the title.
+ * An open lesson: its video when it has one, then its short text, as In short (the summary, the steps to try and
+ * where to see it on the board), then the tutorial's parts, then Read more and every question. Beside it on a wide
+ * screen, the list of the parts (it stays in view) and how far the questions are; on a narrow one, the list folds
+ * under the title.
  */
 export function lessonPage(l, all, done, account = S.account, back = 'lessons', reading = readingOf(), answers = S.answers, tutorial = S.tutorials[l.id] || null) {
   const at = all.findIndex((x) => x.id === l.id)
@@ -692,6 +699,7 @@ export function lessonPage(l, all, done, account = S.account, back = 'lessons', 
       <h2 class="lib-lesson-title" tabindex="-1">${esc(l.title)}</h2>
       ${lock.length ? `<p class="lib-locked"><b>Best after</b> ${esc(words(lock))}. You can read it now; it makes more sense after ${lock.length === 1 ? 'that one' : 'those'}.</p>` : ''}
       ${parts.length ? contentsList(l, parts, 'fold') : ''}
+      ${lessonVideo(l)}
       <section class="lib-short" aria-labelledby="lib-short-title">
         <h3 class="lib-short-title" id="lib-short-title">In short</h3>
         <p class="lib-summary">${esc(l.summary)}</p>
@@ -712,6 +720,46 @@ export function lessonPage(l, all, done, account = S.account, back = 'lessons', 
     </div>
     ${lessonFoot(prev, next)}
   </article>`
+}
+
+// ---- a lesson's video (Nils, 4 Dec 2026): about a minute, from code.widal.com
+/** Where the lessons' videos and their captions are. ui.mjs lets the page load media from this site only. */
+export const VIDEO_SITE = `${SITE}/library/videos`
+/** A lesson's video and its captions: { mp4, vtt }. */
+export const videoOf = (id) => ({ mp4: `${VIDEO_SITE}/${id}.mp4`, vtt: `${VIDEO_SITE}/${id}.vtt` })
+/**
+ * A lesson's video, or '' for a lesson without one. Nothing of it loads before the person presses play: no
+ * preload, no poster, and the captions track stays off until the person turns it on, since the captions are in
+ * the picture already. crossorigin="anonymous" sends no cookie, and lets the browser show the captions, which
+ * come from another site than the board's. `failed`: the video could not be loaded the last time.
+ */
+export function lessonVideo(l, failed = S.videoFailed === l?.id) {
+  const seconds = Number(l?.video?.seconds)
+  if (!(seconds > 0) || !LESSON_ID.test(String(l?.id))) return ''
+  const { mp4, vtt } = videoOf(l.id)
+  const note = failed
+    ? '<b>The video could not be loaded from code.widal.com.</b> Check the connection, then press play again.'
+    : `A video of about ${minutesText(Math.max(1, Math.round(seconds / 60)))}, with the captions in the picture. It loads from code.widal.com only when you press play, and sends nothing about you.`
+  return `<figure class="lib-video">
+        <video data-video="${esc(l.id)}" controls preload="none" playsinline crossorigin="anonymous" width="1920" height="1080" src="${esc(mp4)}" aria-label="${esc(`Video: ${l.title}`)}"><track kind="captions" src="${esc(vtt)}" srclang="en" label="English"></video>
+        <figcaption class="lib-video-note${failed ? ' is-bad' : ''}">${note}</figcaption>
+      </figure>`
+}
+/**
+ * After a redraw, the video element from before goes back in place of the new one, so a video that was started
+ * goes on playing where it was, with its sound and captions as the person set them. A video that has not started,
+ * or that failed, is left to the new element, which loads again on play.
+ */
+export function keepVideo(root, old) {
+  if (!old || old.error || (old.paused && !(old.readyState > 0))) return
+  const slot = [...root.querySelectorAll('video[data-video]')].find((v) => v.dataset.video === old.dataset.video)
+  if (slot && slot !== old) slot.replaceWith(old)
+}
+/** Whether a lesson's video is full screen or in picture in picture now: moving it would end that, so the page waits to draw. */
+export function videoShown(root, doc = document) {
+  const shown = [doc.fullscreenElement, doc.webkitFullscreenElement, doc.pictureInPictureElement]
+  if (shown.some((x) => x && root.contains(x) && x.matches?.('video[data-video]'))) return true
+  return [...root.querySelectorAll('video[data-video]')].some((v) => v.webkitDisplayingFullscreen)
 }
 
 // ---- the tutorial of a lesson: its seven parts, the list of them, and which ones the person has read
@@ -1182,11 +1230,15 @@ function render() {
   const where = S.view === 'lessons' ? `lessons-${S.lesson || 'all'}` : S.view === 'reading' ? `reading-${S.shelf ? `${S.from}-${S.shelf}` : 'all'}` : S.view
   const html = `${head()}<div class="lib-body" id="lib-body" role="tabpanel" aria-labelledby="lib-tab-${S.view}" data-scroll="lib-${esc(where)}" tabindex="-1">${body()}</div>`
   if (html === S.html) return
+  // A video full screen or in picture in picture is not moved: the page draws when the person leaves that.
+  if (videoShown(el)) return
   S.html = html
   // A box being typed in keeps its text (S.drafts), the focus and the place of the cursor.
   const a = document.activeElement
   const caret = a && el.contains(a) && /^(TEXTAREA|INPUT)$/.test(a.tagName) && a.id ? { id: a.id, from: a.selectionStart, to: a.selectionEnd, top: a.scrollTop } : null
-  keep(el, () => { el.innerHTML = html })
+  // A video that plays goes back in its place before the focus is put back, so a key such as Space still reaches it.
+  const video = el.querySelector('video[data-video]')
+  keep(el, () => { el.innerHTML = html; keepVideo(el, video) })
   if (caret) {
     const b = document.getElementById(caret.id)
     if (b) { if (document.activeElement !== b) b.focus({ preventScroll: true }); try { b.setSelectionRange(caret.from, caret.to) } catch {} b.scrollTop = caret.top }
@@ -1505,6 +1557,18 @@ export function initLibraryPage(hooks = {}) {
     if (f.matches('form.lib-answer')) { e.preventDefault(); sendAnswer(f); return }
     if (f.matches('form#lib-ask')) { e.preventDefault(); askLibrary(f) }
   })
+  // A lesson's video: a line under it when it cannot be loaded, gone again when the person presses play. Media
+  // events do not bubble, so these listen on the way down. The page draws again when the video leaves full
+  // screen or picture in picture, since it waited while the video was there.
+  document.addEventListener('error', (e) => {
+    const v = e.target
+    if (v?.matches?.('video[data-video]') && el.contains(v)) { S.videoFailed = v.dataset.video; render() }
+  }, true)
+  document.addEventListener('play', (e) => {
+    if (e.target?.matches?.('video[data-video]') && S.videoFailed) { S.videoFailed = null; render() }
+  }, true)
+  for (const name of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(name, () => render())
+  for (const name of ['leavepictureinpicture', 'webkitendfullscreen']) document.addEventListener(name, () => render(), true)
   // In an answer box, Cmd or Ctrl with Return sends it.
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && e.target.closest?.('form.lib-answer')) { e.preventDefault(); e.target.closest('form').requestSubmit() }

@@ -2057,6 +2057,9 @@ async function ask(question) {
 //   - Each lesson has an in-depth tutorial in seven parts, with more questions (src/library/lessons/<id>.md and
 //     <id>.questions.json, read by src/library-tutorials.mjs). The lessons take the tutorials' minutes and more
 //     questions here; the page asks for a tutorial's text when it opens that lesson (GET /api/library/lessons/<id>).
+//   - Each lesson names the length of its video ("video": { "seconds" }). The browser plays it from
+//     code.widal.com/library/videos/<id>.mp4 when the person presses play; this server never fetches it, and the
+//     pages' Content-Security-Policy (PAGE_CSP) allows media from that site only.
 //   - The practice cards name a lesson, the sessions that run now that can practice it, and one thing to try
 //     in them: from the summaries (the field "practice") and from rules over what the board knows
 //     (practiceSignals), one card for each lesson (practiceOf).
@@ -2658,6 +2661,12 @@ async function iconFiles() {
   }
   return icons
 }
+/**
+ * The Content-Security-Policy of the board's pages. It names media only: the one place a page may load a video
+ * or captions from is code.widal.com, for the Library's lesson videos. Every other media load is refused, also
+ * from the board itself.
+ */
+export const PAGE_CSP = 'media-src https://code.widal.com'
 /** Whether an address is the Library's page: /library, or /library/ and one part or lesson id. */
 export const libraryPage = (path) => /^\/library(\/([a-z0-9]+(-[a-z0-9]+)*)?)?\/?$/.test(String(path)) && String(path).length <= 90
 const send = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) }
@@ -2755,7 +2764,7 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       const file = resolve(PUBLIC, `.${page.startsWith('/') ? '' : '/'}${page}`)
       if (file.startsWith(PUBLIC + sep) && existsSync(file) && statSync(file).isFile()) {
         // A page carries the board's look on its html element, so it is never kept by the browser after a change.
-        if (extname(file) === '.html') { res.writeHead(200, { 'content-type': TYPES['.html'], 'cache-control': 'no-store' }); return res.end(pageHtml(readFileSync(file, 'utf8'))) }
+        if (extname(file) === '.html') { res.writeHead(200, { 'content-type': TYPES['.html'], 'cache-control': 'no-store', 'content-security-policy': PAGE_CSP }); return res.end(pageHtml(readFileSync(file, 'utf8'))) }
         res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'text/plain' }); return res.end(readFileSync(file))
       }
       send(res, 404, { error: 'not found' })
