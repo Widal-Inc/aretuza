@@ -303,6 +303,12 @@ test('the first prompt of a split session names the thread, what was asked about
   const s = { name: 'board', project: 'aretuza-code', cwd: '/repo', branch: 'feature/x', summary: { goal: 'Ship the board', done: 'Summaries work' }, files: [{ file: 'src/ui.mjs' }], prs: [{ url: 'https://github.com/o/r/pull/9' }] }
   const p = handoff(s, { title: 'Split off threads', status: 'in_progress', next: 'the page', requests: ['Also split off threads'] })
   for (const want of ['"board"', 'folder /repo, branch feature/x', 'Thread: Split off threads', 'State: in progress; left: the page', 'Ship the board', 'Summaries work', '- Also split off threads', 'src/ui.mjs', 'pull/9', 'say in two lines']) assert.ok(p.includes(want), want)
+  assert.ok(!p.includes('SendMessage'), 'without tell, nothing about the first session')
+  // Between two Claude Code sessions, the new one tells the first that it took the thread, before anything else.
+  const told = handoff(s, { title: 'Split off threads', status: 'in_progress' }, { tell: true })
+  assert.ok(told.includes('tell the session "board" that you took this thread') && told.includes('ListAgents') && told.includes('SendMessage'))
+  assert.ok(told.includes('\nI took over the thread "Split off threads", split off on the Aretuza.Code board. Leave it to me and do not work on it.\n'))
+  assert.ok(told.indexOf('SendMessage') < told.indexOf('say in two lines'), 'the tell comes before the plan')
 })
 
 test('a split is refused for a bad id, a session that is not on the board, and a thread the summary does not hold', async () => {
