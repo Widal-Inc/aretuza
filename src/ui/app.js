@@ -279,12 +279,15 @@ function towerView() {
   ui.pinned = onBoard(all)
   // The mages look stronger with the person's rank in the Library.
   ui.level = currentRank().level
-  if (!sessions.length) return `<p class="lane-empty">No agent session runs on this Mac. Start Claude Code or Codex in a terminal and it appears here within a few seconds, or <button type="button" class="ghost link" data-summon>summon an agent</button> with a fixed role.</p>`
+  // What the board cannot do on this system (on Windows), above everything else.
+  const note = ui.board?.note ? `<p class="search-note" role="note">${esc(ui.board.note)}</p>` : ''
+  if (!sessions.length) return `${note}<p class="lane-empty">No agent session runs on this computer. Start Claude Code or Codex in a terminal and it appears here within a few seconds, or <button type="button" class="ghost link" data-summon>summon an agent</button> with a fixed role.</p>`
   // The Drawn tower has a roof drawn with lines; the Quiet pixel tower paints its spire and its battlements.
   const drawn = isDrawn()
   return `<div class="scene">
     ${drawn ? quietRoof() : '<canvas class="spire" width="60" height="44" aria-hidden="true"></canvas>'}
     <div class="tower">
+      ${note}
       ${sinceLine(ui.since && sinceOf(ui.since, sessions), { clock, name: label })}
       ${searchNote(all.length, sessions.length)}
       ${drawn ? '' : '<div class="parapet" aria-hidden="true"></div>'}

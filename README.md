@@ -7,7 +7,7 @@
 
 Aretuza.Code is a free tool for people who work with AI coding agents. It shows every Claude Code and Codex session on your computer on one page, with what each one needs from you, so that you can run many at once and still know which one waits for you. It also shows what your agents spend and how to spend less, checks what they may do and what they did for security risks, and teaches you to work with them through lessons with in-depth tutorials. It runs on your own computer.
 
-Status: version 0.7.4, started on 2026-11-12. So far it has run on macOS only; on Linux the sessions board works with sessions inside tmux, which is tested on a Mac but not yet on Linux itself. No dependencies, Node 22 or newer. Made by Widal, Inc. Free and open source under the MIT licence (see "Licence"). The command is `aretuza`, and the tool keeps its files in `~/.aretuza`.
+Status: version 0.7.4, started on 2026-11-12. So far it has run on macOS. On Linux the sessions board works with sessions inside tmux, tested end to end on Debian in a container. On Windows the board shows Claude Code sessions, but cannot start them or type into them yet (see "Where it works"). No dependencies, Node 22 or newer. Made by Widal, Inc. Free and open source under the MIT licence (see "Licence"). The command is `aretuza`, and the tool keeps its files in `~/.aretuza`.
 
 ## A short tour
 
@@ -43,7 +43,7 @@ The board has one other look with the same features, the Drawn tower: a tower dr
 
 **The menu bar app.** On a Mac, the Aretuza.Code menu bar app shows how many decisions wait for you and lists the sessions that need you. It sends the notifications, also while the board is closed: they show as Aretuza.Code, and a click opens the board at that session. For now you build it yourself (see "The menu bar app on macOS").
 
-Everything the board shows and does is in "The sessions board". It works on macOS with sessions in Terminal or iTerm2, and on Linux or macOS with sessions inside tmux. The summaries and the Library's grades are written by your own Claude Code with Claude Haiku, at about a tenth of a cent each.
+Everything the board shows and does is in "The sessions board". It works on macOS with sessions in Terminal or iTerm2, and on Linux or macOS with sessions inside tmux. On Windows it shows Claude Code sessions only, for now. The summaries and the Library's grades are written by your own Claude Code with Claude Haiku, at about a tenth of a cent each.
 
 ## Install
 
@@ -61,7 +61,7 @@ The third one puts the command `aretuza` in `~/.local/bin` (that folder has to b
 aretuza ui
 ```
 
-`aretuza doctor` shows what is installed, and `aretuza help` lists every command. "Install as a plugin" below says what each step does. To use a checkout of this repo instead, see "Install from this folder". For the Claude desktop app, see "Install in the Claude desktop app".
+`aretuza doctor` shows what is installed, and `aretuza help` lists every command. On Windows, read "On Windows" under "The sessions board" first: the board works there in part, and in WSL as on Linux. "Install as a plugin" below says what each step does. To use a checkout of this repo instead, see "Install from this folder". For the Claude desktop app, see "Install in the Claude desktop app".
 
 **Old installs move by themselves.** The tool was called Widal.Code until 3 Dec 2026, and Kestrel before that. An install under one of those names moves to Aretuza.Code on its own: update the tool, then type any `widal` command once, or start a Claude Code session with the plugin. The folder `~/.widal` (or `~/.kestrel`) becomes `~/.aretuza`. Only a plugin installed as `widal@widal` has to be installed again, as `aretuza@aretuza`. See "Installs under an old name".
 
@@ -933,6 +933,8 @@ Keys: `j` and `k` or the arrows move between sessions, `n` goes to the next one 
 **Safety.** The page answers only under this computer's own address (127.0.0.1 or localhost), so a web page that points its own name at this computer cannot read the board. A message is typed only into the tab or tmux pane of an agent session that is on the board, and only while the agent is the program in front in that tab, never into a shell. It is one line of at most 2,000 characters, typed and then sent with a Return of its own, so that a long message is sent too. The page refuses calls from any other web page. What a session wrote is shown as text, never run as part of the page. The first time you use Go to tab or Write a message, macOS asks whether your terminal may control Terminal or iTerm2: allow it once.
 
 **Where it works.** macOS, with sessions in Terminal or iTerm2, and Linux or macOS with sessions inside tmux. On Linux, Go to tab, Write a message, Decide, Summon, Split off and Resume need tmux: a new session starts in a new window of the tmux session you used last, or, when no tmux server runs, in a new tmux session named `aretuza`, which you open with `tmux attach -t aretuza`. Start your agents inside tmux, so the board can type into them: a session in a plain terminal on Linux is shown, but the board cannot type into it. The board can run on a server that you open through an SSH tunnel, such as `ssh -L 4777:127.0.0.1:4777 <server>` and then http://127.0.0.1:4777 in your browser; everything it types goes into tmux on that server. Sessions inside an editor or the desktop app have no terminal tab, so the board has no Go to tab or Write a message for them, and one line says why.
+
+**On Windows.** Aretuza.Code is not built for Windows yet. The sessions board starts there, opens in your browser and shows your Claude Code sessions from their own files, with what each one needs from you, and one line at the top says what it cannot do. It does not see Codex or Antigravity CLI sessions, and it cannot start a session, bring one to the front or type into one, because Windows Terminal has no way for another program to type into a tab. It sends no notification, and the plugin's hooks need Git Bash. To have everything, run your agents and the board in WSL, the Linux inside Windows, with your sessions inside tmux: the board then works as on Linux, and you open it in your Windows browser at http://127.0.0.1:4777, because WSL passes that address through. Nobody has tried that on a Windows computer yet. The check "Windows" of this repository starts the board on a Windows machine at each pull request, shows a session on it and checks the refusals.
 
 ## The menu bar app on macOS
 
