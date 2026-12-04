@@ -1450,6 +1450,21 @@ export function launchCommand({ cwd, program = 'claude', args = [], prompt = nul
   for (const [k, text] of texts) { if (!VAR_NAME.test(k) || k === 'p') throw new Error('A text of the launch is not right.'); reads.push(`${k}="$(cat ${sh(put(text))})"`) }
   return { command: `cd ${sh(cwd)} && ${reads.join(' && ')} && rm -f ${files.map(sh).join(' ')} && ${line}`, file: prompt ? files[0] : null, files }
 }
+/**
+ * The line the board types into a new tab: the command itself when it is short, else a line that runs it from a
+ * file. A new tab's shell has not started reading when the line arrives, so the terminal holds it, and macOS holds
+ * at most 1024 bytes of one line (MAX_CANON): a longer line is cut and never runs. A class's command, with its
+ * allow and deny rules, is about 3 KB, so Summon opened a tab and no agent started. A long command goes into a file
+ * that only the person can read; the typed line runs it in the tab's own shell (".", so the cd and the agent stay
+ * in that shell, as when it is typed), and the file deletes itself first. Returns { line, file }.
+ */
+export const TYPED_MAX = 800
+export function typedLine(command) {
+  if (Buffer.byteLength(command) <= TYPED_MAX) return { line: command, file: null }
+  const file = join(tmpdir(), `aretuza-start-${randomBytes(8).toString('hex')}.sh`)
+  writeFileSync(file, `rm -f ${sh(file)}\n${command}\n`, { mode: 0o600 })
+  return { line: `. ${sh(file)}`, file }
+}
 /** Why the board cannot start a session in a new tab here, or null when it can: Terminal or iTerm2 on macOS, tmux elsewhere. */
 export function startRefusal(platform = process.platform) {
   if (platform === 'win32') return WINDOWS_NOTE
@@ -1464,19 +1479,23 @@ export async function launch({ cwd, program = 'claude', args = [], prompt = null
   if (!cwd || !existsSync(cwd)) throw new Error('That folder is not there.')
   const plan = { cwd, program, args, prompt, promptFlag, vars, env }
   if (dry) { const { command, files } = launchCommand(plan); for (const f of files) try { unlinkSync(f) } catch {} ; return { app: 'none (dry run)', command } }
-  // Not on macOS: a new tmux window (tmux.mjs), which types the same command into a new shell.
+  // The tab gets a short line (typedLine): a long one is cut by the terminal and never runs.
+  const { command, files } = launchCommand(plan)
+  const { line, file } = typedLine(command)
+  const drop = () => { for (const f of [...files, file].filter(Boolean)) try { unlinkSync(f) } catch {} }
+  // Not on macOS: a new tmux window (tmux.mjs), which types the line into a new shell.
   if (process.platform !== 'darwin') {
-    const { command, files } = launchCommand(plan)
-    try { return await tmuxStart({ cwd, command }) } catch (e) { for (const f of files) try { unlinkSync(f) } catch {} ; throw e }
+    try { return await tmuxStart({ cwd, command: line }) } catch (e) { drop(); throw e }
   }
   procs = procs || await processes()
   const apps = new Set([...procs.values()].map((p) => (p.command.match(/\/(Terminal|iTerm)\.app\//) || [])[1]).filter(Boolean))
   const app = apps.has('Terminal') || !apps.has('iTerm') ? 'Terminal' : 'iTerm2'
-  const { command } = launchCommand(plan)
   const script = app === 'Terminal'
     ? 'on run argv\ntell application "Terminal"\ndo script (item 1 of argv)\nactivate\nend tell\nreturn "ok"\nend run'
     : 'on run argv\ntell application "iTerm2"\nset w to (create window with default profile)\ntell current session of w to write text (item 1 of argv)\nactivate\nend tell\nreturn "ok"\nend run'
-  await run('osascript', ['-e', script, command], { timeout: 8000 })
+  // No cleanup when osascript fails: it may time out while macOS asks the person to allow it, and the tab can
+  // still open and need the files after that.
+  await run('osascript', ['-e', script, line], { timeout: 8000 })
   return { app }
 }
 

@@ -1789,6 +1789,34 @@ test('a trust names the hash of each file as the notice showed it, and a file th
   }
 })
 
+test('a class command is too long to type into a new tab, so the tab gets a short line that runs it from a file', async () => {
+  const { existsSync, readFileSync, statSync, unlinkSync } = await import('node:fs')
+  const { execFileSync } = await import('node:child_process')
+  const { loadClasses, classArgs, pickModel } = await import('../src/classes.mjs')
+  const { launchCommand, typedLine, TYPED_MAX } = await import('../src/ui.mjs')
+  // A short command is typed as it is.
+  assert.deepEqual(typedLine("cd '/repo' && claude --resume abc"), { line: "cd '/repo' && claude --resume abc", file: null })
+  // A Judge's command, with its rules, is far over the 1024 bytes a terminal holds of one line.
+  const c = loadClasses().classes.get('judge')
+  const args = classArgs(c, { sessionId: '44444444-2222-4333-8444-555555555555', name: 'judge-proj-1a2b', model: pickModel(c, 'claude-opus-5-5').model, effort: c.agents.claude.effort, runFile: '/run/x.md', values: {} })
+  const { command, files } = launchCommand({ cwd: '/tmp', args, prompt: 'Go.' })
+  assert.ok(Buffer.byteLength(command) > 1024, `the command is ${command.length} bytes`)
+  const { line, file } = typedLine(command)
+  assert.ok(Buffer.byteLength(line) <= TYPED_MAX && line === `. '${file}'`, line)
+  assert.equal(statSync(file).mode & 0o777, 0o600, 'only the person can read it')
+  assert.equal(readFileSync(file, 'utf8'), `rm -f '${file}'\n${command}\n`)
+  for (const f of [...files, file]) unlinkSync(f)
+  // The line runs in the shell it is typed into: the cd stays, the file is gone, and a long command runs whole.
+  const dir = mkdtempSync(join(tmpdir(), 'aretuza-typed-'))
+  const long = `cd '${dir}' && v='${'x'.repeat(3000)}' && echo \${#v} > ran`
+  const t = typedLine(long)
+  assert.ok(t.file)
+  const out = execFileSync('/bin/sh', ['-c', `${t.line} && pwd`], { encoding: 'utf8' }).trim()
+  assert.equal(out.endsWith(dir.split('/').pop()), true, out)
+  assert.equal(readFileSync(join(dir, 'ran'), 'utf8').trim(), '3000')
+  assert.equal(existsSync(t.file), false, 'the file deletes itself')
+})
+
 test('the command line of each class loads no settings file, has its flags in the order checked, its deny lists, and ends with an option that takes one value', async () => {
   const { readFileSync, statSync, unlinkSync } = await import('node:fs')
   const { loadClasses, classArgs, rulesOf, pickModel, plainRules, ALWAYS, effortFor } = await import('../src/classes.mjs')
