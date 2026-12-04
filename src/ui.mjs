@@ -143,16 +143,20 @@ function noteBackground(state, content, at) {
  *   - sharedFileHours: how long a change to a file counts when two sessions changed it (overlapsOf).
  */
 export const SIGNAL = Object.freeze({ contextTokens: 150_000, cacheMinutes: 10, asks: 3, costToday: 20, stuckRepeat: 4, stuckRepeatFailed: 6, stuckRepeatMinutes: 10, stuckCommands: 15, stuckMinutes: 25, sharedFileHours: 2 })
-/** The states in which the board looks for a session that seems stuck: it runs now. */
-export const STUCK_STATES = new Set(['working', 'background'])
+/**
+ * The states in which the board looks for a session that seems stuck: it runs now. A session that waits on its
+ * own background work (state "background") waits by design, so it is never marked, however long its last turn ran.
+ */
+export const STUCK_STATES = new Set(['working'])
 /**
  * Whether a session seems stuck, from the steps of its own thread (not its helper agents), or null:
  *   - repeat: it ran the same command at least SIGNAL.stuckRepeat times in the last SIGNAL.stuckRepeatMinutes
  *     minutes without changing a file in between, or at least SIGNAL.stuckRepeatFailed times in that time with
  *     SIGNAL.stuckRepeat or more of them failing, changes or not (a fix that keeps failing);
  *   - run: it ran at least SIGNAL.stuckCommands commands since it last changed a file, the first of them at
- *     least SIGNAL.stuckMinutes minutes ago. Only for a session that changes files: one that only reads, such
- *     as a review, runs commands by design.
+ *     least SIGNAL.stuckMinutes minutes ago, and SIGNAL.stuckRepeat or more of them failed. Only for a session
+ *     that changes files: one that only reads, such as a review, runs commands by design. A long run in which
+ *     nothing fails is work such as watching checks, a deploy or reading code, not a loop.
  * Returns { kind: 'repeat' or 'run', n: how many runs, minutes: since the first of them, since: when that was,
  * what: the repeated command's description (null for a run), failed: how many of the n failed }.
  */
@@ -179,8 +183,9 @@ export function stuckOf(log, now = Date.now()) {
   if (again) return { kind: 'repeat', n: again.n, minutes: Math.max(1, Math.round((now - again.since) / 60e3)), since: again.since, what: again.what, failed: again.failed }
   const cmds = sinceEdit.filter((x) => x.kind === 'command')
   const first = cmds.find((x) => x.at)?.at
-  if (log?.files?.size && cmds.length >= SIGNAL.stuckCommands && first && now - first >= SIGNAL.stuckMinutes * 60e3) {
-    return { kind: 'run', n: cmds.length, minutes: Math.round((now - first) / 60e3), since: first, what: null, failed: cmds.filter((x) => x.err).length }
+  const failedCmds = cmds.filter((x) => x.err).length
+  if (log?.files?.size && cmds.length >= SIGNAL.stuckCommands && first && now - first >= SIGNAL.stuckMinutes * 60e3 && failedCmds >= SIGNAL.stuckRepeat) {
+    return { kind: 'run', n: cmds.length, minutes: Math.round((now - first) / 60e3), since: first, what: null, failed: failedCmds }
   }
   return null
 }
