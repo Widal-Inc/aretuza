@@ -24,6 +24,8 @@ process.env.ARETUZA_UI_CI = '0'
 // Nor code.widal.com for the Library's courses or its Connect button: they would go to a closed port here.
 process.env.ARETUZA_UI_COURSES = '0'
 process.env.ARETUZA_BOARD_ADDRESS = 'http://127.0.0.1:9'
+// Nor tmux: the board looks for it at a path where there is none.
+process.env.ARETUZA_TMUX_PATH = join(dir, 'no-tmux')
 
 const { stateOf, cleanMessage, freshState, eat, readLog, board, startUi, projectDir, SESSION_ID, YOUR_TURN_HOURS, summaryKey, summaryPrompt, SUMMARIES_PER_HOUR, repoOfRemote, checksOf, pendingBackground, asksFromText, noteRequest, requestsIn, carriedFlags, withPick, handoff, threadKey } = await import('../src/ui.mjs')
 
@@ -694,7 +696,7 @@ test('the decision board lists the open items by session, most urgent first, and
   assert.equal((html.match(/data-ask="decide"/g) || []).length + (html.match(/data-ask="done"/g) || []).length, 5, 'and Decide or Done for each')
   assert.ok(html.includes('data-decision-log'), 'the board opens the decision log')
   assert.ok(/data-act="needs" data-id="c"/.test(html) && /data-act="reply" data-id="a"/.test(html) && /data-act="resume" data-id="d"/.test(html), 'Read it all, Reply, and Resume for one that ended')
-  assert.ok(!/data-act="reply" data-id="b"/.test(html) && /class="note-more no-type">The board cannot type here: no Terminal or iTerm2 tab was found for it/.test(html), 'no Write a message without a terminal tab to type into: one line says why')
+  assert.ok(!/data-act="reply" data-id="b"/.test(html) && /class="note-more no-type">The board cannot type here: it types into Terminal and iTerm2 tabs and tmux panes/.test(html), 'no Write a message without a terminal tab to type into: one line says why')
   assert.ok(!html.includes('data-decisions-all'), 'no "Show all" when every item fits')
   assert.match(html, /Decisions <b>5<\/b>/)
   // The tower's board shows the 3 most urgent, in every look, and "Show all N" for the rest.

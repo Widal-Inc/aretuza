@@ -32,7 +32,7 @@ test('the board types only where it can, and one plain line says why where it ca
   assert.equal(canType(typing), true)
   assert.equal(whyNoTyping(typing), '')
   assert.equal(canType({ ...typing, terminal: null }), false)
-  assert.match(whyNoTyping({ ...typing, terminal: null }), /^The board cannot type here: no Terminal or iTerm2 tab was found for it\./)
+  assert.match(whyNoTyping({ ...typing, terminal: null }), /^The board cannot type here: it types into Terminal and iTerm2 tabs and tmux panes, and this session runs in none of them\./)
   assert.match(whyNoTyping({ ...typing, foreground: false }), /^The board cannot type here: the agent is not the program in front of its tab\./)
   assert.equal(whyNoTyping({ ...typing, hub: true }), '', 'a hub session is answered on the hub')
   assert.equal(whyNoTyping({ ...typing, state: 'ended' }), '', 'an ended session is resumed first')
@@ -118,7 +118,7 @@ test('the decision board shows Write a message only where the board can type, an
     { id: 'b', name: 'docs', state: 'yourturn', pid: 1, terminal: null, actions: [item('Give the key')] },
   ])
   assert.ok(/data-act="reply" data-id="a"/.test(html))
-  assert.ok(!/data-act="reply" data-id="b"/.test(html) && html.includes('no Terminal or iTerm2 tab was found for it'))
+  assert.ok(!/data-act="reply" data-id="b"/.test(html) && html.includes('this session runs in none of them'))
 })
 
 // ---- 2 and 3. May be stuck, and shared files

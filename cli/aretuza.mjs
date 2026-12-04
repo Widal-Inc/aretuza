@@ -480,7 +480,9 @@ async function main() {
     const task = argv.join(' ').trim() || null
     const r = await startAgent({ agent: agent || 'claude', cwd: typeof dir === 'string' ? resolve(dir) : process.cwd(), model: model || null, effort: effort || null, prompt: task, account: account || null })
     if (r.command) console.log(r.command)
-    return console.log(`Started a new ${r.agentName} session in ${r.app}${task ? ' with your task' : ''}${r.model ? `, on ${r.model}${r.tier ? ` (the newest ${r.tier} model)` : ''}` : ''}${r.effort ? `, ${r.effort} effort` : ''}${r.keyed ? `, with your saved key "${r.account}"` : ''}.`)
+    console.log(`Started a new ${r.agentName} session in ${r.app}${task ? ' with your task' : ''}${r.model ? `, on ${r.model}${r.tier ? ` (the newest ${r.tier} model)` : ''}` : ''}${r.effort ? `, ${r.effort} effort` : ''}${r.keyed ? `, with your saved key "${r.account}"` : ''}.`)
+    if (r.note) console.log(r.note)
+    return
   }
   if (cmd === 'models' && argv[0] === 'tiers') return tiersCommand(argv.slice(1))
   if (cmd === 'keys') return keysCommand(argv)

@@ -411,7 +411,7 @@ export function initSummon(hooks = {}) {
       const first = inner().querySelector('#sum-first')?.value
       try {
         const r = await post({ ...S.request, agent: S.plan.agent, model: S.plan.modelChoice || S.plan.model, account: S.plan.account, firstPrompt: first })
-        hooks.toast?.(`Summoned ${an(r.class)}${r.agent && r.agent !== 'claude' ? ` on ${r.agentName}` : ''} in a new ${r.app} tab, as ${r.name}${r.model ? `, on ${r.model}` : ''}${r.account ? `, with your key "${r.account}"` : ''}`)
+        hooks.toast?.(`Summoned ${an(r.class)}${r.agent && r.agent !== 'claude' ? ` on ${r.agentName}` : ''} in a new ${r.app} tab, as ${r.name}${r.model ? `, on ${r.model}` : ''}${r.account ? `, with your key "${r.account}"` : ''}${r.note ? `. ${r.note}` : ''}`)
         dlg.close()
         hooks.refresh?.()
       } catch (err) { S.error = err.message; S.busy = false; render('.sum-error') }
