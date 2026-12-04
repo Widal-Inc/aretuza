@@ -82,7 +82,7 @@ async function refresh() {
 async function focusTab(id) {
   const s = byId(id)
   if (!s?.pid || s.state === 'ended') return toast('That session has no open tab. Open it on the tower to resume it.', true)
-  try { const r = await post('/api/focus', { pid: s.pid }); toast(`Opened in ${r.app}: ${label(s)}`) } catch (e) { toast(e.message, true) }
+  try { const r = await post('/api/focus', { pid: s.pid }); toast(`Opened in ${r.app}: ${label(s)}${r.note ? `. ${r.note}` : ''}`) } catch (e) { toast(e.message, true) }
 }
 
 const mark = $('.brand .mark')

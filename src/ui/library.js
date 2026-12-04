@@ -255,7 +255,7 @@ export function practiceCard(p, lessons = [], account = S.account, check = S.che
     <p class="lib-try-text">${esc(p.try)}</p>
     ${checkLine(check, checking)}
     <div class="lib-try-acts">
-      <button type="button" data-lib="focus" data-sid="${esc(p.session.id)}"${p.session.tab ? '' : ' disabled title="This session has no Terminal or iTerm2 tab"'}>Go to tab</button>
+      <button type="button" data-lib="focus" data-sid="${esc(p.session.id)}"${p.session.tab ? '' : ' disabled title="This session has no Terminal or iTerm2 tab and no tmux pane"'}>Go to tab</button>
       <button type="button" class="ghost" data-lib="check" data-practice-id="${esc(p.id)}"${checking ? ' disabled' : ''} title="Looks at what the session did since this card came">${checking ? 'Checking…' : check ? 'Check again' : 'Did I do it?'}</button>
       <button type="button" class="primary" data-lib="done" data-practice-id="${esc(p.id)}" title="Hides this card for ${PRACTICE_DONE_DAYS} days">Done</button>
     </div>

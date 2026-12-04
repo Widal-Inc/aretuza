@@ -5,7 +5,7 @@
 // session wrote is escaped, never shown as markup.
 import { esc } from './dom.js'
 
-/** The board can type into a session's tab: it runs here, in a Terminal or iTerm2 tab, with the agent as the program in front. */
+/** The board can type into a session's tab: it runs here, in a Terminal or iTerm2 tab or a tmux pane, with the agent as the program in front. */
 export const canType = (s) => !!s && !s.hub && s.state !== 'ended' && !!(s.terminal && s.foreground)
 
 /**
@@ -14,7 +14,7 @@ export const canType = (s) => !!s && !s.hub && s.state !== 'ended' && !!(s.termi
  */
 export function whyNoTyping(s) {
   if (!s || s.hub || s.state === 'ended' || canType(s)) return ''
-  if (!s.terminal) return 'The board cannot type here: no Terminal or iTerm2 tab was found for it. Answer it in its own window.'
+  if (!s.terminal) return 'The board cannot type here: it types into Terminal and iTerm2 tabs and tmux panes, and this session runs in none of them. Answer it in its own window, or start your agents inside tmux.'
   return 'The board cannot type here: the agent is not the program in front of its tab. Go to the tab and answer there.'
 }
 

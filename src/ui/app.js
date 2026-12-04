@@ -863,7 +863,7 @@ async function focusTab(id) {
   const s = byId(id)
   if (s?.state === 'ended') return resumeSession(id)
   if (!s?.pid) return
-  try { const r = await post('/api/focus', { pid: s.pid }); toast(`Opened in ${r.app}: ${label(s)}`) } catch (e) { toast(e.message, true) }
+  try { const r = await post('/api/focus', { pid: s.pid }); toast(`Opened in ${r.app}: ${label(s)}${r.note ? `. ${r.note}` : ''}`) } catch (e) { toast(e.message, true) }
 }
 function select(id, open = false, scroll = true) {
   // The message form is in the details panel, so it closes when the panel shows another session.
@@ -965,7 +965,7 @@ document.addEventListener('submit', async (e) => {
   const f = e.target
   if (f.matches('form.split')) {
     e.preventDefault()
-    try { const r = await post('/api/split', { id: f.dataset.split, key: f.dataset.key, agent: f.elements.agent?.value || null, model: f.elements.model.value, effort: f.elements.effort.value }); ui.splitOpen = null; ui.splitAgent = null; toast(`Split off "${r.title}" into a new ${r.agentName || 'Claude Code'} session${r.model ? ` on ${r.model}` : ''}${r.account ? `, account ${r.account}` : ''}, in a ${r.app} tab`); refresh() } catch (err) { toast(err.message, true) }
+    try { const r = await post('/api/split', { id: f.dataset.split, key: f.dataset.key, agent: f.elements.agent?.value || null, model: f.elements.model.value, effort: f.elements.effort.value }); ui.splitOpen = null; ui.splitAgent = null; toast(`Split off "${r.title}" into a new ${r.agentName || 'Claude Code'} session${r.model ? ` on ${r.model}` : ''}${r.account ? `, account ${r.account}` : ''}, in a ${r.app} tab${r.note ? `. ${r.note}` : ''}`); refresh() } catch (err) { toast(err.message, true) }
     return
   }
   if (f.matches('form.ask-form')) { e.preventDefault(); submitAsk(f, e.submitter); return }

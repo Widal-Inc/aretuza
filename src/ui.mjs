@@ -31,6 +31,7 @@ import { claudeDir, codexDir, envSetting, home, shortPath } from './paths.mjs'
 import { HUB_TOKEN, fetchHubSessions, forgetHub, hubAddress, hubView, readHub, resetHubView, saveHub, tokenPlace } from './hub.mjs'
 import { checkLinear, chooseTeam, connectLinear, createHubTicket, forgetLinear, hubTicket, linearView } from './linear.mjs'
 import { nudgeConfig } from './nudge.mjs'
+import { tmuxEnter, tmuxPanes, tmuxProgram, tmuxRuns, tmuxShow, tmuxStart, tmuxType } from './tmux.mjs'
 import { LibrarySync } from './library-sync.mjs'
 import { LibraryCourses, readingList } from './library-courses.mjs'
 import { BoardConnect } from './board-connect.mjs'
@@ -333,6 +334,9 @@ async function terminals(procs) {
       }
     } catch { /* the app is not running, or Automation is not allowed yet */ }
   }
+  // Sessions inside tmux (tmux.mjs): on Linux, and on a Mac for sessions that run in tmux. A pane's tty is never
+  // a Terminal or iTerm2 tab's, which is the tty of the tmux client.
+  if (tmuxProgram() && (envSetting('TMUX_PATH') || tmuxRuns(procs))) for (const [tty, t] of await tmuxPanes()) map.set(tty, t)
   terms = { at: Date.now(), map }
   return map
 }
@@ -677,7 +681,7 @@ function endedOtherClasses(live) {
       project: cwd ? cwd.split('/').slice(-1)[0] : null, title: null, branch: r.branch || null, ticket: null, model: r.model || null, costToday: null,
       files: [], filesCount: 0, prs: [], ownId: own.ownId, recordId: id,
       resume: r.agent === 'codex' ? `codex resume ${own.ownId}` : `agy --conversation ${own.ownId}`,
-      resumable: process.platform === 'darwin' && !!cwd && existsSync(cwd),
+      resumable: !startRefusal() && !!cwd && existsSync(cwd),
     })
   }
   return out
@@ -722,7 +726,7 @@ function endedToday(liveIds) {
     const cwd = cwdOf(file)
     const said = keepEnds(log?.lastText)
     askLines.set(id, asksFromText(log?.lastText))
-    out.push({ cls: classOf(id, { logFile: file }), id, agent: 'Claude Code', state: 'ended', since: w.callAt || w.at, lastAt: w.callAt || w.at, cwd, project: cwd ? cwd.split('/').slice(-1)[0] : w.project?.split('/').slice(-1)[0], title: log?.title || null, branch: w.branch, ticket: w.ticket, model: w.model, costToday: costToday(w), billing: w.billing, lastPrompt: short(log?.lastPrompt, 300), lastText: said.text, lastTextCut: said.cut, files: [...(log?.files.values() || [])].sort((a, b) => b.last - a.last).slice(0, 40), filesCount: log?.files.size || 0, prs: [...(log?.prs.values() || [])].slice(-3), resume: `claude --resume ${id}`, resumable: process.platform === 'darwin' && !!cwd && existsSync(cwd) })
+    out.push({ cls: classOf(id, { logFile: file }), id, agent: 'Claude Code', state: 'ended', since: w.callAt || w.at, lastAt: w.callAt || w.at, cwd, project: cwd ? cwd.split('/').slice(-1)[0] : w.project?.split('/').slice(-1)[0], title: log?.title || null, branch: w.branch, ticket: w.ticket, model: w.model, costToday: costToday(w), billing: w.billing, lastPrompt: short(log?.lastPrompt, 300), lastText: said.text, lastTextCut: said.cut, files: [...(log?.files.values() || [])].sort((a, b) => b.last - a.last).slice(0, 40), filesCount: log?.files.size || 0, prs: [...(log?.prs.values() || [])].slice(-3), resume: `claude --resume ${id}`, resumable: !startRefusal() && !!cwd && existsSync(cwd) })
   }
   return out
 }
@@ -785,11 +789,12 @@ async function tabOf(pid) {
   if (!p || p.tty === '??') throw new Error('This session has no terminal: it may run in an editor or the desktop app.')
   terms.at = 0
   const t = (await terminals(procs)).get(p.tty)
-  if (!t) throw new Error(`No Terminal or iTerm2 tab owns ${p.tty}. Is it in another terminal app, or has Automation not been allowed yet?`)
+  if (!t) throw new Error(`No Terminal or iTerm2 tab and no tmux pane owns ${p.tty}. Is it in another terminal app, or has Automation not been allowed yet?`)
   return { p, t, tty: `/dev/${p.tty}` }
 }
 async function focus(pid) {
   const { t, tty } = await tabOf(pid)
+  if (t.app === 'tmux') return tmuxShow(t)
   const script = t.app === 'Terminal'
     ? 'on run argv\ntell application "Terminal"\nrepeat with w in windows\nrepeat with t in tabs of w\nif tty of t is item 1 of argv then\nset selected of t to true\nset index of w to 1\nactivate\nreturn "ok"\nend if\nend repeat\nend repeat\nend tell\nreturn "none"\nend run'
     : 'on run argv\ntell application "iTerm2"\nrepeat with w in windows\nrepeat with t in tabs of w\nrepeat with s in sessions of t\nif tty of s is item 1 of argv then\nselect w\ntell t to select\ntell s to select\nactivate\nreturn "ok"\nend if\nend repeat\nend repeat\nend repeat\nend tell\nreturn "none"\nend run'
@@ -811,6 +816,13 @@ async function nudge(pid, text) {
   const { p, t, tty } = await tabOf(pid)
   // Only type into a tab whose foreground process is this agent, never into a shell.
   if (!/\+/.test(p.stat)) throw new Error('The agent is not the foreground program of its tab, so nothing was typed.')
+  if (t.app === 'tmux') {
+    // The same two steps as in a tab: the text, then a Return of its own a moment later (see below).
+    await tmuxType(t.pane, text)
+    await new Promise((r) => setTimeout(r, 600))
+    await tmuxEnter(t.pane)
+    return { app: 'tmux', sent: text }
+  }
   const script = t.app === 'Terminal'
     ? 'on run argv\ntell application "Terminal"\nrepeat with w in windows\nrepeat with t in tabs of w\nif tty of t is item 1 of argv then\ndo script (item 2 of argv) in t\nreturn "ok"\nend if\nend repeat\nend repeat\nend tell\nreturn "none"\nend run'
     : 'on run argv\ntell application "iTerm2"\nrepeat with w in windows\nrepeat with t in tabs of w\nrepeat with s in sessions of t\nif tty of s is item 1 of argv then\ntell s to write text (item 2 of argv) newline no\nreturn "ok"\nend if\nend repeat\nend repeat\nend repeat\nend tell\nreturn "none"\nend run'
@@ -1427,13 +1439,24 @@ export function launchCommand({ cwd, program = 'claude', args = [], prompt = nul
   for (const [k, text] of texts) { if (!VAR_NAME.test(k) || k === 'p') throw new Error('A text of the launch is not right.'); reads.push(`${k}="$(cat ${sh(put(text))})"`) }
   return { command: `cd ${sh(cwd)} && ${reads.join(' && ')} && rm -f ${files.map(sh).join(' ')} && ${line}`, file: prompt ? files[0] : null, files }
 }
+/** Why the board cannot start a session in a new tab here, or null when it can: Terminal or iTerm2 on macOS, tmux elsewhere. */
+export function startRefusal(platform = process.platform) {
+  if (platform === 'darwin' || tmuxProgram()) return null
+  return 'Starting a session in a new tab needs tmux on this computer (or Terminal or iTerm2 on macOS). Install tmux, for example with sudo apt install tmux, and try again.'
+}
 export async function launch({ cwd, program = 'claude', args = [], prompt = null, promptFlag = null, vars = {}, env = {}, procs = null }) {
   // ARETUZA_UI_DRY_LAUNCH=1 (for tests) builds the command and opens no tab.
   const dry = envSetting('UI_DRY_LAUNCH') === '1'
-  if (!dry && process.platform !== 'darwin') throw new Error('Starting a session in a new tab needs macOS for now.')
+  const refusal = dry ? null : startRefusal()
+  if (refusal) throw new Error(refusal)
   if (!cwd || !existsSync(cwd)) throw new Error('That folder is not there.')
   const plan = { cwd, program, args, prompt, promptFlag, vars, env }
   if (dry) { const { command, files } = launchCommand(plan); for (const f of files) try { unlinkSync(f) } catch {} ; return { app: 'none (dry run)', command } }
+  // Not on macOS: a new tmux window (tmux.mjs), which types the same command into a new shell.
+  if (process.platform !== 'darwin') {
+    const { command, files } = launchCommand(plan)
+    try { return await tmuxStart({ cwd, command }) } catch (e) { for (const f of files) try { unlinkSync(f) } catch {} ; throw e }
+  }
   procs = procs || await processes()
   const apps = new Set([...procs.values()].map((p) => (p.command.match(/\/(Terminal|iTerm)\.app\//) || [])[1]).filter(Boolean))
   const app = apps.has('Terminal') || !apps.has('iTerm') ? 'Terminal' : 'iTerm2'
@@ -1560,7 +1583,8 @@ async function resume(id) {
   const plan = resumePlan(s)
   await ready(plan.agent, !plan.keyed)
   const { keyed, account, note, ...how } = plan
-  return { ...await launch({ cwd: s.cwd, ...how }), agent: plan.agent, account: keyed ? account : null, note }
+  const r = await launch({ cwd: s.cwd, ...how })
+  return { ...r, agent: plan.agent, account: keyed ? account : null, note: [note, r.note].filter(Boolean).join(' ') || null }
 }
 /**
  * The account a session starts again on: the one it ran on, when the board knows it and that key is still saved;
