@@ -7,7 +7,7 @@
 
 Aretuza.Code is a free tool for people who work with AI coding agents. It shows every Claude Code and Codex session on your computer on one page, with what each one needs from you, so that you can run many at once and still know which one waits for you. It also shows what your agents spend and how to spend less, checks what they may do and what they did for security risks, and teaches you to work with them through lessons with in-depth tutorials. It runs on your own computer.
 
-Status: version 0.7.2, started on 2026-11-12. So far it has run on macOS only; on Linux the sessions board works with sessions inside tmux, which is tested on a Mac but not yet on Linux itself. No dependencies, Node 22 or newer. Made by Widal, Inc. Free and open source under the MIT licence (see "Licence"). The command is `aretuza`, and the tool keeps its files in `~/.aretuza`.
+Status: version 0.7.3, started on 2026-11-12. So far it has run on macOS only; on Linux the sessions board works with sessions inside tmux, which is tested on a Mac but not yet on Linux itself. No dependencies, Node 22 or newer. Made by Widal, Inc. Free and open source under the MIT licence (see "Licence"). The command is `aretuza`, and the tool keeps its files in `~/.aretuza`.
 
 ## A short tour
 
