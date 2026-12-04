@@ -25,12 +25,16 @@ function dialog() {
 }
 const focusable = (d) => [...d.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter((x) => !x.disabled && x.offsetParent !== null)
 
-/** The inside of the dialog, as markup. Everything given is shown as text. */
-export function confirmHtml({ title, lead = '', text = null, textLabel = 'The exact text', note = '', yes = 'Confirm', no = 'Cancel', danger = false } = {}) {
+/**
+ * The inside of the dialog, as markup. Everything given is shown as text. `texts` shows more than one exact text,
+ * each under its own label ([{ label, text }]), such as the title and the text of a ticket.
+ */
+export function confirmHtml({ title, lead = '', text = null, textLabel = 'The exact text', texts = [], note = '', yes = 'Confirm', no = 'Cancel', danger = false } = {}) {
+  const blocks = [...(text == null ? [] : [{ label: textLabel, text }]), ...(Array.isArray(texts) ? texts : [])]
   return `<div class="confirm-in">
     <h2 id="confirm-title">${esc(title)}</h2>
     ${lead ? `<p id="confirm-lead" class="confirm-lead">${esc(lead)}</p>` : '<p id="confirm-lead" hidden></p>'}
-    ${text == null ? '' : `<p class="confirm-label">${esc(textLabel)}</p><pre class="confirm-text" tabindex="0">${esc(text)}</pre>`}
+    ${blocks.map((b) => `<p class="confirm-label">${esc(b.label)}</p><pre class="confirm-text" tabindex="0">${esc(b.text)}</pre>`).join('')}
     ${note ? `<p class="confirm-note">${esc(note)}</p>` : ''}
     <div class="confirm-acts">
       <button type="button" class="ghost" data-confirm="no">${esc(no)}</button>
@@ -42,14 +46,16 @@ export function confirmHtml({ title, lead = '', text = null, textLabel = 'The ex
 /**
  * Shows the question and gives true when the person confirms, false when they cancel.
  * `title` is the question in a few words, `lead` says what happens, `text` is the exact text that will be
- * typed or sent (shown as it is), `note` is a line under it, `yes` and `no` name the two buttons, and
- * `danger` paints the confirm button red, for an action that ends something.
+ * typed or sent (shown as it is), `texts` more such texts with their labels, `note` is a line under them, `yes`
+ * and `no` name the two buttons, `danger` paints the confirm button red, for an action that ends something, and
+ * `wide` makes the dialog wider, for a long text such as a ticket.
  */
 export function askToConfirm(options = {}) {
   if (current) current.finish(false)
   const d = dialog()
   const from = document.activeElement
   d.innerHTML = confirmHtml(options)
+  d.classList.toggle('confirm-wide', !!options.wide)
   return new Promise((resolve) => {
     const me = {}
     const finish = (ok) => {

@@ -8,7 +8,8 @@
 // lessons learned, with the computer's token (src/library-sync.mjs); and once a day the public list of
 // courses, with no token (src/library-courses.mjs). The page itself never calls the network. The Settings
 // page (/settings) also lets this server read the person's hub with their token (src/hub.mjs), and check their
-// Linear key and make a Linear ticket for Summon on the hub (src/linear.mjs). The server sends no notification:
+// Linear key and make a Linear ticket for Summon on the hub and for Move to hub (src/linear.mjs, src/move.mjs). The
+// server sends no notification:
 // the native ones come from the Aretuza.Code menu bar app (macos/), which reads /api/board, and the browser's own
 // from the board's page while it is open.
 // The pull requests (src/prs.mjs) are read with the person's own `gh` sign-in, like CI and deploys, and the
@@ -28,7 +29,7 @@ import { basename, extname, join, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { ROOT } from './app.mjs'
 import { claudeDir, codexDir, envSetting, home, shortPath } from './paths.mjs'
-import { HUB_TOKEN, fetchHubSessions, forgetHub, hubAddress, hubView, readHub, resetHubView, saveHub, tokenPlace } from './hub.mjs'
+import { HUB_TOKEN, fetchHubSessions, fetchHubTranscript, forgetHub, hubAddress, hubSessionsRead, hubView, readHub, resetHubView, saveHub, tokenPlace } from './hub.mjs'
 import { checkLinear, chooseTeam, connectLinear, createHubTicket, forgetLinear, hubTicket, linearView } from './linear.mjs'
 import { nudgeConfig } from './nudge.mjs'
 import { tmuxEnter, tmuxPanes, tmuxProgram, tmuxRuns, tmuxShow, tmuxStart, tmuxType } from './tmux.mjs'
@@ -42,6 +43,7 @@ import { AGENTS, AGENT_IDS, CODEX_KEY_ARGS, GEMINI_LEVELS, LEVELS, agentId, agen
 import { OWN, PROVIDERS, chooseAccount, keyEnv, keysPlace, kindWords, listKeys, providerOf, removeKey, saveKey, setDefaultKey } from './keys.mjs'
 import { available, fitEffort, isTier, markStarted, pickerOptions, refuseRefused, resolveModel, setModelMode, tiersView } from './model-tiers.mjs'
 import { keysIn } from './check-log.mjs'
+import { checkTicket, findPickups, gitFacts, moveTicket, moveView, readMoves, readiness, saveMove } from './move.mjs'
 import { encodeIco, encodePng } from './png.mjs'
 import { PR_ACTIONS, PR_KEY, PullRequests, autoTellable, checksOf, prSettingsOf } from './prs.mjs'
 import { LOOKS, OLD_LOOKS, cleanLook } from './ui/look.js'
@@ -762,6 +764,10 @@ export async function board() {
     s.repo = await repoOf(s.cwd)
     for (const p of s.prs || []) { const st = prs.get(p.url); if (st && !st.error) Object.assign(p, { state: st.state, draft: st.draft, review: st.review, checks: st.checks }) }
   }
+  // A session moved to the hub (Move to hub, src/move.mjs) carries its ticket, and whether the hub picked it up.
+  const moves = readMoves()
+  for (const s of sessions) if (!s.hub && moves[s.id]) s.moved = moveView(moves[s.id])
+  if (hub.connected) watchPickups()
   // Sessions that may change the same files, and the ones that seem stuck (only those that run have steps).
   const overlaps = overlapsOf(sessions)
   for (const s of sessions) {
@@ -2052,6 +2058,130 @@ function accountChoices(agent) {
     { value: OWN, label: `${AGENTS[agent].name}'s own sign-in`, default: !keys.length }]
 }
 
+// ---- Move to hub (src/move.mjs): a session's work goes on as a session of the person's coder on their hub, through a
+// hand-off ticket in Linear. The conversation stays here. The page asks for the checks first (moveCheck), shows the
+// exact ticket in its own confirm, and sends back what it showed (moveSessions). The board never commits or pushes.
+/** The pull request of a session in its repository that is still open, by its address, or null. */
+function openPr(s, repo) {
+  const own = (p) => p?.url && String(p.url).toLowerCase().includes(`github.com/${String(repo).toLowerCase()}/pull/`) && !['MERGED', 'CLOSED'].includes(p.state)
+  return [...(s.prs || [])].reverse().find(own)?.url || null
+}
+/** A class session's instructions and rules for its hand-off: the filled ones the board started it with, else the class's own. */
+function classForMove(s, facts) {
+  if (!s.cls?.id) return null
+  let c = null
+  try { c = loadClasses({ repo: facts.top }).classes.get(s.cls.id) || null } catch {}
+  let systemPrompt = ''
+  try { const f = runFileOf(s.recordId || s.id); if (existsSync(f)) systemPrompt = readFileSync(f, 'utf8') } catch {}
+  if (!c) return { name: s.cls.name || s.cls.id, systemPrompt, may: [], mayNot: [] }
+  const values = { folder: facts.repo, branch: facts.branch || 'no branch', default_branch: facts.defaultBranch, target_branch: facts.branch }
+  if (!systemPrompt) systemPrompt = fillTemplate(c.systemPrompt, values)
+  let words = { may: [], mayNot: [] }
+  try { words = plainRules(c, rulesOf(c, values)) } catch {}
+  return { name: c.name, systemPrompt, may: words.may, mayNot: words.mayNot }
+}
+/**
+ * The checks of one session for Move to hub, and the ticket it would make: { id, name, ready, checks, notes, ask,
+ * canType, moved, ticket, ... }. The summary is read again from its file, so a board that writes no summaries of its
+ * own uses the newest one another board wrote. A ticket whose text holds what looks like a key is not given.
+ */
+async function moveCheck(s, { allowDefault = false } = {}) {
+  const facts = s.cwd && !s.hub ? await gitFacts(s.cwd) : { missing: true }
+  const moved = readMoves()[s.id] || null
+  const r = readiness(s, facts, { hub: !!readHub(), linear: linearView(), moved, allowDefault })
+  let ticket = null
+  if (!moved && !s.hub && facts.repo && facts.branch) {
+    const summary = readJson(join(home(), 'ui-summaries.json'))?.items?.[s.id] || s.summary || null
+    const threads = (summary?.threads || []).map((t) => ({ ...t, key: threadKey(t) }))
+    const asks = (s.state === 'working' ? [] : actionsOf({ ...s, summary })).filter((a) => !a.done).map((a) => a.text)
+    ticket = moveTicket({ ...s, summary, threads }, facts, { pr: openPr(s, facts.repo), lastText: detail(s.id).lastText || s.lastText || '', cls: classForMove(s, facts), asks })
+    const keys = [...keysIn(`${ticket.title}\n${ticket.description}`).keys()]
+    if (keys.length) {
+      r.checks.push({ key: 'secret', ok: false, text: `The hand-off holds what looks like a secret (${keys.join(', ')}), so the board will not send it to Linear. Take it out of the session's summary or last message first.` })
+      r.ready = false
+      ticket = null
+    }
+  }
+  return {
+    id: s.id, name: s.name || s.project || null, title: s.title || null, agent: s.agent || null, state: s.state, folder: s.cwd ? shortPath(s.cwd) : null,
+    repo: facts.repo || null, branch: facts.branch || null, defaultBranch: facts.defaultBranch || null, head: facts.head ? String(facts.head).slice(0, 12) : null,
+    ...r, canType: !s.hub && s.state !== 'ended' && !!(s.terminal && s.foreground), moved: moveView(moved), ticket,
+  }
+}
+/** The sessions Move to hub offers: those that run on this computer and wait for nothing of the hub. */
+const movable = (s) => !s.hub && s.state !== 'ended' && !!s.pid
+/**
+ * The checks for Move to hub: for the sessions named (`ids`), or for every session that runs on this computer.
+ * `allowDefault` names the sessions whose person ticked a move from the default branch. Checks four at a time.
+ */
+export async function moveChecks(b = {}) {
+  const sessions = (await board()).sessions
+  const ids = Array.isArray(b.ids) ? b.ids.map(String).slice(0, 50) : null
+  const list = ids ? ids.map((id) => sessions.find((s) => s.id === id)).filter(Boolean) : sessions.filter(movable)
+  const allow = new Set(Array.isArray(b.allowDefault) ? b.allowDefault.map(String) : [])
+  const out = []
+  for (let i = 0; i < list.length; i += 4) out.push(...await Promise.all(list.slice(i, i + 4).map((s) => moveCheck(s, { allowDefault: allow.has(s.id) }))))
+  const h = readHub()
+  return { hub: h ? { connected: true, url: h.url } : { connected: false }, linear: linearView(), sessions: out }
+}
+const moving = new Set()
+/**
+ * Moves sessions to the hub: for each item { id, title, description, allowDefault }, the title and text the page
+ * showed the person, checks the session again, and makes its ticket in Linear (createHubTicket), one after the
+ * other. A session moved already, one that is no longer ready and a text with what looks like a key are refused.
+ * Each move is kept in ui-moves.json. Gives { moved: [{ id, name, issue }], refused: [{ id, name, why }] }.
+ */
+export async function moveSessions(b = {}, { create = createHubTicket } = {}) {
+  const items = Array.isArray(b.items) ? b.items.slice(0, 20) : []
+  if (!items.length) throw new Error('Pick a session to move first.')
+  if (!readHub()) throw new Error('Connect your hub in Settings first.')
+  const sessions = (await board()).sessions
+  const moved = [], refused = []
+  for (const item of items) {
+    const id = String(item?.id ?? '')
+    const s = sessions.find((x) => x.id === id && !x.hub)
+    const name = s?.name || s?.project || id
+    const no = (why) => refused.push({ id, name, why })
+    if (!s) { no('That session is not on the board any more.'); continue }
+    const was = readMoves()[id]
+    if (was) { no(`It was moved already, as ${was.identifier || 'a ticket'}.`); continue }
+    if (moving.has(id)) { no('It is being moved now.'); continue }
+    moving.add(id)
+    try {
+      const facts = await gitFacts(s.cwd)
+      const r = readiness(s, facts, { hub: true, linear: linearView(), moved: null, allowDefault: item.allowDefault === true })
+      if (!r.ready) { no(r.checks.filter((c) => !c.ok).map((c) => c.text).join(' ')); continue }
+      const ticket = checkTicket(id, item)
+      const keys = [...keysIn(`${ticket.title}\n${ticket.description}`).keys()]
+      if (keys.length) { no(`The ticket holds what looks like a secret (${keys.join(', ')}), so it was not sent.`); continue }
+      const issue = await create(ticket)
+      saveMove(id, { identifier: issue.identifier, url: issue.url, title: issue.title || ticket.title, team: issue.team?.key || issue.team?.name || null, repo: facts.repo, branch: facts.branch, defaultBranch: facts.defaultBranch, head: facts.head, at: Date.now(), name: s.name || s.project || null })
+      moved.push({ id, name, issue })
+    } catch (e) { no(e.message) } finally { moving.delete(id) }
+  }
+  return { moved, refused }
+}
+// After a move the board looks for the hub session that took its ticket, in the background, at most every 30
+// seconds while the page is open (findPickups in src/move.mjs). It only marks the move; it closes nothing.
+let pickups = { at: 0, busy: false }
+/** One look for the hub sessions that took moved tickets. Gives how many it found. */
+export async function pickupPass() {
+  const h = readHub()
+  const moves = readMoves()
+  if (!h || !Object.values(moves).some((m) => m && !m.pickedUp)) return 0
+  const found = await findPickups(moves, hubSessionsRead(), { transcript: (x) => fetchHubTranscript(h, x.hostSession) })
+  for (const f of found) {
+    const m = readMoves()[f.id]
+    if (m && !m.pickedUp) saveMove(f.id, { ...m, pickedUp: { at: Date.now(), hubId: f.hubId, hubUrl: `${h.url}/sessions/${encodeURIComponent(f.hubId)}`, how: f.how } })
+  }
+  return found.length
+}
+function watchPickups() {
+  if (pickups.busy || Date.now() - pickups.at < 30e3) return
+  pickups.busy = true
+  pickupPass().catch(() => {}).finally(() => { pickups = { at: Date.now(), busy: false } })
+}
+
 // ---- Ask: the person's own Claude Code answers from a summary of the board. A few cents per question.
 async function ask(question) {
   const b = await board()
@@ -2761,6 +2891,9 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
         return send(res, 200, await summarize(s, summaryKey(s)))
       }
       if (req.method === 'POST' && url.pathname === '/api/summon') return send(res, 200, await summon(await body(req)))
+      // Move to hub: the checks and the ticket of each session first, then the tickets the page showed the person.
+      if (req.method === 'POST' && url.pathname === '/api/move/check') return send(res, 200, await moveChecks(await body(req)))
+      if (req.method === 'POST' && url.pathname === '/api/move') return send(res, 200, await moveSessions(await body(req)))
       if (req.method === 'POST' && url.pathname === '/api/classes/trust') { const b = await body(req); return send(res, 200, await trustClasses(b.dir, b.files)) }
       if (req.method === 'POST' && url.pathname === '/api/resume') return send(res, 200, await resume((await body(req)).id))
       if (req.method === 'POST' && url.pathname === '/api/close') return send(res, 200, await closeSession((await body(req)).pid))

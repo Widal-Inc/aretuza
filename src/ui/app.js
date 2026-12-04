@@ -10,6 +10,7 @@ import { canType, messageForm, recommends, resumeQuestion, sendQuestion, whyNoTy
 import { sharedLine, signalFacts } from './signals.js'
 import { currentRank, initLibrary, libraryLine, noteDecision, openLessonPage, openLibrary } from './library.js'
 import { initSummon, openSummon } from './summon.js'
+import { canMove, initMove, movedBlock, movedWords, openMove } from './move.js'
 import { readHash } from './link.js'
 import { askToConfirm } from './confirm.js'
 import { browserNoticesOn, sessionNotice, setBrowserNotices } from './notices.js'
@@ -240,9 +241,10 @@ function waitsFor(s) {
 function card(s) {
   const need = needsYou(s)
   const open = need ? openItems(s) : []
+  // A session moved to the hub says so on its second line, with its ticket (move.js).
   return quietCard(s, {
     title: cleanTitle(s.title) || label(s),
-    line: need ? (open[0]?.text || waitsFor(s)) : roomWhat(s) || stateWord(s, { inline: true }),
+    line: s.moved ? movedWords(s) : need ? (open[0]?.text || waitsFor(s)) : roomWhat(s) || stateWord(s, { inline: true }),
     more: Math.max(0, open.length - 1),
     when: ago(s.since || s.lastAt),
     word: stateWord(s, { open: open.length, inline: true }),
@@ -344,6 +346,8 @@ function header() {
   $('#limit').classList.toggle('warn', line.warn)
   const hub = ui.board?.hub
   if (hub?.connected && hub.error) $('#limit').textContent += `${lim ? ' · ' : ''}Factory hub: not read (${hub.error})`
+  // Move sessions to your hub, in the Settings menu, only while a hub is connected.
+  $('#move-open').hidden = !hub?.connected
   // The pull requests that need you, on the link to their page.
   markPrCount(ui.board?.prs?.counts?.needs)
   markNotices()
@@ -379,6 +383,7 @@ function moreMenu(s, where, { close = false } = {}) {
     close && `<button type="button" data-act="end" data-id="${esc(s.id)}" title="Ends this session in its tab; Resume starts it again">Close session</button>`,
     !s.hub && `<button type="button" data-act="copy" data-id="${esc(s.id)}" title="${esc(s.resume || '')}">Copy resume</button>`,
     !s.hub && s.cwd && `<button type="button" data-act="summon" data-id="${esc(s.id)}" title="Start a Judge, Tester or another class that works on this session's folder and branch">Summon for this session</button>`,
+    ui.board?.hub?.connected && canMove(s) && `<button type="button" data-act="move" data-id="${esc(s.id)}" title="Its work goes on as a session of your coder on your hub, through its branch on GitHub and a hand-off ticket in Linear. Its conversation stays here">Move to hub</button>`,
   ].filter(Boolean)
   return items.length ? `<details class="more" data-open-key="more-${where}"><summary>More</summary><div class="more-menu">${items.join('')}</div></details>` : ''
 }
@@ -450,6 +455,7 @@ function detailPanel() {
     ${noTypeLine(s)}
     ${nudgeBox(s)}
     ${sentNote(s)}
+    ${movedBlock(s, { canClose: closable(s) })}
     ${askBlock(s)}
     ${explainBlock(s, needsYou(s))}
     ${needsYou(s) && fullText(s) ? `<section class="panel-last"><p class="msg-label">Its last message</p><div class="md msg-box" data-scroll="panel-last-${esc(s.id)}" tabindex="0" aria-label="Its last message">${mdToHtml(fullText(s))}</div></section>` : ''}
@@ -886,9 +892,10 @@ async function confirmSend(id, text) {
   const s = byId(id)
   if (!s) return toast('That session is not on the board any more.', true)
   if (!canType(s)) return toast(whyNoTyping(s) || 'The board cannot type into its tab.', true)
-  if (!(await askToConfirm(sendQuestion(s, label(s), text)))) return
-  await sendNudge(id, text)
+  if (!(await askToConfirm(sendQuestion(s, label(s), text)))) return false
+  return await sendNudge(id, text)
 }
+/** Types the message into the session's tab, after its confirm. Gives true when it was sent. */
 async function sendNudge(id, text) {
   const s = byId(id)
   try {
@@ -898,7 +905,8 @@ async function sendNudge(id, text) {
     if (needsYou(s)) noteDecision() // an answer to a session that waited for the person
     hideSince()
     toast(`Sent to ${label(s)} in ${r.app}`); draw()
-  } catch (e) { toast(e.message, true) }
+    return true
+  } catch (e) { toast(e.message, true); return false }
 }
 
 document.addEventListener('click', (e) => {
@@ -943,6 +951,7 @@ document.addEventListener('click', (e) => {
     if (a === 'close') { ui.selected = null; ui.nudgeOpen = null; draw() }
     if (a === 'copy') { navigator.clipboard?.writeText(byId(id)?.resume || ''); toast('Resume command copied') }
     if (a === 'summon') openSummon({ target: id })
+    if (a === 'move') openMove({ id })
     if (a === 'lesson') openLessonPage(act.dataset.lessonId)
     return
   }
@@ -1015,6 +1024,9 @@ initLibrary({
 })
 
 initSummon({ sessions: () => ui.board?.sessions || [], toast, refresh: () => refresh() })
+// Move to hub (move.js): asking a session to commit and push goes through the same confirm as Write a message.
+initMove({ toast, refresh: () => refresh(), confirmSend })
+$('#move-open').addEventListener('click', () => { $('#settings').open = false; openMove() })
 
 $('#search').addEventListener('input', (e) => { ui.search = e.target.value; draw() })
 // Motion (look.js): working sessions and new needs (the default), only new needs, or off. The page body carries
@@ -1181,6 +1193,8 @@ function openFromHash() {
   const m = h.match(/^summon(?:=([a-z][a-z0-9-]{0,30}))?$/)
   if (m) { history.replaceState(null, '', location.pathname); openSummon({ cls: m[1] || null }); return true }
   if (h === 'library') { location.replace('/library'); return true }
+  // #move, from the Hub card of the Settings page: Move sessions to your hub.
+  if (h === 'move') { history.replaceState(null, '', location.pathname); openMove(); return true }
   // #keys, from the Settings page's Board tab: the help with every key.
   if (h === 'keys') { history.replaceState(null, '', location.pathname); if (!$('#help').open) $('#help').showModal(); return true }
   return false

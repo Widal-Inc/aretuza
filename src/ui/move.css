@@ -1,0 +1,55 @@
+/* Move to hub (move.js): the dialog that moves sessions to the person's hub, and the part of a session's details that
+   says where its work went. The same in both looks: the page's own paper and ink. */
+.set-row[hidden] { display: none; }
+.move-sheet { width: min(820px, calc(100vw - 32px)); }
+.mv-head { background: var(--desk); border-bottom-color: var(--rule); }
+.mv-head .sheet-kicker { color: var(--muted); }
+.mv-list { list-style: none; margin: 0 0 14px; padding: 0; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); }
+.mv-row { padding: 12px 14px; font-size: 14px; line-height: 1.45; }
+.mv-row + .mv-row { border-top: 1px solid var(--rule); }
+.mv-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.mv-pick { display: flex; align-items: baseline; gap: 8px; cursor: pointer; min-width: 0; }
+.mv-pick input { flex: none; }
+.mv-pick input:disabled + .mv-name { color: var(--muted); }
+.mv-name { font-weight: 650; overflow-wrap: anywhere; }
+.mv-state { flex: none; font-size: 12px; font-weight: 650; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--rule); color: var(--muted); }
+.mv-ready .mv-state { color: var(--ink); border-color: var(--brass); }
+.mv-moved .mv-state { color: var(--link); }
+.mv-where { margin: 2px 0 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.mv-checks { list-style: none; margin: 8px 0 0; padding: 0; }
+.mv-checks li { position: relative; padding: 2px 0 2px 18px; }
+.mv-checks li::before { content: ""; position: absolute; left: 3px; top: 0.62em; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+.mv-checks li.no { color: var(--ink); font-weight: 600; }
+.mv-checks li.no::before { background: var(--amber-edge); }
+.mv-checks li.ok { color: var(--muted); }
+.mv-fine, .mv-moved, .mv-note { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+.mv-moved a, .mv-done a, .mv-row a { color: var(--link); }
+.mv-allow { display: flex; gap: 8px; align-items: baseline; margin: 8px 0 0; font-size: 13px; cursor: pointer; }
+.mv-ask { margin: 8px 0 0; padding: 8px 10px; background: var(--amber-bg); border: 1px solid var(--amber-edge); border-radius: 6px; font-size: 13px; }
+.mv-ask p { margin: 0; }
+.mv-ask p + p { margin-top: 6px; }
+.mv-ask q { font-weight: 600; }
+.mv-ask button { font-size: 13px; padding: 3px 10px; }
+.mv-asked { color: var(--muted); margin-left: 6px; }
+.mv-ticket { margin: 8px 0 0; }
+.mv-ticket summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.mv-t-title { margin: 6px 0 4px; font-weight: 650; overflow-wrap: anywhere; }
+.mv-t-text {
+  margin: 0; padding: 10px 12px; max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--desk); border: 1px solid var(--rule); border-radius: 6px;
+}
+.move-sheet h3 { margin: 10px 0 6px; font-size: 13px; color: var(--muted); }
+.move-sheet .sheet-acts { justify-content: flex-end; }
+.move-sheet .sheet-acts button:disabled { opacity: 0.55; cursor: not-allowed; }
+/* In a session's details: where its work went. */
+.mv-done { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--brass); border-radius: 6px; background: var(--paper); font-size: 13.5px; line-height: 1.45; }
+.mv-done p { margin: 0; }
+.mv-done p + p { margin-top: 6px; }
+.mv-done button { font-size: 13px; padding: 3px 10px; margin-left: 4px; color: var(--ink); }
+.mv-ask button { color: var(--ink); background: var(--paper); }
+/* On a phone the dialog fills the screen, as the other dialogs do (sheet.css). */
+@media (max-width: 640px) { .move-sheet { width: 100vw; } }
+@media (max-width: 560px) {
+  .mv-row { padding: 10px; }
+  .mv-top { flex-wrap: wrap; }
+}

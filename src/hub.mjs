@@ -3,7 +3,8 @@
 // the token is kept in the login keychain (service "widal-code-hub"), elsewhere in <tool folder>/hub.json, readable by the
 // person only; hub.json always holds the hub's address. The token is sent to that hub and nowhere else. The
 // hub answers only for the person's own sessions (GET /api/app/my/sessions), so the board never sees anyone
-// else's. Nothing here writes to the hub.
+// else's. After a Move to hub (src/move.mjs) the board also reads the start of a new coder session's conversation,
+// to find the one that took the moved ticket. Nothing here writes to the hub.
 import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { keychainDelete, keychainRead, keychainWrite, useKeychain } from './keychain.mjs'
@@ -78,6 +79,21 @@ export async function fetchHubSessions({ url, token }, { fetchImpl = fetch, time
   return Array.isArray(body?.sessions) ? body.sessions : []
 }
 
+/**
+ * The start of the newest conversation of one of the person's hub sessions: its chat transcript, read with the token
+ * (GET .../chat/transcript, which never wakes a session), by the session's id on the hub's host (`hostSession`).
+ * For Move to hub only: the board looks in it for the ticket a moved session went to, and keeps nothing of it.
+ * Gives the text, or '' when the hub has none to give.
+ */
+export async function fetchHubTranscript({ url, token }, hostSession, { fetchImpl = fetch, timeoutMs = 10000, max = 1048576 } = {}) {
+  if (!/^[A-Za-z0-9_.-]{1,160}$/.test(String(hostSession || ''))) return ''
+  const res = await fetchImpl(`${url}/api/app/my/sessions/${encodeURIComponent(hostSession)}/chat/transcript?max=${max}`, { headers: { authorization: `Bearer ${token}`, accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) })
+  if (!res.ok) return ''
+  let body = null
+  try { body = await res.json() } catch { return '' }
+  return typeof body?.text === 'string' ? body.text : ''
+}
+
 const word = (s) => String(s || '').replace(/[-_]+/g, ' ').trim()
 const capital = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s)
 /** Where a hub session stands, in the board's words. */
@@ -120,5 +136,7 @@ export function hubView() {
   }
   return { connected: true, url: h.url, at: state.at || null, error: state.error, sessions: boardSessions(state.sessions, h.url) }
 }
+/** The hub's list as it was read last, as the hub gives it: Move to hub looks in it for the session that took a ticket. */
+export const hubSessionsRead = () => state.sessions
 /** For tests: forget what was read. */
 export function resetHubView() { Object.assign(state, { at: 0, sessions: [], error: null, busy: false }) }
