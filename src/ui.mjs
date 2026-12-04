@@ -2695,12 +2695,10 @@ export const CONTACT_URL = 'https://www.widal.com/contact'
 async function hubSettings() {
   const h = readHub()
   if (!h) return { connected: false, place: tokenPlace() }
+  // hubView starts the background read when it is due; until that read ends the page says it is reading, because a
+  // hub can take longer to list the sessions than a page should wait.
   const v = hubView()
-  let count = v.at ? v.sessions.length : null, error = v.error || null
-  if (count == null) {
-    try { count = (await fetchHubSessions(h, { timeoutMs: 4000 })).length } catch (e) { error = e.message }
-  }
-  return { connected: true, url: h.url, sessions: count, error, place: tokenPlace() }
+  return { connected: true, url: h.url, sessions: v.at ? v.sessions.length : null, error: v.error || null, place: tokenPlace() }
 }
 /**
  * Connects the hub from the Settings page, as `aretuza hub connect` does: checks the address and the token,
@@ -2712,7 +2710,7 @@ export async function hubConnect(b = {}) {
   if (!HUB_TOKEN.test(token)) throw new Error('That is not a token of the hub: it starts with whub_. Make one on the hub\'s Set up page, in the Aretuza.Code card.')
   const list = await fetchHubSessions({ url, token })
   saveHub(url, token)
-  resetHubView()
+  resetHubView(list)
   return { connected: true, url, sessions: list.length, error: null, place: tokenPlace() }
 }
 /** Disconnects the hub: forgets the token on this computer, as `aretuza hub disconnect` does. */

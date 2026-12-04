@@ -63,8 +63,11 @@ export function forgetHub() {
 export const tokenPlace = () => (useKeychain() ? 'your login keychain (Aretuza.Code hub)' : `${file()}, readable by you only`)
 export const hubFile = file
 
-/** The person's sessions as the hub lists them. Throws with a sentence a person can act on. */
-export async function fetchHubSessions({ url, token }, { fetchImpl = fetch, timeoutMs = 10000 } = {}) {
+/**
+ * The person's sessions as the hub lists them. Throws with a sentence a person can act on. The board reads it in the
+ * background, so it waits up to 30 seconds: a hub on 4 Dec 2026 took about 11 seconds to answer this list.
+ */
+export async function fetchHubSessions({ url, token }, { fetchImpl = fetch, timeoutMs = 30000 } = {}) {
   let res
   try {
     res = await fetchImpl(`${url}/api/app/my/sessions`, { headers: { authorization: `Bearer ${token}`, accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) })
@@ -85,7 +88,7 @@ export async function fetchHubSessions({ url, token }, { fetchImpl = fetch, time
  * For Move to hub only: the board looks in it for the ticket a moved session went to, and keeps nothing of it.
  * Gives the text, or '' when the hub has none to give.
  */
-export async function fetchHubTranscript({ url, token }, hostSession, { fetchImpl = fetch, timeoutMs = 10000, max = 1048576 } = {}) {
+export async function fetchHubTranscript({ url, token }, hostSession, { fetchImpl = fetch, timeoutMs = 30000, max = 1048576 } = {}) {
   if (!/^[A-Za-z0-9_.-]{1,160}$/.test(String(hostSession || ''))) return ''
   const res = await fetchImpl(`${url}/api/app/my/sessions/${encodeURIComponent(hostSession)}/chat/transcript?max=${max}`, { headers: { authorization: `Bearer ${token}`, accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) })
   if (!res.ok) return ''
@@ -139,4 +142,5 @@ export function hubView() {
 /** The hub's list as it was read last, as the hub gives it: Move to hub looks in it for the session that took a ticket. */
 export const hubSessionsRead = () => state.sessions
 /** For tests: forget what was read. */
-export function resetHubView() { Object.assign(state, { at: 0, sessions: [], error: null, busy: false }) }
+/** Starts the board's copy again: empty, or with the list just read (as connecting does), so it is not read twice. */
+export function resetHubView(list = null) { Object.assign(state, { at: list ? Date.now() : 0, sessions: list || [], error: null, busy: false }) }
