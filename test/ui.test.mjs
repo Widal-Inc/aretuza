@@ -303,6 +303,12 @@ test('the first prompt of a split session names the thread, what was asked about
   const s = { name: 'board', project: 'aretuza-code', cwd: '/repo', branch: 'feature/x', summary: { goal: 'Ship the board', done: 'Summaries work' }, files: [{ file: 'src/ui.mjs' }], prs: [{ url: 'https://github.com/o/r/pull/9' }] }
   const p = handoff(s, { title: 'Split off threads', status: 'in_progress', next: 'the page', requests: ['Also split off threads'] })
   for (const want of ['"board"', 'folder /repo, branch feature/x', 'Thread: Split off threads', 'State: in progress; left: the page', 'Ship the board', 'Summaries work', '- Also split off threads', 'src/ui.mjs', 'pull/9', 'say in two lines']) assert.ok(p.includes(want), want)
+  assert.ok(!p.includes('SendMessage'), 'without tell, nothing about the first session')
+  // Between two Claude Code sessions, the new one tells the first that it took the thread, before anything else.
+  const told = handoff(s, { title: 'Split off threads', status: 'in_progress' }, { tell: true })
+  assert.ok(told.includes('tell the session "board" that you took this thread') && told.includes('ListAgents') && told.includes('SendMessage'))
+  assert.ok(told.includes('\nI took over the thread "Split off threads", split off on the Aretuza.Code board. Leave it to me and do not work on it.\n'))
+  assert.ok(told.indexOf('SendMessage') < told.indexOf('say in two lines'), 'the tell comes before the plan')
 })
 
 test('a split is refused for a bad id, a session that is not on the board, and a thread the summary does not hold', async () => {
@@ -1787,6 +1793,34 @@ test('a trust names the hash of each file as the notice showed it, and a file th
     server.close()
     rmSync(repo, { recursive: true, force: true })
   }
+})
+
+test('a class command is too long to type into a new tab, so the tab gets a short line that runs it from a file', async () => {
+  const { existsSync, readFileSync, statSync, unlinkSync } = await import('node:fs')
+  const { execFileSync } = await import('node:child_process')
+  const { loadClasses, classArgs, pickModel } = await import('../src/classes.mjs')
+  const { launchCommand, typedLine, TYPED_MAX } = await import('../src/ui.mjs')
+  // A short command is typed as it is.
+  assert.deepEqual(typedLine("cd '/repo' && claude --resume abc"), { line: "cd '/repo' && claude --resume abc", file: null })
+  // A Judge's command, with its rules, is far over the 1024 bytes a terminal holds of one line.
+  const c = loadClasses().classes.get('judge')
+  const args = classArgs(c, { sessionId: '44444444-2222-4333-8444-555555555555', name: 'judge-proj-1a2b', model: pickModel(c, 'claude-opus-5-5').model, effort: c.agents.claude.effort, runFile: '/run/x.md', values: {} })
+  const { command, files } = launchCommand({ cwd: '/tmp', args, prompt: 'Go.' })
+  assert.ok(Buffer.byteLength(command) > 1024, `the command is ${command.length} bytes`)
+  const { line, file } = typedLine(command)
+  assert.ok(Buffer.byteLength(line) <= TYPED_MAX && line === `. '${file}'`, line)
+  assert.equal(statSync(file).mode & 0o777, 0o600, 'only the person can read it')
+  assert.equal(readFileSync(file, 'utf8'), `rm -f '${file}'\n${command}\n`)
+  for (const f of [...files, file]) unlinkSync(f)
+  // The line runs in the shell it is typed into: the cd stays, the file is gone, and a long command runs whole.
+  const dir = mkdtempSync(join(tmpdir(), 'aretuza-typed-'))
+  const long = `cd '${dir}' && v='${'x'.repeat(3000)}' && echo \${#v} > ran`
+  const t = typedLine(long)
+  assert.ok(t.file)
+  const out = execFileSync('/bin/sh', ['-c', `${t.line} && pwd`], { encoding: 'utf8' }).trim()
+  assert.equal(out.endsWith(dir.split('/').pop()), true, out)
+  assert.equal(readFileSync(join(dir, 'ran'), 'utf8').trim(), '3000')
+  assert.equal(existsSync(t.file), false, 'the file deletes itself')
 })
 
 test('the command line of each class loads no settings file, has its flags in the order checked, its deny lists, and ends with an option that takes one value', async () => {

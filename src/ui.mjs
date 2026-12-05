@@ -1456,6 +1456,21 @@ export function launchCommand({ cwd, program = 'claude', args = [], prompt = nul
   for (const [k, text] of texts) { if (!VAR_NAME.test(k) || k === 'p') throw new Error('A text of the launch is not right.'); reads.push(`${k}="$(cat ${sh(put(text))})"`) }
   return { command: `cd ${sh(cwd)} && ${reads.join(' && ')} && rm -f ${files.map(sh).join(' ')} && ${line}`, file: prompt ? files[0] : null, files }
 }
+/**
+ * The line the board types into a new tab: the command itself when it is short, else a line that runs it from a
+ * file. A new tab's shell has not started reading when the line arrives, so the terminal holds it, and macOS holds
+ * at most 1024 bytes of one line (MAX_CANON): a longer line is cut and never runs. A class's command, with its
+ * allow and deny rules, is about 3 KB, so Summon opened a tab and no agent started. A long command goes into a file
+ * that only the person can read; the typed line runs it in the tab's own shell (".", so the cd and the agent stay
+ * in that shell, as when it is typed), and the file deletes itself first. Returns { line, file }.
+ */
+export const TYPED_MAX = 800
+export function typedLine(command) {
+  if (Buffer.byteLength(command) <= TYPED_MAX) return { line: command, file: null }
+  const file = join(tmpdir(), `aretuza-start-${randomBytes(8).toString('hex')}.sh`)
+  writeFileSync(file, `rm -f ${sh(file)}\n${command}\n`, { mode: 0o600 })
+  return { line: `. ${sh(file)}`, file }
+}
 /** Why the board cannot start a session in a new tab here, or null when it can: Terminal or iTerm2 on macOS, tmux elsewhere. */
 export function startRefusal(platform = process.platform) {
   if (platform === 'win32') return WINDOWS_NOTE
@@ -1470,19 +1485,23 @@ export async function launch({ cwd, program = 'claude', args = [], prompt = null
   if (!cwd || !existsSync(cwd)) throw new Error('That folder is not there.')
   const plan = { cwd, program, args, prompt, promptFlag, vars, env }
   if (dry) { const { command, files } = launchCommand(plan); for (const f of files) try { unlinkSync(f) } catch {} ; return { app: 'none (dry run)', command } }
-  // Not on macOS: a new tmux window (tmux.mjs), which types the same command into a new shell.
+  // The tab gets a short line (typedLine): a long one is cut by the terminal and never runs.
+  const { command, files } = launchCommand(plan)
+  const { line, file } = typedLine(command)
+  const drop = () => { for (const f of [...files, file].filter(Boolean)) try { unlinkSync(f) } catch {} }
+  // Not on macOS: a new tmux window (tmux.mjs), which types the line into a new shell.
   if (process.platform !== 'darwin') {
-    const { command, files } = launchCommand(plan)
-    try { return await tmuxStart({ cwd, command }) } catch (e) { for (const f of files) try { unlinkSync(f) } catch {} ; throw e }
+    try { return await tmuxStart({ cwd, command: line }) } catch (e) { drop(); throw e }
   }
   procs = procs || await processes()
   const apps = new Set([...procs.values()].map((p) => (p.command.match(/\/(Terminal|iTerm)\.app\//) || [])[1]).filter(Boolean))
   const app = apps.has('Terminal') || !apps.has('iTerm') ? 'Terminal' : 'iTerm2'
-  const { command } = launchCommand(plan)
   const script = app === 'Terminal'
     ? 'on run argv\ntell application "Terminal"\ndo script (item 1 of argv)\nactivate\nend tell\nreturn "ok"\nend run'
     : 'on run argv\ntell application "iTerm2"\nset w to (create window with default profile)\ntell current session of w to write text (item 1 of argv)\nactivate\nend tell\nreturn "ok"\nend run'
-  await run('osascript', ['-e', script, command], { timeout: 8000 })
+  // No cleanup when osascript fails: it may time out while macOS asks the person to allow it, and the tab can
+  // still open and need the files after that.
+  await run('osascript', ['-e', script, line], { timeout: 8000 })
   return { app }
 }
 
@@ -1686,8 +1705,13 @@ export function resumeFlags(id) {
 // ---- Split off: one thread of a session goes into a new session of its own, with a handoff prompt.
 let splits = null
 const splitMarks = () => (splits ??= readJson(join(home(), 'ui-threads.json')) || {})
-/** The first prompt of a session that takes over one thread of another. */
-export function handoff(s, t) {
+/**
+ * The first prompt of a session that takes over one thread of another. With `tell`, the new session first tells
+ * the session it splits from that it took the thread, so that two agents do not work on it: the board itself never
+ * types into that session's tab without the person's confirm, but Claude Code sessions on one computer can send
+ * each other a message (ListAgents, SendMessage), and the first session sees it as a message from a peer.
+ */
+export function handoff(s, t, { tell = false } = {}) {
   const lines = [
     `You take over one thread of the ${s.agent || 'Claude Code'} session "${s.name || s.project}" (folder ${s.cwd}${s.branch ? `, branch ${s.branch}` : ''}). It was split off with Aretuza.Code's sessions board, so that each session keeps one job. Work only on this thread.`,
     '',
@@ -1700,6 +1724,11 @@ export function handoff(s, t) {
   const files = (s.files || []).slice(0, 10).map((f) => f.file)
   if (files.length) lines.push('', `Files the other session changed lately: ${files.join(', ')}`)
   if (s.prs?.length) lines.push(`Its pull requests: ${s.prs.map((p) => p.url).join(', ')}`)
+  if (tell) {
+    lines.push('', `Before anything else, tell the session "${s.name}" that you took this thread, so that two agents do not work on it. Find it with ListAgents and send it this one line with SendMessage:`,
+      `I took over the thread "${t.title}", split off on the Aretuza.Code board. Leave it to me and do not work on it.`,
+      'If it is not listed, or the message does not reach it, say so in your two lines.')
+  }
   lines.push('', 'Read what you need first, then say in two lines what you will do.')
   return lines.join('\n')
 }
@@ -1721,7 +1750,9 @@ async function split(id, key, pick = {}) {
   // The new session keeps the account of the one it splits from, on the same agent, while that key is saved.
   let account = pick.account || null
   if (!account && agent === agentId(s.agent)) { const was = accountOfSession(s, procs); try { if (was) { chooseAccount(providerOf(agent), was); account = was } } catch {} }
-  const r = await startAgent({ agent, cwd: s.cwd, model: pick.model || null, effort: pick.effort || null, prompt: handoff(s, t), carried, procs, account })
+  // Only Claude Code sessions can message each other, and only a running session with a name can be found.
+  const tell = agent === 'claude' && agentId(s.agent) === 'claude' && !!s.name && s.state !== 'ended'
+  const r = await startAgent({ agent, cwd: s.cwd, model: pick.model || null, effort: pick.effort || null, prompt: handoff(s, t, { tell }), carried, procs, account })
   const m = splitMarks()
   m[id] = m[id] || {}
   m[id][key] = { at: Date.now(), agent, model: r.model || pick.model || null, effort: pick.effort || null, account: r.account }
