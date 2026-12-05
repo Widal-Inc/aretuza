@@ -1,6 +1,6 @@
 {
   "name": "@widal/aretuza-code",
-  "version": "0.7.6",
+  "version": "0.7.7",
   "private": true,
   "description": "Shows what your coding agents spend and where the tokens go, and a sessions board with all your agent sessions in one place, with decisions, a Library to learn, Summon to start agents, and pull requests.",
   "license": "MIT",

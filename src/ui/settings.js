@@ -90,7 +90,9 @@ function hubCard() {
       <p class="set-note">${n == null ? 'Reading your sessions there…' : `${n} ${n === 1 ? 'session' : 'sessions'} of yours on the hub now. The tower shows them in their own robe colour, with Open on the hub.`}</p>
       ${h.error ? `<p class="set-error" role="status">${esc(h.error)}</p>` : ''}
       <p class="set-note">The token is kept in ${esc(h.place || 'your keychain')}. To make it useless, revoke it on the hub's Set up page.</p>
-      <p class="set-acts"><a class="button-link" href="${esc(h.url)}" target="_blank" rel="noopener noreferrer">Open the hub</a><button type="button" data-do="hub-disconnect">Disconnect</button></p>`
+      <p class="set-acts"><a class="button-link" href="${esc(h.url)}" target="_blank" rel="noopener noreferrer">Open the hub</a><button type="button" data-do="hub-disconnect">Disconnect</button></p>
+      <p class="set-text"><b>Move sessions to your hub.</b> The work of a session on this Mac goes on as a session of your coder on the hub: its branch on GitHub, and a hand-off ticket in Linear. Its conversation stays here. It needs Linear, below.</p>
+      <p class="set-acts"><a class="button-link" href="/#move">Move sessions to your hub</a></p>`
   }
   return `${head('hub', 'Hub', 'Your agents on a Widal.Factory hub')}
     <p class="set-text"><i class="set-dot" aria-hidden="true"></i>Not connected.</p>
@@ -108,10 +110,10 @@ function hubCard() {
     </div>`
 }
 
-// ---- Linear: the person's own key, for Summon on the hub (a ticket assigned to them in Todo).
+// ---- Linear: the person's own key, for Summon on the hub and Move to hub (a ticket assigned to them in Todo).
 function linearCard() {
   const l = S.data?.linear || {}
-  const sub = 'For Summon on the hub'
+  const sub = 'For Summon on the hub and Move to hub'
   if (l.connected) {
     const teams = l.teams || []
     const pick = teams.length > 1 ? `<form class="set-inline" data-form="linear-team"><label for="linear-team">Tickets go to the team</label>
@@ -120,7 +122,7 @@ function linearCard() {
     return `${head('linear', 'Linear', sub)}
       <p class="set-text"><i class="set-dot on" aria-hidden="true"></i>Connected as <b>${esc(l.name || 'you')}</b>${l.email ? ` (${esc(l.email)})` : ''}.</p>
       ${pick}
-      <p class="set-note">Summon on the hub makes a ticket in that team, assigned to you in Todo, with the class's instructions in it. Your hub's automatic pickup starts your coder on it within a few minutes. The key is kept in ${esc(l.place || 'your login keychain')}.</p>
+      <p class="set-note">Summon on the hub makes a ticket in that team, assigned to you in Todo, with the class's instructions in it, and Move to hub makes one that hands over a session's work. Your hub's automatic pickup starts your coder on it within a few minutes. The key is kept in ${esc(l.place || 'your login keychain')}.</p>
       <p class="set-acts"><button type="button" data-do="linear-check" ${busy('linear-check') ? 'disabled' : ''}>Check again</button><button type="button" data-do="linear-disconnect">Disconnect</button></p>`
   }
   return `${head('linear', 'Linear', sub)}
@@ -388,7 +390,7 @@ async function act(what, el) {
       try { S.data.linear = await post('/api/linear/check'); toast('Linear answered: the key works') } finally { S.busy.delete('linear-check') }
       render(force(['linear']))
     } else if (what === 'linear-disconnect') {
-      const ok = await askToConfirm({ title: 'Disconnect Linear?', lead: 'The board forgets your Linear key on this computer, and Summon on the hub stops until you connect again. The key stays valid in Linear until you revoke it there.', yes: 'Disconnect', no: 'Keep it connected', danger: true })
+      const ok = await askToConfirm({ title: 'Disconnect Linear?', lead: 'The board forgets your Linear key on this computer, and Summon on the hub and Move to hub stop until you connect again. The key stays valid in Linear until you revoke it there.', yes: 'Disconnect', no: 'Keep it connected', danger: true })
       if (!ok) return
       S.data.linear = await post('/api/linear/disconnect')
       toast('Linear disconnected')

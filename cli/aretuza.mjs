@@ -72,7 +72,8 @@ const USAGE = `aretuza: your AI coding agents on one board, what they spend, and
                                  delete a saved key
   aretuza hub connect <address>  show your sessions on a Widal.Factory hub on the board (asks for the token from its Set up page;
                                  or paste the token on the board's Settings page)
-  aretuza hub                    whether this computer is connected to a hub; aretuza hub disconnect forgets the token
+  aretuza hub                    whether this computer is connected to a hub; aretuza hub disconnect forgets the token;
+                                 on the board, Move to hub hands a session's work to your coder there (its branch and a Linear ticket)
   aretuza top --once --no-names  the same once, without the names of tasks
   aretuza top --once --json      the same once as data, for the pane in Claude Code (tasks only while names are on)
   aretuza refresh-today          work out today's numbers for the status line and "aretuza top" (the status line runs it)

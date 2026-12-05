@@ -87,6 +87,10 @@ Rules for anyone who changes this repo, people and coding agents alike.
   line says why, never a button that does nothing. The keys that answer decisions (`src/ui/board-keys.js`) only
   open a form or go to a button: a key alone never answers, logs or types, Shift Enter goes through the same
   confirm, and the confirm takes a fresh Enter, never a held one.
+- **Move to hub never commits, pushes or closes by itself.** It checks a session's folder with git commands that
+  change nothing (`src/move.mjs`), asks the session to commit and push only through the same confirm as a message,
+  with the exact text, makes a Linear ticket only after a confirm that shows its title and text, and after the hub
+  picked the work up it offers Close with Close's own confirm. A session is moved once (`ui-moves.json`).
 - **No windows of the browser.** No `alert`, `confirm` or `prompt`: every question before an action is the
   board's own dialog (`src/ui/confirm.js`). A test fails when one is left in `src/ui`.
 - **Class sessions load no settings files.** Summon starts a class with `--setting-sources ""`, so neither

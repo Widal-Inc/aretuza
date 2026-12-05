@@ -13,6 +13,7 @@
   color: var(--ink, #17202b);
   box-shadow: 0 24px 64px rgba(8, 10, 30, 0.35);
 }
+.confirm-sheet.confirm-wide { width: min(760px, calc(100vw - 32px)); }
 .confirm-sheet::backdrop { background: rgba(10, 12, 32, 0.55); }
 .confirm-in { padding: 18px 22px 16px; }
 .confirm-in h2 { margin: 0 0 8px; font-size: 17px; line-height: 1.3; letter-spacing: -0.01em; overflow-wrap: anywhere; }

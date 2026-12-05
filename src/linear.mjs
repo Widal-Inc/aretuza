@@ -1,5 +1,5 @@
-// The person's own Linear API key and team, for Summon on the hub: the board hands a task to the person's
-// hub agents as a Linear ticket. A Widal.Factory hub takes a ticket that is assigned to the person and
+// The person's own Linear API key and team, for Summon on the hub and Move to hub (src/move.mjs): the board hands
+// a task to the person's hub agents as a Linear ticket. A Widal.Factory hub takes a ticket that is assigned to the person and
 // enters Todo, when their automatic pickup is on, and starts their coder on it within a few minutes. The
 // hub cannot be asked to start a session directly yet, so the ticket is the way in.
 //
