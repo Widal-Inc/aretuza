@@ -43,7 +43,7 @@ import { AGENTS, AGENT_IDS, CODEX_KEY_ARGS, GEMINI_LEVELS, LEVELS, agentId, agen
 import { OWN, PROVIDERS, chooseAccount, keyEnv, keysPlace, kindWords, listKeys, providerOf, removeKey, saveKey, setDefaultKey } from './keys.mjs'
 import { available, fitEffort, isTier, markStarted, pickerOptions, refuseRefused, resolveModel, setModelMode, tiersView } from './model-tiers.mjs'
 import { keysIn } from './check-log.mjs'
-import { PICKUP_DAYS, checkTicket, findPickups, gitFacts, moveTicket, moveView, readMoves, readiness, saveMove } from './move.mjs'
+import { PICKUP_DAYS, checkTicket, findPickups, gitFacts, moveTicket, moveView, readMoves, readiness, saveMove, startedFor } from './move.mjs'
 import { encodeIco, encodePng } from './png.mjs'
 import { PR_ACTIONS, PR_KEY, PullRequests, autoTellable, checksOf, prSettingsOf } from './prs.mjs'
 import { LOOKS, OLD_LOOKS, cleanLook } from './ui/look.js'
@@ -776,7 +776,14 @@ export async function board() {
   }
   // A session moved to the hub (Move to hub, src/move.mjs) carries its ticket, and whether the hub picked it up.
   const moves = readMoves()
-  for (const s of sessions) if (!s.hub && moves[s.id]) s.moved = moveView(moves[s.id])
+  const hubList = hub.connected ? hubSessionsRead() : []
+  for (const s of sessions) {
+    if (s.hub || !moves[s.id]) continue
+    s.moved = moveView(moves[s.id])
+    // Until a hub session takes the ticket: the coder the hub started for it, if any.
+    const started = !s.moved.pickedUp && hub.connected ? startedFor(moves[s.id], hubList, hub.url) : null
+    if (started) s.moved.started = started
+  }
   if (hub.connected) watchPickups()
   // Sessions that may change the same files, and the ones that seem stuck (only those that run have steps).
   const overlaps = overlapsOf(sessions)
@@ -2090,7 +2097,6 @@ function saveSummon(key, record) {
   mkdirSync(home(), { recursive: true })
   writeFileSync(summonsFile(), `${JSON.stringify(all)}\n`, { mode: 0o600 })
 }
-const CODER_ROLE = /^coder(-|$)/
 /**
  * Where a ticket that Summon on the hub made stands: { identifier, url, title, className, at, state, session, hub }.
  * state is 'waiting' (no coder session of the person started on the hub since the ticket was made), 'started' (one
@@ -2119,8 +2125,9 @@ export async function hubSummonStatus(identifier, { now = Date.now(), transcript
     return { ...out, state: 'working', session: x ? hubLink(x) : { id: rec.pickedUp.hubId, url: rec.pickedUp.hubUrl } }
   }
   if (!list.length && v.error) return { ...out, state: 'unknown', error: v.error }
-  const started = list.filter((x) => x && typeof x.id === 'string' && CODER_ROLE.test(String(x.role || '')) && (Number(x.createdAt) || 0) >= rec.at - 120e3).sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0))
-  if (started.length) return { ...out, state: 'started', session: hubLink(started[0]) }
+  const first = startedFor(rec, list, h.url)
+  const x = first && list.find((y) => y.id === first.id)
+  if (x) return { ...out, state: 'started', session: hubLink(x) }
   return { ...out, state: 'waiting', session: null }
 }
 

@@ -19,7 +19,7 @@ export const canMove = (s) => !!s && !s.hub && s.state !== 'ended' && !!s.pid &&
 export function movedWords(s) {
   const m = s?.moved
   if (!m) return ''
-  return m.pickedUp ? `Picked up on the hub as ${m.identifier || 'its ticket'}` : `Moved to your hub as ${m.identifier || 'a ticket'}`
+  return m.pickedUp ? `Picked up on the hub as ${m.identifier || 'its ticket'}` : m.started ? `Moved to your hub as ${m.identifier || 'a ticket'}, its coder started` : `Moved to your hub as ${m.identifier || 'a ticket'}`
 }
 const ticketLink = (m) => (m.url ? `<a href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">${esc(m.identifier || 'the ticket')}</a>` : esc(m.identifier || 'a ticket'))
 
@@ -37,9 +37,15 @@ export function movedBlock(s, { canClose = false } = {}) {
       <p class="mv-note">${canClose ? `The work goes on there, so this session can end. <button type="button" data-act="end" data-id="${esc(s.id)}">Close this session</button>` : 'The work goes on there. Close this session once it waits for you: the board never closes it by itself.'}</p>
     </section>`
   }
+  // The hub started a coder since the move, and it has not taken the ticket yet: after 10 minutes, say the usual cause.
+  const st = m.started
+  const late = st?.at && Date.now() - st.at >= 10 * 60e3
+  const open = st?.url ? ` <a href="${esc(st.url)}" target="_blank" rel="noopener noreferrer">Open it on the hub</a>` : ''
   return `<section class="mv-done" aria-label="Moved to your hub">
     <p><b>Moved to your hub as ${ticketLink(m)}</b>, ${esc(agoText(m.at))}.</p>
-    <p class="mv-note">Your hub's automatic pickup gives the ticket to your coder within a few minutes. The board says Picked up on the hub when it sees that session, and then offers to close this one.</p>
+    ${st ? `<p class="mv-note">Your hub started a coder for it ${esc(agoText(st.at))}, and it has not taken ${esc(m.identifier || 'the ticket')} yet.${open}</p>
+    ${late ? '<p class="mv-note">When it stays like this, the Claude account it runs on is often at its usage limit: the session on the hub says so, and it goes on by itself when the limit resets. The Claude sign-in it uses is on your hub\'s Set up page.</p>' : ''}`
+    : '<p class="mv-note">Your hub\'s automatic pickup gives the ticket to your coder within a few minutes. The board says Picked up on the hub when it sees that session, and then offers to close this one.</p>'}
   </section>`
 }
 

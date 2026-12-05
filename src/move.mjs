@@ -274,6 +274,18 @@ export function moveView(m) {
 }
 
 // ---- after a move: the hub session that took the ticket
+/**
+ * The first coder session of the person that the hub started since a ticket was made (from two minutes before it),
+ * as GET /api/app/my/sessions lists it: { id, at, url }, or null. Until a session takes the ticket, this is the
+ * best the board can say: the hub started an agent, and it has not taken the ticket yet. Move to hub and Summon on
+ * the hub show it.
+ */
+export function startedFor(m, sessions, hubUrl) {
+  if (!m?.at || m.pickedUp) return null
+  const x = (sessions || []).filter((h) => h && typeof h.id === 'string' && CODER.test(String(h.role || '')) && (Number(h.createdAt) || 0) >= m.at - 120e3)
+    .sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0))[0]
+  return x ? { id: x.id, at: Number(x.createdAt) || null, url: hubUrl ? `${hubUrl}/sessions/${encodeURIComponent(x.id)}` : null } : null
+}
 const word = (id) => new RegExp(`(^|[^A-Za-z0-9-])${String(id).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![0-9])`)
 const CODER = /^coder(-|$)/
 const looked = new Map() // hub session id -> when its conversation was last read
