@@ -280,7 +280,7 @@ function statusWords(st, i) {
   if (!st) return { tone: 'wait', text: `Linear has ${id}. Waiting for your hub to start an agent on it, which usually takes one to three minutes.` }
   const since = st.session?.createdAt ? Math.round((Date.now() - st.session.createdAt) / 60e3) : 0
   if (st.state === 'working') return { tone: 'ok', text: `Your hub's coder works on ${id}. It hands back ${S.plan?.onHub?.delivers || 'a pull request'}, and its session shows in the tower.` }
-  if (st.state === 'started' && since >= 10) return { tone: 'warn', text: `Your hub started a coder session at ${clock(st.session.createdAt)}, and it has not taken ${id} in ${since} minutes. Open it on your hub to see why: often the Claude account it runs on is at its usage limit, and it waits until the limit resets.` }
+  if (st.state === 'started' && since >= 10) return { tone: 'warn', text: `Your hub started a coder session at ${clock(st.session.createdAt)}, and no session has taken ${id} in ${since} minutes. Open it on your hub to see why: often the Claude account it runs on is at its usage limit, and it waits until the limit resets.` }
   if (st.state === 'started') return { tone: 'wait', text: `Your hub started a coder session at ${clock(st.session.createdAt)}. Waiting for it to take ${id}.` }
   if (st.state === 'waiting' && st.minutes >= 10) return { tone: 'warn', text: `No agent started on your hub in ${st.minutes} minutes. Check that Automatic pickup is on (My agents, Set up, on your hub), and that ${id} is still in Todo and assigned to you.` }
   if (st.state === 'unknown') return { tone: 'warn', text: `The board cannot read your hub's sessions just now${st.error ? `: ${st.error}` : ''}. ${id} is in Linear all the same.` }

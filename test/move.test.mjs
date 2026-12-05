@@ -229,8 +229,8 @@ test('until a hub session takes the ticket, the board names the coder the hub st
   assert.equal(startedFor({ at }, list.slice(0, 2), 'https://hub.example.com'), null, 'an older coder or a partner does not count')
   const { movedBlock, movedWords } = await import('../src/ui/move.js')
   const s = { id: 'x', moved: { identifier: 'ENG-7', at, started: { id: 'wi-1', at: Date.now() - 2 * 60e3, url: 'https://hub.example.com/sessions/wi-1' } } }
-  assert.equal(movedWords(s), 'Moved to your hub as ENG-7, its coder started')
-  assert.match(movedBlock(s), /Your hub started a coder for it [^,]*, and it has not taken ENG-7 yet\. <a href="https:\/\/hub\.example\.com\/sessions\/wi-1"/)
+  assert.equal(movedWords(s), 'Moved to your hub as ENG-7, a coder started')
+  assert.match(movedBlock(s), /Your hub started a coder session [^,]*, after the move, and it has not taken ENG-7 yet\. <a href="https:\/\/hub\.example\.com\/sessions\/wi-1"/)
   assert.doesNotMatch(movedBlock(s), /usage limit/)
   s.moved.started.at = Date.now() - 12 * 60e3
   assert.match(movedBlock(s), /the Claude account it runs on is often at its usage limit/)
