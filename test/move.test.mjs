@@ -182,7 +182,9 @@ test('the hand-off ticket: "Continue: <task>", the repository and branch, the su
   assert.match(d, /## Open requests\n\nThe session waited for these from me:\n- Review the fix/)
   assert.match(d, /## The end of its last message\n\n[^\n]*The fix is pushed\. Shall I add the test now\?/)
   assert.ok(d.split('## The end of its last message')[1].split('##')[0].length < 800, 'only the end of a long message')
-  assert.match(d, /- Check out the branch fix-login of acme\/shop-api\. It holds all the work so far\.\n- Go on with that branch and its pull request\. Do not start over, and do not make another branch or pull request\./)
+  // The hub's coder works on a branch its step names: it starts that branch from the moved one, so its commits come along.
+  assert.match(d, /- Fetch the branch fix-login of acme\/shop-api\. It holds all the work so far\.\n- Make the branch your hub's step names from it, not from main, so its commits come along, and go on from there\. Do not start over\. Its pull request https:\/\/github\.com\/acme\/shop-api\/pull\/7 stays open: name it in yours\./)
+  assert.match(d, /- When something here is not clear, ask me the way your hub's rules say \(a question on the step\)\./)
   assert.ok(!d.includes('/Users/sam'), 'no folder of this computer')
   assert.equal(d.split('\n').at(-1), markerLine(s.id))
   assert.equal(markerLine(s.id), `aretuza-move: ${s.id}`)
@@ -190,11 +192,13 @@ test('the hand-off ticket: "Continue: <task>", the repository and branch, the su
   // From the default branch: the coder starts a branch of its own.
   const main = moveTicket({ ...s, summary: null, threads: [] }, { ...f, branch: 'main' })
   assert.match(main.description, /Branch: main \(the default branch\)/)
-  assert.match(main.description, /- Start a new branch from main in acme\/shop-api for this work, and open a pull request from it\./)
-  // A class session carries its class's instructions and rules, as Summon on the hub does.
-  const judged = moveTicket({ ...s, cls: { id: 'judge' } }, f, { cls: { name: 'Judge', systemPrompt: 'Review the change in /Users/sam/code/shop-api.', may: ['read the git history and diffs'], mayNot: ['push'] } })
-  assert.match(judged.description, /## How to work: the Judge's instructions\n\nReview the change in acme\/shop-api\./)
-  assert.match(judged.description, /## Its rules\n\nIt may:\n- read the git history and diffs\n\nIt may not:\n- push/)
+  assert.match(main.description, /- Start from main in acme\/shop-api, on the branch your hub's step names, and open a pull request from it\./)
+  // A class session carries its class's instructions and what it does on the hub, as Summon on the hub does. The
+  // rules of this Mac (no commit, no push) do not go along: the hub's coder hands its work back as a pull request.
+  const judged = moveTicket({ ...s, cls: { id: 'scribe' } }, f, { cls: { name: 'Scribe', systemPrompt: 'Update the docs in /Users/sam/code/shop-api. Do not commit.', hub: { delivers: 'a pull request with the docs change', writes: ['docs/**'] } } })
+  assert.match(judged.description, /## How to work: the Scribe's instructions\n\nUpdate the docs in acme\/shop-api\. Do not commit\./)
+  assert.match(judged.description, /## On the hub\n\nYou run this as my hub's coder, with my hub's own rules and steps\. Where they differ from the instructions above, the hub's win:\n- Start from the branch fix-login on GitHub, as this ticket says\.\n- Hand back a pull request with the docs change: commit on the branch your hub's step names, push it and open the pull request as the step says, even where the instructions above say not to commit, push or open one\.\n- Keep to the Scribe's job: change only docs\/\*\*\./)
+  assert.doesNotMatch(judged.description, /It may not:/, 'no rules of this Mac in a ticket for the hub')
   assert.equal(judged.description.split('\n').at(-1), markerLine(s.id), 'the marker stays last')
   // A text that is too long keeps its marker.
   const long = moveTicket({ ...s, summary: { goal: 'x'.repeat(10), done: 'y '.repeat(40000) } }, f)

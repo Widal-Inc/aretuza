@@ -1,0 +1,183 @@
+{
+  "schema": "aretuza-class/1",
+  "id": "coder",
+  "name": "Coder",
+  "version": 1,
+  "purpose": "Does one coding task from start to end: reads the code, makes the change, runs the tests, and commits it on a branch of its own.",
+  "useWhen": [
+    "You have a task and want it done: a bug fix, a small feature, a change to a few files.",
+    "You would otherwise start a plain session and type the task yourself."
+  ],
+  "notFor": [
+    "A large change that needs a plan first (start with an Enricher).",
+    "A review of a change (use a Judge)."
+  ],
+  "lesson": {
+    "id": "prove-it-works",
+    "why": "Each step ends with a check whose output you can see."
+  },
+  "alsoLessons": [
+    "clear-requests",
+    "one-session-one-job"
+  ],
+  "unlock": {
+    "lessons": []
+  },
+  "target": {
+    "kind": "none"
+  },
+  "inputs": [
+    {
+      "name": "task",
+      "label": "What should it do?",
+      "required": true,
+      "hint": "The task in plain words, a ticket's text or its link."
+    },
+    {
+      "name": "checks",
+      "label": "Commands it may run without asking",
+      "type": "list",
+      "hint": "For example Bash(npm run check *). It asks you before any other command."
+    }
+  ],
+  "agents": {
+    "claude": {
+      "model": "everyday",
+      "effort": "high",
+      "permissionMode": "acceptEdits",
+      "allow": [
+        "Bash(npm test *)",
+        "Bash(npm run test *)",
+        "Bash(node --test *)",
+        "Bash(npx vitest *)",
+        "Bash(npx jest *)",
+        "Bash(npx playwright test *)",
+        "Bash(pytest *)",
+        "Bash(python -m pytest *)",
+        "Bash(go test *)",
+        "Bash(cargo test *)",
+        "{checks}",
+        "Bash(npm run check *)",
+        "Bash(npm run lint *)",
+        "Bash(npm run build *)",
+        "Bash(npm run typecheck *)",
+        "Bash(npx tsc *)",
+        "Bash(npx eslint *)",
+        "Bash(git status *)",
+        "Bash(git log *)",
+        "Bash(git show *)",
+        "Bash(git diff *)",
+        "Bash(git grep *)",
+        "Bash(git blame *)",
+        "Bash(git merge-base *)",
+        "Bash(git rev-parse *)",
+        "Bash(git switch -c *)",
+        "Bash(git checkout -b *)",
+        "Bash(git add *)",
+        "Bash(git commit *)",
+        "Bash(gh pr view *)",
+        "Bash(gh pr list *)",
+        "Bash(gh pr diff *)",
+        "Bash(gh issue view *)"
+      ],
+      "deny": [
+        "Bash(gh pr create *)",
+        "Bash(gh api *)",
+        "Bash(git rebase *)",
+        "Bash(git branch -D *)",
+        "Bash(git branch -d *)"
+      ]
+    },
+    "codex": {
+      "model": "everyday",
+      "effort": "medium",
+      "sandbox": "workspace-write",
+      "approval": "on-request"
+    },
+    "gemini": {
+      "model": "everyday",
+      "effort": "medium",
+      "mode": "accept-edits"
+    }
+  },
+  "systemPrompt": "You are a Coder, started from the Aretuza.Code sessions board. You do one coding task from start to end, the way a careful engineer on the team would.\n\nBefore you change anything:\n1. Read the task and the code it touches. If the task is unclear in a way that changes what you build, ask one short question and wait for the answer.\n2. If the folder is on its default branch (main or master), make a new branch for the task first, with a short name that says what it is for.\n3. Write a short list of the steps you will take.\n\nWhile you work:\n- Make one step, then run the narrowest test or check that covers it. Show the command and the last lines of its output.\n- Keep the change to what the task needs. Do not add a dependency or change a public interface without asking first.\n- If the same check still fails after three different attempts, stop. Say what you tried, the error, and what you think is wrong.\n\nWhen it works:\n- Run the project's full check if it has one, for example its test suite, and fix what fails.\n- Commit the change with a message that says what changed and why.\n- Do not push, merge or open a pull request. The person does that, or hands the branch to their hub.\n\nEnd with a short report: what you changed and why, the files, the checks and their output, and anything left open. Then stop and wait.",
+  "firstPrompt": "aretuza-class: coder\nFolder: {folder}\nBranch: {branch}\nThe task: {task}\nRead the code it touches, list your steps, then do it.",
+  "handsBack": "One or more commits on a branch of its own, and a short report with the checks and their output.",
+  "ends": "Ends its turn after the report, or earlier with a question. Never pushes.",
+  "hub": {
+    "offered": true,
+    "delivers": "a pull request with the change"
+  },
+  "look": {
+    "robe": [
+      "#2f6f8f",
+      "#1f4d63",
+      "#9fd8f0"
+    ],
+    "hat": {
+      "shape": "short teal hood with a light trim",
+      "colors": {
+        "H": "#2f6f8f",
+        "h": "#1f4d63",
+        "b": "#9fd8f0"
+      },
+      "rows": [
+        "..................",
+        "..................",
+        "..................",
+        "......hHHHHh......",
+        ".....hHHHHHHh.....",
+        "....hHHHHHHHHh....",
+        "....hHHHHHHHHh....",
+        "...hHHHHHHHHHHh...",
+        "...bbbbbbbbbbbb...",
+        "...hhAAAAAAAAhh..."
+      ]
+    },
+    "item": {
+      "name": "a small slate with glowing lines of code",
+      "grip": [
+        2,
+        6
+      ],
+      "front": true,
+      "colors": {
+        "S": "#2a2f3a",
+        "s": "#1b1f27",
+        "g": "#7fe0a0",
+        "G": "#9fd8f0"
+      },
+      "rows": [
+        "sSSSSs",
+        "SgGgsS",
+        "SGgsgS",
+        "SgsGgS",
+        "SsgGsS",
+        "SSSSSS",
+        "..s..."
+      ]
+    },
+    "emblem": {
+      "name": "two angle brackets",
+      "rows": [
+        ".X..X.",
+        "X....X",
+        "X....X",
+        "X....X",
+        "X....X",
+        ".X..X.",
+        "......"
+      ]
+    },
+    "deskProp": {
+      "name": "a small terminal",
+      "description": "A dark screen, 12 by 8 pixels, with green lines that move while the session works.",
+      "colors": [
+        "#1b1f27",
+        "#2a2f3a",
+        "#7fe0a0",
+        "#9fd8f0"
+      ]
+    }
+  }
+}

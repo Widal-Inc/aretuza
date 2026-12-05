@@ -20,6 +20,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'no
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { hubRules } from './linear.mjs'
 import { home } from './paths.mjs'
 
 const run = promisify(execFile)
@@ -177,7 +178,7 @@ const localDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(
  * The hand-off ticket of a session: a title "Continue: <its task>" and a text in Markdown with the repository, the
  * branch, the pull request, the goal, what is done, what is next and the open requests (from its summary and its
  * threads), the end of its last message, and an instruction to go on with that branch rather than start over. A
- * class session also carries its class's instructions and rules (`cls`: { name, systemPrompt, may, mayNot }). The
+ * class session also carries its class's instructions and what it does on the hub (`cls`: { name, systemPrompt, hub }). The
  * folder on this computer becomes the repository's name. The last line is the marker that names the session.
  */
 export function moveTicket(s, facts, { pr = null, lastText = '', cls = null, asks = [], when = new Date() } = {}) {
@@ -206,9 +207,11 @@ export function moveTicket(s, facts, { pr = null, lastText = '', cls = null, ask
   ].filter(Boolean)
   const requests = (asks || []).map((a) => local(oneLine(a))).filter(Boolean)
   const end = endOf(local(lastText))
+  // The hub's coder works on a branch its step names and opens its own pull request, so a moved branch is where it
+  // starts from: its commits come along, and the work goes on from them rather than start over.
   const goOn = onDefault
-    ? [`- Start a new branch from ${def} in ${repo} for this work, and open a pull request from it.`]
-    : [`- Check out the branch ${facts.branch} of ${repo}. It holds all the work so far.`, `- Go on with that branch${pr ? ' and its pull request' : ''}. Do not start over, and do not make another branch${pr ? ' or pull request' : ''}.`]
+    ? [`- Start from ${def} in ${repo}, on the branch your hub's step names, and open a pull request from it.`]
+    : [`- Fetch the branch ${facts.branch} of ${repo}. It holds all the work so far.`, `- Make the branch your hub's step names from it, not from ${def}, so its commits come along, and go on from there. Do not start over.${pr ? ` Its pull request ${pr} stays open: name it in yours.` : ''}`]
   const body = [
     `Moved from ${/^[AEIOU]/i.test(s.agent || '') ? 'an' : 'a'} ${s.agent || 'agent'} session on my computer to my hub agents, with the Aretuza.Code board, on ${localDay(when)}. Its conversation stays on my computer; its work is on GitHub, on the branch below. Go on with it there, rather than start over.`,
     where.join('\n'),
@@ -217,9 +220,9 @@ export function moveTicket(s, facts, { pr = null, lastText = '', cls = null, ask
     next.length ? `## What is next\n\n${next.join('\n\n')}` : null,
     requests.length ? `## Open requests\n\nThe session waited for these from me:\n${requests.map((r) => `- ${r}`).join('\n')}` : null,
     end ? `## The end of its last message\n\n${end}` : null,
-    `## How to go on\n\n${[...goOn, '- Read what is done first, and the commits on the branch, before you change anything.', '- When something here is not clear, ask in this ticket.'].join('\n')}`,
+    `## How to go on\n\n${[...goOn, '- Read what is done first, and the commits on the branch, before you change anything.', '- When something here is not clear, ask me the way your hub\'s rules say (a question on the step).'].join('\n')}`,
     cls ? `## How to work: the ${cls.name}'s instructions\n\n${local(text(cls.systemPrompt)) || 'Not kept on this computer any more.'}` : null,
-    cls && (cls.may?.length || cls.mayNot?.length) ? `## Its rules\n\nIt may:\n${(cls.may || []).map((x) => `- ${x}`).join('\n')}\n\nIt may not:\n${(cls.mayNot || []).map((x) => `- ${x}`).join('\n')}` : null,
+    cls ? `## On the hub\n\n${hubRules(cls.name, cls.hub || {}, { from: onDefault ? `${def} on GitHub` : `the branch ${facts.branch} on GitHub` })}` : null,
   ].filter(Boolean).join('\n\n')
   const marker = markerLine(s.id)
   // The marker always stays: a text that is too long loses the end of its sections, never the marker.

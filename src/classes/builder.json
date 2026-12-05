@@ -148,6 +148,11 @@
   "firstPrompt": "aretuza-class: builder\nFolder: {folder}\nBranch: {branch}\nPlan: {plan_file}\nSlice: {slice}\nFindings to fix: {report}\nThe plan or report comes from the session \"{target_session}\".\nNotes from me: {task}\nRead the plan, run the slice's check once, list your steps, then build the slice.",
   "handsBack": "One commit on the current branch for the slice, and a report with the check's output and the next slice.",
   "ends": "Ends its turn after the report, or earlier after three failed attempts at the same check. Never pushes.",
+  "hub": {
+    "offered": true,
+    "delivers": "a pull request with the slice",
+    "needs": "The plan file must be on the default branch on GitHub."
+  },
   "look": {
     "robe": [
       "#5d6672",

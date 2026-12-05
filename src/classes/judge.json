@@ -203,6 +203,10 @@
   "firstPrompt": "aretuza-class: judge\nFolder: {folder}\nReview: branch {target_branch} against {base}\nPull request: {pr}\nWritten by the session \"{target_session}\" on {target_model}. You run on {model}.\nWhat it was asked to do: {target_goal}\nRound {round} of 3.\nChanged since the last round: {since}\nLast round's report: {last_report}\nNotes from me: {task}\nWrite one report and stop.",
   "handsBack": "One report in the chat. The board saves it and offers to send a pointer to it into the author's session.",
   "ends": "Ends its turn after the one report. The board counts rounds per branch and does not offer a fourth.",
+  "hub": {
+    "offered": false,
+    "why": "It works on a change that is not merged yet, and your hub starts each ticket from the default branch on GitHub. Run it on this Mac. Your hub's refinery reviews each pull request before it merges."
+  },
   "look": {
     "robe": [
       "#2e2f3e",

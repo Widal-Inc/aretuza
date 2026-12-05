@@ -29,8 +29,8 @@ import { basename, extname, join, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { ROOT } from './app.mjs'
 import { claudeDir, codexDir, envSetting, home, shortPath } from './paths.mjs'
-import { HUB_TOKEN, fetchHubSessions, fetchHubTranscript, forgetHub, hubAddress, hubSessionsRead, hubView, readHub, resetHubView, saveHub, tokenPlace } from './hub.mjs'
-import { checkLinear, chooseTeam, connectLinear, createHubTicket, forgetLinear, hubTicket, linearView } from './linear.mjs'
+import { HUB_TOKEN, fetchHubSessions, fetchHubTranscript, forgetHub, freshHubSessions, hubAddress, hubSessionsRead, hubView, readHub, resetHubView, saveHub, tokenPlace } from './hub.mjs'
+import { checkLinear, chooseTeam, connectLinear, createHubTicket, forgetLinear, hubTicket, linearView, teamFor } from './linear.mjs'
 import { nudgeConfig } from './nudge.mjs'
 import { tmuxEnter, tmuxPanes, tmuxProgram, tmuxRuns, tmuxShow, tmuxStart, tmuxType } from './tmux.mjs'
 import { LibrarySync } from './library-sync.mjs'
@@ -38,12 +38,12 @@ import { LibraryCourses, readingList } from './library-courses.mjs'
 import { BoardConnect } from './board-connect.mjs'
 import { EXPLAIN, LibraryTutor, answerInput, askInput, lessonsIn, publicCurriculum, questionOf, said } from './library-learn.mjs'
 import { readTutorials, tutorialView, withTutorials } from './library-tutorials.mjs'
-import { CLASS_ID, canRun, classArgs, classRecords, cleanRunFiles, codexClassArgs, effortFor, fillTemplate, geminiClassArgs, geminiFirstPrompt, geminiSettings, isCheckRule, loadClasses, pickAgent, pickModel, plainRules, plainRulesOn, readsOnly, realDir, recordByName, rulesOf, runFileOf, saveRecord, sessionName, settingsFileOf, shortMay, slugOf, trusted, trustTeam, writeRunFile, writeSettingsFile } from './classes.mjs'
+import { CLASS_ID, canRun, classArgs, classRecords, cleanRunFiles, codexClassArgs, effortFor, fillTemplate, geminiClassArgs, geminiFirstPrompt, geminiSettings, hubOf, isCheckRule, loadClasses, pickAgent, pickModel, plainRules, plainRulesOn, readsOnly, realDir, recordByName, rulesOf, runFileOf, saveRecord, sessionName, settingsFileOf, shortMay, slugOf, trusted, trustTeam, writeRunFile, writeSettingsFile } from './classes.mjs'
 import { AGENTS, AGENT_IDS, CODEX_KEY_ARGS, GEMINI_LEVELS, LEVELS, agentId, agentStatus, agentsStatus, forgetStatus, geminiBase, levelsOf, needAgent, pickModelFor, promptFlagOf, readyOrThrow, savedWords, signInSettings, startArgs } from './agents.mjs'
 import { OWN, PROVIDERS, chooseAccount, keyEnv, keysPlace, kindWords, listKeys, providerOf, removeKey, saveKey, setDefaultKey } from './keys.mjs'
 import { available, fitEffort, isTier, markStarted, pickerOptions, refuseRefused, resolveModel, setModelMode, tiersView } from './model-tiers.mjs'
 import { keysIn } from './check-log.mjs'
-import { checkTicket, findPickups, gitFacts, moveTicket, moveView, readMoves, readiness, saveMove } from './move.mjs'
+import { PICKUP_DAYS, checkTicket, findPickups, gitFacts, moveTicket, moveView, readMoves, readiness, saveMove } from './move.mjs'
 import { encodeIco, encodePng } from './png.mjs'
 import { PR_ACTIONS, PR_KEY, PullRequests, autoTellable, checksOf, prSettingsOf } from './prs.mjs'
 import { LOOKS, OLD_LOOKS, cleanLook } from './ui/look.js'
@@ -756,6 +756,16 @@ export async function board() {
   // The person's sessions on a Widal.Factory hub, when this computer is connected to one (hub.mjs).
   const hub = envSetting('UI_HUB') === '0' ? { connected: false, sessions: [] } : hubView()
   const sessions = [...live, ...ended, ...hub.sessions]
+  // A hub session that took a ticket of Summon on the hub shows that class's look, and the ticket in its title.
+  const taken = Object.values(readSummons()).filter((r) => r?.pickedUp?.hubId)
+  for (const r of taken) {
+    const s = hub.sessions.find((x) => x.id === `hub:${r.pickedUp.hubId}`)
+    if (!s) continue
+    const c = knownClasses().get(r.class)
+    s.cls = { id: r.class, name: r.className || c?.name || r.class, how: 'hub', source: c?.source || null, look: c?.look ? { ...c.look, id: r.class } : null, lesson: null }
+    s.title = `${s.cls.name} on ${r.identifier}: ${String(r.title || '').replace(/^[^:]{1,40}: /, '')}`.slice(0, 200)
+    s.ticket = r.identifier
+  }
   for (const s of sessions) {
     // The saved key a session the board started runs on, by its name only; nothing for the agent's own sign-in.
     if (!s.hub) { const a = accountOfSession(s, procs); s.account = a && a !== OWN ? a : null }
@@ -1768,7 +1778,7 @@ const CODEX_SESSION = /^codex-\d+$/
 const REL_PATH = /^(?![/-])(?!.*(^|\/)\.\.(\/|$))[A-Za-z0-9._/-]{1,160}$/
 const GIT_REF = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,120}$/
 const PR_REF = /^(\d{1,7}|https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d{1,7})$/
-const ORDER = ['scout', 'enricher', 'builder', 'tester', 'judge', 'warden', 'scribe']
+const ORDER = ['coder', 'scout', 'enricher', 'builder', 'tester', 'judge', 'warden', 'scribe']
 const filled = (v) => (Array.isArray(v) ? v.length > 0 : v != null && String(v).trim() !== '')
 const cleanText = (v, n, what) => {
   const t = String(v ?? '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').trim()
@@ -1805,6 +1815,7 @@ export async function classesView(dir = null) {
     unlock: (c.unlock?.lessons || []).map((id) => ({ id, title: lessonTitle(id) || id })), target: c.target?.kind || 'none',
     inputs: c.inputs.map((i) => ({ name: i.name, label: String(i.label || i.name), hint: String(i.hint || ''), required: !!i.required, type: i.type || null, default: i.default ?? null })),
     look: c.look ? { ...c.look, id: c.id } : null,
+    hub: (({ offered, why, delivers, needs }) => ({ offered, why, delivers, needs }))(hubOf(c)),
   }))
   return { classes: list, folder: real ? shortPath(real) : null, team: { repo: facts.top ? shortPath(facts.top) : null, pending: pendingView(team) }, errors: errors.map((e) => ({ file: e.file ? shortPath(e.file) : e.id, error: e.error })) }
 }
@@ -2028,28 +2039,91 @@ export async function summonPlan(body = {}, { sessions = null } = {}) {
     },
   }
 }
+/** What a class does on the hub (hubOf in classes.mjs), with the paths it may change filled in from the values of its inputs. */
+function hubFor(c, values = {}) {
+  const h = hubOf(c)
+  const defaults = Object.fromEntries((c.inputs || []).filter((i) => typeof i.default === 'string' && !i.default.includes('{')).map((i) => [i.name, i.default]))
+  const writes = h.writes.map((p) => p.replace(/\{([a-z_]+)\}/g, (m, k) => (typeof values[k] === 'string' && values[k]) || defaults[k] || '')).filter((p) => p && !p.startsWith('/') && !/^\*+$/.test(p))
+  return { ...h, writes }
+}
 /**
  * Summon on the hub: the class's task goes to the person's hub agents as a Linear ticket, assigned to them in
- * Todo, with the class's instructions and rules in its text (src/linear.mjs). The hub's automatic pickup starts
- * their coder on it. The plan is the same as on this Mac, so the ticket names the repository and the branch the
- * folder is on. With `dry`, only says what the ticket would say. The person may change its title and text on
- * the card; the text is checked for secrets again before anything is sent.
+ * Todo, with the class's instructions and what it does on the hub in its text (src/linear.mjs). The hub's automatic
+ * pickup starts their coder on it. The hub works in a repository on GitHub and starts from its default branch, so
+ * the folder must belong to one, and a class that works on a change that is not merged yet (hubOf) is refused. The
+ * person picks the Linear team on the card, since a hub sends each team's tickets to the repository it set up for
+ * that team; the board remembers the team per repository. With `dry`, only says what the ticket would say. The
+ * person may change its title and text on the card; the text is checked for secrets again before anything is sent.
+ * After the ticket is made, the board follows it (hubSummonStatus) until a hub session takes it.
  */
 export async function summonHub(body = {}, { create = createHubTicket } = {}) {
   const hub = readHub()
   if (!hub) throw new Error('Connect your hub in Settings first.')
   // The hub's coder works with the hub's own agent: the plan is the class on Claude Code, for its texts.
   const plan = await summonPlan({ ...body, agent: 'claude', model: null })
+  const h = hubFor(plan.c, plan.values)
+  if (!h.offered) throw new Error(`Your hub does not run the ${plan.c.name} yet. ${h.why}`)
   const repo = await repoOf(plan.dir)
-  const ticket = hubTicket({ className: plan.c.name, classId: plan.c.id, purpose: plan.c.purpose, task: plan.values.task, firstPrompt: plan.firstPrompt, systemPrompt: plan.systemPrompt, may: plan.view.may, mayNot: plan.view.mayNot, repo, branch: plan.values.target_branch || plan.facts.branch, base: plan.values.base || null, pr: plan.values.pr || null, folder: plan.dir })
-  if (body.dry) return { ...plan.view, where: 'hub', repo, ticket, linear: linearView(), hub: { url: hub.url } }
+  if (!repo) throw new Error('Your hub works in a repository on GitHub, and this folder belongs to none (its git remote origin is not on github.com). Pick the folder of a repository on GitHub.')
+  const ticket = hubTicket({ className: plan.c.name, classId: plan.c.id, purpose: plan.c.purpose, task: plan.values.task, firstPrompt: plan.firstPrompt, systemPrompt: plan.systemPrompt, repo, pr: plan.values.pr || null, folder: plan.dir, hub: h })
+  if (body.dry) return { ...plan.view, where: 'hub', repo, defaultBranch: plan.facts.defaultBranch, ticket, onHub: h, linear: linearView(), team: teamFor(repo), hub: { url: hub.url } }
   const title = filled(body.title) ? cleanText(body.title, 200, 'The title').replace(/\s+/g, ' ') : ticket.title
   const description = filled(body.description) ? cleanText(body.description, 60000, 'The ticket text') : ticket.description
   const keys = [...keysIn(`${title}\n${description}`).keys()]
   if (keys.length) throw new Error(`The ticket holds what looks like a secret (${keys.join(', ')}). Take it out first.`)
-  const issue = await create({ title, description })
+  const issue = await create({ title, description, team: filled(body.team) ? String(body.team) : null, repo })
+  if (issue?.identifier) saveSummon(issue.identifier, { identifier: issue.identifier, url: issue.url || null, title: issue.title || title, class: plan.c.id, className: plan.c.name, repo, team: issue.team?.key || null, at: Date.now() })
   return { where: 'hub', issue, class: plan.c.name, hub: { url: hub.url } }
 }
+
+// ---- after Summon on the hub: the board follows each ticket it made until a hub session takes it, as it does for
+// Move to hub (findPickups in src/move.mjs), and says what it sees: no session yet, a coder that started and has not
+// taken the ticket (its Claude account may be at a limit), or the session that works on it. Kept in
+// ui-hub-summons.json in the tool's folder for 3 days.
+const summonsFile = () => join(home(), 'ui-hub-summons.json')
+/** The tickets Summon on the hub made: identifier -> { identifier, url, title, class, className, repo, team, at, pickedUp }. */
+export function readSummons() { try { const j = JSON.parse(readFileSync(summonsFile(), 'utf8')); return j && typeof j === 'object' && !Array.isArray(j) ? j : {} } catch { return {} } }
+function saveSummon(key, record) {
+  const now = Date.now()
+  const all = Object.fromEntries(Object.entries(readSummons()).filter(([, r]) => r && now - (r.at || 0) < PICKUP_DAYS * 864e5))
+  all[key] = record
+  mkdirSync(home(), { recursive: true })
+  writeFileSync(summonsFile(), `${JSON.stringify(all)}\n`, { mode: 0o600 })
+}
+const CODER_ROLE = /^coder(-|$)/
+/**
+ * Where a ticket that Summon on the hub made stands: { identifier, url, title, className, at, state, session, hub }.
+ * state is 'waiting' (no coder session of the person started on the hub since the ticket was made), 'started' (one
+ * started and has not taken the ticket yet), 'working' (a session took it: its fields or its conversation name the
+ * ticket) or 'unknown' (the hub's list cannot be read). Reads the hub's list again when the board's copy is older
+ * than 20 seconds.
+ */
+export async function hubSummonStatus(identifier, { now = Date.now(), transcript = null } = {}) {
+  const rec = readSummons()[String(identifier || '')]
+  if (!rec) throw new Error('The board did not make that ticket.')
+  const h = readHub()
+  const out = { identifier: rec.identifier, url: rec.url, title: rec.title, className: rec.className, repo: rec.repo, team: rec.team, at: rec.at, minutes: Math.max(0, Math.round((now - rec.at) / 60e3)), hub: h ? { url: h.url } : null }
+  if (!h) return { ...out, state: 'unknown', error: 'Your hub is not connected any more.' }
+  const list = await freshHubSessions(20e3)
+  const v = hubView()
+  if (!rec.pickedUp && list.length) {
+    const found = await findPickups({ [rec.identifier]: rec }, list, { transcript: transcript || ((x) => fetchHubTranscript(h, x.hostSession)), now })
+    if (found.length) {
+      rec.pickedUp = { at: now, hubId: found[0].hubId, hubUrl: `${h.url}/sessions/${encodeURIComponent(found[0].hubId)}`, how: found[0].how }
+      saveSummon(rec.identifier, rec)
+    }
+  }
+  const hubLink = (x) => ({ id: x.id, agent: x.agent || null, role: x.role || null, state: x.state || null, createdAt: Number(x.createdAt) || null, url: `${h.url}/sessions/${encodeURIComponent(x.id)}` })
+  if (rec.pickedUp) {
+    const x = list.find((y) => y && y.id === rec.pickedUp.hubId)
+    return { ...out, state: 'working', session: x ? hubLink(x) : { id: rec.pickedUp.hubId, url: rec.pickedUp.hubUrl } }
+  }
+  if (!list.length && v.error) return { ...out, state: 'unknown', error: v.error }
+  const started = list.filter((x) => x && typeof x.id === 'string' && CODER_ROLE.test(String(x.role || '')) && (Number(x.createdAt) || 0) >= rec.at - 120e3).sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0))
+  if (started.length) return { ...out, state: 'started', session: hubLink(started[0]) }
+  return { ...out, state: 'waiting', session: null }
+}
+
 /** Starts a class: writes its system prompt file and its record, then opens the tab. With `dry`, only says what it would do. */
 export async function summon(body = {}) {
   if (body.where === 'hub') return summonHub(body)
@@ -2104,12 +2178,10 @@ function classForMove(s, facts) {
   try { c = loadClasses({ repo: facts.top }).classes.get(s.cls.id) || null } catch {}
   let systemPrompt = ''
   try { const f = runFileOf(s.recordId || s.id); if (existsSync(f)) systemPrompt = readFileSync(f, 'utf8') } catch {}
-  if (!c) return { name: s.cls.name || s.cls.id, systemPrompt, may: [], mayNot: [] }
+  if (!c) return { name: s.cls.name || s.cls.id, systemPrompt, hub: {} }
   const values = { folder: facts.repo, branch: facts.branch || 'no branch', default_branch: facts.defaultBranch, target_branch: facts.branch }
   if (!systemPrompt) systemPrompt = fillTemplate(c.systemPrompt, values)
-  let words = { may: [], mayNot: [] }
-  try { words = plainRules(c, rulesOf(c, values)) } catch {}
-  return { name: c.name, systemPrompt, may: words.may, mayNot: words.mayNot }
+  return { name: c.name, systemPrompt, hub: hubFor(c, values) }
 }
 /**
  * The checks of one session for Move to hub, and the ticket it would make: { id, name, ready, checks, notes, ask,
@@ -2195,17 +2267,28 @@ export async function moveSessions(b = {}, { create = createHubTicket } = {}) {
 // After a move the board looks for the hub session that took its ticket, in the background, at most every 30
 // seconds while the page is open (findPickups in src/move.mjs). It only marks the move; it closes nothing.
 let pickups = { at: 0, busy: false }
-/** One look for the hub sessions that took moved tickets. Gives how many it found. */
+/** One look for the hub sessions that took moved tickets, and the tickets of Summon on the hub. Gives how many it found. */
 export async function pickupPass() {
   const h = readHub()
+  if (!h) return 0
   const moves = readMoves()
-  if (!h || !Object.values(moves).some((m) => m && !m.pickedUp)) return 0
-  const found = await findPickups(moves, hubSessionsRead(), { transcript: (x) => fetchHubTranscript(h, x.hostSession) })
+  const summons = Object.fromEntries(Object.entries(readSummons()).filter(([, r]) => r && !r.pickedUp))
+  if (!Object.values(moves).some((m) => m && !m.pickedUp) && !Object.keys(summons).length) return 0
+  const transcript = (x) => fetchHubTranscript(h, x.hostSession)
+  const list = hubSessionsRead()
+  const found = await findPickups(moves, list, { transcript })
   for (const f of found) {
     const m = readMoves()[f.id]
     if (m && !m.pickedUp) saveMove(f.id, { ...m, pickedUp: { at: Date.now(), hubId: f.hubId, hubUrl: `${h.url}/sessions/${encodeURIComponent(f.hubId)}`, how: f.how } })
   }
-  return found.length
+  // A hub session that took a moved ticket does not take a summoned one too.
+  const busy = new Set(found.map((f) => f.hubId))
+  const more = Object.keys(summons).length ? await findPickups(summons, list.filter((x) => !busy.has(x?.id)), { transcript }) : []
+  for (const f of more) {
+    const r = readSummons()[f.id]
+    if (r && !r.pickedUp) saveSummon(f.id, { ...r, pickedUp: { at: Date.now(), hubId: f.hubId, hubUrl: `${h.url}/sessions/${encodeURIComponent(f.hubId)}`, how: f.how } })
+  }
+  return found.length + more.length
 }
 function watchPickups() {
   if (pickups.busy || Date.now() - pickups.at < 30e3) return
@@ -2920,6 +3003,8 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
         return send(res, 200, await summarize(s, summaryKey(s)))
       }
       if (req.method === 'POST' && url.pathname === '/api/summon') return send(res, 200, await summon(await body(req)))
+      // Where a ticket of Summon on the hub stands: no session yet, a session that started, or the one that took it.
+      if (url.pathname === '/api/summon/hub') return send(res, 200, await hubSummonStatus(url.searchParams.get('ticket')))
       // Move to hub: the checks and the ticket of each session first, then the tickets the page showed the person.
       if (req.method === 'POST' && url.pathname === '/api/move/check') return send(res, 200, await moveChecks(await body(req)))
       if (req.method === 'POST' && url.pathname === '/api/move') return send(res, 200, await moveSessions(await body(req)))

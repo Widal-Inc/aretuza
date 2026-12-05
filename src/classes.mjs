@@ -168,6 +168,7 @@ export function mergeClass(lower, upper) {
       if (v?.gemini) out.agents.gemini = { ...(out.agents.gemini || {}), ...v.gemini }
     } else if (k === 'inputs') out.inputs = mergeInputs(out.inputs, v)
     else if (k === 'look') out.look = { ...(out.look || {}), ...v }
+    else if (k === 'hub' && v && typeof v === 'object' && out.hub && typeof out.hub === 'object') out.hub = { ...out.hub, ...clone(v) }
     else out[k] = clone(v)
   }
   return out
@@ -428,7 +429,27 @@ export function checkClass(c) {
   if (!textOk(c.systemPrompt, 12000)) no('it has no system prompt of at most 12,000 characters')
   if (!textOk(c.firstPrompt, 8000)) no('it has no first prompt of at most 8,000 characters')
   if (c.maxRounds != null && !(Number.isInteger(c.maxRounds) && c.maxRounds >= 1 && c.maxRounds <= 9)) no('its rounds are not a number from 1 to 9')
+  // What it does on a hub: whether the hub can run it, why not, what it hands back there and the files it may change.
+  const hb = c.hub
+  if (hb != null) {
+    if (typeof hb !== 'object' || Array.isArray(hb)) no('its settings for the hub are not an object')
+    if (typeof hb.offered !== 'boolean') no('its settings for the hub do not say whether the hub runs it ("offered": true or false)')
+    for (const k of ['why', 'delivers', 'needs']) if (hb[k] != null && !textOk(hb[k], 400)) no(`its hub "${k}" is not a text of at most 400 characters`)
+    if (hb.writes != null && !(Array.isArray(hb.writes) && hb.writes.length <= 20 && hb.writes.every((p) => typeof p === 'string' && /^[\w*{}./-]{1,120}$/.test(p) && !p.startsWith('/') && !p.includes('..')))) no('its hub "writes" is not a list of paths inside the repository')
+  }
   return c
+}
+
+/**
+ * What a class does on the person's hub, where the hub's coder runs it from a Linear ticket: { offered, why,
+ * delivers, needs, writes }. The hub starts each ticket from the default branch on GitHub and ends it with one pull
+ * request, so a class that works on a change that is not merged yet is not offered there. A class file with no hub
+ * settings (a person's or a team's own) is offered, with no limit on the files it may change.
+ */
+export function hubOf(c) {
+  const hb = c?.hub
+  if (!hb || typeof hb !== 'object') return { offered: true, why: null, delivers: 'a pull request with the change', needs: null, writes: [] }
+  return { offered: hb.offered !== false, why: hb.offered === false ? String(hb.why || 'Your hub does not run this class.') : null, delivers: String(hb.delivers || 'a pull request with the change'), needs: hb.needs ? String(hb.needs) : null, writes: Array.isArray(hb.writes) ? hb.writes.map(String) : [] }
 }
 
 /** A class as the board uses it: the base rules added, its look checked, its source and version named. */
@@ -600,6 +621,8 @@ const SETS = [
   [/^Bash\(gh (pr|issue) (view|list|diff|checks) /, 'read pull requests and issues with gh'],
   [/^Bash\((npm test|npm run test|node --test|npx vitest|npx jest|npx playwright test|pytest|python -m pytest|go test|cargo test) /, 'run the tests'],
   [/^Bash\(git (add|commit) /, 'commit on the current branch'],
+  [/^Bash\(git (switch -c|checkout -b) /, 'make a new branch'],
+  [/^Bash\((npm run (check|lint|build|typecheck)|npx (tsc|eslint)) /, 'run the project\'s checks, linter and build'],
   [/^(WebSearch|WebFetch)$/, 'search and read web pages'],
   [/^Bash\((aretuza check|gitleaks|osv-scanner)/, 'run the security checks that are installed'],
 ]
