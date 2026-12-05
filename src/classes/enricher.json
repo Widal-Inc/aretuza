@@ -199,6 +199,13 @@
   "firstPrompt": "aretuza-class: enricher\nFolder: {folder}\nBranch: {branch}\nRequest: {task}\nWrite the spec to {spec_file}. Start with the research questions and the two options, then stop and ask me to choose.",
   "handsBack": "The spec file ({spec_file}) and, in the chat, its path and the first slice. It stops once in the middle to let the person choose an option.",
   "ends": "Stops after the options to ask for a choice, and again after the plan. The room shows Asks you in between.",
+  "hub": {
+    "offered": true,
+    "delivers": "a pull request with the spec file",
+    "writes": [
+      "{spec_dir}/**"
+    ]
+  },
   "look": {
     "robe": [
       "#b13f7c",

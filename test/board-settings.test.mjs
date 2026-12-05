@@ -6,6 +6,7 @@
 // shown, and no test reaches a real server. Every folder is a made-up one. Run: node --test
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, existsSync, statSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -234,48 +235,120 @@ test('Linear: the key is checked with one read of the viewer, changes nothing, i
 })
 
 // ---- 4. Summon on the hub
-test('Summon on the hub makes one Linear ticket with the class\'s instructions, assigned to the person in Todo, after the card', async () => {
-  const lin = await fakeLinear()
+/** A made-up repository whose remote origin is on GitHub, so the hub has a repository to work in. */
+function githubRepo(name) {
+  const proj = join(dir, name)
+  mkdirSync(proj, { recursive: true })
+  const git = (...a) => execFileSync('git', ['-C', proj, ...a], { stdio: 'ignore' })
+  git('init', '-q', '-b', 'main')
+  git('remote', 'add', 'origin', `https://github.com/acme/${name}.git`)
+  return proj
+}
+test('Summon on the hub makes one Linear ticket with the class\'s instructions and what it does on the hub, assigned to the person in Todo, after the card', async () => {
+  const lin = await fakeLinear({ teams: [{ id: 't-1', key: 'ENG', name: 'Engineering' }, { id: 't-2', key: 'OPS', name: 'Operations' }] })
   const hub = await fakeHub([])
   process.env.ARETUZA_LINEAR_API = lin.url
   const { startUi } = await import('../src/ui.mjs')
-  const proj = join(dir, 'hub-project')
-  mkdirSync(proj, { recursive: true })
+  const proj = githubRepo('hub-project')
+  const plain = join(dir, 'no-repo')
+  mkdirSync(plain, { recursive: true })
   const { server, url } = await startUi({ port: 0, open: false, log: false })
   const post = (p, b = {}) => fetch(url + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) })
-  const summon = (b) => post('api/summon', { class: 'scout', dir: proj, inputs: { task: 'How does the login refresh its token?' }, where: 'hub', ...b })
+  const summon = (b) => post('api/summon', { class: 'enricher', dir: proj, inputs: { task: 'How should the login refresh its token?' }, where: 'hub', ...b })
   try {
     assert.match((await (await summon({ dry: true })).json()).error, /Connect your hub in Settings first/)
     await post('api/hub/connect', { url: hub.url, token: HUB_TOKEN })
     const plan = await (await summon({ dry: true })).json()
     assert.equal(plan.where, 'hub')
-    assert.equal(plan.ticket.title, 'Scout: How does the login refresh its token?')
-    assert.match(plan.ticket.description, /## The task\n\n[\s\S]*How does the login refresh its token\?/)
-    assert.match(plan.ticket.description, /## How to work: the Scout's instructions/)
-    assert.match(plan.ticket.description, /It may not:\n- /)
-    assert.match(plan.ticket.description, /aretuza-class: scout$/)
-    assert.ok(!plan.ticket.description.includes(proj) && !/^Folder: /m.test(plan.ticket.description), 'the folder on this Mac is not in the ticket')
+    assert.equal(plan.repo, 'acme/hub-project')
+    assert.equal(plan.defaultBranch, 'main')
+    assert.equal(plan.onHub.delivers, 'a pull request with the spec file')
+    assert.deepEqual(plan.onHub.writes, ['docs/specs/**'], 'the spec folder is filled in')
+    const d = plan.ticket.description
+    assert.equal(plan.ticket.title, 'Enricher: How should the login refresh its token?')
+    assert.match(d, /\nRepository: acme\/hub-project\n/)
+    assert.doesNotMatch(d, /^Branch: /m, 'the hub starts from the default branch, so the ticket names no branch of this Mac')
+    assert.match(d, /## The task\n\n[\s\S]*How should the login refresh its token\?/)
+    assert.match(d, /## How to work: the Enricher's instructions/)
+    // The rules of this Mac (no commit, no push, no pull request) would stop the hub's coder: the ticket has the hub's.
+    assert.doesNotMatch(d, /It may not:/)
+    assert.match(d, /## On the hub\n\nYou run this as my hub's coder, with my hub's own rules and steps\. Where they differ from the instructions above, the hub's win:\n- Start from the default branch on GitHub, as this ticket says\.\n- Hand back a pull request with the spec file: commit on the branch your hub's step names, push it and open the pull request as the step says, even where the instructions above say not to commit, push or open one\.\n- Keep to the Enricher's job: change only docs\/specs\/\*\*\.\n- When the instructions above say to stop and ask me, ask me the way your hub's rules say \(a question on the step\), and park the step until I answer\.\n- Never merge, release or publish\.\n\naretuza-class: enricher$/)
+    assert.ok(!d.includes(proj), 'the folder on this Mac is not in the ticket')
+    // The Coder's ticket has no instructions of its own: the hub's coder works its own way.
+    const coder = await (await summon({ class: 'coder', inputs: { task: 'Show an error when the password is wrong' }, dry: true })).json()
+    assert.doesNotMatch(coder.ticket.description, /## How to work/)
+    assert.match(coder.ticket.description, /## On the hub\n\nYou run this as my hub's coder, with my hub's own rules and steps:\n- Start from the default branch on GitHub[\s\S]*- When something is not clear, ask me/)
+    // What the hub cannot run, and a folder with no repository on GitHub, are refused before anything is sent.
+    assert.match((await (await summon({ class: 'judge', inputs: { pr: '7' }, dry: true })).json()).error, /Your hub does not run the Judge yet\. It works on a change that is not merged yet/)
+    assert.match((await (await summon({ dir: plain, dry: true })).json()).error, /Your hub works in a repository on GitHub, and this folder belongs to none/)
     assert.equal(plan.linear.connected, false)
     assert.equal(lin.calls.length, 0, 'the card itself sends nothing')
     assert.match((await (await summon({})).json()).error, /Connect Linear in Settings first/)
     await post('api/linear/connect', { key: LINEAR_KEY })
+    await post('api/linear/team', { id: 't-1' })
     const before = lin.calls.length
     assert.match((await (await summon({ description: 'use ghp_' + 'a'.repeat(36) })).json()).error, /looks like a secret/)
     assert.equal(lin.calls.length, before, 'a text with a secret is never sent')
-    const r = await (await summon({ title: 'Scout: the token refresh', description: plan.ticket.description })).json()
+    // The card picks another team for this repository: the ticket goes there, and the board remembers it.
+    const r = await (await summon({ title: 'Enricher: the token refresh', description: d, team: 't-2' })).json()
     assert.equal(r.issue.identifier, 'ENG-42')
     assert.equal(r.issue.state, 'Todo')
     const made = lin.calls.find((c) => /issueCreate/.test(c.query))
-    assert.deepEqual({ ...made.variables.input, description: '…' }, { teamId: 't-1', title: 'Scout: the token refresh', description: '…', assigneeId: 'u-1', stateId: 's-todo' })
-    assert.equal(made.variables.input.description, plan.ticket.description)
+    assert.deepEqual({ ...made.variables.input, description: '…' }, { teamId: 't-2', title: 'Enricher: the token refresh', description: '…', assigneeId: 'u-1', stateId: 's-todo' })
+    assert.equal(made.variables.input.description, d)
     assert.equal(lin.calls.filter((c) => /issueCreate/.test(c.query)).length, 1)
+    assert.equal((await (await summon({ dry: true })).json()).team.id, 't-2', 'the next card for this repository starts with that team')
+    assert.match((await (await summon({ team: 't-9' })).json()).error, /not one of your teams/)
+    assert.equal(JSON.parse(readFileSync(join(process.env.ARETUZA_HOME, 'ui-hub-summons.json'), 'utf8'))['ENG-42'].class, 'enricher', 'the board keeps the ticket to follow it')
   } finally { server.close(); lin.server.close(); hub.server.close() }
   const js = ui('summon.js')
-  assert.match(js, /<legend>Run on<\/legend>/)
-  assert.match(js, /<b>This Mac<\/b>/)
-  assert.match(js, /<b>Hub<\/b>/)
-  assert.match(js, /A direct start of a session on the hub comes later/)
+  assert.match(js, /<legend>Where it runs<\/legend>/)
+  assert.match(js, /<span>This Mac<\/span>/)
+  assert.match(js, /<span>Your hub<\/span>/)
+  assert.match(js, /'Start on my hub'/)
   assert.match(js, /href="\/settings#linear"/)
+  assert.match(js, /Your hub picks the repository by the team, not by this folder/)
+})
+
+test('after Summon on the hub, the board follows the ticket: no session yet, a coder that started and has not taken it, then the session that took it', async () => {
+  const { startUi } = await import('../src/ui.mjs')
+  const { writeFileSync } = await import('node:fs')
+  const now = Date.now()
+  const list = []
+  const hub = await fakeHub(list)
+  const { server, url } = await startUi({ port: 0, open: false, log: false })
+  const post = (p, b = {}) => fetch(url + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) })
+  const status = async () => (await fetch(url + 'api/summon/hub?ticket=ENG-77')).json()
+  try {
+    await post('api/hub/connect', { url: hub.url, token: HUB_TOKEN })
+    writeFileSync(join(process.env.ARETUZA_HOME, 'ui-hub-summons.json'), JSON.stringify({ 'ENG-77': { identifier: 'ENG-77', url: 'https://linear.app/example/issue/ENG-77', title: 'Coder: the error message', class: 'coder', className: 'Coder', repo: 'acme/shop', at: now - 12 * 60e3 } }))
+    assert.match((await (await fetch(url + 'api/summon/hub?ticket=ENG-1')).json()).error, /did not make that ticket/)
+    let st = await status()
+    assert.equal(st.state, 'waiting')
+    assert.equal(st.minutes, 12)
+    // A coder of the person started after the ticket, and its fields do not name it yet.
+    const { resetHubView } = await import('../src/hub.mjs')
+    list.push({ id: 'wi-1', role: 'coder-shop', agent: 'sam_coder-shop', state: 'running', createdAt: now - 11 * 60e3, changedAt: now - 11 * 60e3, hostSession: 'h-1' })
+    resetHubView()
+    st = await status()
+    assert.equal(st.state, 'started')
+    assert.equal(st.session.id, 'wi-1')
+    assert.equal(st.session.url, `${hub.url}/sessions/wi-1`)
+    // Its work names the ticket: it took it, and the tower shows it as the Coder with the ticket in its title.
+    list[0].work = 'ENG-77'
+    resetHubView()
+    st = await status()
+    assert.equal(st.state, 'working')
+    const b = await (await fetch(url + 'api/board')).json()
+    const s = b.sessions.find((x) => x.id === 'hub:wi-1')
+    assert.equal(s.cls.id, 'coder')
+    assert.equal(s.cls.how, 'hub')
+    assert.match(s.title, /^Coder on ENG-77: the error message$/)
+  } finally { server.close(); hub.server.close() }
+  const js = ui('summon.js')
+  assert.match(js, /\/api\/summon\/hub\?ticket=/)
+  assert.match(js, /often the Claude account it runs on is at its usage limit/)
+  assert.match(js, /Check that Automatic pickup is on/)
 })
 
 // ---- 3. Notifications: the menu bar app and the browser, never a script notice from the board's server

@@ -198,6 +198,10 @@
   "firstPrompt": "aretuza-class: tester\nFolder: {folder}\nBranch: {branch}\nChange to test: the work of the session \"{target_session}\" on branch {target_branch}, compared with {base}.\nFiles it changed: {target_files}\nWhat to focus on: {task}\nList the behaviours and what covers them, then write and run tests for the gaps.",
   "handsBack": "New or changed test files (not committed) and a report: coverage table, tests added, output, failing tests that show bugs, gaps.",
   "ends": "Ends its turn after one pass and the report.",
+  "hub": {
+    "offered": false,
+    "why": "It works on a change that is not merged yet, and your hub starts each ticket from the default branch on GitHub. Run it on this Mac."
+  },
   "look": {
     "robe": [
       "#c9a227",

@@ -206,6 +206,10 @@
   "firstPrompt": "aretuza-class: warden\nFolder: {folder}\nReview for security: branch {target_branch} against {base}\nPull request: {pr}\nWritten by the session \"{target_session}\".\nWhat it was asked to do: {target_goal}\nNotes from me: {task}\nWrite one report and stop.",
   "handsBack": "One report in the chat, saved by the board next to the Judge reports for the same branch.",
   "ends": "Ends its turn after the one report.",
+  "hub": {
+    "offered": false,
+    "why": "It works on a change that is not merged yet, and your hub starts each ticket from the default branch on GitHub. Run it on this Mac."
+  },
   "look": {
     "robe": [
       "#a3262f",

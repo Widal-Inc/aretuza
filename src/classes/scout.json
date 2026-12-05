@@ -184,6 +184,13 @@
   "firstPrompt": "aretuza-class: scout\nFolder: {folder}\nBranch: {branch}\nQuestion: {task}\nResearch only. Give each fact with its source, list what you could not find, and stop.",
   "handsBack": "A report in the chat: the question, facts with sources, open questions, and the files and pages read.",
   "ends": "Ends its turn after the report and waits. The room moves to Your turn. Close it, or hand the report to an Enricher.",
+  "hub": {
+    "offered": true,
+    "delivers": "a pull request that adds its report as one Markdown file",
+    "writes": [
+      "docs/research/**"
+    ]
+  },
   "look": {
     "robe": [
       "#3d7a3a",

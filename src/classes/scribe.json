@@ -203,6 +203,15 @@
   "firstPrompt": "aretuza-class: scribe\nFolder: {folder}\nBranch: {branch}\nChange to document: pull request {pr}\nOr the work of the session \"{target_session}\" on branch {target_branch}, compared with {base}.\nWhat it was for: {target_goal}\nNotes from me: {task}\nFind every doc the change touches, update them, add a changelog entry, and report.",
   "handsBack": "Changed Markdown files (not committed) and a report of what changed and what it could not confirm.",
   "ends": "Ends its turn after the report.",
+  "hub": {
+    "offered": true,
+    "delivers": "a pull request with the docs change",
+    "writes": [
+      "**/*.md",
+      "docs/**",
+      "**/CHANGELOG*"
+    ]
+  },
   "look": {
     "robe": [
       "#e8dfc8",

@@ -101,7 +101,8 @@ export async function connectLinear(key, options) {
   const { viewer, teams } = await readViewer(k, options)
   const before = readLinear()
   const team = teams.length === 1 ? teams[0] : teams.find((t) => t.id === before?.team?.id) || null
-  let record = { viewer, teams, team, savedAt: Date.now() }
+  const repoTeams = readFile()?.repoTeams
+  let record = { viewer, teams, team, savedAt: Date.now(), ...(repoTeams ? { repoTeams } : {}) }
   if (useKeychain()) { keychainWrite(SERVICE, ACCOUNT, k); record = { ...record, store: 'keychain' } } else record = { ...record, key: k }
   writeRecord(record)
   cached = null
@@ -151,49 +152,89 @@ export function linearView() {
 const TITLE_MAX = 200
 const BODY_MAX = 60000
 /**
- * The ticket for a class's task: a title and a description in Markdown with what was asked, where it works,
- * the class's instructions and its rules, and the marker line the board uses to know a class. `plan` is
- * what the board worked out for the class (summonPlan in ui.mjs); `repo` is owner/name on GitHub, or null.
+ * What the hub's coder is told about the hub, for a class's task on the hub (Summon) and for a class session moved
+ * there (Move to hub): the hub's coder runs it with the hub's own rules and steps, which start from the default
+ * branch on GitHub (or, for a move, from the session's branch) and end with one pull request. So the class's rules
+ * for this Mac (no commit, no push, no pull request) do not go in the ticket: the class keeps its job and the files
+ * it may change, and hands its result back as that pull request. `hub` is what hubOf (classes.mjs) gives, with its
+ * paths filled in. `from` is where it starts, in words.
  */
-export function hubTicket({ className, classId, purpose, task, firstPrompt, systemPrompt, may = [], mayNot = [], repo = null, branch = null, base = null, pr = null, folder = null }) {
+export function hubRules(className, hub = {}, { from = 'the default branch on GitHub', instructions = true } = {}) {
+  const writes = (hub.writes || []).filter(Boolean)
+  return [
+    instructions ? `You run this as my hub's coder, with my hub's own rules and steps. Where they differ from the instructions above, the hub's win:` : `You run this as my hub's coder, with my hub's own rules and steps:`,
+    `- Start from ${from}, as this ticket says.`,
+    `- Hand back ${hub.delivers || 'a pull request with the change'}: commit on the branch your hub's step names, push it and open the pull request as the step says${instructions ? ', even where the instructions above say not to commit, push or open one' : ''}.`,
+    writes.length ? `- Keep to the ${className}'s job: change only ${writes.join(', ')}.` : null,
+    hub.needs ? `- ${hub.needs}` : null,
+    instructions ? `- When the instructions above say to stop and ask me, ask me the way your hub's rules say (a question on the step), and park the step until I answer.` : `- When something is not clear, ask me the way your hub's rules say (a question on the step), and park the step until I answer.`,
+    `- Never merge, release or publish.`,
+  ].filter(Boolean).join('\n')
+}
+
+/**
+ * The ticket for a class's task on the hub: a title and a description in Markdown with what was asked, the
+ * repository, the class's instructions (the Coder's are the hub coder's own, so it has none), what it does on the hub
+ * (hubRules), and the marker line the board uses to know a class. `repo` is owner/name on GitHub. The folder on this
+ * Mac means nothing on the hub, and its path names the person's home folder, so the ticket names the repository
+ * instead. The hub starts from the default branch, so the ticket names no branch of this Mac.
+ */
+export function hubTicket({ className, classId, purpose, task, firstPrompt, systemPrompt, repo = null, pr = null, folder = null, hub = {} }) {
   const firstLine = String(task || '').split('\n').map((l) => l.trim()).find(Boolean) || purpose || 'a task'
   const title = `${className}: ${firstLine}`.slice(0, TITLE_MAX)
-  const realBranch = branch && branch !== 'no branch' ? branch : null
-  const where = [repo ? `Repository: ${repo}` : null, realBranch ? `Branch: ${realBranch}` : null, base ? `Compare with: ${base}` : null, pr ? `Pull request: ${pr}` : null].filter(Boolean)
-  // The folder on this Mac means nothing on the hub, and its path names the person's home folder: the ticket
-  // says the repository instead, and drops the prompt's own Folder and Branch lines, which the lines above hold.
+  const where = [repo ? `Repository: ${repo}` : null, pr ? `Pull request: ${pr}` : null].filter(Boolean)
   const local = (t) => (folder ? String(t || '').split(folder).join(repo || 'the repository') : String(t || ''))
   const prompt = local(firstPrompt).split('\n').filter((l) => !/^aretuza-class: /.test(l) && !/^(Folder|Branch): /.test(l)).join('\n').trim()
-  const list = (xs) => xs.map((x) => `- ${x}`).join('\n')
+  const own = classId !== 'coder'
   const description = [
     `Handed to my hub agents from the Aretuza.Code board, as ${/^[AEIOU]/i.test(className) ? 'an' : 'a'} ${className}. ${purpose || ''}`.trim(),
     where.length ? where.join('\n') : null,
     `## The task\n\n${prompt || firstLine}`,
-    `## How to work: the ${className}'s instructions\n\n${local(systemPrompt).trim()}`,
-    may.length || mayNot.length ? `## Its rules\n\nIt may:\n${list(may)}\n\nIt may not:\n${list(mayNot)}` : null,
+    own ? `## How to work: the ${className}'s instructions\n\n${local(systemPrompt).trim()}` : null,
+    `## On the hub\n\n${hubRules(className, hub, { instructions: own })}`,
     `aretuza-class: ${classId}`,
   ].filter(Boolean).join('\n\n')
   return { title, description: description.slice(0, BODY_MAX) }
 }
 
 /**
- * Makes the ticket in the picked team, assigned to the person, in the team's Todo state (or its first state
- * that is not started), so their hub's automatic pickup takes it. Gives { id, identifier, url, title }.
+ * The team a ticket for a repository goes to: the one picked for that repository the last time, else the team
+ * picked in Settings. A hub sends the tickets of each team to the repository it set up for that team, so the
+ * person picks the team per repository on the card, and the board remembers it in linear.json.
  */
-export async function createHubTicket({ title, description }, options) {
+export function teamFor(repo) {
+  const link = readLinear()
+  if (!link) return null
+  const id = repo ? readFile()?.repoTeams?.[repo] : null
+  return link.teams.find((t) => t.id === id) || link.team || null
+}
+
+/**
+ * Makes the ticket, assigned to the person, in the team's Todo state (or its first state that is not started), so
+ * their hub's automatic pickup takes it. `team` is the id of one of the person's teams; without it, the team picked
+ * for `repo` before, else the one picked in Settings. With `repo`, the team is remembered for that repository.
+ * Gives { id, identifier, url, title, state, team }.
+ */
+export async function createHubTicket({ title, description, team = null, repo = null }, options) {
   const link = readLinear()
   if (!link) throw new Error('Connect Linear in Settings first: the hub takes tasks as Linear tickets.')
-  if (!link.team?.id) throw new Error('Pick the Linear team for your hub tickets in Settings first.')
+  const pick = team ? link.teams.find((x) => x.id === String(team)) : teamFor(repo)
+  if (team && !pick) throw new Error('That is not one of your teams in Linear. Check again in Settings, Linear.')
+  if (!pick?.id) throw new Error('Pick the Linear team for your hub tickets in Settings first.')
   const t = clean(title, TITLE_MAX)
   if (!t) throw new Error('The ticket needs a title.')
   const body = String(description ?? '').replace(/\r\n?/g, '\n').slice(0, BODY_MAX)
-  const states = await linearCall(link.key, 'query States($team: String!) { team(id: $team) { states { nodes { id name type position } } } }', { team: link.team.id }, options)
+  const states = await linearCall(link.key, 'query States($team: String!) { team(id: $team) { states { nodes { id name type position } } } }', { team: pick.id }, options)
   const nodes = states.team?.states?.nodes || []
   const todo = nodes.find((s) => s.type === 'unstarted' && /^to ?do$/i.test(s.name)) || nodes.filter((s) => s.type === 'unstarted').sort((a, b) => (a.position ?? 0) - (b.position ?? 0))[0]
-  if (!todo) throw new Error(`The team ${link.team.name || link.team.key} in Linear has no Todo state.`)
-  const input = { teamId: link.team.id, title: t, description: body, assigneeId: link.viewer?.id, stateId: todo.id }
+  if (!todo) throw new Error(`The team ${pick.name || pick.key} in Linear has no Todo state.`)
+  const input = { teamId: pick.id, title: t, description: body, assigneeId: link.viewer?.id, stateId: todo.id }
   const d = await linearCall(link.key, 'mutation Hand($input: IssueCreateInput!) { issueCreate(input: $input) { success issue { id identifier url title } } }', { input }, options)
   const issue = d.issueCreate?.issue
   if (!d.issueCreate?.success || !issue?.id) throw new Error('Linear did not make the ticket.')
-  return { id: clean(issue.id, 80), identifier: clean(issue.identifier, 40), url: /^https:\/\//.test(issue.url || '') ? clean(issue.url, 400) : null, title: clean(issue.title, TITLE_MAX), state: todo.name, team: link.team }
+  if (repo && /^[\w.-]+\/[\w.-]+$/.test(repo)) {
+    const r = readFile()
+    if (r && r.repoTeams?.[repo] !== pick.id) { writeRecord({ ...r, repoTeams: { ...(r.repoTeams || {}), [repo]: pick.id } }); cached = null }
+  }
+  return { id: clean(issue.id, 80), identifier: clean(issue.identifier, 40), url: /^https:\/\//.test(issue.url || '') ? clean(issue.url, 400) : null, title: clean(issue.title, TITLE_MAX), state: todo.name, team: pick }
 }

@@ -22,10 +22,6 @@
 .sum-tag { display: inline-block; margin-left: 4px; padding: 0 5px; font-size: 11px; font-weight: 700; color: #3a2a00; background: #ffd98a; vertical-align: 1px; }
 .sum-purpose { font-size: 13px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .sum-model { font-size: 12px; color: var(--ink-soft); }
-.sum-card.is-later .sum-pick :is(canvas, .sum-icon) { opacity: 0.62; }
-.sum-card.is-later .sum-pick:hover :is(canvas, .sum-icon), .sum-card.is-later .sum-pick:focus-visible :is(canvas, .sum-icon) { opacity: 1; }
-.sum-later { margin: 0; padding: 0 10px 8px 100px; font-size: 12px; color: var(--ink-soft); }
-.sum-later .link { color: #7a3d00; }
 .sum-hero { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 14px; padding: 10px; background: var(--parchment); box-shadow: 0 0 0 2px #2b2118; }
 .sum-hero p { margin: 0 0 4px; font-size: 13.5px; }
 .sum-hero ul { margin: 0 0 6px; padding-left: 18px; font-size: 13.5px; }
@@ -59,14 +55,44 @@
 .sum-more { margin-top: 10px; }
 .sum-more summary { cursor: pointer; font-weight: 700; font-size: 13.5px; }
 .sum-cmd { margin: 6px 0 0; padding: 8px 10px; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; background: #fffaf0; color: var(--ink-dark); box-shadow: inset 0 0 0 1px #c9b37e; }
-/* Run on: This Mac or Hub, at the top of the form when a hub is connected. */
-.sum-where { display: grid; gap: 6px; margin: 0; padding: 10px 12px; border: 0; background: var(--parchment); color: var(--ink-dark); color-scheme: light; box-shadow: 0 0 0 2px #2b2118; }
-.sum-where legend { float: left; width: 100%; padding: 0 0 4px; font-weight: 700; font-size: 13.5px; }
-.sum-where label { display: block; font-size: 13.5px; line-height: 1.4; }
-.sum-where label .hint { display: block; margin-left: 24px; color: var(--ink-soft); }
-.sum-where .sum-later-note { margin: 2px 0 0; color: var(--ink-soft); }
-.sum-where .sum-warn { margin: 4px 0 0; }
-.sum-where a, .sum-warn a { color: #7a3d00; }
+/* Where it runs: This Mac or Your hub, at the top of the first step and of the form when a hub is connected. */
+.sum-place { display: grid; gap: 6px; margin: 0 0 14px; padding: 0; border: 0; }
+.sum-place legend { padding: 0 0 4px; font-weight: 700; font-size: 13.5px; }
+.sum-seg { display: inline-flex; width: max-content; max-width: 100%; box-shadow: 0 0 0 2px #2b2118; background: var(--parchment); color-scheme: light; }
+.sum-seg label { position: relative; display: block; cursor: pointer; }
+.sum-seg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.sum-seg span { display: block; padding: 6px 16px; font-size: 13.5px; font-weight: 600; color: var(--ink-dark); }
+.sum-seg input:checked + span { background: #2b2118; color: #f3e6c4; }
+.sum-seg input:focus-visible + span { outline: 3px solid #b8741a; outline-offset: 2px; }
+.sum-place .hint { margin: 0; font-size: 13px; color: var(--muted); }
+.sum-place .sum-warn { margin: 4px 0 0; }
+.sum-warn a { color: #7a3d00; }
+/* The first step: the jobs in groups, each a card with its art. A job the hub does not run is greyed, with why. */
+.sum-group { margin: 0 0 14px; }
+.sum-group h3 { margin: 0 0 8px; font-size: 13.5px; font-weight: 700; }
+.sum-action { font-size: 15px; }
+.sum-classname { font-size: 12px; font-weight: 600; color: var(--ink-soft); }
+.sum-card.is-off .sum-pick { cursor: not-allowed; }
+.sum-card.is-off .sum-pick :is(canvas, .sum-icon, .sum-action, .sum-purpose) { opacity: 0.55; }
+/* The form: the class in one line, with more about it folded; the inputs that are not needed folded too. */
+.sum-hero-line { margin: 0 0 4px; }
+.sum-about summary, .sum-more-opts summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+.sum-about { font-size: 13px; }
+.sum-about[open] summary { margin-bottom: 6px; }
+.sum-more-opts > .sum-form { margin-top: 10px; }
+/* The check on this Mac: the Agent, Account and Model choices in a row. */
+.sum-choices { display: flex; flex-wrap: wrap; gap: 10px 14px; margin: 0 0 4px; }
+.sum-choice { display: grid; gap: 3px; min-width: 0; flex: 1 1 220px; font-size: 13px; font-weight: 700; }
+.sum-choice select { box-sizing: border-box; width: 100%; min-width: 0; font: 14px/1.4 var(--sans); padding: 6px 8px; text-overflow: ellipsis; }
+.sum-choice-note { margin: 0 0 12px; font-size: 12.5px; }
+/* The check on the hub: the steps from the ticket to the pull request. */
+.sum-steps { margin: 0 0 10px; padding-left: 22px; font-size: 13.5px; line-height: 1.5; }
+.sum-steps li { margin-bottom: 4px; }
+.sum-steps select { font: 13.5px/1.3 var(--sans); padding: 2px 6px; max-width: 100%; }
+/* After a ticket for the hub: where it stands. */
+.sum-status { margin: 0 0 12px; padding: 10px 12px; font-size: 14px; line-height: 1.45; box-shadow: 0 0 0 2px #2b2118; background: var(--parchment); color: var(--ink-dark); color-scheme: light; }
+.sum-status.is-ok { box-shadow: 0 0 0 2px #2f6b3a; }
+.sum-status.is-warn { background: #fff1c9; box-shadow: 0 0 0 2px #8a5a12; }
 .summon-sheet .button-link { margin-right: 8px; }
 /* The Agent choice: each agent with whether it is installed and signed in; the ones that cannot run the class, and why. */
 .summon-sheet .facts.sum-facts { grid-template-columns: auto minmax(0, 1fr); }
@@ -77,6 +103,5 @@
 @media (max-width: 640px) {
   .sum-rules { grid-template-columns: 1fr; }
   .sum-hero { flex-direction: column; }
-  .sum-later { padding-left: 10px; }
   .summon-door .door-sign { margin-bottom: 12px; }
 }

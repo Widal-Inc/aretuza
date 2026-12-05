@@ -130,17 +130,33 @@ export function boardSessions(list, url) {
 // The board's copy of the hub's list: read at most every HUB_SECONDS, in the background, only while the
 // page asks for the board.
 const state = { at: 0, sessions: [], error: null, busy: false }
+let reading = null
+/** Reads the hub's list into the board's copy, one read at a time: a second call waits for the read under way. */
+function readAgain(h) {
+  if (!reading) {
+    state.busy = true
+    reading = fetchHubSessions(h).then((list) => { state.sessions = list; state.error = null }).catch((e) => { state.error = e.message }).finally(() => { state.at = Date.now(); state.busy = false; reading = null })
+  }
+  return reading
+}
+/**
+ * The hub's list as the hub gives it, read again first when the board's copy is older than `maxAge` milliseconds:
+ * Summon on the hub follows its ticket with it. Gives [] without a hub.
+ */
+export async function freshHubSessions(maxAge = HUB_SECONDS * 1000) {
+  const h = readHub()
+  if (!h) return []
+  if (Date.now() - state.at > maxAge) await readAgain(h)
+  return state.sessions
+}
 export function hubView() {
   const h = readHub()
   if (!h) return { connected: false, sessions: [] }
-  if (!state.busy && Date.now() - state.at > HUB_SECONDS * 1000) {
-    state.busy = true
-    fetchHubSessions(h).then((list) => { state.sessions = list; state.error = null }).catch((e) => { state.error = e.message }).finally(() => { state.at = Date.now(); state.busy = false })
-  }
+  if (!state.busy && Date.now() - state.at > HUB_SECONDS * 1000) readAgain(h)
   return { connected: true, url: h.url, at: state.at || null, error: state.error, sessions: boardSessions(state.sessions, h.url) }
 }
 /** The hub's list as it was read last, as the hub gives it: Move to hub looks in it for the session that took a ticket. */
 export const hubSessionsRead = () => state.sessions
 /** For tests: forget what was read. */
 /** Starts the board's copy again: empty, or with the list just read (as connecting does), so it is not read twice. */
-export function resetHubView(list = null) { Object.assign(state, { at: list ? Date.now() : 0, sessions: list || [], error: null, busy: false }) }
+export function resetHubView(list = null) { reading = null; Object.assign(state, { at: list ? Date.now() : 0, sessions: list || [], error: null, busy: false }) }

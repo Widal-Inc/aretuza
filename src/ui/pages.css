@@ -107,20 +107,29 @@
   .sum-pick .sum-icon { width: 36px; height: 36px; align-items: center; justify-content: center; border: 1px solid var(--rule); border-radius: var(--btn-r); background: var(--desk); }
   .sum-name { font: 600 var(--t-md)/1.35 var(--sans); }
   .sum-purpose { font-size: var(--t-sm); }
-  .sum-model, .sum-card .hint, .sum-hero .hint, .sum-later { color: var(--muted); }
-  .sum-later { padding-left: 62px; }
+  .sum-model, .sum-card .hint, .sum-hero .hint { color: var(--muted); }
   .sum-tag, .set-tag { padding: 0 6px; border: 1px solid var(--amber-edge); border-radius: 999px; background: var(--amber-bg); color: var(--amber); font-weight: 600; }
-  .sum-hero, .sum-rules section, .sum-where {
+  .sum-hero, .sum-rules section {
     background: var(--desk); color: var(--ink); border: 1px solid var(--rule); border-radius: var(--card-r); box-shadow: none; color-scheme: light dark;
   }
   .sum-error { background: var(--paper); color: var(--red); border: 1px solid var(--red); border-radius: var(--btn-r); box-shadow: none; color-scheme: light dark; }
   .sum-warn, .sum-team { background: var(--amber-bg); color: var(--ink); border: 1px solid var(--amber-edge); border-radius: var(--btn-r); box-shadow: none; color-scheme: light dark; }
-  .sum-later .link, .sum-where a, .sum-warn a { color: var(--link); }
+  .sum-warn a { color: var(--link); }
   .sum-field input, .sum-field select, .sum-field textarea, .sum-first-text, .sum-facts select {
     color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: var(--btn-r);
   }
   .sum-cmd { background: var(--desk); color: var(--ink); border: 1px solid var(--rule); border-radius: var(--btn-r); box-shadow: none; }
   .sum-rules h3, .sum-team h3 { color: var(--ink); }
+  .sum-seg { background: var(--paper); border: 1px solid var(--rule); border-radius: var(--btn-r); box-shadow: none; color-scheme: light dark; overflow: hidden; }
+  .sum-seg span { color: var(--ink); }
+  .sum-seg input:checked + span { background: var(--link); color: var(--paper); }
+  .sum-seg input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .sum-classname, .sum-place .hint { color: var(--muted); }
+  .sum-choice select, .sum-steps select { color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: var(--btn-r); }
+  .sum-status { background: var(--desk); color: var(--ink); border: 1px solid var(--rule); border-radius: var(--card-r); box-shadow: none; color-scheme: light dark; }
+  .sum-status.is-ok { border-color: var(--green, var(--rule)); }
+  .sum-status.is-warn { background: var(--amber-bg); border-color: var(--amber-edge); box-shadow: none; }
+  .sum-steps a, .sum-place a { color: var(--link); }
 
   /* ---- The Settings page: an icon on each part's heading, and each class's icon in place of its picture */
   .set-head h2 { display: flex; align-items: center; gap: 8px; }

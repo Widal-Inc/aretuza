@@ -31,7 +31,7 @@ mkdirSync(process.env.HOME, { recursive: true })
 writeFileSync(join(process.env.HOME, '.gitconfig'), '[user]\n\tname = Sam Tester\n\temail = sam@example.com\n[init]\n\tdefaultBranch = main\n')
 assert.ok(!process.env.ARETUZA_HOME.startsWith(join(homedir(), '.aretuza')), 'never the real tool folder')
 
-const { askText, checkTicket, findPickups, forgetLooks, gitFacts, markerLine, moveTicket, readiness, BODY_MAX } = await import('../src/move.mjs')
+const { askText, checkTicket, findPickups, forgetLooks, gitFacts, markerLine, moveTicket, readiness, startedFor, BODY_MAX } = await import('../src/move.mjs')
 
 const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 /**
@@ -182,7 +182,9 @@ test('the hand-off ticket: "Continue: <task>", the repository and branch, the su
   assert.match(d, /## Open requests\n\nThe session waited for these from me:\n- Review the fix/)
   assert.match(d, /## The end of its last message\n\n[^\n]*The fix is pushed\. Shall I add the test now\?/)
   assert.ok(d.split('## The end of its last message')[1].split('##')[0].length < 800, 'only the end of a long message')
-  assert.match(d, /- Check out the branch fix-login of acme\/shop-api\. It holds all the work so far\.\n- Go on with that branch and its pull request\. Do not start over, and do not make another branch or pull request\./)
+  // The hub's coder works on a branch its step names: it starts that branch from the moved one, so its commits come along.
+  assert.match(d, /- Fetch the branch fix-login of acme\/shop-api\. It holds all the work so far\.\n- Make the branch your hub's step names from it, not from main, so its commits come along, and go on from there\. Do not start over\. Its pull request https:\/\/github\.com\/acme\/shop-api\/pull\/7 stays open: name it in yours\./)
+  assert.match(d, /- When something here is not clear, ask me the way your hub's rules say \(a question on the step\)\./)
   assert.ok(!d.includes('/Users/sam'), 'no folder of this computer')
   assert.equal(d.split('\n').at(-1), markerLine(s.id))
   assert.equal(markerLine(s.id), `aretuza-move: ${s.id}`)
@@ -190,11 +192,13 @@ test('the hand-off ticket: "Continue: <task>", the repository and branch, the su
   // From the default branch: the coder starts a branch of its own.
   const main = moveTicket({ ...s, summary: null, threads: [] }, { ...f, branch: 'main' })
   assert.match(main.description, /Branch: main \(the default branch\)/)
-  assert.match(main.description, /- Start a new branch from main in acme\/shop-api for this work, and open a pull request from it\./)
-  // A class session carries its class's instructions and rules, as Summon on the hub does.
-  const judged = moveTicket({ ...s, cls: { id: 'judge' } }, f, { cls: { name: 'Judge', systemPrompt: 'Review the change in /Users/sam/code/shop-api.', may: ['read the git history and diffs'], mayNot: ['push'] } })
-  assert.match(judged.description, /## How to work: the Judge's instructions\n\nReview the change in acme\/shop-api\./)
-  assert.match(judged.description, /## Its rules\n\nIt may:\n- read the git history and diffs\n\nIt may not:\n- push/)
+  assert.match(main.description, /- Start from main in acme\/shop-api, on the branch your hub's step names, and open a pull request from it\./)
+  // A class session carries its class's instructions and what it does on the hub, as Summon on the hub does. The
+  // rules of this Mac (no commit, no push) do not go along: the hub's coder hands its work back as a pull request.
+  const judged = moveTicket({ ...s, cls: { id: 'scribe' } }, f, { cls: { name: 'Scribe', systemPrompt: 'Update the docs in /Users/sam/code/shop-api. Do not commit.', hub: { delivers: 'a pull request with the docs change', writes: ['docs/**'] } } })
+  assert.match(judged.description, /## How to work: the Scribe's instructions\n\nUpdate the docs in acme\/shop-api\. Do not commit\./)
+  assert.match(judged.description, /## On the hub\n\nYou run this as my hub's coder, with my hub's own rules and steps\. Where they differ from the instructions above, the hub's win:\n- Start from the branch fix-login on GitHub, as this ticket says\.\n- Hand back a pull request with the docs change: commit on the branch your hub's step names, push it and open the pull request as the step says, even where the instructions above say not to commit, push or open one\.\n- Keep to the Scribe's job: change only docs\/\*\*\./)
+  assert.doesNotMatch(judged.description, /It may not:/, 'no rules of this Mac in a ticket for the hub')
   assert.equal(judged.description.split('\n').at(-1), markerLine(s.id), 'the marker stays last')
   // A text that is too long keeps its marker.
   const long = moveTicket({ ...s, summary: { goal: 'x'.repeat(10), done: 'y '.repeat(40000) } }, f)
@@ -210,6 +214,26 @@ test('a ticket sent back from the page must end with its session\'s marker and f
   assert.throws(() => checkTicket(id, { title: 'x', description: `${markerLine('other')}` }), /does not end with the line/)
   assert.throws(() => checkTicket(id, { title: 'x'.repeat(201), description: markerLine(id) }), /at most 200 fit/)
   assert.throws(() => checkTicket(id, { title: 'x', description: 'y'.repeat(BODY_MAX) + markerLine(id) }), /at most 60000 fit/)
+})
+
+test('until a hub session takes the ticket, the board names the coder the hub started since the move, and says the usual cause after 10 minutes', async () => {
+  const at = Date.parse('2026-12-05T13:56:00Z')
+  const list = [
+    { id: 'old', role: 'coder-shop', createdAt: at - 30 * 60e3 },
+    { id: 'partner', role: 'partner', createdAt: at + 60e3 },
+    { id: 'wi-2', role: 'coder-shop', createdAt: at + 150e3 },
+    { id: 'wi-1', role: 'coder-shop', createdAt: at + 90e3 },
+  ]
+  assert.deepEqual(startedFor({ at }, list, 'https://hub.example.com'), { id: 'wi-1', at: at + 90e3, url: 'https://hub.example.com/sessions/wi-1' })
+  assert.equal(startedFor({ at, pickedUp: { hubId: 'wi-1' } }, list, 'https://hub.example.com'), null, 'once taken, the taker counts')
+  assert.equal(startedFor({ at }, list.slice(0, 2), 'https://hub.example.com'), null, 'an older coder or a partner does not count')
+  const { movedBlock, movedWords } = await import('../src/ui/move.js')
+  const s = { id: 'x', moved: { identifier: 'ENG-7', at, started: { id: 'wi-1', at: Date.now() - 2 * 60e3, url: 'https://hub.example.com/sessions/wi-1' } } }
+  assert.equal(movedWords(s), 'Moved to your hub as ENG-7, its coder started')
+  assert.match(movedBlock(s), /Your hub started a coder for it [^,]*, and it has not taken ENG-7 yet\. <a href="https:\/\/hub\.example\.com\/sessions\/wi-1"/)
+  assert.doesNotMatch(movedBlock(s), /usage limit/)
+  s.moved.started.at = Date.now() - 12 * 60e3
+  assert.match(movedBlock(s), /the Claude account it runs on is often at its usage limit/)
 })
 
 test('after a move: the coder\'s hub session that names the ticket, or whose conversation holds the marker, took it', async () => {

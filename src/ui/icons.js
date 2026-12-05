@@ -55,6 +55,7 @@ export const ICONS = Object.freeze({
   open: { label: 'Open', svg: '<path d="M8 5.5l4.5 4.5L8 14.5"/>' },
   // Summon and the classes
   summon: { label: 'Summon an agent', svg: '<path d="M3 17.25h14M5 17.25V8a5 5 0 0 1 10 0v9.25"/><path d="M10 9.75v4.5M7.75 12h4.5"/>' },
+  coder: { label: 'Coder', svg: '<path d="M7 6.25L3.25 10 7 13.75M13 6.25L16.75 10 13 13.75M11.25 4.5l-2.5 11"/>' },
   scout: { label: 'Scout', svg: `${ring()}<path d="M12.85 7.15l-1.7 4-4 1.7 1.7-4z"/>` },
   builder: { label: 'Builder', svg: '<path d="M10.55 3.1l6.35 6.35-2.45 2.45-6.35-6.35z"/><path d="M11.25 8.75l-7.5 7.5"/>' },
   judge: { label: 'Judge', svg: `${dot(10, 3)}<path d="M10 5v11.5M6.5 16.75h7M3.75 6.25h12.5"/><path d="M3.75 6.25L2.25 10.5a1.75 1.75 0 0 0 3 0zM16.25 6.25l-1.5 4.25a1.75 1.75 0 0 0 3 0z"/>` },
@@ -100,6 +101,6 @@ export function sessionIcon(s, needs = false) {
   return { background: 'background', parked: 'idle', ended: 'ended', asks: 'question', yourturn: 'needs' }[s?.state] || 'working'
 }
 /** The icon of a class by its id; a class of the person's own gets the icon of a helper agent. */
-export const classIcon = (id) => (['scout', 'builder', 'judge', 'warden', 'tester', 'scribe', 'enricher'].includes(id) ? id : 'helper')
+export const classIcon = (id) => (['coder', 'scout', 'builder', 'judge', 'warden', 'tester', 'scribe', 'enricher'].includes(id) ? id : 'helper')
 /** The icon of a job on a pull request. */
 export const JOB_ICON = Object.freeze({ review: 'read', fix: 'checks-fail', answer: 'question', rebase: 'pr', merge: 'merge', 'ask-review': 'needs', stale: 'clock', waiting: 'background' })

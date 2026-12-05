@@ -122,7 +122,7 @@ function linearCard() {
     return `${head('linear', 'Linear', sub)}
       <p class="set-text"><i class="set-dot on" aria-hidden="true"></i>Connected as <b>${esc(l.name || 'you')}</b>${l.email ? ` (${esc(l.email)})` : ''}.</p>
       ${pick}
-      <p class="set-note">Summon on the hub makes a ticket in that team, assigned to you in Todo, with the class's instructions in it, and Move to hub makes one that hands over a session's work. Your hub's automatic pickup starts your coder on it within a few minutes. The key is kept in ${esc(l.place || 'your login keychain')}.</p>
+      <p class="set-note">Summon on the hub makes a ticket in that team, assigned to you in Todo, with the class's instructions in it, and Move to hub makes one that hands over a session's work. Your hub's automatic pickup starts your coder on it within a few minutes. Your hub sends each team's tickets to the repository it set up for that team, so the Summon card lets you pick another team for a repository, and remembers it. The key is kept in ${esc(l.place || 'your login keychain')}.</p>
       <p class="set-acts"><button type="button" data-do="linear-check" ${busy('linear-check') ? 'disabled' : ''}>Check again</button><button type="button" data-do="linear-disconnect">Disconnect</button></p>`
   }
   return `${head('linear', 'Linear', sub)}

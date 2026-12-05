@@ -1544,9 +1544,9 @@ test('GET /api/decisions gives the newest first, at most 200, and skips broken l
 })
 
 // ---- classes: sessions with a fixed role that the board starts in a new tab (src/classes.mjs, Summon)
-const CLASSES = ['scout', 'enricher', 'builder', 'tester', 'judge', 'warden', 'scribe']
+const CLASSES = ['coder', 'scout', 'enricher', 'builder', 'tester', 'judge', 'warden', 'scribe']
 
-test('the seven built-in classes load, each with the base deny rules, its own first prompt marker and a look the tower can draw', async () => {
+test('the eight built-in classes load, each with the base deny rules, its own first prompt marker and a look the tower can draw', async () => {
   const { readFileSync } = await import('node:fs')
   const { loadClasses, ALWAYS } = await import('../src/classes.mjs')
   const { classes, errors } = loadClasses()
@@ -1564,8 +1564,40 @@ test('the seven built-in classes load, each with the base deny rules, its own fi
     const text = readFileSync(new URL(`../src/classes/${id}.json`, import.meta.url), 'utf8')
     assert.ok(!/[\u2013\u2014]/.test(text), `${id}: no em or en dash`)
   }
-  assert.equal(classes.get('builder').agents.claude.permissionMode, 'acceptEdits')
-  assert.ok(CLASSES.filter((id) => id !== 'builder').every((id) => classes.get(id).agents.claude.permissionMode === 'dontAsk'))
+  // The Coder and the Builder edit files and ask before other commands; every other class never asks.
+  for (const id of ['coder', 'builder']) assert.equal(classes.get(id).agents.claude.permissionMode, 'acceptEdits')
+  assert.ok(CLASSES.filter((id) => !['coder', 'builder'].includes(id)).every((id) => classes.get(id).agents.claude.permissionMode === 'dontAsk'))
+})
+
+test('each built-in class says what it does on the hub: the hub runs the ones that start from the default branch and end in a pull request', async () => {
+  const { loadClasses, hubOf, checkClass } = await import('../src/classes.mjs')
+  const { classes } = loadClasses()
+  const offered = CLASSES.filter((id) => hubOf(classes.get(id)).offered)
+  assert.deepEqual(offered, ['coder', 'scout', 'enricher', 'builder', 'scribe'])
+  // The Tester, the Judge and the Warden work on a change that is not merged yet, which the hub does not start from.
+  for (const id of ['tester', 'judge', 'warden']) assert.match(hubOf(classes.get(id)).why, /not merged yet, and your hub starts each ticket from the default branch on GitHub\. Run it on this Mac\./)
+  assert.deepEqual(hubOf(classes.get('enricher')).writes, ['{spec_dir}/**'])
+  assert.deepEqual(hubOf(classes.get('scout')).writes, ['docs/research/**'])
+  assert.match(hubOf(classes.get('builder')).needs, /plan file must be on the default branch on GitHub/)
+  // A class with no hub settings (a person's own) is offered; a hub setting that is not right is refused.
+  assert.equal(hubOf({ id: 'mine' }).offered, true)
+  const base = JSON.parse(JSON.stringify(classes.get('coder')))
+  assert.throws(() => checkClass({ ...base, hub: { offered: 'yes' } }), /whether the hub runs it/)
+  assert.throws(() => checkClass({ ...base, hub: { offered: true, writes: ['/etc/**'] } }), /paths inside the repository/)
+  assert.throws(() => checkClass({ ...base, hub: { offered: true, writes: ['../x'] } }), /paths inside the repository/)
+})
+
+test('the Coder does a task from start to end: edits, runs checks and commits on a branch of its own, and never pushes', async () => {
+  const { loadClasses, shortMay } = await import('../src/classes.mjs')
+  const c = loadClasses().classes.get('coder')
+  const { allow, deny } = c.agents.claude
+  for (const r of ['Bash(npm test *)', 'Bash(git switch -c *)', 'Bash(git checkout -b *)', 'Bash(git add *)', 'Bash(git commit *)', 'Bash(git grep *)']) assert.ok(allow.includes(r), `it may ${r}`)
+  for (const r of ['Bash(git push *)', 'Bash(gh pr create *)', 'Bash(gh pr merge *)', 'Bash(git rebase *)', 'Bash(rm -rf *)']) assert.ok(deny.includes(r), `it may not ${r}`)
+  assert.equal(c.inputs.find((i) => i.name === 'task').required, true)
+  assert.match(c.systemPrompt, /If the folder is on its default branch \(main or master\), make a new branch for the task first/)
+  assert.match(c.systemPrompt, /Do not push, merge or open a pull request\. The person does that, or hands the branch to their hub\./)
+  assert.equal(shortMay(c), 'Edits files in the folder, commits, never pushes')
+  assert.equal(c.agents.claude.model, 'everyday')
 })
 
 test('classes load with precedence: built in, then the person\'s own, then a team\'s, which counts only once trusted', async () => {

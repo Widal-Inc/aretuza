@@ -315,10 +315,11 @@ function summonDoor(drawn = isDrawn()) {
 }
 // What the details say about a session's class: the round and what it works on when the board started it,
 // else only the name, because the board did not start it and cannot vouch for its rules.
-const CLASS_VERB = { judge: 'reviewing', warden: 'reviewing for security', tester: 'testing', scribe: 'documenting', builder: 'building for' }
+const CLASS_VERB = { judge: 'reviewing', warden: 'reviewing for security', tester: 'testing', scribe: 'documenting', builder: 'building for', coder: 'coding for' }
 function classLine(s) {
   const c = s.cls
   if (!c) return ''
+  if (c.how === 'hub') return `${c.name}, summoned to your hub${s.ticket ? ` with ${s.ticket}` : ''}`
   if (c.how !== 'record') return `Named as ${/^[AEIOU]/i.test(c.name) ? 'an' : 'a'} ${c.name}`
   const target = c.target?.name ? `${CLASS_VERB[c.id] || 'working on'} ${c.target.name}${c.target.branch ? ` on ${c.target.branch}` : ''}` : c.pr ? `${CLASS_VERB[c.id] || 'working on'} pull request ${c.pr}` : ''
   return [c.name, c.round && c.maxRounds ? `round ${c.round} of ${c.maxRounds}` : '', target].filter(Boolean).join(', ')
