@@ -170,6 +170,9 @@ export function endOf(message, n = 700) {
   return start >= 0 && start < n / 2 ? tail.slice(start).replace(/^[.!?"')\]]* /, '') : tail.replace(/^\S*\s/, '')
 }
 
+/** A day as YYYY-MM-DD on this computer's clock: a move late in the evening keeps that evening's date. */
+const localDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+
 /**
  * The hand-off ticket of a session: a title "Continue: <its task>" and a text in Markdown with the repository, the
  * branch, the pull request, the goal, what is done, what is next and the open requests (from its summary and its
@@ -207,7 +210,7 @@ export function moveTicket(s, facts, { pr = null, lastText = '', cls = null, ask
     ? [`- Start a new branch from ${def} in ${repo} for this work, and open a pull request from it.`]
     : [`- Check out the branch ${facts.branch} of ${repo}. It holds all the work so far.`, `- Go on with that branch${pr ? ' and its pull request' : ''}. Do not start over, and do not make another branch${pr ? ' or pull request' : ''}.`]
   const body = [
-    `Moved from ${/^[AEIOU]/i.test(s.agent || '') ? 'an' : 'a'} ${s.agent || 'agent'} session on my computer to my hub agents, with the Aretuza.Code board, on ${when.toISOString().slice(0, 10)}. Its conversation stays on my computer; its work is on GitHub, on the branch below. Go on with it there, rather than start over.`,
+    `Moved from ${/^[AEIOU]/i.test(s.agent || '') ? 'an' : 'a'} ${s.agent || 'agent'} session on my computer to my hub agents, with the Aretuza.Code board, on ${localDay(when)}. Its conversation stays on my computer; its work is on GitHub, on the branch below. Go on with it there, rather than start over.`,
     where.join('\n'),
     `## The goal\n\n${local(oneLine(m.goal || s.title || s.name || s.project || 'Not written down.'))}`,
     m.done ? `## What is done\n\n${local(oneLine(m.done))}` : null,
