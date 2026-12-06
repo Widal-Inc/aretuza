@@ -368,7 +368,10 @@ function statusWords(st, i) {
   if (st.state === 'working') return { tone: 'ok', text: `Your hub's coder works on ${id}. It hands back ${S.plan?.onHub?.delivers || 'a pull request'}, and its session shows in the tower.` }
   if (st.state === 'started' && since >= 10) return { tone: 'warn', text: `Your hub started a coder session at ${clock(st.session.createdAt)}, and no session has taken ${id} in ${since} minutes. Open it on your hub to see why: often the Claude account it runs on is at its usage limit, and it waits until the limit resets.` }
   if (st.state === 'started') return { tone: 'wait', text: `Your hub started a coder session at ${clock(st.session.createdAt)}. Waiting for it to take ${id}.` }
-  if (st.state === 'waiting' && st.minutes >= 10) return { tone: 'warn', text: `No agent started on your hub in ${st.minutes} minutes. Check that Automatic pickup is on (My agents, Set up, on your hub), and that ${id} is still in Todo and assigned to you.` }
+  const routed = st.routed?.waitsOn?.length ? st.routed.waitsOn.join(' and ') : null
+  if (st.state === 'waiting' && routed && st.minutes >= 10) return { tone: 'warn', text: `Your hub has ${id} and routed it to ${routed}, but no coder has started in ${st.minutes} minutes. That is a problem on the hub: its controller does not start the session. Open your hub to see it, or tell its admin.` }
+  if (st.state === 'waiting' && routed) return { tone: 'wait', text: `Your hub has ${id} and routed it to ${routed}. Waiting for that coder to start, which usually takes a minute or two.` }
+  if (st.state === 'waiting' && st.minutes >= 10) return { tone: 'warn', text: `Your hub has not taken ${id} in ${st.minutes} minutes. Check that Automatic pickup is on (My agents, Set up, on your hub), and that ${id} is still in Todo and assigned to you.` }
   if (st.state === 'unknown') return { tone: 'warn', text: `The board cannot read your hub's sessions just now${st.error ? `: ${st.error}` : ''}. ${id} is in Linear all the same.` }
   return { tone: 'wait', text: `Linear has ${id}. Waiting for your hub to start an agent on it, which usually takes one to three minutes${st.minutes ? ` (${st.minutes} so far)` : ''}.` }
 }

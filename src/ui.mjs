@@ -30,7 +30,7 @@ import { promisify } from 'node:util'
 import { ROOT, version } from './app.mjs'
 import { claudeDir, codexDir, envSetting, home, shortPath } from './paths.mjs'
 import { HUB_TOKEN, fetchHubSessions, fetchHubTranscript, forgetHub, freshHubSessions, hubAddress, hubSessionsRead, hubView, readHub, resetHubView, saveHub, tokenPlace } from './hub.mjs'
-import { checkLinear, chooseTeam, connectLinear, createHubTicket, findIssues, forgetLinear, handIssueToHub, hubTicket, linearView, readIssue, teamFor } from './linear.mjs'
+import { checkLinear, chooseTeam, connectLinear, createHubTicket, findIssues, forgetLinear, handIssueToHub, hubNoteOf, hubTicket, linearView, readIssue, teamFor } from './linear.mjs'
 import { nudgeConfig } from './nudge.mjs'
 import { tmuxEnter, tmuxPanes, tmuxProgram, tmuxRuns, tmuxShow, tmuxStart, tmuxType } from './tmux.mjs'
 import { LibrarySync } from './library-sync.mjs'
@@ -2295,8 +2295,12 @@ export async function hubSummonStatus(identifier, { now = Date.now(), transcript
   if (!list.length && v.error) return { ...out, state: 'unknown', error: v.error }
   const first = startedFor(rec, list, h.url)
   const x = first && list.find((y) => y.id === first.id)
-  if (x) return { ...out, state: 'started', session: hubLink(x) }
-  return { ...out, state: 'waiting', session: null }
+  // No coder took it yet: what the hub's tracker sync wrote on the ticket says whether the hub has it, and which of
+  // the person's agents it waits on, so the page can tell "not routed" from "routed, and no coder starts".
+  let note = null
+  try { note = await hubNoteOf(rec.identifier) } catch { /* Linear could not be read: the page says what it knows */ }
+  if (x) return { ...out, state: 'started', session: hubLink(x), routed: note }
+  return { ...out, state: 'waiting', session: null, routed: note }
 }
 
 /** Starts a class: writes its system prompt file and its record, then opens the tab. With `dry`, only says what it would do. */

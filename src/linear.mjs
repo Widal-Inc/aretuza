@@ -308,3 +308,17 @@ export async function handIssueToHub(id, { className = 'Coder' } = {}, options) 
   await linearCall(link.key, 'mutation Note($input: CommentCreateInput!) { commentCreate(input: $input) { success } }', { input: { issueId: i.id, body: `Handed to my hub agents from the Aretuza.Code board, as ${/^[AEIOU]/i.test(className) ? 'an' : 'a'} ${className}${changed.length ? `: ${changed.join(', ')}` : ''}.` } }, options)
   return { id: i.id, identifier: i.identifier, url: i.url, title: i.title, state: todo.name, team: i.team, changed }
 }
+/**
+ * What the hub's tracker sync wrote on a ticket: its progress comment, which says which of the person's agents the
+ * work waits on ("waits on nils_coder-factory"). Gives { waitsOn: [names], at } or null when the hub has written
+ * none yet. Reads only.
+ */
+export async function hubNoteOf(identifier, options) {
+  const link = readLinear()
+  if (!link || !ISSUE_KEY.test(String(identifier || ''))) return null
+  const d = await linearCall(link.key, 'query Note($id: String!) { issue(id: $id) { comments(first: 20) { nodes { body updatedAt } } } }', { id: String(identifier) }, options)
+  const c = (d.issue?.comments?.nodes || []).find((x) => /^Progress of the work on this ticket\./.test(String(x.body || '')))
+  if (!c) return null
+  const waitsOn = [...new Set([...String(c.body).matchAll(/waits on ([\w\\.-]+)/g)].map((m) => m[1].replace(/\\/g, '')))]
+  return { waitsOn, at: Date.parse(c.updatedAt) || null }
+}
