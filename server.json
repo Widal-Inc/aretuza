@@ -13,7 +13,7 @@
     {
       "registryType": "mcpb",
       "identifier": "https://github.com/Widal-Inc/aretuza/releases/download/v0.7.9/aretuza-code.mcpb",
-      "fileSha256": "5f26333954dcebf50af5d7f0898c28aa2fb85b45649a106b5ab2462ed5f66a4e",
+      "fileSha256": "3eabdcb7c094bdf4a4f4a2a4e4c1c923e70c76a63595524033c839b2b8cacf23",
       "transport": {
         "type": "stdio"
       }

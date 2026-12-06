@@ -27,7 +27,7 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSyn
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
-import { ROOT } from './app.mjs'
+import { ROOT, version } from './app.mjs'
 import { claudeDir, codexDir, envSetting, home, shortPath } from './paths.mjs'
 import { HUB_TOKEN, fetchHubSessions, fetchHubTranscript, forgetHub, freshHubSessions, hubAddress, hubSessionsRead, hubView, readHub, resetHubView, saveHub, tokenPlace } from './hub.mjs'
 import { checkLinear, chooseTeam, connectLinear, createHubTicket, findIssues, forgetLinear, handIssueToHub, hubTicket, linearView, readIssue, teamFor } from './linear.mjs'
@@ -3076,6 +3076,8 @@ export async function settingsView() {
 }
 
 // ---- HTTP
+// The version of the board's server and when it started: it changes with every start of a new or the same version.
+const BUILD = `${version()}-${Date.now().toString(36)}`
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' }
 
 // The browser tab's icon: the logo in Aretuza.Code's colours, a light mark on midnight that reads on a light and
@@ -3119,7 +3121,8 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
     if (req.method === 'POST' && origin && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin)) return send(res, 403, { error: 'refused' })
     const url = new URL(req.url, 'http://x')
     try {
-      if (url.pathname === '/api/board') return send(res, 200, await board())
+      // The build of this server: an open page that sees another one reloads, so it never runs old code (app.js).
+      if (url.pathname === '/api/board') return send(res, 200, { ...(await board()), build: BUILD })
       if (url.pathname.startsWith('/api/session/')) return send(res, 200, detail(decodeURIComponent(url.pathname.slice(13))))
       if (url.pathname === '/api/library') return send(res, 200, await library())
       // The practice items alone, which the page reads again every minute for the tower's Library floor.
@@ -3208,7 +3211,8 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       if (file.startsWith(PUBLIC + sep) && existsSync(file) && statSync(file).isFile()) {
         // A page carries the board's look on its html element, so it is never kept by the browser after a change.
         if (extname(file) === '.html') { res.writeHead(200, { 'content-type': TYPES['.html'], 'cache-control': 'no-store', 'content-security-policy': PAGE_CSP }); return res.end(pageHtml(readFileSync(file, 'utf8'))) }
-        res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'text/plain' }); return res.end(readFileSync(file))
+        // Scripts and styles are asked for again at each load (no-cache), so a page never mixes old and new code after an update.
+        res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'text/plain', 'cache-control': 'no-cache' }); return res.end(readFileSync(file))
       }
       send(res, 404, { error: 'not found' })
     } catch (e) {

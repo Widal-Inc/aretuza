@@ -212,3 +212,15 @@ test('Summon offers your projects, and starts a Coder in a new worktree on a new
     assert.match(js, /const w = \(S\.request\?\.place \?\? \(c\.id === 'coder' \? 'worktree' : 'here'\)\) === 'worktree'/, 'the Coder starts in a new worktree')
   } finally { server.close(); child.kill() }
 })
+
+// ---- 4. After an update, a page never runs old code
+test('the board sends its scripts with no-cache, and gives its build so an open page reloads after an update', async () => {
+  const { server, url } = await startUi({ port: 0, open: false, log: false })
+  try {
+    const r = await fetch(url + 'app.js')
+    assert.equal(r.headers.get('cache-control'), 'no-cache')
+    const b = await (await fetch(url + 'api/board')).json()
+    assert.match(b.build, /^\d+\.\d+\.\d+-[0-9a-z]+$/)
+  } finally { server.close() }
+  assert.match(page('app.js'), /if \(b\.build && ui\.build && b\.build !== ui\.build\) \{\n\s+if \(!document\.activeElement\?\.closest\?\.\('form, dialog\[open\]'\)\) \{ location\.reload\(\); return \}/)
+})

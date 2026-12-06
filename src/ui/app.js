@@ -801,6 +801,13 @@ async function refresh() {
   try {
     const r = await fetch('/api/board')
     const b = await r.json()
+    // The board's server started again, on a new version or the same one: the page loads again so it runs the
+    // server's own code, unless a form is being typed in; then it says so once.
+    if (b.build && ui.build && b.build !== ui.build) {
+      if (!document.activeElement?.closest?.('form, dialog[open]')) { location.reload(); return }
+      if (!ui.buildNoted) { ui.buildNoted = true; toast('The board was updated. Reload the page when you are done here.') }
+    }
+    if (b.build && !ui.build) ui.build = b.build
     for (const s of b.sessions) {
       const before = ui.prev.get(s.id)
       const now = needsYou(s)
