@@ -286,9 +286,11 @@ async function todoOf(key, teamId, options) {
 /**
  * Hands a ticket that is there already to the person's hub, as their coder takes any ticket: assigned to them and in
  * its team's Todo, with a comment that says so. A ticket that is started, done or canceled is refused: the hub takes a
- * ticket when it enters Todo. Gives { id, identifier, url, title, state, team, changed }.
+ * ticket when it enters Todo. `note`, when given, is a paragraph added to that comment, such as the way of working the
+ * repository follows (method.mjs), because the ticket itself stays as its author wrote it. Gives { id, identifier,
+ * url, title, state, team, changed }.
  */
-export async function handIssueToHub(id, { className = 'Coder' } = {}, options) {
+export async function handIssueToHub(id, { className = 'Coder', note = null } = {}, options) {
   const link = readLinear()
   if (!link) throw new Error('Connect Linear in Settings first.')
   const i = await readIssue(id, options)
@@ -305,13 +307,15 @@ export async function handIssueToHub(id, { className = 'Coder' } = {}, options) 
     const d = await linearCall(link.key, 'mutation Hand($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }', { id: i.id, input }, options)
     if (!d.issueUpdate?.success) throw new Error('Linear did not change the ticket.')
   }
-  await linearCall(link.key, 'mutation Note($input: CommentCreateInput!) { commentCreate(input: $input) { success } }', { input: { issueId: i.id, body: `Handed to my hub agents from the Aretuza.Code board, as ${/^[AEIOU]/i.test(className) ? 'an' : 'a'} ${className}${changed.length ? `: ${changed.join(', ')}` : ''}.` } }, options)
+  await linearCall(link.key, 'mutation Note($input: CommentCreateInput!) { commentCreate(input: $input) { success } }', { input: { issueId: i.id, body: `Handed to my hub agents from the Aretuza.Code board, as ${/^[AEIOU]/i.test(className) ? 'an' : 'a'} ${className}${changed.length ? `: ${changed.join(', ')}` : ''}.${note ? `\n\n${clean(note, 2000)}` : ''}` } }, options)
   return { id: i.id, identifier: i.identifier, url: i.url, title: i.title, state: todo.name, team: i.team, changed }
 }
 /**
  * What the hub's tracker sync wrote on a ticket: its progress comment, which says which of the person's agents the
- * work waits on ("waits on nils_coder-factory"). Gives { waitsOn: [names], at } or null when the hub has written
- * none yet. Reads only.
+ * work waits on ("waits on nils_coder-factory"), which steps are parked on a question to the person ("deferred": the
+ * hub's coder leaves a step so when it needs its owner's answer), and the pull requests of the steps. Gives
+ * { waitsOn: [names], asks: steps parked on a question, prs: [{ url, merged }], at }, or null when the hub has
+ * written none yet. Reads only.
  */
 export async function hubNoteOf(identifier, options) {
   const link = readLinear()
@@ -319,6 +323,9 @@ export async function hubNoteOf(identifier, options) {
   const d = await linearCall(link.key, 'query Note($id: String!) { issue(id: $id) { comments(first: 20) { nodes { body updatedAt } } } }', { id: String(identifier) }, options)
   const c = (d.issue?.comments?.nodes || []).find((x) => /^Progress of the work on this ticket\./.test(String(x.body || '')))
   if (!c) return null
-  const waitsOn = [...new Set([...String(c.body).matchAll(/waits on ([\w\\.-]+)/g)].map((m) => m[1].replace(/\\/g, '')))]
-  return { waitsOn, at: Date.parse(c.updatedAt) || null }
+  const body = String(c.body)
+  const waitsOn = [...new Set([...body.matchAll(/waits on ([\w\\.-]+)/g)].map((m) => m[1].replace(/\\/g, '')))]
+  const asks = body.split('\n').filter((l) => /^- .*: deferred$/.test(l)).length
+  const prs = [...body.matchAll(/^- (https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+) \([^)]*\)(, merged as )?/gm)].map((m) => ({ url: m[1], merged: !!m[2] }))
+  return { waitsOn, asks, prs, at: Date.parse(c.updatedAt) || null }
 }

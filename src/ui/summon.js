@@ -365,6 +365,10 @@ function statusWords(st, i) {
   const id = i.identifier || 'the ticket'
   if (!st) return { tone: 'wait', text: `Linear has ${id}. Waiting for your hub to start an agent on it, which usually takes one to three minutes.` }
   const since = st.session?.createdAt ? Math.round((Date.now() - st.session.createdAt) / 60e3) : 0
+  // What the hub wrote on the ticket comes first: a pull request, or a question that waits for the person.
+  const prs = st.routed?.prs || []
+  if (prs.length) return { tone: 'ok', text: prs.every((p) => p.merged) ? `Your hub's work on ${id} is merged.` : `Your hub's coder opened a pull request for ${id}. Its review and merge go on on the hub.`, pr: prs.find((p) => !p.merged)?.url || prs[0].url }
+  if (st.routed?.asks) return { tone: 'warn', text: `Your hub's coder asks you a question about ${id} and waits for your answer. Answer it on your hub, under My agents, Work: the coder goes on once you answer.` }
   if (st.state === 'working') return { tone: 'ok', text: `Your hub's coder works on ${id}. It hands back ${S.plan?.onHub?.delivers || 'a pull request'}, and its session shows in the tower.` }
   if (st.state === 'started' && since >= 10) return { tone: 'warn', text: `Your hub started a coder session at ${clock(st.session.createdAt)}, and no session has taken ${id} in ${since} minutes. Open it on your hub to see why: often the Claude account it runs on is at its usage limit, and it waits until the limit resets.` }
   if (st.state === 'started') return { tone: 'wait', text: `Your hub started a coder session at ${clock(st.session.createdAt)}. Waiting for it to take ${id}.` }
@@ -382,7 +386,7 @@ function doneView() {
   return `${head('On your hub', `${i.identifier || 'The ticket'} is in Todo${r.handed ? ', assigned to you' : ''}`, i.title || '')}
     <div class="sheet-body" data-scroll="summon-done">
       <p class="sum-status is-${esc(w.tone)}" role="status" aria-live="polite">${esc(w.text)}</p>
-      <p class="sum-acts" style="justify-content:flex-start">${i.url ? `<a class="button-link" href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">Open ${esc(i.identifier || 'the ticket')} in Linear</a>` : ''}${link ? `<a class="button-link" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Open the session on your hub</a>` : r.hub?.url ? `<a class="button-link" href="${esc(r.hub.url)}/my-agents?tab=work" target="_blank" rel="noopener noreferrer">See your work on the hub</a>` : ''}</p>
+      <p class="sum-acts" style="justify-content:flex-start">${w.pr && /^https:\/\/github\.com\//.test(w.pr) ? `<a class="button-link" href="${esc(w.pr)}" target="_blank" rel="noopener noreferrer">Open the pull request</a>` : ''}${i.url ? `<a class="button-link" href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">Open ${esc(i.identifier || 'the ticket')} in Linear</a>` : ''}${link ? `<a class="button-link" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Open the session on your hub</a>` : r.hub?.url ? `<a class="button-link" href="${esc(r.hub.url)}/my-agents?tab=work" target="_blank" rel="noopener noreferrer">See your work on the hub</a>` : ''}</p>
       <p class="sheet-note">You can close this. Once your hub's coder takes the ticket, its session shows in the tower as ${esc(an(r.class || 'agent'))}.</p>
     </div>
     <footer class="sheet-foot"><div class="sheet-acts"><button type="button" class="primary" data-summon-close>Close</button></div></footer>`
@@ -400,7 +404,9 @@ async function followTicket() {
   } catch {}
   if (S.step !== 'done' || !dialog()?.open) return
   render(null)
-  if (S.status?.state !== 'working') follow = setTimeout(followTicket, 15000)
+  // While the panel is open it follows the ticket until its pull request is there, more slowly once a coder works.
+  const prs = S.status?.routed?.prs || []
+  if (!prs.length) follow = setTimeout(followTicket, S.status?.state === 'working' ? 60000 : 15000)
 }
 
 // ---- step 3 on this Mac: the card to check before it starts
