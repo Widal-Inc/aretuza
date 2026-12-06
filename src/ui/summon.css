@@ -112,3 +112,19 @@
 .sum-workplace label .hint { display: block; margin-left: 24px; color: var(--muted); font-size: 12.5px; }
 #sum-dir { margin-top: 6px; }
 #sum-dir[hidden] { display: none; }
+/* A Linear ticket to start from: the list of tickets to pick, and the picked one. */
+.sum-tk .sum-label { font-weight: 700; font-size: 13.5px; }
+.tk-list { margin-top: 6px; max-height: 260px; overflow: auto; border: 1px solid var(--rule, #c9b37e); border-radius: 6px; }
+.tk-head { margin: 0; padding: 6px 10px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--rule, #c9b37e); }
+.tk-items { list-style: none; margin: 0; padding: 0; }
+.tk-pick, .tk-link { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; width: 100%; text-align: left; padding: 7px 10px; border: 0; border-radius: 0; background: none; color: inherit; cursor: pointer; text-decoration: none; }
+.tk-pick:hover, .tk-pick:focus-visible { background: var(--desk, #fbf1d6); }
+.tk-items li + li .tk-pick { border-top: 1px solid var(--rule, #e3d4ad); }
+.tk-key { grid-row: 1 / span 2; font: 600 12.5px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--link, #7a3d00); }
+.tk-title { font-size: 13.5px; font-weight: 600; }
+.tk-meta { grid-column: 2; font-size: 12px; color: var(--muted); }
+.tk-list .hint, .tk-err { margin: 0; padding: 8px 10px; }
+.tk-picked { display: flex; gap: 10px; align-items: center; border: 1px solid var(--rule, #c9b37e); border-radius: 6px; padding: 2px 6px 2px 0; }
+.tk-picked .tk-link { flex: 1 1 auto; min-width: 0; }
+.sum-tk-off { margin: 0; }
+.tk-picked button { white-space: nowrap; }

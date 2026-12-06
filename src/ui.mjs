@@ -30,7 +30,7 @@ import { promisify } from 'node:util'
 import { ROOT } from './app.mjs'
 import { claudeDir, codexDir, envSetting, home, shortPath } from './paths.mjs'
 import { HUB_TOKEN, fetchHubSessions, fetchHubTranscript, forgetHub, freshHubSessions, hubAddress, hubSessionsRead, hubView, readHub, resetHubView, saveHub, tokenPlace } from './hub.mjs'
-import { checkLinear, chooseTeam, connectLinear, createHubTicket, forgetLinear, hubTicket, linearView, teamFor } from './linear.mjs'
+import { checkLinear, chooseTeam, connectLinear, createHubTicket, findIssues, forgetLinear, handIssueToHub, hubTicket, linearView, readIssue, teamFor } from './linear.mjs'
 import { nudgeConfig } from './nudge.mjs'
 import { tmuxEnter, tmuxPanes, tmuxProgram, tmuxRuns, tmuxShow, tmuxStart, tmuxType } from './tmux.mjs'
 import { LibrarySync } from './library-sync.mjs'
@@ -2220,23 +2220,33 @@ function hubFor(c, values = {}) {
  * person may change its title and text on the card; the text is checked for secrets again before anything is sent.
  * After the ticket is made, the board follows it (hubSummonStatus) until a hub session takes it.
  */
-export async function summonHub(body = {}, { create = createHubTicket } = {}) {
+export async function summonHub(body = {}, { create = createHubTicket, hand = handIssueToHub } = {}) {
   const hub = readHub()
   if (!hub) throw new Error('Connect your hub in Settings first.')
+  // A ticket picked from Linear: the Coder hands that ticket itself to the hub (assigned to the person, in Todo), as
+  // the hub's coder takes any ticket; another class makes a ticket of its own that names it.
+  const picked = filled(body.ticket) ? await readIssue(String(body.ticket)) : null
   // The hub's coder works with the hub's own agent: the plan is the class on Claude Code, for its texts.
   // The hub works in its own clone, so a folder here only names the repository: never a new worktree.
   const plan = await summonPlan({ ...body, place: null, agent: 'claude', model: null })
   const h = hubFor(plan.c, plan.values)
   if (!h.offered) throw new Error(`Your hub does not run the ${plan.c.name} yet. ${h.why}`)
   const repo = await repoOf(plan.dir)
+  if (picked && plan.c.id === 'coder') {
+    if (body.dry) return { ...plan.view, where: 'hub', repo, defaultBranch: plan.facts.defaultBranch, handOff: picked, onHub: h, linear: linearView(), hub: { url: hub.url } }
+    const issue = await hand(picked.id, { className: plan.c.name })
+    saveSummon(issue.identifier, { identifier: issue.identifier, url: issue.url || null, title: issue.title, class: plan.c.id, className: plan.c.name, repo, team: issue.team?.key || null, at: Date.now(), handed: true })
+    return { where: 'hub', issue, class: plan.c.name, handed: true, hub: { url: hub.url } }
+  }
   if (!repo) throw new Error('Your hub works in a repository on GitHub, and this folder belongs to none (its git remote origin is not on github.com). Pick the folder of a repository on GitHub.')
-  const ticket = hubTicket({ className: plan.c.name, classId: plan.c.id, purpose: plan.c.purpose, task: plan.values.task, firstPrompt: plan.firstPrompt, systemPrompt: plan.systemPrompt, repo, pr: plan.values.pr || null, folder: plan.dir, hub: h })
-  if (body.dry) return { ...plan.view, where: 'hub', repo, defaultBranch: plan.facts.defaultBranch, ticket, onHub: h, linear: linearView(), team: teamFor(repo), hub: { url: hub.url } }
+  const ticket = hubTicket({ className: plan.c.name, classId: plan.c.id, purpose: plan.c.purpose, task: plan.values.task, firstPrompt: plan.firstPrompt, systemPrompt: plan.systemPrompt, repo, pr: plan.values.pr || null, folder: plan.dir, hub: h, from: picked })
+  const team = picked ? picked.team : teamFor(repo)
+  if (body.dry) return { ...plan.view, where: 'hub', repo, defaultBranch: plan.facts.defaultBranch, ticket, onHub: h, linear: linearView(), team, from: picked, hub: { url: hub.url } }
   const title = filled(body.title) ? cleanText(body.title, 200, 'The title').replace(/\s+/g, ' ') : ticket.title
   const description = filled(body.description) ? cleanText(body.description, 60000, 'The ticket text') : ticket.description
   const keys = [...keysIn(`${title}\n${description}`).keys()]
   if (keys.length) throw new Error(`The ticket holds what looks like a secret (${keys.join(', ')}). Take it out first.`)
-  const issue = await create({ title, description, team: filled(body.team) ? String(body.team) : null, repo })
+  const issue = await create({ title, description, team: filled(body.team) ? String(body.team) : picked?.team?.id || null, repo })
   if (issue?.identifier) saveSummon(issue.identifier, { identifier: issue.identifier, url: issue.url || null, title: issue.title || title, class: plan.c.id, className: plan.c.name, repo, team: issue.team?.key || null, at: Date.now() })
   return { where: 'hub', issue, class: plan.c.name, hub: { url: hub.url } }
 }
@@ -2466,10 +2476,13 @@ function watchPickups() {
 async function ask(question) {
   const b = await board()
   const brief = b.sessions.map((s) => ({ name: s.name || s.project, agent: s.agent, state: s.state, minutes: s.since ? Math.round((Date.now() - s.since) / 60e3) : null, title: s.title, project: s.project, branch: s.branch, ticket: s.ticket, task: s.task, asked: s.lastPrompt, needsFromPerson: (s.actions || []).filter((a) => !a.done).map((a) => a.text), lastMessage: s.lastText, files: (s.files || []).slice(0, 12).map((f) => f.file.replace(HOME(), '~')), prs: (s.prs || []).map((p) => p.url), costTodayUSD: s.costToday && Math.round(s.costToday * 100) / 100 }))
-  const prompt = `You answer questions about the AI coding agent sessions on this person's computer. Answer in plain, short sentences, name sessions by their name, and say when the data does not tell. States: working, background (waits for its own background work, not for the person), asks (waits for an answer to a question), yourturn (finished a turn, waits), parked (idle more than ${YOUR_TURN_HOURS} hours), ended (ran today, process gone).\n\nSESSIONS (JSON):\n${JSON.stringify(brief)}\n\nQUESTION: ${String(question).slice(0, 1000)}`
+  const prompt = `You answer questions about the AI coding agent sessions on this person's computer. Answer in plain, short sentences, in Markdown: a short list when you name several sessions, the most urgent first. Name each session exactly as its "name" field, so the board can link it. Give a pull request as its address. Say when the data does not tell. States: working, background (waits for its own background work, not for the person), asks (waits for an answer to a question), yourturn (finished a turn, waits), parked (idle more than ${YOUR_TURN_HOURS} hours), ended (ran today, process gone).\n\nSESSIONS (JSON):\n${JSON.stringify(brief)}\n\nQUESTION: ${String(question).slice(0, 1000)}`
   const { stdout } = await run('claude', ['-p', '--model', 'claude-haiku-5-5', '--output-format', 'json', '--tools', '', '--strict-mcp-config', '--setting-sources', 'local', '--no-session-persistence', prompt], { cwd: '/tmp', timeout: 120000, maxBuffer: 4e6 })
   const r = JSON.parse(stdout)
-  return { answer: r.result, cost: r.total_cost_usd }
+  // The sessions the answer names, by their name, so the page links each one to its details.
+  const answer = String(r.result || '')
+  const named = b.sessions.filter((s) => { const n = s.name || s.project; return n && new RegExp(`(^|[^\\w-])${String(n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`).test(answer) })
+  return { answer, cost: r.total_cost_usd, sessions: named.slice(0, 12).map((s) => ({ id: s.id, name: s.name || s.project, state: s.state })) }
 }
 
 // ---- The Library: lessons on working with AI coding agents, things to practice on the sessions that run
@@ -3123,6 +3136,8 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       // Where Summon can run a class: this Mac always, and the hub when it is connected (with Linear for the ticket).
       // The projects for Summon's folder choice: the repositories of your sessions' folders.
       if (url.pathname === '/api/projects') return send(res, 200, await projectsView())
+      // Tickets to pick from, for Summon: your open tickets, or a search by words or a key such as HER-123. Reads only.
+      if (url.pathname === '/api/linear/issues') return send(res, 200, await findIssues({ q: url.searchParams.get('q') || '' }))
       if (url.pathname === '/api/summon/where') return send(res, 200, { hub: readHub() ? { connected: true, url: readHub().url } : { connected: false }, linear: linearView() })
       if (req.method === 'POST' && url.pathname === '/api/hub/connect') return send(res, 200, await hubConnect(await body(req)))
       if (req.method === 'POST' && url.pathname === '/api/hub/disconnect') return send(res, 200, hubDisconnect())

@@ -26,6 +26,7 @@
   <span class="limit" id="limit"></span>
   <div class="bar-right">
     <nav class="views" aria-label="View"><a id="tower-view" href="/" aria-current="page" title="Your sessions as a tower, what needs you at the top">Tower</a><a id="library-open" href="/library" title="Lessons on working with coding agents with questions to answer, things to practice on your sessions, courses and reading, and field notes (l)">Library</a><a class="view-link" id="prs-open" href="/prs" title="Your pull requests on GitHub, grouped by your job (p)">Pull requests <b hidden></b></a></nav>
+    <div class="activity-wrap"><button type="button" class="ghost activity-open" id="activity-open" aria-expanded="false" aria-controls="activity" title="What happened on your sessions: which started to need you, a command that waits for your OK, what your hub took">Activity <b id="activity-count" hidden></b></button><section class="activity" id="activity" aria-label="Activity" hidden></section></div>
     <button type="button" class="ghost summon-open" id="summon-open" data-summon title="Start a session with a fixed role, such as a Judge or a Tester, in a new terminal tab or on your hub (s)"><span class="summon-long">Summon an agent</span><span class="summon-short">Summon</span></button>
     <label class="search"><span class="sr">Search sessions</span><input id="search" type="search" placeholder="Search  /" autocomplete="off"></label>
     <details class="settings" id="settings">
@@ -47,13 +48,12 @@
   <aside class="detail" id="detail" aria-label="Session details" hidden></aside>
 </main>
 
+<section class="ask-sheet" id="ask-sheet" aria-label="Answers about your sessions" hidden></section>
 <form class="ask" id="ask">
-  <div class="ask-answer" id="ask-answer" hidden></div>
   <div class="ask-row">
-    <input id="ask-input" placeholder="Ask about your sessions: what waits for me, which one touched the login code, why did one cost so much" autocomplete="off">
+    <input id="ask-input" placeholder="Ask about your sessions: what waits for me, which one touched the login code, why did one cost so much  (a)" autocomplete="off" aria-label="Ask about your sessions">
     <button type="submit">Ask</button>
   </div>
-  <p class="ask-note">Answered by your own Claude Code with a small model, about a cent per question. Nothing else leaves this Mac.</p>
 </form>
 
 <div class="toast" id="toast" role="status" hidden></div>

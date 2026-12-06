@@ -179,10 +179,10 @@ export function hubRules(className, hub = {}, { from = 'the default branch on Gi
  * Mac means nothing on the hub, and its path names the person's home folder, so the ticket names the repository
  * instead. The hub starts from the default branch, so the ticket names no branch of this Mac.
  */
-export function hubTicket({ className, classId, purpose, task, firstPrompt, systemPrompt, repo = null, pr = null, folder = null, hub = {} }) {
+export function hubTicket({ className, classId, purpose, task, firstPrompt, systemPrompt, repo = null, pr = null, folder = null, hub = {}, from = null }) {
   const firstLine = String(task || '').split('\n').map((l) => l.trim()).find(Boolean) || purpose || 'a task'
   const title = `${className}: ${firstLine}`.slice(0, TITLE_MAX)
-  const where = [repo ? `Repository: ${repo}` : null, pr ? `Pull request: ${pr}` : null].filter(Boolean)
+  const where = [repo ? `Repository: ${repo}` : null, pr ? `Pull request: ${pr}` : null, from?.identifier ? `From the ticket: ${from.identifier}${from.url ? ` ${from.url}` : ''}` : null].filter(Boolean)
   const local = (t) => (folder ? String(t || '').split(folder).join(repo || 'the repository') : String(t || ''))
   const prompt = local(firstPrompt).split('\n').filter((l) => !/^aretuza-class: /.test(l) && !/^(Folder|Branch): /.test(l)).join('\n').trim()
   const own = classId !== 'coder'
@@ -237,4 +237,74 @@ export async function createHubTicket({ title, description, team = null, repo = 
     if (r && r.repoTeams?.[repo] !== pick.id) { writeRecord({ ...r, repoTeams: { ...(r.repoTeams || {}), [repo]: pick.id } }); cached = null }
   }
   return { id: clean(issue.id, 80), identifier: clean(issue.identifier, 40), url: /^https:\/\//.test(issue.url || '') ? clean(issue.url, 400) : null, title: clean(issue.title, TITLE_MAX), state: todo.name, team: pick }
+}
+
+// ---- Picking a ticket to work on (Summon): the person's open tickets, or a search, read with their own key.
+const ISSUE_FIELDS = 'id identifier title description url priority updatedAt state { name type } team { id key name } assignee { id name }'
+const OPEN = '{ state: { type: { nin: ["completed", "canceled"] } } }'
+const issueView = (i) => (i && typeof i.id === 'string' ? {
+  id: clean(i.id, 80), identifier: clean(i.identifier, 40), title: clean(i.title, 300), description: String(i.description || '').slice(0, 8000),
+  url: /^https:\/\//.test(i.url || '') ? clean(i.url, 400) : null, state: clean(i.state?.name, 60), stateType: clean(i.state?.type, 30),
+  team: teamOf(i.team), assignee: i.assignee?.name ? clean(i.assignee.name, 120) : null, updatedAt: i.updatedAt ? Date.parse(i.updatedAt) || null : null,
+} : null)
+/** A ticket key such as HER-123. */
+export const ISSUE_KEY = /^[A-Za-z][A-Za-z0-9]{0,9}-\d{1,7}$/
+/**
+ * Tickets to pick from: with no words, the person's own open tickets, the newest first; with a key such as HER-123,
+ * that ticket; else the open tickets whose title holds the words, in every team the key sees. At most 25. Reads only.
+ */
+export async function findIssues({ q = '' } = {}, options) {
+  const link = readLinear()
+  if (!link) throw new Error('Connect Linear in Settings first, with your own key, to pick a ticket.')
+  const words = String(q || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 120)
+  if (ISSUE_KEY.test(words)) {
+    const d = await linearCall(link.key, `query One($id: String!) { issue(id: $id) { ${ISSUE_FIELDS} } }`, { id: words.toUpperCase() }, options).catch((e) => { if (/not found|Entity not found/i.test(e.message)) return { issue: null }; throw e })
+    return { issues: [issueView(d.issue)].filter(Boolean), mine: false }
+  }
+  if (words) {
+    const d = await linearCall(link.key, `query Find($q: String!) { issues(first: 25, orderBy: updatedAt, filter: { title: { containsIgnoreCase: $q }, state: { type: { nin: ["completed", "canceled"] } } }) { nodes { ${ISSUE_FIELDS} } } }`, { q: words }, options)
+    return { issues: (d.issues?.nodes || []).map(issueView).filter(Boolean), mine: false }
+  }
+  const d = await linearCall(link.key, `query Mine { viewer { assignedIssues(first: 25, orderBy: updatedAt, filter: ${OPEN}) { nodes { ${ISSUE_FIELDS} } } } }`, {}, options)
+  return { issues: (d.viewer?.assignedIssues?.nodes || []).map(issueView).filter(Boolean), mine: true }
+}
+/** One ticket by its id, as findIssues gives it. */
+export async function readIssue(id, options) {
+  const link = readLinear()
+  if (!link) throw new Error('Connect Linear in Settings first.')
+  const d = await linearCall(link.key, `query One($id: String!) { issue(id: $id) { ${ISSUE_FIELDS} } }`, { id: String(id) }, options)
+  const i = issueView(d.issue)
+  if (!i) throw new Error('Linear does not know that ticket, or your key cannot see it.')
+  return i
+}
+/** The team's Todo state, or its first state that is not started. */
+async function todoOf(key, teamId, options) {
+  const states = await linearCall(key, 'query States($team: String!) { team(id: $team) { states { nodes { id name type position } } } }', { team: teamId }, options)
+  const nodes = states.team?.states?.nodes || []
+  return nodes.find((s) => s.type === 'unstarted' && /^to ?do$/i.test(s.name)) || nodes.filter((s) => s.type === 'unstarted').sort((a, b) => (a.position ?? 0) - (b.position ?? 0))[0] || null
+}
+/**
+ * Hands a ticket that is there already to the person's hub, as their coder takes any ticket: assigned to them and in
+ * its team's Todo, with a comment that says so. A ticket that is started, done or canceled is refused: the hub takes a
+ * ticket when it enters Todo. Gives { id, identifier, url, title, state, team, changed }.
+ */
+export async function handIssueToHub(id, { className = 'Coder' } = {}, options) {
+  const link = readLinear()
+  if (!link) throw new Error('Connect Linear in Settings first.')
+  const i = await readIssue(id, options)
+  if (['started', 'completed', 'canceled'].includes(i.stateType)) throw new Error(`${i.identifier} is ${i.state} already. Your hub takes a ticket when it enters Todo, so move it back first, or pick another one.`)
+  const todo = await todoOf(link.key, i.team.id, options)
+  if (!todo) throw new Error(`The team ${i.team.name} in Linear has no Todo state.`)
+  const input = {}
+  if (link.viewer?.id) input.assigneeId = link.viewer.id
+  if (i.state !== todo.name) input.stateId = todo.id
+  const changed = []
+  if (i.assignee !== (link.viewer?.name || null)) changed.push(`assigned to ${link.viewer?.name || 'you'}`)
+  if (input.stateId) changed.push(`moved from ${i.state} to ${todo.name}`)
+  if (Object.keys(input).length) {
+    const d = await linearCall(link.key, 'mutation Hand($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }', { id: i.id, input }, options)
+    if (!d.issueUpdate?.success) throw new Error('Linear did not change the ticket.')
+  }
+  await linearCall(link.key, 'mutation Note($input: CommentCreateInput!) { commentCreate(input: $input) { success } }', { input: { issueId: i.id, body: `Handed to my hub agents from the Aretuza.Code board, as ${/^[AEIOU]/i.test(className) ? 'an' : 'a'} ${className}${changed.length ? `: ${changed.join(', ')}` : ''}.` } }, options)
+  return { id: i.id, identifier: i.identifier, url: i.url, title: i.title, state: todo.name, team: i.team, changed }
 }

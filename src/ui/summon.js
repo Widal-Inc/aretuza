@@ -18,7 +18,7 @@ import { esc } from './dom.js'
 import { openLessonPage } from './library.js'
 import { classIcon, lineIcon } from './icons.js'
 
-const S = { step: 'pick', classes: null, folder: null, team: null, errors: [], cls: null, target: null, dir: null, plan: null, request: null, busy: false, error: null, edited: false, hooks: {}, places: null, where: 'mac', result: null, status: null }
+const S = { tk: { q: '', list: null, mine: true, busy: false, error: null, picked: null, auto: null }, step: 'pick', classes: null, folder: null, team: null, errors: [], cls: null, target: null, dir: null, plan: null, request: null, busy: false, error: null, edited: false, hooks: {}, places: null, where: 'mac', result: null, status: null }
 const dialog = () => document.getElementById('summon')
 const inner = () => document.getElementById('summon-in')
 const MODELS = [{ value: 'strongest', label: 'Strongest' }, { value: 'everyday', label: 'Everyday' }, { value: 'fast', label: 'Fast' }, { value: 'haiku', label: 'Haiku' }, { value: 'sonnet', label: 'Sonnet' }, { value: 'opus', label: 'Opus' }, { value: 'fable', label: 'Fable' }]
@@ -231,6 +231,45 @@ function about(c) {
       ${lesson}
     </details>`
 }
+// ---- A Linear ticket to start from (for a class with a task): your open tickets first, a search by words or by a key
+// such as HER-123, and the picked ticket fills the task, which stays yours to change. On the hub the Coder hands that
+// ticket itself to your hub; another class makes a ticket of its own that names it.
+const tkWhen = (t) => [t.state, t.team?.name, t.assignee ? `assigned to ${t.assignee}` : 'not assigned'].filter(Boolean).join(' · ')
+const tkRow = (t) => `<span class="tk-key">${esc(t.identifier)}</span><span class="tk-title">${esc(t.title)}</span><span class="tk-meta">${esc(tkWhen(t))}</span>`
+function tkList() {
+  const T = S.tk
+  if (T.error) return `<p class="sum-error tk-err">${esc(T.error)}</p>`
+  if (!T.list) return '<p class="hint">Reading your tickets…</p>'
+  if (!T.list.length) return `<p class="hint">${T.mine ? 'No open ticket is assigned to you. Search by words or a key.' : 'No open ticket matches.'}</p>`
+  return `<p class="tk-head">${T.mine ? 'Your open tickets, the newest first' : `${T.list.length} matching ${T.list.length === 1 ? 'ticket' : 'tickets'}`}${T.busy ? ' · reading…' : ''}</p>
+    <ul class="tk-items">${T.list.map((t) => `<li><button type="button" class="tk-pick" data-tk-pick="${esc(t.id)}">${tkRow(t)}</button></li>`).join('')}</ul>`
+}
+function ticketField(c) {
+  if (!c.inputs.some((i) => i.name === 'task')) return ''
+  if (!S.places?.linear?.connected) return '<p class="hint sum-tk-off">To start from a Linear ticket, connect Linear with your own key in <a href="/settings#linear">Settings, Linear</a>.</p>'
+  const p = S.tk.picked
+  const handHint = onHub() ? (c.id === 'coder' ? 'Your hub\'s coder takes this ticket itself: the board assigns it to you and moves it to Todo.' : `The task comes from this ticket, and the ticket the board makes for your hub names it.`) : 'The task comes from this ticket. Change it below as you like.'
+  if (p) return `<div class="sum-field sum-tk"><span class="sum-label">Linear ticket</span><div class="tk-picked">${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" class="tk-link">${tkRow(p)}</a>` : `<span class="tk-link">${tkRow(p)}</span>`}<button type="button" class="ghost" data-tk-clear>Pick another</button></div><span class="hint">${esc(handHint)}</span></div>`
+  return `<div class="sum-field sum-tk"><label for="sum-tk-q">Start from a Linear ticket <span class="opt">(optional)</span></label>
+    <input id="sum-tk-q" type="search" value="${esc(S.tk.q)}" placeholder="Search by words, or a key such as HER-123" autocomplete="off" spellcheck="false">
+    <div class="tk-list" data-tk-list aria-live="polite">${tkList()}</div></div>`
+}
+const ticketText = (t) => `${t.identifier}: ${t.title}${t.description ? `\n\n${t.description}` : ''}${t.url ? `\n\n${t.url}` : ''}`
+let tkTimer = null
+async function loadTickets(q = '') {
+  const T = S.tk
+  T.busy = true; T.error = null
+  const want = q
+  try {
+    const r = await fetch(`/api/linear/issues?q=${encodeURIComponent(q)}`)
+    const j = await r.json()
+    if (want !== S.tk.q) return
+    if (!r.ok) throw new Error(j.error || 'Linear could not be read.')
+    T.list = j.issues || []; T.mine = !!j.mine
+  } catch (e) { if (want === S.tk.q) T.error = e.message } finally { if (want === S.tk.q) T.busy = false }
+  const box = inner()?.querySelector('[data-tk-list]')
+  if (box) box.innerHTML = tkList()
+}
 function formView() {
   const c = S.cls
   const job = jobOf(c)
@@ -257,6 +296,7 @@ function formView() {
       <form class="sum-form" data-summon-form novalidate>
         ${placeField()}
         ${targetInput ? targetField(c, targetInput, picked) : ''}
+        ${ticketField(c)}
         ${main.map((i) => inputField(c, i)).join('')}
         ${folderField(c, !!pickedSession)}
         ${placeChoice(c)}
@@ -270,7 +310,27 @@ function formView() {
 }
 
 // ---- step 3 on the hub: the ticket to check before it goes
+// The check when the Coder takes a ticket that is there already: the board changes that ticket only.
+function handOffView() {
+  const c = S.cls, p = S.plan, t = p.handOff, l = p.linear || {}
+  return `${head('Check before it goes', `Hand ${t.identifier} to your hub`, t.title)}
+    <div class="sheet-body" data-scroll="summon-hand">
+      ${S.error ? `<p class="sum-error" role="alert">${esc(S.error)}</p>` : ''}
+      <ol class="sum-steps">
+        <li>The board assigns ${esc(t.identifier)} to ${esc(l.name ? `you (${l.name})` : 'you')}${t.assignee && t.assignee !== l.name ? ` (now ${esc(t.assignee)})` : ''} and moves it to Todo${t.state && !/^to ?do$/i.test(t.state) ? ` (now ${esc(t.state)})` : ''}, with a comment that says so. It makes no new ticket.</li>
+        <li>Your hub starts your coder on it, usually within a few minutes. Its automatic pickup must be on: My agents, Set up, on <a href="${esc(p.hub?.url || '#')}/my-agents/setup" target="_blank" rel="noopener noreferrer">your hub</a>.</li>
+        <li>It works in the repository your hub set up for the team ${esc(t.team?.name || '')}, from its default branch, and hands back ${esc(p.onHub?.delivers || 'a pull request')}.</li>
+      </ol>
+      ${t.url ? `<p><a href="${esc(t.url)}" target="_blank" rel="noopener noreferrer">Open ${esc(t.identifier)} in Linear</a></p>` : ''}
+      ${t.description ? `<details class="sum-more" data-open-key="summon-hand-text"><summary>The ticket's text, as your hub's coder reads it</summary><pre class="sum-cmd" tabindex="0">${esc(t.description)}</pre></details>` : ''}
+    </div>
+    <footer class="sheet-foot"><div class="sheet-acts">
+      <button type="button" class="ghost" data-summon-edit>Back</button>
+      <button type="button" class="primary" data-summon-go ${S.busy ? 'disabled' : ''}>${S.busy ? 'Handing it over…' : 'Hand it to my hub'}</button>
+    </div></footer>`
+}
 function hubView() {
+  if (S.plan.handOff) return handOffView()
   const c = S.cls, p = S.plan, t = p.ticket, l = p.linear || {}
   const teams = l.teams || []
   const team = S.teamId ? teams.find((x) => x.id === S.teamId) : p.team || l.team
@@ -316,7 +376,7 @@ function doneView() {
   const r = S.result, i = r.issue || {}, st = S.status
   const w = statusWords(st, i)
   const link = st?.session?.url || null
-  return `${head('On your hub', `${i.identifier || 'The ticket'} is in Todo`, i.title || '')}
+  return `${head('On your hub', `${i.identifier || 'The ticket'} is in Todo${r.handed ? ', assigned to you' : ''}`, i.title || '')}
     <div class="sheet-body" data-scroll="summon-done">
       <p class="sum-status is-${esc(w.tone)}" role="status" aria-live="polite">${esc(w.text)}</p>
       <p class="sum-acts" style="justify-content:flex-start">${i.url ? `<a class="button-link" href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">Open ${esc(i.identifier || 'the ticket')} in Linear</a>` : ''}${link ? `<a class="button-link" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Open the session on your hub</a>` : r.hub?.url ? `<a class="button-link" href="${esc(r.hub.url)}/my-agents?tab=work" target="_blank" rel="noopener noreferrer">See your work on the hub</a>` : ''}</p>
@@ -402,6 +462,7 @@ function confirmView() {
 function render(focus = '#summon-title') {
   const el = inner()
   if (!el) return
+  if (S.step === 'form' && S.places?.linear?.connected && S.tk.list == null && !S.tk.busy && !S.tk.picked && S.cls?.inputs.some((i) => i.name === 'task')) loadTickets('')
   // Keep what is open and where the body was scrolled, so a status that comes in does not jump the page.
   const body = el.querySelector('.sheet-body')
   const keep = focus === null && body ? { top: body.scrollTop, open: [...el.querySelectorAll('details[open][data-open-key]')].map((d) => d.dataset.openKey) } : null
@@ -447,6 +508,7 @@ export async function openSummon({ target = null, cls = null, dir = null, inputs
   if (!dlg) return
   stopFollow()
   const t = target ? sessions().find((s) => s.id === target) : null
+  S.tk = { q: '', list: null, mine: true, busy: false, error: null, picked: null, auto: null }
   Object.assign(S, { step: 'pick', cls: null, plan: null, request: null, error: null, busy: false, edited: false, target: t ? t.id : null, dir: t?.cwd || dir || null, preset: inputs || null, fromPr: fromPr || null, where: savedPlace(), result: null, status: null, ticketTitle: null, ticketText: null, teamId: null })
   if (!dlg.open) { S.opener = document.activeElement; dlg.showModal() }
   render()
@@ -477,7 +539,7 @@ function requestFrom(form) {
   const dir = target ? null : (project && project !== OTHER ? project : form.elements.dir?.value.trim()) || null
   const where = onHub() ? 'hub' : 'mac'
   const place = !target && where === 'mac' && worktreeOk(c) ? form.elements.place?.value || null : null
-  return { class: c.id, dir, target, inputs, ...(place ? { place } : {}), ...(where === 'hub' ? { where } : {}), ...(S.fromPr ? { fromPr: S.fromPr } : {}) }
+  return { class: c.id, dir, target, inputs, ...(S.tk.picked ? { ticket: S.tk.picked.id } : {}), ...(place ? { place } : {}), ...(where === 'hub' ? { where } : {}), ...(S.fromPr ? { fromPr: S.fromPr } : {}) }
 }
 async function post(body) {
   const r = await fetch('/api/summon', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
@@ -515,7 +577,30 @@ export function initSummon(hooks = {}) {
       const c = S.classes.find((x) => x.id === pick.dataset.summonClass)
       if (!c) return
       if (onHub() && !hubOk(c)) { S.error = `Your hub does not run the ${c.name} yet. ${c.hub?.why || ''} Pick This Mac above to start it here.`; render('.sum-error'); return }
-      S.cls = c; S.request = startRequest(); S.error = null; S.step = 'form'; render(); return
+      S.cls = c; S.request = startRequest(); S.error = null; S.step = 'form'; S.tk.picked = null; S.tk.auto = null; render(); return
+    }
+    const tkPick = t.closest('[data-tk-pick]')
+    if (tkPick) {
+      const tk = (S.tk.list || []).find((x) => x.id === tkPick.dataset.tkPick)
+      const form = inner().querySelector('[data-summon-form]')
+      if (!tk || !form) return
+      S.request = requestFrom(form)
+      const now = S.request.inputs.task || ''
+      // The ticket fills the task, unless you wrote one of your own.
+      if (!now || now === S.tk.auto) { S.request.inputs.task = ticketText(tk); S.tk.auto = S.request.inputs.task }
+      S.tk.picked = tk
+      S.request.ticket = tk.id
+      render('#sum-task')
+      return
+    }
+    if (t.closest('[data-tk-clear]')) {
+      const form = inner().querySelector('[data-summon-form]')
+      if (form) S.request = requestFrom(form)
+      if (S.request?.inputs?.task === S.tk.auto) S.request.inputs.task = ''
+      if (S.request) delete S.request.ticket
+      S.tk.picked = null; S.tk.auto = null
+      render('#sum-tk-q')
+      return
     }
     const lesson = t.closest('[data-summon-lesson]')
     if (lesson) { dlg.close(); openLessonPage(lesson.dataset.summonLesson); return }
@@ -550,7 +635,7 @@ export function initSummon(hooks = {}) {
       S.busy = true; render(null)
       try {
         const team = S.teamId || S.plan.team?.id || null
-        S.result = await post({ ...S.request, where: 'hub', title: S.ticketTitle, description: S.ticketText, ...(team ? { team } : {}) })
+        S.result = S.plan.handOff ? await post({ ...S.request, where: 'hub' }) : await post({ ...S.request, where: 'hub', title: S.ticketTitle, description: S.ticketText, ...(team ? { team } : {}) })
         S.busy = false; S.error = null; S.step = 'done'; S.status = null
         hooks.toast?.(`Made ${S.result.issue?.identifier || 'the ticket'} in Linear for your hub`)
         render('#summon-title')
@@ -590,7 +675,11 @@ export function initSummon(hooks = {}) {
       render('input[name="where"]:checked')
     }
   })
-  dlg.addEventListener('input', (e) => { if (e.target.matches('#sum-first')) { S.edited = true; S.firstPrompt = e.target.value } })
+  dlg.addEventListener('input', (e) => {
+    if (e.target.matches('#sum-first')) { S.edited = true; S.firstPrompt = e.target.value }
+    // The search waits for a short pause in the typing, then asks Linear.
+    if (e.target.matches('#sum-tk-q')) { S.tk.q = e.target.value.trim(); clearTimeout(tkTimer); tkTimer = setTimeout(() => loadTickets(S.tk.q), 300) }
+  })
   dlg.addEventListener('submit', (e) => {
     if (!e.target.matches('[data-summon-form]')) return
     e.preventDefault()

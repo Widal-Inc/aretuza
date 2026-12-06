@@ -8,6 +8,8 @@ import { ago, agoText, esc, keep, markPrCount, mdToHtml } from './dom.js'
 import { cacheEnds, CACHE_SOON, LET_IT_CHOOSE, limitsNow, stillUnsent, counts, decisionBoard, decisionLogSheet, limitLine, decisionMessage, decisionsSheet, floorsOf, itemList, label, lastSentences, logButton, needsYou, onBoard, openItems, questionsOf, recentLog } from './decisions.js'
 import { canType, messageForm, recommends, resumeQuestion, sendQuestion, whyNoTyping } from './reply.js'
 import { allowQuestion, permissionBlock, permissionLine, waitsInDialog } from './permission.js'
+import { askOpen, closeAsk, initAsk } from './ask.js'
+import { activityHtml, clearActivity, markSeen, noteActivity, unseen } from './activity.js'
 import { sharedLine, signalFacts } from './signals.js'
 import { currentRank, initLibrary, libraryLine, noteDecision, openLessonPage, openLibrary } from './library.js'
 import { initSummon, openSummon } from './summon.js'
@@ -28,7 +30,7 @@ const ui = {
   // The Motion setting (look.js): 'all' (the default), 'needs' or 'off'. Anything else stored becomes the default.
   motion: cleanMotion(localGet('motion')),
   // When each session started to need the person, by id: its card fades once from then.
-  prev: new Map(), arrived: new Map(), order: [], sent: new Map(),
+  prev: new Map(), picked: new Set(), arrived: new Map(), order: [], sent: new Map(),
   needs: null, needsHtml: null, needsFrom: null, decisionsHtml: null, decisionsFrom: null, level: 0,
   // The answer form that is open, { sid, key, mode: 'decide' or 'dismiss', where }, and what is typed in it.
   ask: null, askDraft: '', log: null, logHtml: null, logFrom: null,
@@ -338,6 +340,9 @@ function classLine(s) {
 // The top bar: one number for the decisions on the board, one for the sessions on the Needs you floor.
 function header() {
   const ss = ui.board?.sessions || []
+  const n = unseen()
+  const badge = $('#activity-count')
+  if (badge) { badge.hidden = !n; badge.textContent = String(n) }
   const { decisions, needYou } = counts(ss)
   const f = floorsOf(ss)
   // The same words and numbers as the floors: Working counts only the sessions that work now.
@@ -802,9 +807,17 @@ async function refresh() {
       if (before === false && now) {
         ui.arrived.set(s.id, Date.now())
         setTimeout(() => ui.arrived.delete(s.id), CALM_MS)
-        // A notice from this browser, when Browser notices is on: a click opens this session here (notices.js).
-        sessionNotice(s.id, { title: `${label(s)} ${s.state === 'asks' ? 'asks you' : s.state === 'yourturn' ? 'finished a turn' : 'waits for you'}`, body: waitsFor(s) }, { onTower: true })
+        // A notice from this browser, when Browser notices is on: a click opens this session here (notices.js). The
+        // same moment goes in the Activity list (activity.js).
+        const title = `${label(s)} ${s.permission ? 'waits for your OK' : s.state === 'asks' ? 'asks you' : s.state === 'yourturn' ? 'finished a turn' : 'waits for you'}`
+        const body = s.permission ? (s.permission.command || s.permission.description || s.permission.path || s.permission.tool) : waitsFor(s)
+        sessionNotice(s.id, { title, body }, { onTower: true })
+        noteActivity({ id: s.id, kind: s.permission ? 'permission' : s.state === 'asks' ? 'asks' : 'yourturn', title, body })
       }
+      // Your hub's coder took a ticket of Summon on the hub, or a moved session was picked up on the hub.
+      if (ui.prev.size && s.hub && s.ticket && !ui.prev.has(s.id)) noteActivity({ id: s.id, kind: 'hub', title: `Your hub's coder took ${s.ticket}`, body: s.title || '', url: s.hubUrl })
+      if (ui.prev.size && s.moved?.pickedUp && !ui.picked.has(s.id)) noteActivity({ id: s.id, kind: 'moved', title: `${label(s)} was picked up on the hub as ${s.moved.identifier || 'its ticket'}`, url: s.moved.pickedUp.hubUrl })
+      if (s.moved?.pickedUp) ui.picked.add(s.id)
       ui.prev.set(s.id, now)
     }
     ui.board = b
@@ -1114,15 +1127,25 @@ window.addEventListener('storage', (e) => {
   if (e.key === 'notify') markNotices()
 })
 
-$('#ask').addEventListener('submit', async (e) => {
-  e.preventDefault()
-  const q = $('#ask-input').value.trim()
-  if (!q) return
-  const out = $('#ask-answer')
-  out.hidden = false
-  out.textContent = 'Asking…'
-  try { const r = await post('/api/ask', { question: q }); out.innerHTML = esc(r.answer).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '$1') + `<span class="ask-cost">Answered for $${(r.cost ?? 0).toFixed(3)}</span>` } catch (err) { out.textContent = `No answer: ${err.message}` }
+// Activity (activity.js): the list under the top bar's button. Opening it marks its items as seen.
+function showActivity(open) {
+  const panel = $('#activity'), button = $('#activity-open')
+  if (!panel) return
+  panel.hidden = !open
+  button.setAttribute('aria-expanded', String(open))
+  if (open) { panel.innerHTML = activityHtml({ notices: browserNoticesOn() }); markSeen(); header() }
+}
+$('#activity-open')?.addEventListener('click', (e) => { e.stopPropagation(); showActivity($('#activity').hidden) })
+$('#activity')?.addEventListener('click', (e) => {
+  if (e.target.closest('[data-act-clear]')) { clearActivity(); showActivity(true); return }
+  if (e.target.closest('[data-act-notices]')) { $('#notify')?.click(); showActivity(true); return }
+  const url = e.target.closest('[data-act-url]')?.dataset.actUrl
+  if (url) { window.open(url, '_blank', 'noopener'); showActivity(false); return }
+  if (e.target.closest('[data-act="open"]')) setTimeout(() => showActivity(false), 0)
 })
+document.addEventListener('click', (e) => { if (!$('#activity')?.hidden && !e.target.closest('.activity-wrap')) showActivity(false) })
+// Ask about your sessions: the bar and the panel of its answers (ask.js).
+initAsk({ post, stateWord: (x) => stateWord(byId(x.id) || x, { inline: true }) })
 
 // m opens the message form where the board can type into the session's tab, and else says why it cannot.
 function openMessage(s) {
@@ -1184,6 +1207,9 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     // An answer form closes first, and the dialog it is in stays open; the decision log over it closes as usual.
     if (ui.ask && e.target.closest('form.ask-form')) { e.preventDefault(); ui.ask = null; ui.askDraft = ''; draw(); return }
+    if (!$('#activity')?.hidden) { e.preventDefault(); showActivity(false); return }
+    // The panel of answers of the Ask bar closes next.
+    if (askOpen()) { e.preventDefault(); closeAsk(); $('#ask-input').blur(); return }
     const menu = document.querySelector('details.settings[open], details.more[open]')
     if (menu) { e.preventDefault(); menu.open = false; menu.querySelector('summary')?.focus(); return }
     if (ui.nudgeOpen) { ui.nudgeOpen = null; draw(); return }
