@@ -32,6 +32,7 @@ export const KEY_GROUPS = Object.freeze([
   ['Act', [
     ['g', 'Go to its terminal tab, or resume an ended session in a new tab (it asks first)'],
     ['m', 'Write a message to it (Send shows the exact text first)'],
+    ['w', 'Make the details panel wider, with the conversation, or back to its usual width'],
     ['s', 'Summon an agent with a fixed role, such as a Judge'],
   ]],
   ['Go to', [

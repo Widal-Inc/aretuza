@@ -87,6 +87,15 @@ Rules for anyone who changes this repo, people and coding agents alike.
   line says why, never a button that does nothing. The keys that answer decisions (`src/ui/board-keys.js`) only
   open a form or go to a button: a key alone never answers, logs or types, Shift Enter goes through the same
   confirm, and the confirm takes a fresh Enter, never a held one.
+- **Allow once presses one key, 1, and nothing else.** It answers a permission prompt of Claude Code ("1. Yes")
+  after the board's own confirm with the exact command, and only when, read again right before it types, the
+  session still waits on a permission prompt (its session file), the call that waits (the first open call of its
+  newest message in its log) is the one the person saw, and the agent is in front of its tab. Never another key: the
+  prompt's other choices change settings ("don't ask again", "switch to auto mode") or ask for words
+  (`allowOnce` in `src/ui.mjs`, `src/ui/permission.js`).
+- **Summon makes a new worktree only for the class it starts, and only beside the project.** It fetches the default
+  branch and runs `git worktree add -b <new branch>` into a folder that is not there yet; it never changes another
+  folder or branch (`makeWorktree` in `src/ui.mjs`).
 - **Move to hub never commits, pushes or closes by itself.** It checks a session's folder with git commands that
   change nothing (`src/move.mjs`), asks the session to commit and push only through the same confirm as a message,
   with the exact text, makes a Linear ticket only after a confirm that shows its title and text, and after the hub

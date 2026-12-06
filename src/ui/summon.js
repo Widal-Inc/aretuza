@@ -159,15 +159,40 @@ function sessionOption(s, picked) {
   const bits = [s.branch, { asks: 'asks you', yourturn: 'your turn', working: 'working', background: 'waits', parked: 'idle', ended: 'ended' }[s.state] || s.state, s.model ? String(s.model).replace(/^claude-/, '') : null].filter(Boolean)
   return `<option value="${esc(s.id)}" ${picked === s.id ? 'selected' : ''}>${esc(s.name || s.title || s.project)} · ${esc(bits.join(' · '))}</option>`
 }
+// The folder: a project from the list of your sessions' repositories (each with its own folder first, then the
+// worktrees where a session runs), or another folder typed in. On the hub only the repository counts.
+const OTHER = '__other'
 function folderField(c, hidden) {
-  const known = [...new Set(sessions().map((s) => s.cwd))]
+  const list = S.projects || []
   const dir = S.request?.dir ?? S.dir ?? ''
+  const known = list.flatMap((p) => p.folders.map((f) => f.dir))
+  const other = !!dir && !known.includes(dir)
+  const pick = other ? OTHER : dir || known[0] || OTHER
+  const opt = (p, f) => {
+    const what = f.dir === p.main ? `${p.name}, its own folder` : `${f.short.split('/').pop()} (a worktree)`
+    const extra = [f.branch && `on ${f.branch}`, f.sessions.length && `${f.sessions.length === 1 ? 'session' : 'sessions'} ${f.sessions.slice(0, 2).join(', ')}${f.sessions.length > 2 ? ` and ${f.sessions.length - 2} more` : ''}`].filter(Boolean).join(', ')
+    return `<option value="${esc(f.dir)}" ${pick === f.dir ? 'selected' : ''}>${esc(what)}${extra ? `, ${esc(extra)}` : ''}</option>`
+  }
   return `<div class="sum-field" data-folder-field ${hidden ? 'hidden' : ''}>
-    <label for="sum-dir">Folder</label>
-    <input id="sum-dir" name="dir" list="sum-dirs" value="${esc(dir)}" placeholder="/Users/you/project" autocomplete="off" spellcheck="false">
-    <datalist id="sum-dirs">${known.map((d) => `<option value="${esc(d)}">${esc(home(d))}</option>`).join('')}</datalist>
-    <span class="hint">${onHub() ? 'A folder of the repository on GitHub that your hub works in. Your hub starts from its default branch, not from this folder.' : `The folder the ${esc(c.name)} works in, on its current branch. The folders of your sessions are in the list.`}</span>
+    <label for="sum-project">${onHub() ? 'Repository' : 'Project'}</label>
+    <select id="sum-project" name="project">
+      ${list.map((p) => `<optgroup label="${esc(p.repo || p.name)}">${p.folders.map((f) => opt(p, f)).join('')}</optgroup>`).join('')}
+      <option value="${OTHER}" ${pick === OTHER ? 'selected' : ''}>Another folder</option>
+    </select>
+    <input id="sum-dir" name="dir" value="${esc(other ? dir : '')}" placeholder="/Users/you/project" autocomplete="off" spellcheck="false" ${pick === OTHER ? '' : 'hidden'} aria-label="Another folder">
+    <span class="hint">${onHub() ? 'Your hub works in its own clone of this repository, from the default branch on GitHub.' : list.length ? 'The repositories your sessions work in. Pick Another folder for one that is not in the list.' : 'No session runs in a repository yet: give the folder.'}</span>
   </div>`
+}
+// Where a class that changes files works: a new git worktree on a new branch, which the board makes when it starts,
+// or the folder as it is. Only a class that edits files and works on no session; the Coder starts in a new worktree.
+const worktreeOk = (c) => !c.readsOnly && (c.target || 'none') === 'none'
+function placeChoice(c) {
+  if (onHub() || !worktreeOk(c)) return ''
+  const w = (S.request?.place ?? (c.id === 'coder' ? 'worktree' : 'here')) === 'worktree'
+  return `<fieldset class="sum-workplace"><legend>Where it changes files</legend>
+    <label><input type="radio" name="place" value="worktree" ${w ? 'checked' : ''}> <b>A new worktree, on a new branch</b> <span class="hint">The board makes a fresh copy of the project beside it, from the default branch. The folders of your other sessions stay as they are.</span></label>
+    <label><input type="radio" name="place" value="here" ${w ? '' : 'checked'}> <b>The folder as it is</b> <span class="hint">On its current branch, with the changes that are in it now.</span></label>
+  </fieldset>`
 }
 function inputField(c, i) {
   const id = `sum-${i.name}`
@@ -234,6 +259,7 @@ function formView() {
         ${targetInput ? targetField(c, targetInput, picked) : ''}
         ${main.map((i) => inputField(c, i)).join('')}
         ${folderField(c, !!pickedSession)}
+        ${placeChoice(c)}
         ${more.length ? `<details class="sum-more-opts" ${moreSet ? 'open' : ''}><summary>More options</summary><div class="sum-form">${more.map((i) => inputField(c, i)).join('')}</div></details>` : ''}
         <div class="sum-acts">
           <button type="button" class="ghost" data-summon-back>Back</button>
@@ -340,7 +366,9 @@ function confirmView() {
   const accounts = p.accounts || []
   const notHere = agents.filter((a) => a.id !== agent && !agentUsable(a))
   const agentName = p.agentName || AGENT_NAMES[agent] || 'Claude Code'
-  const summary = `${agentName} starts in a new terminal tab in ${home(p.folder)}${p.branch ? `, on the branch ${p.branch}` : ''}, with ${p.modelName || modelWord(choice)}${p.effort ? ` at ${p.effort} effort` : ''}.`
+  const summary = p.worktree
+    ? `${agentName} starts in a new terminal tab, in a new worktree ${home(p.worktree.path)} on the new branch ${p.worktree.branch} from ${p.worktree.from}, with ${p.modelName || modelWord(choice)}${p.effort ? ` at ${p.effort} effort` : ''}. The board makes the worktree when you start it.`
+    : `${agentName} starts in a new terminal tab in ${home(p.folder)}${p.branch ? `, on the branch ${p.branch}` : ''}, with ${p.modelName || modelWord(choice)}${p.effort ? ` at ${p.effort} effort` : ''}.`
   return `${head('Check before it starts', `Start ${an(c.name)}`, summary)}
     <div class="sheet-body" data-scroll="summon-confirm">
       ${S.error ? `<p class="sum-error" role="alert">${esc(S.error)}</p>` : ''}
@@ -396,6 +424,10 @@ async function loadClasses() {
   } catch (e) { S.error = e.message }
 }
 
+/** The projects for the folder choice: the repositories of your sessions' folders (projectsView in ui.mjs). */
+async function loadProjects() {
+  try { S.projects = (await (await fetch('/api/projects')).json()).projects || [] } catch { S.projects = [] }
+}
 /** Where the class can run: this Mac always; the hub when it is connected, with Linear for the ticket. */
 async function loadPlaces() {
   try { S.places = await (await fetch('/api/summon/where')).json() } catch { S.places = null }
@@ -418,7 +450,7 @@ export async function openSummon({ target = null, cls = null, dir = null, inputs
   Object.assign(S, { step: 'pick', cls: null, plan: null, request: null, error: null, busy: false, edited: false, target: t ? t.id : null, dir: t?.cwd || dir || null, preset: inputs || null, fromPr: fromPr || null, where: savedPlace(), result: null, status: null, ticketTitle: null, ticketText: null, teamId: null })
   if (!dlg.open) { S.opener = document.activeElement; dlg.showModal() }
   render()
-  await Promise.all([loadClasses(), loadPlaces()])
+  await Promise.all([loadClasses(), loadPlaces(), loadProjects()])
   // A class the hub does not run, opened from a link, starts on this Mac.
   const pick = cls && S.classes?.find((c) => c.id === cls)
   if (pick && onHub() && !hubOk(pick)) S.where = 'mac'
@@ -441,9 +473,11 @@ function requestFrom(form) {
   }
   const target = form.elements.target?.value || null
   if (target) inputs.target_session = target
-  const dir = target ? null : form.elements.dir?.value.trim() || null
+  const project = form.elements.project?.value
+  const dir = target ? null : (project && project !== OTHER ? project : form.elements.dir?.value.trim()) || null
   const where = onHub() ? 'hub' : 'mac'
-  return { class: c.id, dir, target, inputs, ...(where === 'hub' ? { where } : {}), ...(S.fromPr ? { fromPr: S.fromPr } : {}) }
+  const place = !target && where === 'mac' && worktreeOk(c) ? form.elements.place?.value || null : null
+  return { class: c.id, dir, target, inputs, ...(place ? { place } : {}), ...(where === 'hub' ? { where } : {}), ...(S.fromPr ? { fromPr: S.fromPr } : {}) }
 }
 async function post(body) {
   const r = await fetch('/api/summon', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
@@ -543,6 +577,8 @@ export function initSummon(hooks = {}) {
     if (e.target.matches('[data-summon-team]')) { S.teamId = e.target.value; return }
     // A session picked as the target brings its own folder, so the folder field hides.
     if (e.target.matches('#sum-target')) { const f = inner().querySelector('[data-folder-field]'); if (f) f.hidden = !!e.target.value }
+    // Another folder shows its field; a project from the list hides it.
+    if (e.target.matches('#sum-project')) { const o = inner().querySelector('#sum-dir'); if (o) { o.hidden = e.target.value !== OTHER; if (!o.hidden) o.focus() } }
     // This Mac or the hub: the step is written again with what is typed in it, and the notes for that place.
     if (e.target.matches('input[name="where"]')) {
       const form = e.target.closest('form')

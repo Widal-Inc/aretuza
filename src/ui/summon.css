@@ -105,3 +105,10 @@
   .sum-hero { flex-direction: column; }
   .summon-door .door-sign { margin-bottom: 12px; }
 }
+/* Where a class that changes files works: a new worktree on a new branch, or the folder as it is. */
+.sum-workplace { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; }
+.sum-workplace legend { padding: 0 0 4px; font-weight: 700; font-size: 13.5px; }
+.sum-workplace label { display: block; font-size: 13.5px; line-height: 1.4; }
+.sum-workplace label .hint { display: block; margin-left: 24px; color: var(--muted); font-size: 12.5px; }
+#sum-dir { margin-top: 6px; }
+#sum-dir[hidden] { display: none; }

@@ -53,4 +53,4 @@ export function headerCounts({ decisions = 0, needYou = 0, working = 0, idle = 0
 export const KIND = { decision: 'Decision', task: 'Task' }
 
 /** The answers in the decision log. */
-export const ANSWERED = { decide: 'Decided', dismiss: 'Dismissed', done: 'Done' }
+export const ANSWERED = { decide: 'Decided', dismiss: 'Dismissed', done: 'Done', allow: 'Allowed once' }
