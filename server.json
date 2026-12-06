@@ -8,12 +8,12 @@
     "source": "github"
   },
   "websiteUrl": "https://code.widal.com",
-  "version": "0.7.8",
+  "version": "0.7.9",
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/Widal-Inc/aretuza/releases/download/v0.7.8/aretuza-code.mcpb",
-      "fileSha256": "316bb04f6770e29121a57568cbca727ee3258efac72a32011273ab766c98bf14",
+      "identifier": "https://github.com/Widal-Inc/aretuza/releases/download/v0.7.9/aretuza-code.mcpb",
+      "fileSha256": "5f26333954dcebf50af5d7f0898c28aa2fb85b45649a106b5ab2462ed5f66a4e",
       "transport": {
         "type": "stdio"
       }
