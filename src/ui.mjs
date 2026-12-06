@@ -43,6 +43,7 @@ import { AGENTS, AGENT_IDS, CODEX_KEY_ARGS, GEMINI_LEVELS, LEVELS, agentId, agen
 import { OWN, PROVIDERS, chooseAccount, keyEnv, keysPlace, kindWords, listKeys, providerOf, removeKey, saveKey, setDefaultKey } from './keys.mjs'
 import { available, fitEffort, isTier, markStarted, pickerOptions, refuseRefused, resolveModel, setModelMode, tiersView } from './model-tiers.mjs'
 import { keysIn } from './check-log.mjs'
+import { methodOf, methodWords } from './method.mjs'
 import { PICKUP_DAYS, checkTicket, findPickups, gitFacts, moveTicket, moveView, readMoves, readiness, saveMove, startedFor } from './move.mjs'
 import { encodeIco, encodePng } from './png.mjs'
 import { PR_ACTIONS, PR_KEY, PullRequests, autoTellable, checksOf, prSettingsOf } from './prs.mjs'
@@ -2047,6 +2048,9 @@ export async function summonPlan(body = {}, { sessions = null } = {}) {
     target_files: target ? (target.files || []).slice(0, 12).map((f) => String(f.file).replace(`${target.cwd}/`, '')).join(', ') : null,
     target_goal: target?.summary?.goal || target?.title || null, target_model: target?.model || null,
   }
+  // The way of working the repository follows (Loobster's RePPITS method today): a line of the first prompt, so the
+  // session works inside it, also on the hub, where the Coder has no instructions of the board's (method.mjs).
+  values.method = methodWords(methodOf(dir))
   // Each input of the class: what the page sent, else its default; checked by its kind.
   for (const input of c.inputs) {
     const n = input.name
@@ -2234,7 +2238,7 @@ export async function summonHub(body = {}, { create = createHubTicket, hand = ha
   const repo = await repoOf(plan.dir)
   if (picked && plan.c.id === 'coder') {
     if (body.dry) return { ...plan.view, where: 'hub', repo, defaultBranch: plan.facts.defaultBranch, handOff: picked, onHub: h, linear: linearView(), hub: { url: hub.url } }
-    const issue = await hand(picked.id, { className: plan.c.name })
+    const issue = await hand(picked.id, { className: plan.c.name, note: plan.values.method })
     saveSummon(issue.identifier, { identifier: issue.identifier, url: issue.url || null, title: issue.title, class: plan.c.id, className: plan.c.name, repo, team: issue.team?.key || null, at: Date.now(), handed: true })
     return { where: 'hub', issue, class: plan.c.name, handed: true, hub: { url: hub.url } }
   }
@@ -2288,17 +2292,19 @@ export async function hubSummonStatus(identifier, { now = Date.now(), transcript
     }
   }
   const hubLink = (x) => ({ id: x.id, agent: x.agent || null, role: x.role || null, state: x.state || null, createdAt: Number(x.createdAt) || null, url: `${h.url}/sessions/${encodeURIComponent(x.id)}` })
-  if (rec.pickedUp) {
-    const x = list.find((y) => y && y.id === rec.pickedUp.hubId)
-    return { ...out, state: 'working', session: x ? hubLink(x) : { id: rec.pickedUp.hubId, url: rec.pickedUp.hubUrl } }
-  }
-  if (!list.length && v.error) return { ...out, state: 'unknown', error: v.error }
-  const first = startedFor(rec, list, h.url)
-  const x = first && list.find((y) => y.id === first.id)
-  // No coder took it yet: what the hub's tracker sync wrote on the ticket says whether the hub has it, and which of
-  // the person's agents it waits on, so the page can tell "not routed" from "routed, and no coder starts".
+  // What the hub's tracker sync wrote on the ticket says whether the hub has it, which of the person's agents it waits
+  // on (so the page can tell "not routed" from "routed, and no coder starts"), whether a coder parked it on a question
+  // to the person, and its pull requests. A coder of a rig may not be in the person's own session list, so this is
+  // also how the page learns that the work is done.
   let note = null
   try { note = await hubNoteOf(rec.identifier) } catch { /* Linear could not be read: the page says what it knows */ }
+  if (rec.pickedUp) {
+    const x = list.find((y) => y && y.id === rec.pickedUp.hubId)
+    return { ...out, state: 'working', session: x ? hubLink(x) : { id: rec.pickedUp.hubId, url: rec.pickedUp.hubUrl }, routed: note }
+  }
+  if (!list.length && v.error) return { ...out, state: 'unknown', error: v.error, routed: note }
+  const first = startedFor(rec, list, h.url)
+  const x = first && list.find((y) => y.id === first.id)
   if (x) return { ...out, state: 'started', session: hubLink(x), routed: note }
   return { ...out, state: 'waiting', session: null, routed: note }
 }

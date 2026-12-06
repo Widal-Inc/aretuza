@@ -45,7 +45,7 @@ function fakeLinear() {
       if (req.headers.authorization !== LINEAR_KEY) { res.writeHead(400); return res.end('{"errors":[{"message":"no","extensions":{"code":"AUTHENTICATION_ERROR"}}]}') }
       if (/assignedIssues/.test(b.query)) return reply({ data: { viewer: { assignedIssues: { nodes: ISSUES.filter((i) => i.assignee) } } } })
       if (/viewer/.test(b.query)) return reply({ data: { viewer: { id: 'u-1', name: 'Sam Tester', email: 'sam@example.com', teams: { nodes: [{ id: 't-ft', key: 'FT', name: 'Factory Test' }] } } } })
-      if (/comments\(first/.test(b.query)) return reply({ data: { issue: { comments: { nodes: [{ body: 'A comment of a person', updatedAt: '2026-12-05T23:00:00Z' }, { body: 'Progress of the work on this ticket. The sync keeps this comment up to date.\n\nOpen:\n- wi-x.1 FT-12: Add an editorconfig: waits on sam\\_coder-factory-test', updatedAt: '2026-12-06T00:19:38Z' }] } } } })
+      if (/comments\(first/.test(b.query)) return reply({ data: { issue: { comments: { nodes: [{ body: 'A comment of a person', updatedAt: '2026-12-05T23:00:00Z' }, { body: 'Progress of the work on this ticket. The sync keeps this comment up to date.\n\nOpen:\n- wi-x.1 FT-12: Add an editorconfig: waits on sam\\_coder-factory-test\n- wi-x.2 FT-12: Pick the indent: deferred\n\nPull requests:\n- https://github.com/acme/factory-test/pull/4 (wi-x.0), merged as https://github.com/acme/factory-test/commit/abc\n- https://github.com/acme/factory-test/pull/5 (wi-x.1)', updatedAt: '2026-12-06T00:19:38Z' }] } } } })
       if (/issue\(id: \$id\)/.test(b.query)) return reply({ data: { issue: ISSUES.find((i) => i.id === b.variables.id || i.identifier === b.variables.id) || null } })
       if (/issues\(first/.test(b.query)) return reply({ data: { issues: { nodes: ISSUES.filter((i) => i.title.toLowerCase().includes(String(b.variables.q).toLowerCase())) } } })
       if (/states/.test(b.query)) return reply({ data: { team: { states: { nodes: [{ id: 's-back', name: 'Backlog', type: 'backlog', position: 0 }, { id: 's-todo', name: 'Todo', type: 'unstarted', position: 1 }] } } } })
@@ -97,9 +97,12 @@ test('Summon lists your open tickets and finds others by words or by key; the Co
     assert.match(lin.calls.find((c) => /commentCreate/.test(c.query)).variables.input.body, /^Handed to my hub agents from the Aretuza\.Code board, as a Coder: assigned to Sam Tester, moved from Backlog to Todo\.$/)
     assert.equal(lin.calls.filter((c) => /issueCreate/.test(c.query)).length, 0, 'no new ticket')
     assert.equal(JSON.parse(readFileSync(join(process.env.ARETUZA_HOME, 'ui-hub-summons.json'), 'utf8'))['FT-12'].handed, true, 'the board follows it')
-    // What the hub's tracker sync wrote on the ticket: which agent the work waits on.
+    // What the hub's tracker sync wrote on the ticket: which agent the work waits on, a step parked on a question to
+    // the person (deferred), and the steps' pull requests.
     const { hubNoteOf } = await import('../src/linear.mjs')
-    assert.deepEqual(await hubNoteOf('FT-12'), { waitsOn: ['sam_coder-factory-test'], at: Date.parse('2026-12-06T00:19:38Z') })
+    assert.deepEqual(await hubNoteOf('FT-12'), { waitsOn: ['sam_coder-factory-test'], asks: 1, prs: [{ url: 'https://github.com/acme/factory-test/pull/4', merged: true }, { url: 'https://github.com/acme/factory-test/pull/5', merged: false }], at: Date.parse('2026-12-06T00:19:38Z') })
+    assert.match(page('summon.js'), /Your hub's coder asks you a question about \$\{id\} and waits for your answer\. Answer it on your hub, under My agents, Work/)
+    assert.match(page('summon.js'), /Your hub's coder opened a pull request for \$\{id\}\./)
     assert.match(page('summon.js'), /Your hub has \$\{id\} and routed it to \$\{routed\}, but no coder has started in \$\{st\.minutes\} minutes\. That is a problem on the hub/)
     // A ticket that is started already is refused: the hub takes a ticket when it enters Todo.
     assert.match((await post('api/summon', { ...body, ticket: 'i-2' })).error, /FT-13 is In Progress already/)
