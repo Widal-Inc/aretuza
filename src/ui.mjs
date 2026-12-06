@@ -25,12 +25,12 @@ import { execFile } from 'node:child_process'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { basename, extname, join, resolve, sep } from 'node:path'
+import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
-import { ROOT } from './app.mjs'
+import { ROOT, version } from './app.mjs'
 import { claudeDir, codexDir, envSetting, home, shortPath } from './paths.mjs'
 import { HUB_TOKEN, fetchHubSessions, fetchHubTranscript, forgetHub, freshHubSessions, hubAddress, hubSessionsRead, hubView, readHub, resetHubView, saveHub, tokenPlace } from './hub.mjs'
-import { checkLinear, chooseTeam, connectLinear, createHubTicket, forgetLinear, hubTicket, linearView, teamFor } from './linear.mjs'
+import { checkLinear, chooseTeam, connectLinear, createHubTicket, findIssues, forgetLinear, handIssueToHub, hubNoteOf, hubTicket, linearView, readIssue, teamFor } from './linear.mjs'
 import { nudgeConfig } from './nudge.mjs'
 import { tmuxEnter, tmuxPanes, tmuxProgram, tmuxRuns, tmuxShow, tmuxStart, tmuxType } from './tmux.mjs'
 import { LibrarySync } from './library-sync.mjs'
@@ -100,7 +100,20 @@ const askLines = new Map() // session id -> [text]
 // ---- reading a session log incrementally (they reach 100+ MB, so only the tail first, then new bytes)
 const logs = new Map() // file -> { offset, state }
 export function freshState() {
-  return { title: null, lastPrompt: null, lastText: null, lastTextAt: null, steps: [], files: new Map(), prs: new Map(), branch: null, lastAt: null, model: null, errors: 0, partial: false, calls: new Map(), bg: new Map(), bgDone: new Set(), unanswered: new Map(), compacts: [] }
+  return { title: null, lastPrompt: null, lastText: null, lastTextAt: null, steps: [], files: new Map(), prs: new Map(), branch: null, lastAt: null, model: null, errors: 0, partial: false, calls: new Map(), bg: new Map(), bgDone: new Set(), unanswered: new Map(), compacts: [], openCalls: new Map(), turns: [] }
+}
+// The conversation as the details panel shows it: the person's requests and the agent's answers, newest last. It is
+// read from the log like the last prompt, kept in memory only, and never written anywhere.
+const TURNS = 40
+const TURN_MAX = 6000
+function addTurn(state, who, text, at) {
+  const t = String(text || '').trim()
+  if (!t) return
+  const last = state.turns.at(-1)
+  // An answer in several text blocks of one message reads as one.
+  if (last && last.who === who && who === 'it' && at && last.at && at - last.at < 2000) { last.text = `${last.text}\n\n${t}`.slice(0, TURN_MAX); return }
+  state.turns.push({ who, text: t.slice(0, TURN_MAX), at: at || null })
+  if (state.turns.length > TURNS) state.turns.shift()
 }
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
 function stepOf(name, input = {}) {
@@ -261,10 +274,11 @@ export function eat(state, line) {
   const m = o.message
   if (!m || typeof m !== 'object') return
   if (o.type === 'user') noteBackground(state, m.content, at)
-  if (o.type === 'user' && typeof m.content === 'string' && !o.isSidechain && !m.content.startsWith('<')) state.lastPrompt = m.content
+  if (o.type === 'user' && typeof m.content === 'string' && !o.isSidechain && !m.content.startsWith('<')) { state.lastPrompt = m.content; state.openCalls.clear(); addTurn(state, 'you', m.content, at) }
   if (o.type === 'user' && Array.isArray(m.content)) {
     for (const b of m.content) {
-      if (b?.type === 'text' && !o.isSidechain && b.text && !b.text.startsWith('<')) state.lastPrompt = b.text
+      if (b?.type === 'text' && !o.isSidechain && b.text && !b.text.startsWith('<')) { state.lastPrompt = b.text; state.openCalls.clear(); addTurn(state, 'you', b.text, at) }
+      if (b?.type === 'tool_result') state.openCalls.delete(b.tool_use_id)
       if (b?.type === 'tool_result' && b.is_error) state.errors++
       // The step of a call that failed is marked, so a command that fails again and again shows as such.
       if (b?.type === 'tool_result' && state.unanswered.has(b.tool_use_id)) { if (b.is_error) state.unanswered.get(b.tool_use_id).err = true; state.unanswered.delete(b.tool_use_id) }
@@ -273,7 +287,7 @@ export function eat(state, line) {
   if (o.type === 'assistant' && Array.isArray(m.content)) {
     if (m.model) state.model = m.model
     for (const b of m.content) {
-      if (b?.type === 'text' && b.text && !o.isSidechain) { state.lastText = b.text; state.lastTextAt = at }
+      if (b?.type === 'text' && b.text && !o.isSidechain) { state.lastText = b.text; state.lastTextAt = at; addTurn(state, 'it', b.text, at) }
       if (b?.type === 'tool_use') {
         if (b.input?.run_in_background || b.name === 'Monitor') state.calls.set(b.id, { what: short(b.input?.description || b.input?.command || b.input?.prompt || b.name, 90) })
         if (state.calls.size > 200) state.calls.delete(state.calls.keys().next().value)
@@ -281,6 +295,15 @@ export function eat(state, line) {
         state.steps.push(s)
         if (state.steps.length > 400) state.steps.splice(0, state.steps.length - 400)
         if (b.id) { state.unanswered.set(b.id, s); if (state.unanswered.size > 100) state.unanswered.delete(state.unanswered.keys().next().value) }
+        // A call of the session itself that has no result yet: the one a permission prompt asks about.
+        if (b.id && !o.isSidechain) {
+          const i = b.input || {}
+          // The message the call is in: Claude Code writes each block of one message on a line of its own, with the
+          // message's id. A permission prompt asks about the calls of the newest message, one after another.
+          state.callBatch = m.id || o.uuid || at
+          state.openCalls.set(b.id, { batch: state.callBatch, id: b.id, tool: String(b.name || ''), command: b.name === 'Bash' && typeof i.command === 'string' ? i.command.slice(0, 4000) : null, description: short(i.description, 200) || null, path: i.file_path || i.notebook_path || null, url: typeof i.url === 'string' ? i.url.slice(0, 400) : null, at })
+          if (state.openCalls.size > 50) state.openCalls.delete(state.openCalls.keys().next().value)
+        }
         if (s.file) {
           const f = state.files.get(s.file) || { file: s.file, edits: 0, last: 0 }
           f.edits++; f.last = at || f.last
@@ -382,12 +405,29 @@ function costToday(w) {
 export function stateOf(cc, log, now) {
   if (cc.status === 'busy') return { state: 'working', since: cc.statusUpdatedAt }
   const since = Number(cc.statusUpdatedAt || log?.lastAt || now)
+  // Claude Code says in its session file when it waits for the person in a dialog: a permission prompt (to run a
+  // command, edit a file, ...), a plan to approve, or input an MCP server needs. Seen with Claude Code 2.1.337 on
+  // 5 Dec 2026: status "waiting" and waitingFor "permission prompt" while a Bash command waited for a yes.
+  if (cc.status === 'waiting') return { state: 'asks', since, waiting: String(cc.waitingFor || '').slice(0, 200) || 'your answer' }
   const asks = /\?\s*$/.test((log?.lastText || '').trim())
   // A session that ended its turn with background work still running wakes up when that work ends: it
   // does not wait for its person, unless its last message asks them something.
   if (!asks && pendingBackground(log).length) return { state: 'background', since }
   if (now - since > YOUR_TURN_HOURS * 3600e3) return { state: 'parked', since }
   return { state: asks ? 'asks' : 'yourturn', since }
+}
+
+/** A waitingFor of Claude Code that is a permission prompt: "permission prompt", or "approve Bash: <command>" in other versions. */
+export const PERMISSION_WAIT = /permission|^approve (?!plan)/i
+/**
+ * The call a permission prompt asks about: the first call of the session's newest message that has no result yet,
+ * as the log has it ({ id, tool, command, description, path, url, at }), or null. Claude Code asks about the calls
+ * of a message one after another, in their order; a call of an older message that never got a result counts not.
+ */
+export function waitingCall(log) {
+  if (!log?.openCalls?.size) return null
+  for (const c of log.openCalls.values()) if (c.batch === log.callBatch) { const { batch, ...call } = c; return call }
+  return null
 }
 
 // ---- classes: which sessions the board started as a class (see classes.mjs). Three signals, trusted in this
@@ -492,7 +532,8 @@ async function claudeSessions(procs, termMap) {
       cls: classOf(cc.sessionId, { name: cc.name, nameSource: cc.nameSource, logFile }),
       id: cc.sessionId, agent: 'Claude Code', pid: Number(cc.pid), name: cc.name || null, cwd: cc.cwd,
       project: cc.cwd.split('/').slice(-1)[0], title: log?.title || null,
-      ...st, lastAt: log?.lastAt || null, startedAt: Number(cc.startedAt) || proc?.started || null,
+      ...st, permission: st.waiting && PERMISSION_WAIT.test(st.waiting) ? waitingCall(log) : null,
+      lastAt: log?.lastAt || null, startedAt: Number(cc.startedAt) || proc?.started || null,
       branch: w?.branch || log?.branch || null, ticket: w?.ticket || null,
       model: w?.model || log?.model || null, costToday: costToday(w), costTotal: w?.cost ?? null,
       billing: w?.billing || null, ctx: w?.ctx ?? null, cacheUntil: w?.cacheUntil ?? null,
@@ -806,7 +847,7 @@ function detail(id) {
   for (const [file, entry] of logs) {
     if (file.endsWith(`${id}.jsonl`)) {
       const s = entry.state
-      return { id, steps: s.steps.slice(-200), files: [...s.files.values()].sort((a, b) => b.last - a.last), partial: s.partial, lastPrompt: s.lastPrompt, lastText: s.lastText, decisions: readDecisions({ id, limit: 3 }).decisions }
+      return { id, steps: s.steps.slice(-200), files: [...s.files.values()].sort((a, b) => b.last - a.last), partial: s.partial, lastPrompt: s.lastPrompt, lastText: s.lastText, turns: s.turns.slice(-30), decisions: readDecisions({ id, limit: 3 }).decisions }
     }
   }
   return { id, steps: [], files: [], decisions: readDecisions({ id, limit: 3 }).decisions }
@@ -871,6 +912,48 @@ async function nudge(pid, text) {
     : 'on run argv\ntell application "iTerm2"\nrepeat with w in windows\nrepeat with t in tabs of w\nrepeat with s in sessions of t\nif tty of s is item 1 of argv then\ntell s to write text ""\nreturn "ok"\nend if\nend repeat\nend repeat\nend repeat\nend tell\nreturn "none"\nend run'
   await run('osascript', ['-e', enter, tty], { timeout: 5000 })
   return { app: t.app, sent: text }
+}
+
+// ---- Allow once: the answer "1. Yes" to a permission prompt, for the one call the board showed. Claude Code's
+// prompt takes the key 1 at once: tried with Claude Code 2.1.337 on 5 Dec 2026, a 1 alone ran the waiting Bash
+// command. Its other choices change settings ("Yes, and don't ask again", "Yes, and switch to auto mode") or ask
+// for words, so the board never sends another key. Right before it types, it reads again: the session still waits
+// on a permission prompt, the oldest open call in its log is the one the person saw, and the agent is the program in
+// front of its tab. The answer goes in the decision log.
+export async function allowOnce(id, callId, { type = typeKey } = {}) {
+  const sid = String(id ?? '')
+  const cid = String(callId ?? '')
+  if (!SESSION_ID.test(sid) || !/^[\w-]{1,100}$/.test(cid)) throw new Error('That is not a call of a session on the board.')
+  const s = (await board()).sessions.find((x) => x.id === sid && !x.hub)
+  if (!s || s.agent !== 'Claude Code' || !s.pid) throw new Error('That session is not on the board.')
+  const gone = 'It does not wait for a permission any more, so nothing was typed.'
+  const other = 'It waits for another call now, so nothing was typed. Look at it again.'
+  if (!s.permission) throw new Error(gone)
+  if (s.permission.id !== cid) throw new Error(other)
+  const cc = readJson(join(claudeDir(), 'sessions', `${s.pid}.json`))
+  if (cc?.sessionId !== sid || cc.status !== 'waiting' || !PERMISSION_WAIT.test(String(cc.waitingFor || ''))) throw new Error(gone)
+  if (waitingCall(readLog(join(projectDir(cc.cwd), `${sid}.jsonl`)))?.id !== cid) throw new Error(other)
+  const app = await type(s.pid, '1')
+  const call = s.permission
+  const entry = { at: Date.now(), kind: 'permission', id: sid, name: s.name || null, project: s.project || null, title: s.title || null, key: cid, ask: call.command ? `Run: ${call.command.slice(0, 300)}` : `${call.tool}${call.path ? `: ${call.path}` : ''}`, action: 'allow', text: 'Allowed once', sent: true }
+  mkdirSync(home(), { recursive: true })
+  appendFileSync(decisionFile(), JSON.stringify(entry) + '\n', { mode: 0o600 })
+  return { allowed: true, app, call }
+}
+/**
+ * Presses one key in a session's tab: tmux and iTerm2 send it alone. Terminal types a line with its Return; after a 1
+ * that answered a permission prompt, the Return meets an empty prompt and does nothing.
+ */
+async function typeKey(pid, key) {
+  const { p, t, tty } = await tabOf(pid)
+  if (!/\+/.test(p.stat)) throw new Error('The agent is not the foreground program of its tab, so nothing was typed.')
+  if (t.app === 'tmux') { await tmuxType(t.pane, key); return 'tmux' }
+  const script = t.app === 'Terminal'
+    ? 'on run argv\ntell application "Terminal"\nrepeat with w in windows\nrepeat with t in tabs of w\nif tty of t is item 1 of argv then\ndo script (item 2 of argv) in t\nreturn "ok"\nend if\nend repeat\nend repeat\nend tell\nreturn "none"\nend run'
+    : 'on run argv\ntell application "iTerm2"\nrepeat with w in windows\nrepeat with t in tabs of w\nrepeat with s in sessions of t\nif tty of s is item 1 of argv then\ntell s to write text (item 2 of argv) newline no\nreturn "ok"\nend if\nend repeat\nend repeat\nend repeat\nend tell\nreturn "none"\nend run'
+  const { stdout } = await run('osascript', ['-e', script, tty, key], { timeout: 5000 })
+  if (stdout.trim() !== 'ok') throw new Error('The tab was not found any more.')
+  return t.app
 }
 
 // ---- Close a session that is done: its agent ends, as with /exit, and its tab stays open at the shell.
@@ -1267,7 +1350,7 @@ export function readDecisions({ id = null, limit = LOG_MAX } = {}) {
     const list = []
     for (const line of readFileSync(decisionFile(), 'utf8').split('\n')) {
       if (!line.trim()) continue
-      try { const e = JSON.parse(line); if (e && typeof e === 'object' && Number.isFinite(e.at) && (e.kind === 'pr' ? PR_ACTIONS.includes(e.action) : DECISION_ACTIONS.includes(e.action))) list.push(e) } catch { /* a broken line is skipped */ }
+      try { const e = JSON.parse(line); if (e && typeof e === 'object' && Number.isFinite(e.at) && (e.kind === 'pr' ? PR_ACTIONS.includes(e.action) : e.kind === 'permission' ? e.action === 'allow' : DECISION_ACTIONS.includes(e.action))) list.push(e) } catch { /* a broken line is skipped */ }
     }
     logRead = { size: st.size, at: st.mtimeMs, list: list.sort((a, b) => b.at - a.at) }
   }
@@ -1855,6 +1938,74 @@ export async function trustClasses(dir, files) {
   known.at = 0
   return classesView(real)
 }
+/** The folder of a repository's own checkout: the one that holds its .git folder, also when `facts` is of a worktree. */
+function mainTop(facts) {
+  const common = String(facts.repoKey || '')
+  return common.endsWith(`${sep}.git`) ? dirname(common) : facts.top
+}
+/**
+ * The new worktree of a class: { path, branch, base, main }, beside the repository's own checkout, in
+ * "<checkout>-worktrees/<class>-<words>-<4 hex>", on the branch "<class>/<words>-<4 hex>" from the default branch.
+ */
+function worktreeFor(c, id, facts, task, target) {
+  if (target) throw new Error(`The ${c.name} works on a session, in its folder, so it gets no new worktree.`)
+  if (!facts.top) throw new Error('A new worktree needs a git repository. Pick a folder of one, or work in the folder as it is.')
+  if (readsOnly(c)) throw new Error(`The ${c.name} changes no file, so it needs no new worktree.`)
+  if ((c.target?.kind || 'none') !== 'none') throw new Error(`The ${c.name} works on what is in its folder, so it gets no new worktree.`)
+  const main = mainTop(facts)
+  const words = slugOf(String(task || c.name)).slice(0, 32).replace(/-+$/, '') || id
+  const tail = randomBytes(2).toString('hex')
+  return { path: join(dirname(main), `${basename(main)}-worktrees`, `${id}-${words}-${tail}`), branch: `${id}/${words}-${tail}`, base: facts.defaultBranch || 'main', main }
+}
+/**
+ * Makes a class's new worktree: fetches the default branch from origin (the worktree starts from origin's newest
+ * commit when that works, else from the local branch) and adds the worktree on its new branch. Changes no other
+ * folder and no other branch.
+ */
+export async function makeWorktree(w) {
+  if (existsSync(w.path)) throw new Error(`${shortPath(w.path)} is there already. Start it again for another name.`)
+  mkdirSync(dirname(w.path), { recursive: true })
+  let from = w.base
+  try { await run('git', ['-C', w.main, 'fetch', '--quiet', 'origin', w.base], { timeout: 30000 }); from = `origin/${w.base}` } catch { /* no origin, or offline: the local branch */ }
+  try { await run('git', ['-C', w.main, 'worktree', 'add', '--quiet', '-b', w.branch, w.path, from], { timeout: 30000 }) } catch (e) {
+    throw new Error(`git could not make the worktree: ${String(e.stderr || e.message).trim().split('\n').at(-1).slice(0, 200)}`)
+  }
+  return w
+}
+/**
+ * The projects the board knows, for Summon's folder choice: the repositories of the folders your sessions work in
+ * and of the classes it started, each with its own checkout first and then the other folders (worktrees) where a
+ * session runs. [{ name, repo, main, defaultBranch, folders: [{ dir, branch, sessions }] }], the most recent first.
+ */
+export async function projectsView() {
+  const b = await board()
+  const byRepo = new Map()
+  const seen = new Set()
+  const add = async (folder, s = null) => {
+    const real = realDir(folder)
+    if (!real) return
+    const facts = await repoFacts(real)
+    const key = facts.repoKey || real
+    const main = facts.top ? mainTop(facts) : real
+    let p = byRepo.get(key)
+    if (!p) { p = { name: (facts.top && (await repoOf(main))) || basename(main), repo: facts.top ? await repoOf(main) : null, main, mainShort: shortPath(main), defaultBranch: facts.top ? facts.defaultBranch : null, folders: [], at: 0 }; byRepo.set(key, p) }
+    const dir = facts.top || real
+    let f = p.folders.find((x) => x.dir === dir)
+    if (!f) { f = { dir, short: shortPath(dir), branch: facts.branch, sessions: [] }; p.folders.push(f) }
+    if (s) { f.sessions.push(s.name || s.title || s.project); p.at = Math.max(p.at, s.lastAt || s.since || 0) }
+  }
+  for (const s of b.sessions) if (!s.hub && s.cwd && !seen.has(`${s.cwd}|${s.id}`)) { seen.add(`${s.cwd}|${s.id}`); await add(s.cwd, s) }
+  for (const r of Object.values(classRecords()).sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 30)) if (r?.folder) await add(r.folder)
+  const list = [...byRepo.values()].sort((x, y) => y.at - x.at || x.name.localeCompare(y.name)).slice(0, 40)
+  // The repository's own checkout comes first in its group, then the folders with sessions.
+  for (const p of list) {
+    if (!p.folders.some((f) => f.dir === p.main) && existsSync(p.main)) p.folders.push({ dir: p.main, short: shortPath(p.main), branch: null, sessions: [] })
+    p.folders.sort((a, b) => (a.dir === p.main ? -1 : b.dir === p.main ? 1 : b.sessions.length - a.sessions.length))
+    delete p.at
+  }
+  return { projects: list }
+}
+
 /**
  * Checks what the page sends to start a class and works out everything the launch needs: the folder, the
  * target, the values of the placeholders, the model, the filled prompts and the flags. Throws a plain error
@@ -1883,11 +2034,15 @@ export async function summonPlan(body = {}, { sessions = null } = {}) {
   const c = classes.get(id)
   if (!c) throw new Error(team.pending.some((p) => p.id === id) ? `The class "${id}" comes from this repo and waits until you trust its classes.` : `There is no class "${id}".`)
   const has = (n) => c.inputs.some((i) => i.name === n)
+  // Where it works: the folder as it is, or a new git worktree of its repository on a new branch from the default
+  // branch, which the board makes when the class starts (makeWorktree). A new worktree never changes a folder another
+  // session works in. Only a class that edits files and works on no session can have one.
+  const worktree = body.place === 'worktree' ? worktreeFor(c, id, facts, given.task, target) : null
   const targetInput = c.inputs.find((i) => i.name === 'target_session')
   if (targetInput?.required && !target && !filled(given.pr)) throw new Error(`Pick what the ${c.name} works on: a session on the board, or a pull request.`)
 
   const values = {
-    folder: dir, branch: facts.branch || 'no branch', default_branch: facts.defaultBranch,
+    folder: worktree ? worktree.path : dir, branch: worktree ? worktree.branch : facts.branch || 'no branch', default_branch: facts.defaultBranch,
     target_session: target ? target.name || target.title || target.project : null, target_branch: target?.branch || facts.branch,
     target_files: target ? (target.files || []).slice(0, 12).map((f) => String(f.file).replace(`${target.cwd}/`, '')).join(', ') : null,
     target_goal: target?.summary?.goal || target?.title || null, target_model: target?.model || null,
@@ -1978,7 +2133,7 @@ export async function summonPlan(body = {}, { sessions = null } = {}) {
   // The prompts, filled; the person may have edited the first one on the card. On Codex and Antigravity CLI the
   // marker line also names the session, because the board does not choose their session ids.
   const sessionId = randomUUID()
-  const name = sessionName(id, basename(dir))
+  const name = sessionName(id, basename(worktree ? worktree.main : dir))
   const systemPrompt = fillTemplate(c.systemPrompt, values)
   const marker = agent === 'claude' ? `aretuza-class: ${id}` : `aretuza-class: ${id} ${name}`
   let first = fillTemplate(c.firstPrompt, values).replace(/^(?:aretuza|widal)-class: [a-z][a-z0-9-]{0,30}[^\n]*\n?/, '')
@@ -2002,7 +2157,7 @@ export async function summonPlan(body = {}, { sessions = null } = {}) {
     mode = c.agents.claude.permissionMode
     words = plainRules(c, rules)
   } else if (agent === 'codex') {
-    recordArgs = codexClassArgs(c, { dir, model: pick.model, effort, web })
+    recordArgs = codexClassArgs(c, { dir: worktree ? worktree.path : dir, model: pick.model, effort, web })
     args = [...recordArgs, ...(keyed ? CODEX_KEY_ARGS : [])]
     vars = { di: JSON.stringify(systemPrompt) }
     mode = `${c.agents.codex.sandbox}, ${c.agents.codex.approval === 'never' ? 'never asks' : 'asks when it needs more'}`
@@ -2028,11 +2183,13 @@ export async function summonPlan(body = {}, { sessions = null } = {}) {
   const yourSettings = agent === 'claude'
     ? `Not loaded: only the rules below count, and your hooks do not run in this session.${signIn ? ` Only your sign-in comes along: ${[...Object.keys(signIn).filter((k) => k !== 'env'), ...Object.keys(signIn.env || {})].join(', ')}.` : ''}`
     : agent === 'codex' ? 'Your Codex settings load as usual; the flags below win over them.' : 'Your Antigravity CLI settings load as usual; the rules below are added to your deny rules for this session only.'
+  const work = worktree ? worktree.path : dir
   return {
-    c, dir, facts, target, values, round, head, sessionId, name, runFile, args, recordArgs: recordArgs || args, vars, env, program, promptFlag, agent, signIn, systemPrompt, firstPrompt: first, effort, pick, rules, web, warnings, team, mode, account: k.account, resolved,
+    c, dir: work, project: dir, worktree, facts, target, values, round, head, sessionId, name, runFile, args, recordArgs: recordArgs || args, vars, env, program, promptFlag, agent, signIn, systemPrompt, firstPrompt: first, effort, pick, rules, web, warnings, team, mode, account: k.account, resolved,
     view: {
       class: { id: c.id, name: c.name, source: c.source, lesson: c.lesson?.id ? { id: c.lesson.id, title: lessonTitle(c.lesson.id) } : null },
-      folder: shortPath(dir), dir, branch: facts.branch, base: values.base || null, pr: values.pr || null,
+      folder: shortPath(work), dir: work, branch: worktree ? worktree.branch : facts.branch, base: values.base || null, pr: values.pr || null,
+      worktree: worktree ? { path: shortPath(worktree.path), branch: worktree.branch, from: worktree.base, project: shortPath(worktree.main) } : null,
       target: target ? { id: target.id, name: values.target_session, agent: target.agent || null, branch: target.branch || null, model: target.model || null } : null,
       agent, agentName: AGENTS[agent].name, agentReason: choice.reason,
       agents: AGENT_IDS.map((a) => ({ id: a, name: AGENTS[a].name, maker: AGENTS[a].maker, ...canRun(c, a), installed: statuses.get(a)?.installed ?? null, signedIn: statuses.get(a)?.signedIn ?? null, how: statuses.get(a)?.how || null })),
@@ -2041,7 +2198,7 @@ export async function summonPlan(body = {}, { sessions = null } = {}) {
       ...words, warnings, name, yourSettings,
       accounts: accountChoices(agent), account: k.account,
       key: keyed ? { name: k.key.name, providerName: PROVIDERS[providerOf(agent)].name, kind: k.key.kind, what: savedWords(agent, k.key.kind), last4: k.key.last4, env: k.key.env, place: keysPlace() } : null,
-      command: `cd ${sh(dir)} && ${programLine({ program, args, prompt: true, promptFlag, env })}`,
+      command: `cd ${sh(work)} && ${programLine({ program, args, prompt: true, promptFlag, env })}`,
       firstPrompt: first, systemPrompt, team: { pending: pendingView(team) },
     },
   }
@@ -2063,22 +2220,33 @@ function hubFor(c, values = {}) {
  * person may change its title and text on the card; the text is checked for secrets again before anything is sent.
  * After the ticket is made, the board follows it (hubSummonStatus) until a hub session takes it.
  */
-export async function summonHub(body = {}, { create = createHubTicket } = {}) {
+export async function summonHub(body = {}, { create = createHubTicket, hand = handIssueToHub } = {}) {
   const hub = readHub()
   if (!hub) throw new Error('Connect your hub in Settings first.')
+  // A ticket picked from Linear: the Coder hands that ticket itself to the hub (assigned to the person, in Todo), as
+  // the hub's coder takes any ticket; another class makes a ticket of its own that names it.
+  const picked = filled(body.ticket) ? await readIssue(String(body.ticket)) : null
   // The hub's coder works with the hub's own agent: the plan is the class on Claude Code, for its texts.
-  const plan = await summonPlan({ ...body, agent: 'claude', model: null })
+  // The hub works in its own clone, so a folder here only names the repository: never a new worktree.
+  const plan = await summonPlan({ ...body, place: null, agent: 'claude', model: null })
   const h = hubFor(plan.c, plan.values)
   if (!h.offered) throw new Error(`Your hub does not run the ${plan.c.name} yet. ${h.why}`)
   const repo = await repoOf(plan.dir)
+  if (picked && plan.c.id === 'coder') {
+    if (body.dry) return { ...plan.view, where: 'hub', repo, defaultBranch: plan.facts.defaultBranch, handOff: picked, onHub: h, linear: linearView(), hub: { url: hub.url } }
+    const issue = await hand(picked.id, { className: plan.c.name })
+    saveSummon(issue.identifier, { identifier: issue.identifier, url: issue.url || null, title: issue.title, class: plan.c.id, className: plan.c.name, repo, team: issue.team?.key || null, at: Date.now(), handed: true })
+    return { where: 'hub', issue, class: plan.c.name, handed: true, hub: { url: hub.url } }
+  }
   if (!repo) throw new Error('Your hub works in a repository on GitHub, and this folder belongs to none (its git remote origin is not on github.com). Pick the folder of a repository on GitHub.')
-  const ticket = hubTicket({ className: plan.c.name, classId: plan.c.id, purpose: plan.c.purpose, task: plan.values.task, firstPrompt: plan.firstPrompt, systemPrompt: plan.systemPrompt, repo, pr: plan.values.pr || null, folder: plan.dir, hub: h })
-  if (body.dry) return { ...plan.view, where: 'hub', repo, defaultBranch: plan.facts.defaultBranch, ticket, onHub: h, linear: linearView(), team: teamFor(repo), hub: { url: hub.url } }
+  const ticket = hubTicket({ className: plan.c.name, classId: plan.c.id, purpose: plan.c.purpose, task: plan.values.task, firstPrompt: plan.firstPrompt, systemPrompt: plan.systemPrompt, repo, pr: plan.values.pr || null, folder: plan.dir, hub: h, from: picked })
+  const team = picked ? picked.team : teamFor(repo)
+  if (body.dry) return { ...plan.view, where: 'hub', repo, defaultBranch: plan.facts.defaultBranch, ticket, onHub: h, linear: linearView(), team, from: picked, hub: { url: hub.url } }
   const title = filled(body.title) ? cleanText(body.title, 200, 'The title').replace(/\s+/g, ' ') : ticket.title
   const description = filled(body.description) ? cleanText(body.description, 60000, 'The ticket text') : ticket.description
   const keys = [...keysIn(`${title}\n${description}`).keys()]
   if (keys.length) throw new Error(`The ticket holds what looks like a secret (${keys.join(', ')}). Take it out first.`)
-  const issue = await create({ title, description, team: filled(body.team) ? String(body.team) : null, repo })
+  const issue = await create({ title, description, team: filled(body.team) ? String(body.team) : picked?.team?.id || null, repo })
   if (issue?.identifier) saveSummon(issue.identifier, { identifier: issue.identifier, url: issue.url || null, title: issue.title || title, class: plan.c.id, className: plan.c.name, repo, team: issue.team?.key || null, at: Date.now() })
   return { where: 'hub', issue, class: plan.c.name, hub: { url: hub.url } }
 }
@@ -2127,8 +2295,12 @@ export async function hubSummonStatus(identifier, { now = Date.now(), transcript
   if (!list.length && v.error) return { ...out, state: 'unknown', error: v.error }
   const first = startedFor(rec, list, h.url)
   const x = first && list.find((y) => y.id === first.id)
-  if (x) return { ...out, state: 'started', session: hubLink(x) }
-  return { ...out, state: 'waiting', session: null }
+  // No coder took it yet: what the hub's tracker sync wrote on the ticket says whether the hub has it, and which of
+  // the person's agents it waits on, so the page can tell "not routed" from "routed, and no coder starts".
+  let note = null
+  try { note = await hubNoteOf(rec.identifier) } catch { /* Linear could not be read: the page says what it knows */ }
+  if (x) return { ...out, state: 'started', session: hubLink(x), routed: note }
+  return { ...out, state: 'waiting', session: null, routed: note }
 }
 
 /** Starts a class: writes its system prompt file and its record, then opens the tab. With `dry`, only says what it would do. */
@@ -2138,6 +2310,7 @@ export async function summon(body = {}) {
   if (body.dry) return plan.view
   const { c, dir, facts, target, values, sessionId, name, runFile, args, recordArgs, vars, env, program, promptFlag, agent, signIn, systemPrompt, firstPrompt: first, effort, pick, round, head, mode } = plan
   await ready(agent, plan.account === OWN)
+  if (plan.worktree) await makeWorktree(plan.worktree)
   writeRunFile(sessionId, systemPrompt)
   if (signIn) writeSettingsFile(sessionId, signIn)
   saveRecord(sessionId, {
@@ -2307,10 +2480,13 @@ function watchPickups() {
 async function ask(question) {
   const b = await board()
   const brief = b.sessions.map((s) => ({ name: s.name || s.project, agent: s.agent, state: s.state, minutes: s.since ? Math.round((Date.now() - s.since) / 60e3) : null, title: s.title, project: s.project, branch: s.branch, ticket: s.ticket, task: s.task, asked: s.lastPrompt, needsFromPerson: (s.actions || []).filter((a) => !a.done).map((a) => a.text), lastMessage: s.lastText, files: (s.files || []).slice(0, 12).map((f) => f.file.replace(HOME(), '~')), prs: (s.prs || []).map((p) => p.url), costTodayUSD: s.costToday && Math.round(s.costToday * 100) / 100 }))
-  const prompt = `You answer questions about the AI coding agent sessions on this person's computer. Answer in plain, short sentences, name sessions by their name, and say when the data does not tell. States: working, background (waits for its own background work, not for the person), asks (waits for an answer to a question), yourturn (finished a turn, waits), parked (idle more than ${YOUR_TURN_HOURS} hours), ended (ran today, process gone).\n\nSESSIONS (JSON):\n${JSON.stringify(brief)}\n\nQUESTION: ${String(question).slice(0, 1000)}`
+  const prompt = `You answer questions about the AI coding agent sessions on this person's computer. Answer in plain, short sentences, in Markdown: a short list when you name several sessions, the most urgent first. Name each session exactly as its "name" field, so the board can link it. Give a pull request as its address. Say when the data does not tell. States: working, background (waits for its own background work, not for the person), asks (waits for an answer to a question), yourturn (finished a turn, waits), parked (idle more than ${YOUR_TURN_HOURS} hours), ended (ran today, process gone).\n\nSESSIONS (JSON):\n${JSON.stringify(brief)}\n\nQUESTION: ${String(question).slice(0, 1000)}`
   const { stdout } = await run('claude', ['-p', '--model', 'claude-haiku-5-5', '--output-format', 'json', '--tools', '', '--strict-mcp-config', '--setting-sources', 'local', '--no-session-persistence', prompt], { cwd: '/tmp', timeout: 120000, maxBuffer: 4e6 })
   const r = JSON.parse(stdout)
-  return { answer: r.result, cost: r.total_cost_usd }
+  // The sessions the answer names, by their name, so the page links each one to its details.
+  const answer = String(r.result || '')
+  const named = b.sessions.filter((s) => { const n = s.name || s.project; return n && new RegExp(`(^|[^\\w-])${String(n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`).test(answer) })
+  return { answer, cost: r.total_cost_usd, sessions: named.slice(0, 12).map((s) => ({ id: s.id, name: s.name || s.project, state: s.state })) }
 }
 
 // ---- The Library: lessons on working with AI coding agents, things to practice on the sessions that run
@@ -2904,6 +3080,8 @@ export async function settingsView() {
 }
 
 // ---- HTTP
+// The version of the board's server and when it started: it changes with every start of a new or the same version.
+const BUILD = `${version()}-${Date.now().toString(36)}`
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' }
 
 // The browser tab's icon: the logo in Aretuza.Code's colours, a light mark on midnight that reads on a light and
@@ -2947,7 +3125,8 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
     if (req.method === 'POST' && origin && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin)) return send(res, 403, { error: 'refused' })
     const url = new URL(req.url, 'http://x')
     try {
-      if (url.pathname === '/api/board') return send(res, 200, await board())
+      // The build of this server: an open page that sees another one reloads, so it never runs old code (app.js).
+      if (url.pathname === '/api/board') return send(res, 200, { ...(await board()), build: BUILD })
       if (url.pathname.startsWith('/api/session/')) return send(res, 200, detail(decodeURIComponent(url.pathname.slice(13))))
       if (url.pathname === '/api/library') return send(res, 200, await library())
       // The practice items alone, which the page reads again every minute for the tower's Library floor.
@@ -2962,6 +3141,10 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       if (req.method === 'POST' && url.pathname === '/api/library/learned') return send(res, 200, learnedFromPage(await body(req)))
       if (url.pathname === '/api/settings') return send(res, 200, await settingsView())
       // Where Summon can run a class: this Mac always, and the hub when it is connected (with Linear for the ticket).
+      // The projects for Summon's folder choice: the repositories of your sessions' folders.
+      if (url.pathname === '/api/projects') return send(res, 200, await projectsView())
+      // Tickets to pick from, for Summon: your open tickets, or a search by words or a key such as HER-123. Reads only.
+      if (url.pathname === '/api/linear/issues') return send(res, 200, await findIssues({ q: url.searchParams.get('q') || '' }))
       if (url.pathname === '/api/summon/where') return send(res, 200, { hub: readHub() ? { connected: true, url: readHub().url } : { connected: false }, linear: linearView() })
       if (req.method === 'POST' && url.pathname === '/api/hub/connect') return send(res, 200, await hubConnect(await body(req)))
       if (req.method === 'POST' && url.pathname === '/api/hub/disconnect') return send(res, 200, hubDisconnect())
@@ -3001,6 +3184,7 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       if (req.method === 'POST' && url.pathname === '/api/nudge') { const b = await body(req); return send(res, 200, await nudge(b.pid, b.text)) }
       if (req.method === 'POST' && url.pathname === '/api/split') { const b = await body(req); return send(res, 200, await split(b.id, b.key, { agent: b.agent || null, model: b.model || null, effort: b.effort || null, account: b.account || null })) }
       if (req.method === 'POST' && url.pathname === '/api/decision') return send(res, 200, await recordDecision(await body(req)))
+      if (req.method === 'POST' && url.pathname === '/api/allow') { const b = await body(req); return send(res, 200, await allowOnce(b.id, b.call)) }
       if (req.method === 'POST' && url.pathname === '/api/summaries') return send(res, 200, setSummaries((await body(req)).on))
       if (req.method === 'POST' && url.pathname === '/api/look') return send(res, 200, setLook((await body(req)).look))
       if (req.method === 'POST' && url.pathname === '/api/summarize') {
@@ -3031,7 +3215,8 @@ export async function startUi({ port = 4777, open = true, log = true } = {}) {
       if (file.startsWith(PUBLIC + sep) && existsSync(file) && statSync(file).isFile()) {
         // A page carries the board's look on its html element, so it is never kept by the browser after a change.
         if (extname(file) === '.html') { res.writeHead(200, { 'content-type': TYPES['.html'], 'cache-control': 'no-store', 'content-security-policy': PAGE_CSP }); return res.end(pageHtml(readFileSync(file, 'utf8'))) }
-        res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'text/plain' }); return res.end(readFileSync(file))
+        // Scripts and styles are asked for again at each load (no-cache), so a page never mixes old and new code after an update.
+        res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'text/plain', 'cache-control': 'no-cache' }); return res.end(readFileSync(file))
       }
       send(res, 404, { error: 'not found' })
     } catch (e) {

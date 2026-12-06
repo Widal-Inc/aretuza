@@ -7,6 +7,9 @@ import { CALM_MS, paintDoor, paintPortraits, paintSpire, setClassLooks } from '.
 import { ago, agoText, esc, keep, markPrCount, mdToHtml } from './dom.js'
 import { cacheEnds, CACHE_SOON, LET_IT_CHOOSE, limitsNow, stillUnsent, counts, decisionBoard, decisionLogSheet, limitLine, decisionMessage, decisionsSheet, floorsOf, itemList, label, lastSentences, logButton, needsYou, onBoard, openItems, questionsOf, recentLog } from './decisions.js'
 import { canType, messageForm, recommends, resumeQuestion, sendQuestion, whyNoTyping } from './reply.js'
+import { allowQuestion, permissionBlock, permissionLine, waitsInDialog } from './permission.js'
+import { askOpen, closeAsk, initAsk } from './ask.js'
+import { activityHtml, clearActivity, markSeen, noteActivity, unseen } from './activity.js'
 import { sharedLine, signalFacts } from './signals.js'
 import { currentRank, initLibrary, libraryLine, noteDecision, openLessonPage, openLibrary } from './library.js'
 import { initSummon, openSummon } from './summon.js'
@@ -27,7 +30,7 @@ const ui = {
   // The Motion setting (look.js): 'all' (the default), 'needs' or 'off'. Anything else stored becomes the default.
   motion: cleanMotion(localGet('motion')),
   // When each session started to need the person, by id: its card fades once from then.
-  prev: new Map(), arrived: new Map(), order: [], sent: new Map(),
+  prev: new Map(), picked: new Set(), arrived: new Map(), order: [], sent: new Map(),
   needs: null, needsHtml: null, needsFrom: null, decisionsHtml: null, decisionsFrom: null, level: 0,
   // The answer form that is open, { sid, key, mode: 'decide' or 'dismiss', where }, and what is typed in it.
   ask: null, askDraft: '', log: null, logHtml: null, logFrom: null,
@@ -54,6 +57,13 @@ const ui = {
 }
 function localGet(k) { try { return localStorage.getItem(k) } catch { return null } }
 function localSet(k, v) { try { localStorage.setItem(k, v) } catch {} }
+// The details panel at its usual width, or wider for reading the conversation and writing with more of it in view.
+ui.wide = localGet('detail-wide') === '1'
+function setWide(on) {
+  ui.wide = !!on
+  localSet('detail-wide', ui.wide ? '1' : '0')
+  detailPanel()
+}
 const saveUnsent = () => localSet('unsent', JSON.stringify([...ui.unsent]))
 // The board had a list view until December 2026. Its stored choice is dropped: the board always shows the tower.
 try { localStorage.removeItem('view') } catch {}
@@ -108,8 +118,10 @@ function sentNote(s) {
 // The message form, in the details panel, the Needs you dialog and the sheet of all decisions. A quick reply only
 // fills the box, and Send asks first with the exact text (reply.js). Where the board cannot type into the
 // session's tab, the form does not open, and the line under its buttons says why.
-function nudgeBox(s) {
-  if (ui.nudgeOpen !== s.id || !canType(s)) return ''
+// `always`: the wide panel shows the form under the conversation without being opened, as in a chat. It takes no focus
+// by itself there, so the panel keeps updating until the person clicks into it; Send still asks first.
+function nudgeBox(s, { always = false } = {}) {
+  if ((!always && ui.nudgeOpen !== s.id) || !canType(s)) return ''
   const recommend = needsYou(s) && recommends([s.summary?.now, s.summary?.explain, fullText(s)])
   return messageForm(s, { name: label(s), draft: ui.nudgeDraft.get(s.id) || '', recommend })
 }
@@ -244,7 +256,7 @@ function card(s) {
   // A session moved to the hub says so on its second line, with its ticket (move.js).
   return quietCard(s, {
     title: cleanTitle(s.title) || label(s),
-    line: s.moved ? movedWords(s) : need ? (open[0]?.text || waitsFor(s)) : roomWhat(s) || stateWord(s, { inline: true }),
+    line: s.moved ? movedWords(s) : waitsInDialog(s) ? permissionLine(s) : need ? (open[0]?.text || waitsFor(s)) : roomWhat(s) || stateWord(s, { inline: true }),
     more: Math.max(0, open.length - 1),
     when: ago(s.since || s.lastAt),
     word: stateWord(s, { open: open.length, inline: true }),
@@ -328,6 +340,9 @@ function classLine(s) {
 // The top bar: one number for the decisions on the board, one for the sessions on the Needs you floor.
 function header() {
   const ss = ui.board?.sessions || []
+  const n = unseen()
+  const badge = $('#activity-count')
+  if (badge) { badge.hidden = !n; badge.textContent = String(n) }
   const { decisions, needYou } = counts(ss)
   const f = floorsOf(ss)
   // The same words and numbers as the floors: Working counts only the sessions that work now.
@@ -391,6 +406,8 @@ function moreMenu(s, where, { close = false } = {}) {
 // What a session waits for, first in its details: its open items, else the questions of its whole last
 // message, else the end of that message.
 function askBlock(s) {
+  // A permission prompt, or another dialog of its own, comes first: the session is stuck until someone answers.
+  if (waitsInDialog(s)) return `${permissionBlock(s, 'panel')}${openItems(s).length ? `<section class="panel-ask"><p class="msg-label">Decisions for you <button class="ghost link" data-act="needs" data-id="${esc(s.id)}">Read it all</button></p>${cardAsks(s)}</section>` : ''}`
   const open = openItems(s)
   const link = ` <button class="ghost link" data-act="needs" data-id="${esc(s.id)}">Read it all</button>`
   if (open.length) return `<section class="panel-ask"><p class="msg-label">Decisions for you${link}</p>${cardAsks(s)}</section>`
@@ -402,9 +419,11 @@ function askBlock(s) {
 function detailPanel() {
   const s = (ui.board?.sessions || []).find((x) => x.id === ui.selected)
   const el = $('#detail')
-  if (!s) { el.hidden = true; $('.desk').classList.remove('with-detail'); return }
+  if (!s) { el.hidden = true; $('.desk').classList.remove('with-detail', 'wide-detail'); return }
   el.hidden = false
   $('.desk').classList.add('with-detail')
+  $('.desk').classList.toggle('wide-detail', !!ui.wide)
+  el.classList.toggle('wide', !!ui.wide)
   // The board reads the details again every few seconds. While the person types in a form of this
   // panel, the panel is left as it is: writing it again would take the cursor out of the form.
   const typed = typedForm()
@@ -427,6 +446,15 @@ function detailPanel() {
     ...signalFacts(s),
   ].filter(([, v]) => v)
   const openThreads = (s.threads || []).filter((t) => t.status !== 'done' && !t.split).length
+  // The conversation, newest last: your requests and its answers, from its log (the server keeps the last 30 in
+  // memory). Without them (another agent, or a log not read yet), the last request and the last answer. In the wide
+  // panel it has a column of its own, with the message form under it; else it is the Conversation tab.
+  const turns = d?.turns || []
+  const who = (t) => (t.who === 'you' ? 'You' : s.agent || 'It')
+  const convo = turns.length
+    ? `<div class="convo" data-scroll="convo-${esc(s.id)}" data-convo tabindex="0" aria-label="The conversation">${turns.map((t) => `<div class="turn ${t.who === 'you' ? 'you' : 'it'}"><p class="turn-who">${esc(who(t))}${t.at ? `, ${esc(clock(t.at))}` : ''}</p><div class="md">${t.who === 'you' ? `<p>${esc(t.text)}</p>` : mdToHtml(t.text)}</div></div>`).join('')}</div><p class="partial">The last ${turns.length} turns from its log. ${ui.wide ? '' : 'Wider (w) gives them a column of their own. '}Nothing of it is kept by the board.</p>`
+    : `<p class="msg-label">You asked last</p><div class="msg msg-box" data-scroll="asked-${esc(s.id)}" tabindex="0">${esc(d?.lastPrompt || s.lastPrompt || '')}</div><p class="msg-label">It said last</p><div class="msg msg-box" data-scroll="said-${esc(s.id)}" tabindex="0">${esc(d?.lastText || s.lastText || '')}</div>`
+  if (ui.wide && ui.tab === 'messages') ui.tab = (s.threads || []).length || s.summary ? 'requests' : 'timeline'
   let body = ''
   if (ui.tab === 'requests') {
     body = (s.threads || []).length ? `<ul class="threads">${s.threads.map((t) => threadRow(s, t)).join('')}</ul><p class="partial">From ${s.summary?.requests || 0} requests in the whole log, grouped by the summary.</p>` : '<p class="partial">The threads come with the next summary.</p>'
@@ -438,13 +466,13 @@ function detailPanel() {
     const files = d?.files || s.files || []
     body = files.length ? files.map((f) => { const sp = shortPath(f.file); return `<div class="file" title="${esc(f.file)}"><span class="p">${esc(sp.name)}<span class="dir">${esc(sp.dir)}</span></span><span class="c">${f.edits} ${f.edits === 1 ? 'edit' : 'edits'}, ${esc(agoText(f.last))}</span></div>` }).join('') : '<p class="partial">No file changed in the part of the log read so far.</p>'
   } else {
-    // A long message scrolls in its own box, so both stay in reach; the box keeps its place when the panel is read again.
-    body = `<p class="msg-label">You asked last</p><div class="msg msg-box" data-scroll="asked-${esc(s.id)}" tabindex="0">${esc(d?.lastPrompt || s.lastPrompt || '')}</div><p class="msg-label">It said last</p><div class="msg msg-box" data-scroll="said-${esc(s.id)}" tabindex="0">${esc(d?.lastText || s.lastText || '')}</div>`
+    body = convo
   }
   // A room of the tower has no place for the message form, so it is in this panel. The panel is written
   // again at every tab change, and a message that is being written keeps its text (ui.nudgeDraft).
-  const html = `
+  const top = `
     <button data-act="close" class="ghost close" aria-label="Close details" title="Close (Esc)">×</button>
+    <button type="button" data-act="wide" class="ghost wide-toggle" aria-pressed="${ui.wide}" title="${ui.wide ? 'Back to the usual width' : 'Make this panel wider, to read the conversation'} (w)">${ui.wide ? 'Narrower' : 'Wider'}</button>
     <h3>${esc(label(s))}</h3><p class="sub">${esc(s.title || '')}</p>
     <div class="row-actions">
       ${s.hub ? `<a class="button-link" href="${esc(s.hubUrl)}" target="_blank" rel="noopener noreferrer">Open on the hub</a>` : s.state === 'ended'
@@ -454,23 +482,32 @@ function detailPanel() {
       ${moreMenu(s, 'panel', { close: closable(s) })}
     </div>
     ${noTypeLine(s)}
-    ${nudgeBox(s)}
-    ${sentNote(s)}
+`
+  const main = `
+    ${ui.wide ? '' : `${nudgeBox(s)}${sentNote(s)}`}
     ${movedBlock(s, { canClose: closable(s) })}
     ${askBlock(s)}
     ${explainBlock(s, needsYou(s))}
-    ${needsYou(s) && fullText(s) ? `<section class="panel-last"><p class="msg-label">Its last message</p><div class="md msg-box" data-scroll="panel-last-${esc(s.id)}" tabindex="0" aria-label="Its last message">${mdToHtml(fullText(s))}</div></section>` : ''}
+    ${!ui.wide && needsYou(s) && fullText(s) ? `<section class="panel-last"><p class="msg-label">Its last message</p><div class="md msg-box" data-scroll="panel-last-${esc(s.id)}" tabindex="0" aria-label="Its last message">${mdToHtml(fullText(s))}</div></section>` : ''}
     ${s.summary ? `${s.summary.explain ? `<details class="sum-fold" data-open-key="sum-fold"><summary>Goal, done and ${needsYou(s) ? 'what it needs' : 'now'}</summary>${summaryBlock(s)}</details>` : summaryBlock(s)}<p class="sum-meta">Summary ${esc(agoText(s.summary.at))}, $${(s.summary.cost || 0).toFixed(4)} <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it again</button></p>` : (s.agent === 'Claude Code' && ui.board?.summaries?.on ? `<p class="sum-meta">The summary comes within a minute. <button class="ghost link" data-act="summarize" data-id="${esc(s.id)}">Write it now</button></p>` : '')}
     ${d?.decisions?.length ? `<p class="msg-label">Logged for this session ${logButton('ghost link')}</p>${recentLog(d.decisions)}` : ''}
     <details class="facts-fold" data-open-key="facts"><summary>More about this session</summary><dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}${k === 'Class' && s.cls?.lesson ? ` <button class="ghost link" data-act="lesson" data-lesson-id="${esc(s.cls.lesson.id)}">Lesson: ${esc(s.cls.lesson.title || s.cls.lesson.id)}</button>` : ''}</dd>`).join('')}${(s.prs || []).length ? `<dt>Pull requests</dt><dd class="prs">${s.prs.map(prLink).join(' ')}</dd>` : ''}</dl></details>
-    <div class="tabs" role="tablist">${[['requests', `Requests${openThreads ? ` <b title="not done yet">${openThreads}</b>` : ''}`], ['timeline', 'Steps'], ['files', 'Files'], ['messages', 'Messages']].map(([k, v]) => `<button role="tab" data-tab="${k}" aria-selected="${ui.tab === k}">${v}</button>`).join('')}</div>
+    <div class="tabs" role="tablist">${[['requests', `Requests${openThreads ? ` <b title="not done yet">${openThreads}</b>` : ''}`], ['timeline', 'Steps'], ['files', 'Files'], ...(ui.wide ? [] : [['messages', 'Conversation']])].map(([k, v]) => `<button role="tab" data-tab="${k}" aria-selected="${ui.tab === k}">${v}</button>`).join('')}</div>
     ${d?.partial || s.partial ? '<p class="partial">Long log: only its newest part is read, so older steps and files are not shown.</p>' : ''}
     ${body}`
+  // Wide: the details on the left, and on the right the conversation with the message form under it, so a message
+  // is written with the whole exchange in view.
+  const html = ui.wide
+    ? `${top}<div class="detail-cols"><div class="detail-main">${main}</div><section class="detail-convo" aria-label="The conversation"><p class="msg-label">Conversation</p>${convo}${nudgeBox(s, { always: true })}${sentNote(s)}</section></div>`
+    : `${top}${main}`
   // The board is read every 3 seconds; the panel is written again only when it changed, and then it keeps
   // its open steps, the place in each box that scrolls, and the focus.
   if (html === el._html) return
   el._html = html
   keep(el, () => { el.innerHTML = html })
+  // The conversation opens at its newest turn; after that it keeps the place the person scrolled to.
+  const box = el.querySelector('[data-convo]')
+  if (box && el._convo !== `${s.id}|${ui.wide}`) { box.scrollTop = box.scrollHeight; el._convo = `${s.id}|${ui.wide}` }
   // Another session: the panel starts at its top, where the ask is. A redraw of the same one keeps its place.
   if (el._sid !== s.id) { el.scrollTop = 0; el._sid = s.id }
 }
@@ -480,7 +517,7 @@ function typedForm() {
   const f = document.activeElement?.closest?.('form.nudge, form.split, form.ask-form')
   if (!f) return null
   if (f.matches('form.ask-form')) return isOpenAsk(f.dataset) ? f : null
-  return (f.matches('form.split') ? ui.splitOpen === `${f.dataset.split}|${f.dataset.key}` : ui.nudgeOpen === f.dataset.nudge) ? f : null
+  return (f.matches('form.split') ? ui.splitOpen === `${f.dataset.split}|${f.dataset.key}` : ui.nudgeOpen === f.dataset.nudge || (ui.wide && ui.selected === f.dataset.nudge)) ? f : null
 }
 const isOpenAsk = (d) => !!ui.ask && ui.ask.sid === d.sid && ui.ask.key === d.key && ui.ask.where === d.where && ui.ask.mode === (d.mode || d.ask)
 // ---- Needs you, in full: a click on the speech bubble of a room, on the "decisions" chip of a session,
@@ -517,7 +554,7 @@ function needsHtml(s) {
   const asked = d?.lastPrompt || s.lastPrompt || ''
   const qs = open.length ? [] : questionsOf(full, 6)
   const things = open.length === 1 ? 'one thing' : `${open.length} things`
-  const kicker = s.state === 'asks' ? 'Asks you a question' : s.state === 'yourturn' ? 'Finished its turn and waits for you'
+  const kicker = s.permission ? 'Waits for your OK' : s.waiting && s.state === 'asks' ? 'Waits in a dialog in its tab' : s.state === 'asks' ? 'Asks you a question' : s.state === 'yourturn' ? 'Finished its turn and waits for you'
     : open.length ? `${STATE[s.state] || s.state}, with ${things} still open for you`
     : `Does not wait for you any more: ${lower(STATE[s.state] || s.state)}`
   const facts = [s.since && `${still ? 'Waiting' : 'In this state for'} ${ago(s.since)}, since ${clock(s.since)}`, money(s) && `${money(s)} today${unit(s) ? `, ${unit(s)}` : ''}`, s.terminal && `in ${s.terminal.app}`].filter(Boolean)
@@ -540,6 +577,7 @@ function needsHtml(s) {
     <div class="sheet-body" data-scroll="needs-${esc(s.id)}">
       <p class="sheet-facts">${facts.map((f, i) => (i ? `<span>${esc(f)}</span>` : `<b>${esc(f)}</b>`)).join('')}</p>
       ${cache}
+      ${permissionBlock(s, 'needs')}
       <section class="needs-asks">
         <h3>What it needs from you${open.length > 1 ? ` <span class="n">${open.length} things</span>` : ''}</h3>
         ${open.length ? `${itemList(s, open, 'needs', askState(), 'ask-list big')}<p class="sheet-note">Decide or dismiss each one. Every answer goes in the decision log, and Log and tell the session also types it into its tab.</p>`
@@ -763,15 +801,30 @@ async function refresh() {
   try {
     const r = await fetch('/api/board')
     const b = await r.json()
+    // The board's server started again, on a new version or the same one: the page loads again so it runs the
+    // server's own code, unless a form is being typed in; then it says so once.
+    if (b.build && ui.build && b.build !== ui.build) {
+      if (!document.activeElement?.closest?.('form, dialog[open]')) { location.reload(); return }
+      if (!ui.buildNoted) { ui.buildNoted = true; toast('The board was updated. Reload the page when you are done here.') }
+    }
+    if (b.build && !ui.build) ui.build = b.build
     for (const s of b.sessions) {
       const before = ui.prev.get(s.id)
       const now = needsYou(s)
       if (before === false && now) {
         ui.arrived.set(s.id, Date.now())
         setTimeout(() => ui.arrived.delete(s.id), CALM_MS)
-        // A notice from this browser, when Browser notices is on: a click opens this session here (notices.js).
-        sessionNotice(s.id, { title: `${label(s)} ${s.state === 'asks' ? 'asks you' : s.state === 'yourturn' ? 'finished a turn' : 'waits for you'}`, body: waitsFor(s) }, { onTower: true })
+        // A notice from this browser, when Browser notices is on: a click opens this session here (notices.js). The
+        // same moment goes in the Activity list (activity.js).
+        const title = `${label(s)} ${s.permission ? 'waits for your OK' : s.state === 'asks' ? 'asks you' : s.state === 'yourturn' ? 'finished a turn' : 'waits for you'}`
+        const body = s.permission ? (s.permission.command || s.permission.description || s.permission.path || s.permission.tool) : waitsFor(s)
+        sessionNotice(s.id, { title, body }, { onTower: true })
+        noteActivity({ id: s.id, kind: s.permission ? 'permission' : s.state === 'asks' ? 'asks' : 'yourturn', title, body })
       }
+      // Your hub's coder took a ticket of Summon on the hub, or a moved session was picked up on the hub.
+      if (ui.prev.size && s.hub && s.ticket && !ui.prev.has(s.id)) noteActivity({ id: s.id, kind: 'hub', title: `Your hub's coder took ${s.ticket}`, body: s.title || '', url: s.hubUrl })
+      if (ui.prev.size && s.moved?.pickedUp && !ui.picked.has(s.id)) noteActivity({ id: s.id, kind: 'moved', title: `${label(s)} was picked up on the hub as ${s.moved.identifier || 'its ticket'}`, url: s.moved.pickedUp.hubUrl })
+      if (s.moved?.pickedUp) ui.picked.add(s.id)
       ui.prev.set(s.id, now)
     }
     ui.board = b
@@ -869,6 +922,14 @@ async function resumeSession(id) {
   if (!(await askToConfirm(resumeQuestion(s, label(s))))) return
   try { const r = await post('/api/resume', { id }); toast(`Resumed ${label(s)} on ${s?.agent || 'Claude Code'}${r.account ? `, account ${r.account}` : ''}, in a new ${r.app} tab.${r.note ? ` ${r.note}` : ''}`) } catch (e) { toast(e.message, true) }
 }
+// Allow once: after the board's own confirm with the exact command, the server presses 1, "Yes", in the session's
+// tab, and only when the session still waits for exactly that call (permission.js, allowOnce in ui.mjs).
+async function allowOnce(id, call) {
+  const s = byId(id)
+  if (!s?.permission || s.permission.id !== call) return toast('It does not wait for that call any more.', true)
+  if (!(await askToConfirm(allowQuestion(s, label(s))))) return
+  try { await post('/api/allow', { id, call }); toast(`Allowed once: ${label(s)} goes on`); refresh() } catch (e) { toast(e.message, true) }
+}
 async function focusTab(id) {
   const s = byId(id)
   if (s?.state === 'ended') return resumeSession(id)
@@ -939,6 +1000,7 @@ document.addEventListener('click', (e) => {
     e.stopPropagation()
     const a = act.dataset.act
     if (a === 'focus') focusTab(id)
+    if (a === 'allow') allowOnce(id, act.dataset.call)
     if (a === 'resume') resumeSession(id)
     if (a === 'end') closeSession(id)
     if (a === 'split') { const k = `${id}|${act.dataset.key}`; ui.splitOpen = ui.splitOpen === k ? null : k; ui.splitAgent = null; draw() }
@@ -950,6 +1012,7 @@ document.addEventListener('click', (e) => {
     if (a === 'needs') openNeeds(id)
     if (a === 'tell') tellNow(id)
     if (a === 'close') { ui.selected = null; ui.nudgeOpen = null; draw() }
+    if (a === 'wide') setWide(!ui.wide)
     if (a === 'copy') { navigator.clipboard?.writeText(byId(id)?.resume || ''); toast('Resume command copied') }
     if (a === 'summon') openSummon({ target: id })
     if (a === 'move') openMove({ id })
@@ -1071,15 +1134,25 @@ window.addEventListener('storage', (e) => {
   if (e.key === 'notify') markNotices()
 })
 
-$('#ask').addEventListener('submit', async (e) => {
-  e.preventDefault()
-  const q = $('#ask-input').value.trim()
-  if (!q) return
-  const out = $('#ask-answer')
-  out.hidden = false
-  out.textContent = 'Asking…'
-  try { const r = await post('/api/ask', { question: q }); out.innerHTML = esc(r.answer).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '$1') + `<span class="ask-cost">Answered for $${(r.cost ?? 0).toFixed(3)}</span>` } catch (err) { out.textContent = `No answer: ${err.message}` }
+// Activity (activity.js): the list under the top bar's button. Opening it marks its items as seen.
+function showActivity(open) {
+  const panel = $('#activity'), button = $('#activity-open')
+  if (!panel) return
+  panel.hidden = !open
+  button.setAttribute('aria-expanded', String(open))
+  if (open) { panel.innerHTML = activityHtml({ notices: browserNoticesOn() }); markSeen(); header() }
+}
+$('#activity-open')?.addEventListener('click', (e) => { e.stopPropagation(); showActivity($('#activity').hidden) })
+$('#activity')?.addEventListener('click', (e) => {
+  if (e.target.closest('[data-act-clear]')) { clearActivity(); showActivity(true); return }
+  if (e.target.closest('[data-act-notices]')) { $('#notify')?.click(); showActivity(true); return }
+  const url = e.target.closest('[data-act-url]')?.dataset.actUrl
+  if (url) { window.open(url, '_blank', 'noopener'); showActivity(false); return }
+  if (e.target.closest('[data-act="open"]')) setTimeout(() => showActivity(false), 0)
 })
+document.addEventListener('click', (e) => { if (!$('#activity')?.hidden && !e.target.closest('.activity-wrap')) showActivity(false) })
+// Ask about your sessions: the bar and the panel of its answers (ask.js).
+initAsk({ post, stateWord: (x) => stateWord(byId(x.id) || x, { inline: true }) })
 
 // m opens the message form where the board can type into the session's tab, and else says why it cannot.
 function openMessage(s) {
@@ -1141,6 +1214,9 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     // An answer form closes first, and the dialog it is in stays open; the decision log over it closes as usual.
     if (ui.ask && e.target.closest('form.ask-form')) { e.preventDefault(); ui.ask = null; ui.askDraft = ''; draw(); return }
+    if (!$('#activity')?.hidden) { e.preventDefault(); showActivity(false); return }
+    // The panel of answers of the Ask bar closes next.
+    if (askOpen()) { e.preventDefault(); closeAsk(); $('#ask-input').blur(); return }
     const menu = document.querySelector('details.settings[open], details.more[open]')
     if (menu) { e.preventDefault(); menu.open = false; menu.querySelector('summary')?.focus(); return }
     if (ui.nudgeOpen) { ui.nudgeOpen = null; draw(); return }
@@ -1178,6 +1254,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 's') { e.preventDefault(); openSummon() }
   else if (e.key === 'p') { e.preventDefault(); location.href = '/prs' }
   else if (e.key === 'g' && ui.selected) focusTab(ui.selected)
+  else if (e.key === 'w' && ui.selected) { e.preventDefault(); setWide(!ui.wide) }
   else if (e.key === 'm' && ui.selected) { e.preventDefault(); openMessage(byId(ui.selected)) }
   else if (e.key === '/') { e.preventDefault(); $('#search').focus() }
   else if (e.key === 'a') { e.preventDefault(); $('#ask-input').focus() }

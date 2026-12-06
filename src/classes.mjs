@@ -622,6 +622,7 @@ const SETS = [
   [/^Bash\((npm test|npm run test|node --test|npx vitest|npx jest|npx playwright test|pytest|python -m pytest|go test|cargo test) /, 'run the tests'],
   [/^Bash\(git (add|commit) /, 'commit on the current branch'],
   [/^Bash\(git (switch -c|checkout -b) /, 'make a new branch'],
+  [/^Bash\(gh pr comment /, 'post its report as one comment on the pull request'],
   [/^Bash\((npm run (check|lint|build|typecheck)|npx (tsc|eslint)) /, 'run the project\'s checks, linter and build'],
   [/^(WebSearch|WebFetch)$/, 'search and read web pages'],
   [/^Bash\((aretuza check|gitleaks|osv-scanner)/, 'run the security checks that are installed'],
@@ -666,6 +667,11 @@ export function plainRules(c, rules) {
   if (noEdits || (cl.permissionMode === 'dontAsk' && !paths.length)) add(mayNot, 'edit or write any file')
   if (cl.permissionMode === 'dontAsk') add(may, 'read the files in the folder; anything outside its rules is refused without asking you')
   if (cl.permissionMode === 'acceptEdits') add(may, 'ask you before a command outside its rules')
+  // A class that may post its report as a comment (the Judge) still opens and changes no pull request or issue.
+  if (rules.allow.some((r) => /^Bash\(gh pr comment /.test(r))) {
+    const i = mayNot.indexOf('open, comment on or change pull requests and issues')
+    if (i >= 0) mayNot[i] = 'open or change pull requests and issues, or comment other than its one report'
+  }
   return { may, mayNot }
 }
 /** The paths of the Edit and Write rules of an allow list, such as docs/** for Edit(docs/**). */

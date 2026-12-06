@@ -334,4 +334,16 @@
     .lib-nav [role="tab"] { padding: 9px 0 8px; }
   }
 
+
+  /* ---- A session that waits in a dialog of its own (permission.js): the call it waits for, Allow once and Go to tab.
+     On the decision board, in the details panel and in the Needs you dialog alike. */
+  .perm { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--amber-edge); border-radius: var(--card-r); background: var(--amber-bg); color: var(--ink); color-scheme: light dark; }
+  .perm-head { margin: 0 0 4px; font-size: var(--t-md); }
+  .perm-when { color: var(--muted); font-size: var(--t-sm); margin-left: 6px; }
+  .perm-why { margin: 0 0 6px; font-size: var(--t-sm); color: var(--ink); }
+  .perm-cmd { margin: 0 0 8px; padding: 8px 10px; max-height: 14em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--paper); color: var(--ink); border: 1px solid var(--rule); border-radius: var(--btn-r); }
+  .perm-path { margin: 0 0 8px; font-size: var(--t-sm); overflow-wrap: anywhere; }
+  .perm-acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 6px; }
+  .perm-note { margin: 0; font-size: var(--t-xs); color: var(--muted); }
+
 }

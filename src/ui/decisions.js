@@ -8,6 +8,7 @@ import { ago, agoText, esc } from './dom.js'
 import { ANSWERED, FLOOR, KIND, WRITE, stateWord } from './words.js'
 import { PR_DONE } from './prs-view.js'
 import { canType, whyNoTyping } from './reply.js'
+import { permissionBlock, waitsInDialog } from './permission.js'
 
 /** The states in which a session waits for its person: it asks a question, or it finished its turn. */
 export const NEEDS = new Set(['asks', 'yourturn'])
@@ -105,7 +106,7 @@ export function lastSentences(text, n = 220) {
  * A session that asks a question in its last message but has no item to answer (no summary named one yet).
  * It gets a note on the decision board too, with its questions, and no Decide: the server has nothing to log.
  */
-const asksWithoutItems = (s) => !s.hub && s.state === 'asks' && !openItems(s).length
+const asksWithoutItems = (s) => !s.hub && s.state === 'asks' && !openItems(s).length && !waitsInDialog(s)
 
 /**
  * Every session with something to answer, the most urgent first: its open items, or, for a session that asks
@@ -115,12 +116,14 @@ const asksWithoutItems = (s) => !s.hub && s.state === 'asks' && !openItems(s).le
 export function decisionGroups(sessions, { textOf = (s) => s.lastText } = {}) {
   return sessions.map((s) => {
     const items = openItems(s)
+    // A session that waits in a dialog of its own (a permission prompt) is stuck until someone answers: first.
+    if (waitsInDialog(s)) return { s, items, dialog: true }
     return asksWithoutItems(s) ? { s, items, questions: questionsOf(textOf(s) || '') } : { s, items }
-  }).filter((g) => g.items.length || g.questions)
-    .sort((a, b) => answerOrder(a.s, b.s))
+  }).filter((g) => g.dialog || g.items.length || g.questions)
+    .sort((a, b) => (b.dialog ? 1 : 0) - (a.dialog ? 1 : 0) || answerOrder(a.s, b.s))
 }
-/** How many things a group counts for: each open item, or one for a question with no items. */
-const sizeOf = (g) => g.items.length || (g.questions ? 1 : 0)
+/** How many things a group counts for: one for a dialog, each open item, or one for a question with no items. */
+const sizeOf = (g) => (g.dialog ? 1 : 0) + (g.items.length || (g.questions ? 1 : 0))
 
 /** The first `n` things of the groups, still grouped by session; `hidden` counts what a group leaves out. */
 export function firstItems(groups, n) {
@@ -129,7 +132,8 @@ export function firstItems(groups, n) {
   for (const g of groups) {
     if (left <= 0) break
     if (!g.items.length) { out.push({ ...g, hidden: 0 }); left -= 1; continue }
-    const items = g.items.slice(0, left)
+    if (g.dialog) left -= 1
+    const items = g.items.slice(0, Math.max(0, left))
     left -= items.length
     out.push({ ...g, items, hidden: g.items.length - items.length })
   }
@@ -189,11 +193,11 @@ export function limitLine(raw, readings = [], { now = Date.now(), clock = (ms) =
 }
 
 /**
- * The two numbers in the top bar: the things to answer (open items, and a question with no items counts as
- * one), and sessions that need you (the Needs you floor).
+ * The two numbers in the top bar: the things to answer (open items, a question with no items counts as one, and
+ * so does a dialog such as a permission prompt), and sessions that need you (the Needs you floor).
  */
 export function counts(sessions) {
-  return { decisions: sessions.reduce((n, s) => n + (openItems(s).length || (asksWithoutItems(s) ? 1 : 0)), 0), needYou: sessions.filter(needsYou).length }
+  return { decisions: sessions.reduce((n, s) => n + (waitsInDialog(s) ? 1 : 0) + (openItems(s).length || (asksWithoutItems(s) ? 1 : 0)), 0), needYou: sessions.filter(needsYou).length }
 }
 
 const when = (s) => `${stateWord(s, { inline: true })}${s.since ? `, ${ago(s.since)}` : ''}`
@@ -304,7 +308,8 @@ function note(g, where, ask, form) {
   const why = whyNoTyping(s)
   // A question with no item to answer shows the questions of its last message in full, without Decide.
   const qs = g.questions?.length ? g.questions : ['It asks a question at the end of its last message.']
-  const body = g.items.length ? itemList(s, g.items, where, ask, 'ask-list note-items')
+  const body = g.dialog ? `${permissionBlock(s, where)}${g.items.length ? itemList(s, g.items, where, ask, 'ask-list note-items') : ''}`
+    : g.items.length ? itemList(s, g.items, where, ask, 'ask-list note-items')
     : `<ul class="ask-list note-items note-qs">${qs.map((q) => `<li class="ask-item k-question"><span class="ask-text">${esc(q)}</span></li>`).join('')}</ul><p class="note-more">From its last message. Answer it in a message.</p>`
   return `<li class="note st-${esc(s.state)}${g.items.length ? '' : ' q-note'}" data-id="${id}">
     <div class="note-head"><button type="button" class="note-name" data-act="open" data-id="${id}" title="${esc(cleanTitle(s.title) || label(s))}">${esc(label(s))}</button><span class="note-when">${esc(when(s))}</span></div>
