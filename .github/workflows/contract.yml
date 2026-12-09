@@ -1,0 +1,115 @@
+# Contract tests: Aretuza.Code against the real Widal.Factory hub (Widal-Inc/factory) and the real team board of
+# code.widal.com (Widal-Inc/kestrel-board), both started on the runner, at the commits pinned in
+# .github/contract-pins.json. Once a week, and by hand with "main", against both repositories' main instead.
+# The two repositories are private. The job checks them out with two read-only deploy keys, kept as this repository's
+# secrets CONTRACT_FACTORY_KEY and CONTRACT_BOARD_KEY, used by the checkout steps only. A pull request from a fork gets
+# no secrets: there the job says so and runs nothing. Anywhere else a missing key fails the job, so the check is never
+# green without the tests. The tests themselves are in test/contract-*.test.mjs.
+name: Contract
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # Mondays at 6:00 AM PST (14:00 UTC), against both servers' main.
+    - cron: '0 14 * * 1'
+  workflow_dispatch:
+    inputs:
+      servers:
+        description: 'Which commits of the hub and the board: pinned, or main'
+        type: choice
+        options: [pinned, main]
+        default: pinned
+
+permissions:
+  contents: read
+
+concurrency:
+  group: contract-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  contract:
+    name: contract tests (real hub and board)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Which commits of the hub and the board
+        id: refs
+        env:
+          EVENT: ${{ github.event_name }}
+          SERVERS: ${{ inputs.servers }}
+          HAS_KEYS: ${{ secrets.CONTRACT_FACTORY_KEY != '' && secrets.CONTRACT_BOARD_KEY != '' }}
+          FROM_FORK: ${{ github.event.pull_request.head.repo.fork == true }}
+        run: |
+          if [ "$HAS_KEYS" != "true" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            if [ "$FROM_FORK" = "true" ]; then
+              msg="The contract tests did not run: a pull request from a fork gets no read keys for Widal-Inc/factory and Widal-Inc/kestrel-board."
+              echo "::warning::$msg"
+              echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            msg="The contract tests cannot run: the secrets CONTRACT_FACTORY_KEY and CONTRACT_BOARD_KEY (read-only deploy keys of Widal-Inc/factory and Widal-Inc/kestrel-board) are not set. README, How CI runs the tests, says how to add them."
+            echo "::error::$msg"
+            echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          if [ "$EVENT" = "schedule" ] || [ "$SERVERS" = "main" ]; then
+            factory=main; board=main
+          else
+            factory=$(jq -r .factory .github/contract-pins.json); board=$(jq -r .board .github/contract-pins.json)
+          fi
+          echo "run=true" >> "$GITHUB_OUTPUT"
+          echo "factory=$factory" >> "$GITHUB_OUTPUT"
+          echo "board=$board" >> "$GITHUB_OUTPUT"
+          echo "Hub: Widal-Inc/factory at $factory. Board: Widal-Inc/kestrel-board at $board." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check out the hub (Widal-Inc/factory)
+        if: steps.refs.outputs.run == 'true'
+        uses: actions/checkout@v5
+        with:
+          repository: Widal-Inc/factory
+          ref: ${{ steps.refs.outputs.factory }}
+          ssh-key: ${{ secrets.CONTRACT_FACTORY_KEY }}
+          persist-credentials: false
+          path: .contract/factory
+
+      - name: Check out the board (Widal-Inc/kestrel-board)
+        if: steps.refs.outputs.run == 'true'
+        uses: actions/checkout@v5
+        with:
+          repository: Widal-Inc/kestrel-board
+          ref: ${{ steps.refs.outputs.board }}
+          ssh-key: ${{ secrets.CONTRACT_BOARD_KEY }}
+          persist-credentials: false
+          path: .contract/kestrel-board
+
+      - name: Set up Node 24
+        if: steps.refs.outputs.run == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install the hub's packages
+        if: steps.refs.outputs.run == 'true'
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --prefix .contract/factory
+          npm ci --ignore-scripts --no-audit --no-fund --prefix .contract/factory/hub
+
+      - name: Run the contract tests
+        if: steps.refs.outputs.run == 'true'
+        env:
+          ARETUZA_CONTRACT_FACTORY: ${{ github.workspace }}/.contract/factory
+          ARETUZA_CONTRACT_BOARD: ${{ github.workspace }}/.contract/kestrel-board
+        run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination=contract.tap test/contract-hub.test.mjs test/contract-board.test.mjs test/contract-offline.test.mjs
+
+      - name: No contract test was skipped
+        if: ${{ !cancelled() && steps.refs.outputs.run == 'true' }}
+        run: node scripts/skipped-tests.mjs --strict contract.tap

@@ -150,6 +150,11 @@ Rules for anyone who changes this repo, people and coding agents alike.
 - Tests never touch a real install. They set `ARETUZA_HOME`, `HOME` and `CLAUDE_CONFIG_DIR` to temp folders,
   and they call no real model, hub, Linear, OpenAI or code.widal.com: a stand-in takes its place (a small `claude`
   program first on the PATH, or a small web server on this computer).
+- The contract tests (`test/contract-*.test.mjs`) are the one exception: they start the real hub and the real team
+  board on this computer, from checkouts named by `ARETUZA_CONTRACT_FACTORY` and `ARETUZA_CONTRACT_BOARD`, with Node
+  24, and skip without them. The Contract workflow runs them (README, "How CI runs the tests"). When Aretuza.Code
+  changes a request to the hub or code.widal.com, add or change its contract test in the same pull request, and
+  move `.github/contract-pins.json` when a newer server is needed.
 - To look at the board, run it from your checkout on made-up sessions, never against the person's own
   board, folders or terminal tabs: `node cli/aretuza.mjs ui --port <a free port> --no-open`, with
   `ARETUZA_HOME`, `HOME` and `CLAUDE_CONFIG_DIR` in a temp folder, and `ARETUZA_UI_CI=0`,
