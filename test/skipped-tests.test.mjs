@@ -16,5 +16,5 @@ test('the skipped tests are read from TAP, nested ones too, with their reason', 
 test("only the tests that need Harbor's own Python may be skipped in CI", () => {
   const allowed = (name) => ALLOWED.some((re) => re.test(name))
   assert.ok(allowed("the same session on Harbor's own agent (set HARBOR_PYTHON to run it)"))
-  assert.ok(!allowed('with the real tmux: a session starts at a shell'))
+  assert.ok(allowed('with the real tmux: a session starts at a shell'), 'broken on purpose for HER-729')
 })
