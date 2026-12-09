@@ -7,7 +7,7 @@
 
 Aretuza.Code is a free tool for people who work with AI coding agents. It shows every Claude Code and Codex session on your computer on one page, with what each one needs from you, so that you can run many at once and still know which one waits for you. It also shows what your agents spend and how to spend less, checks what they may do and what they did for security risks, and teaches you to work with them through lessons with in-depth tutorials. It runs on your own computer.
 
-Status: version 0.7.10, started on 2026-11-12. So far it has run on macOS. On Linux the sessions board works with sessions inside tmux, tested end to end on Debian in a container. On Windows the board shows Claude Code sessions, but cannot start them or type into them yet (see "Where it works"). No dependencies, Node 22 or newer. Made by Widal, Inc. Free and open source under the MIT licence (see "Licence"). The command is `aretuza`, and the tool keeps its files in `~/.aretuza`.
+Status: version 0.7.10, started on 2026-11-12. So far it has run on macOS. On Linux the sessions board works with sessions inside tmux, tested end to end on Debian in a container. On Windows the board shows Claude Code sessions, but cannot start them or type into them yet (see "Where it works"). No dependencies, Node 22 or newer (the browser tests use one package for development only, Playwright). Made by Widal, Inc. Free and open source under the MIT licence (see "Licence"). The command is `aretuza`, and the tool keeps its files in `~/.aretuza`.
 
 ## A short tour
 
@@ -1402,10 +1402,24 @@ GitHub Actions runs the tests on GitHub's own machines. No secret is needed, and
 
 - **Tests** (`.github/workflows/tests.yml`), for each pull request and each push to main:
   - `node --test (ubuntu-latest)` and `node --test (macos-latest)` run every test (`npm test`, which is `node --test`) on Linux and on macOS.
-  - tmux and Python 3.12 are installed first, so the tests that need them run. The job prints the versions it found.
-  - The last step lists every skipped test in the job's summary. It fails when a test was skipped that CI should run, such as a tmux test because tmux was missing. Only the tests that need Harbor's own Python (`HARBOR_PYTHON`) are skipped on purpose. It also lists the tests marked TODO, and fails when one of them fails.
+  - tmux and Python 3.12 are installed first, so the tests that need them run. `npm ci` installs Playwright for the browser tests (below). The job prints the versions it found, Google Chrome's too.
+  - The last step lists every skipped test in the job's summary. It fails when a test was skipped that CI should run, such as a tmux test because tmux was missing, or a browser test because Chrome was missing. Only these are skipped on purpose: the tests that need Harbor's own Python (`HARBOR_PYTHON`), and the keychain test on Linux. It also lists the tests marked TODO, and fails when one of them fails.
   - `swift test (macOS app)` runs the menu bar app's Swift tests (`swift test` in `macos/`) on macOS.
 - **Windows** (`.github/workflows/windows.yml`) checks that the sessions board starts on Windows and that the command runs there.
+
+**The browser tests** (`test/browser.test.mjs`) open the sessions board in a real Chrome, without a window, and click through it as a person does. Each test fails when its button or its result breaks. The board runs on made-up sessions, with stand-ins for Claude Code, the hub, Linear's API and the terminal, so no agent starts and no real service is called. They cover:
+
+- Settings: connect the hub and Linear, and both say connected.
+- Summon on This Mac: pick the Coder, give the task and the project, check it and start it (a dry launch, so no tab opens).
+- Summon on the hub: the Coder makes a Linear ticket, and the dialog says where it stands.
+- The Library: a lesson opens, an answer is graded, and the grade shows.
+- The Ask bar, and Write it now for a session's summary.
+- Allow once: the permission the session waits for shows with its command, and after the board's confirm the key 1 reaches the session's pane, on a tmux server of the test's own.
+- Move to hub: the checks pass, and after the confirm the hand-off ticket is made in Linear.
+
+They need Google Chrome (or `ARETUZA_TEST_CHROME` set to a Chrome or Chromium) and `npm ci` once. Without them they skip on your computer, and fail in CI.
+
+**The keychain test** (`test/keychain.test.mjs`) saves the hub's token and an API key in the macOS keychain with `security`, reads them back, checks that no file holds them, and deletes them. It runs only on macOS in GitHub Actions, on a keychain made for the test, so a person's own login keychain is never touched. On your computer it skips.
 
 A pull request shows these checks. A red check means a test failed: open the check and read the failing test's name and message.
 
@@ -1513,7 +1527,7 @@ Not built:
 | File | What it does |
 |---|---|
 | `cli/aretuza.mjs` | The command. The other three files in `cli/` run it under the tool's old names. |
-| `package.json` | The name of the package and the version. `aretuza --version` prints the version. |
+| `package.json`, `package-lock.json` | The name of the package and the version. `aretuza --version` prints the version. The one development package, Playwright for the browser tests, and its exact version. |
 | `src/app.mjs` | The folder of the tool's own files, the version, and the copy in `~/.aretuza/app/` after a setup from the plugin |
 | `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json` | The plugin's manifest, and the marketplace with this one plugin. The manifest carries the version of `package.json`. |
 | `commands/`, `skills/aretuza/SKILL.md`, `hooks/hooks.json` | The plugin's ten commands, its skill and its eight hooks. `hooks/hooks.json` also names the mod. |
@@ -1580,7 +1594,7 @@ Not built:
 | `src/config.mjs` | This tool's own settings |
 | `src/format.mjs` | How numbers, tables and colours are printed |
 | `src/git.mjs` | Local git checks for the branch reports, and the top folder of a repository |
-| `test/` | `node --test`. CI runs every test for each pull request and each push to main (see "How CI runs the tests") |
+| `test/` | `node --test`. CI runs every test for each pull request and each push to main, the browser tests in `test/browser.test.mjs` too (see "How CI runs the tests") |
 | `docs/` | The guide to the desktop extension (`desktop.md`) and the pictures of this README (`images/`), all made from made-up data |
 | `scripts/` | `build-desktop.mjs` builds the desktop extension, `logo-png.mjs` writes the logo files from `src/ui/logo.js`, and `skipped-tests.mjs` lists the tests CI skipped |
 | `AGENTS.md`, `CLAUDE.md` | The rules for anyone who changes this repo, people and coding agents alike. `CLAUDE.md` only points Claude Code to `AGENTS.md`. |

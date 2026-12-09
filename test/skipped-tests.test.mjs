@@ -13,9 +13,11 @@ test('the skipped tests are read from TAP, nested ones too, with their reason', 
   ])
 })
 
-test("only the tests that need Harbor's own Python may be skipped in CI", () => {
+test("only the tests CI is meant to skip may be skipped there: Harbor's own Python, and the keychain off macOS", () => {
   const allowed = (name) => ALLOWED.some((re) => re.test(name))
   assert.ok(allowed("the same session on Harbor's own agent (set HARBOR_PYTHON to run it)"))
+  assert.ok(allowed('keychain test: runs on macOS in GitHub Actions only, on a keychain made for the test'), 'the keychain test off macOS, by its reason')
+  assert.ok(!allowed('browser test: Chrome is not installed'), 'a browser test that skips is not expected')
   assert.ok(!allowed('with the real tmux: a session starts at a shell'))
 })
 

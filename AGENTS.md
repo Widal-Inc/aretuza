@@ -137,7 +137,10 @@ Rules for anyone who changes this repo, people and coding agents alike.
 
 ## Tests
 
-- The tool has no dependencies: Node 22 or newer and its standard library.
+- The tool has no dependencies: Node 22 or newer and its standard library. The one development package is
+  `playwright-core`, for the browser tests only (`npm ci` once). Never add a runtime dependency.
+- A change to a flow of the board's pages (a button, a dialog, what a result shows) updates or adds its test in
+  `test/browser.test.mjs`, which clicks through the board in a real Chrome against stand-ins.
 - `npm test` runs every test (`node --test`). CI runs it on Linux and macOS for each pull request and each push to
   main, and `swift test` in `macos/` on macOS (`.github/workflows/tests.yml`; README, "How CI runs the tests").
   A pull request is merged only with those checks green. A test that skips itself when a program is missing
