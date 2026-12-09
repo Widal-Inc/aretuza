@@ -52,12 +52,12 @@ test('on macOS the hub token and an API key go to the keychain, never to a file,
     assert.throws(() => sec('find-generic-password', '-s', 'widal-code-hub', '-a', 'https://hub.example.com', keychain), 'deleted from the keychain')
 
     const key = 'sk-ant-api03-' + 'a'.repeat(80)
-    keys.saveKey('anthropic', key)
-    assert.equal(keys.readKey('anthropic'), key)
+    keys.saveKey('claude', key)
+    assert.equal(keys.readKey('claude'), key)
     const files = (d) => (existsSync(d) ? readdirSync(d, { recursive: true }).map((f) => join(d, f)) : [])
     for (const f of files(process.env.ARETUZA_HOME)) { try { assert.ok(!readFileSync(f, 'utf8').includes(key), `${f} has no key`) } catch (e) { if (e.code !== 'EISDIR') throw e } }
-    keys.removeKey('anthropic')
-    assert.equal(keys.readKey('anthropic'), null)
+    keys.removeKey('claude')
+    assert.equal(keys.readKey('claude'), null)
   } finally {
     for (const k of Object.keys(process.env)) if (!(k in keep)) delete process.env[k]
     Object.assign(process.env, keep)
