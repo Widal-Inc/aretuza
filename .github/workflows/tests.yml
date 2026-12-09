@@ -1,0 +1,88 @@
+# Runs the whole test suite (`npm test`, which is `node --test`) on GitHub's Linux and macOS machines for every pull
+# request and every push to main, and the menu bar app's Swift tests (`swift test` in macos/) on macOS.
+# The tests keep to their own temp folders (HOME, ARETUZA_HOME, CLAUDE_CONFIG_DIR) and stand-ins: no real model,
+# hub, Linear or code.widal.com is called, and no secret is needed. tmux and Python are installed, so the tests
+# that need them run; the last step lists every skipped test and fails when one was skipped that should run.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A pull request keeps only its newest run. On main every push gets its own run, so each commit has a result.
+  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  node:
+    name: node --test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install tmux (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q tmux
+
+      - name: Install tmux (macOS)
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: command -v tmux || brew install tmux
+
+      - name: Say which programs the tests find
+        run: |
+          node --version
+          python3 --version
+          python3 -I -c 'import tomllib; print("tomllib: yes")'
+          tmux -V
+          git --version
+
+      - name: Run every test
+        run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination=test-results.tap
+
+      - name: List the skipped tests
+        if: ${{ !cancelled() }}
+        run: node scripts/skipped-tests.mjs test-results.tap
+
+  swift:
+    name: swift test (macOS app)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Swift version
+        run: swift --version
+
+      - name: Run the Swift tests
+        working-directory: macos
+        run: swift test

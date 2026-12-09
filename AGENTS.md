@@ -138,7 +138,11 @@ Rules for anyone who changes this repo, people and coding agents alike.
 ## Tests
 
 - The tool has no dependencies: Node 22 or newer and its standard library.
-- `npm test` runs every test (`node --test`). Run it once, alone, before a pull request. While you work, run
+- `npm test` runs every test (`node --test`). CI runs it on Linux and macOS for each pull request and each push to
+  main, and `swift test` in `macos/` on macOS (`.github/workflows/tests.yml`; README, "How CI runs the tests").
+  A pull request is merged only with those checks green. A test that skips itself when a program is missing
+  fails CI instead, unless `scripts/skipped-tests.mjs` allows it: install the program in the workflow rather
+  than allowing the skip. Run `npm test` once, alone, before a pull request. While you work, run
   the files you touched: `node --test --test-concurrency=2 test/<name>.test.mjs`.
 - Tests never touch a real install. They set `ARETUZA_HOME`, `HOME` and `CLAUDE_CONFIG_DIR` to temp folders,
   and they call no real model, hub, Linear, OpenAI or code.widal.com: a stand-in takes its place (a small `claude`

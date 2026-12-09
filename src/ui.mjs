@@ -381,7 +381,8 @@ async function processes() {
   const out = new Map()
   for (const line of stdout.split('\n')) {
     const m = line.match(/^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(\w{3} \w{3}\s+\d+ [\d:]+ \d{4})\s+(.*)$/)
-    if (m) out.set(Number(m[1]), { pid: Number(m[1]), ppid: Number(m[2]), tty: m[3], stat: m[4], started: Date.parse(m[5]), command: m[6] })
+    // A process without a terminal has the tty ?? on macOS and ? on Linux: both become ??.
+    if (m) out.set(Number(m[1]), { pid: Number(m[1]), ppid: Number(m[2]), tty: m[3] === '?' ? '??' : m[3], stat: m[4], started: Date.parse(m[5]), command: m[6] })
   }
   return out
 }
