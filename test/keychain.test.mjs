@@ -26,14 +26,16 @@ test('on macOS the hub token and an API key go to the keychain, never to a file,
     sec('create-keychain', '-p', 'aretuza-test', keychain)
     sec('set-keychain-settings', keychain) // no lock after a time
     sec('unlock-keychain', '-p', 'aretuza-test', keychain)
-    sec('list-keychains', '-d', 'user', '-s', keychain, ...unquote(before.list))
+    // Only the test keychain in the search list: a locked login keychain in it would make `security` wait for a
+    // password that nobody types.
+    sec('list-keychains', '-d', 'user', '-s', keychain)
     sec('default-keychain', '-d', 'user', '-s', keychain)
     Object.assign(process.env, { ARETUZA_HOME: join(dir, 'aretuza'), HOME: join(dir, 'home') })
     for (const k of ['ARETUZA_KEY_FILE_STORE', 'ARETUZA_HUB_FILE_STORE', 'WIDAL_KEY_FILE_STORE', 'WIDAL_HUB_FILE_STORE']) delete process.env[k]
     // What `security -i` does with a made-up secret, for the log when the save below fails.
     const t0 = Date.now()
     const probe = spawnSync('security', ['-i'], { input: 'add-generic-password -U -s aretuza-probe -a probe -w probe12345\n', encoding: 'utf8', timeout: 20000 })
-    console.log('security -i probe:', JSON.stringify({ ms: Date.now() - t0, status: probe.status, signal: probe.signal, stdout: probe.stdout?.slice(0, 300), stderr: probe.stderr?.slice(0, 300), default: sec('default-keychain', '-d', 'user') }))
+    console.log('security -i probe:', JSON.stringify({ ms: Date.now() - t0, status: probe.status, signal: probe.signal, stdout: probe.stdout?.slice(0, 300), stderr: probe.stderr?.slice(0, 300) }))
     const hub = await import('../src/hub.mjs')
     const keys = await import('../src/keys.mjs')
     const { useKeychain } = await import('../src/keychain.mjs')
