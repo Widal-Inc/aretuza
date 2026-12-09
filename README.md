@@ -1403,7 +1403,7 @@ GitHub Actions runs the tests on GitHub's own machines. No secret is needed, and
 - **Tests** (`.github/workflows/tests.yml`), for each pull request and each push to main:
   - `node --test (ubuntu-latest)` and `node --test (macos-latest)` run every test (`npm test`, which is `node --test`) on Linux and on macOS.
   - tmux and Python 3.12 are installed first, so the tests that need them run. The job prints the versions it found.
-  - The last step lists every skipped test in the job's summary. It fails when a test was skipped that CI should run, such as a tmux test because tmux was missing. Only the tests that need Harbor's own Python (`HARBOR_PYTHON`) are skipped on purpose.
+  - The last step lists every skipped test in the job's summary. It fails when a test was skipped that CI should run, such as a tmux test because tmux was missing. Only the tests that need Harbor's own Python (`HARBOR_PYTHON`) are skipped on purpose. It also lists the tests marked TODO, and fails when one of them fails.
   - `swift test (macOS app)` runs the menu bar app's Swift tests (`swift test` in `macos/`) on macOS.
 - **Windows** (`.github/workflows/windows.yml`) checks that the sessions board starts on Windows and that the command runs there.
 

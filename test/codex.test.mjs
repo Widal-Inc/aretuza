@@ -49,6 +49,8 @@ function parsed(text) {
   assert.equal(r.status, 0, `not TOML:\n${text}\n${r.stderr}`)
   return JSON.parse(r.stdout)
 }
+// Says in the test report whether the TOML checks below ran, so CI lists them as skipped when Python is missing.
+test('python3 with tomllib is here to read the edited TOML', { skip: !python && 'python3 with tomllib is not installed' }, () => {})
 /** Checks that `after` is TOML and is `before` with the key at the top set to `value` (or taken out). */
 function sameBut(before, after, value) {
   if (!python) return
