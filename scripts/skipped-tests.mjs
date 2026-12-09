@@ -2,13 +2,15 @@
 // Reads the TAP output of `node --test` and lists every test that was skipped, with its reason, so CI says which
 // tests did not run, and every test marked TODO. It ends with an error when a test was skipped for a reason CI
 // should never have, such as tmux or Python missing on the runner, or when a test marked TODO fails. Tests that need a program CI does not install on purpose (Harbor's own
-// Python, named by HARBOR_PYTHON), and the keychain test off macOS, are listed and allowed.
-// Run: node scripts/skipped-tests.mjs <file.tap>
+// Python, named by HARBOR_PYTHON), the keychain test off macOS and the contract tests, are listed and allowed.
+// Run: node scripts/skipped-tests.mjs [--strict] <file.tap>
 import { appendFileSync, readFileSync } from 'node:fs'
 
-// A skipped test whose name or reason matches one of these is expected in CI. The keychain test runs only on macOS in
-// GitHub Actions, so on Linux it skips on purpose.
-export const ALLOWED = [/set HARBOR_PYTHON to run it/, /^keychain test: /]
+// A skipped test whose name or reason matches one of these is expected in CI: the tests that need Harbor's own
+// Python; the keychain test, which runs only on macOS in GitHub Actions, so on Linux it skips on purpose; and the
+// contract tests, which the Contract workflow runs with the servers they need. With --strict none is.
+export const ALLOWED = [/set HARBOR_PYTHON to run it/, /^keychain test: /, /^contract test: /]
+export const allowed = (s, list = ALLOWED) => list.some((re) => re.test(s.name) || re.test(s.reason))
 
 // The skipped tests in TAP text: [{ name, reason }]. Nested tests count too.
 export function skipsOf(tap) {
@@ -32,16 +34,17 @@ export function todosOf(tap) {
 }
 
 if (process.argv[1] && import.meta.url === new URL(process.argv[1], 'file:').href) {
-  const file = process.argv[2]
+  const strict = process.argv.includes('--strict')
+  const file = process.argv.slice(2).find((a) => a !== '--strict')
   if (!file) {
-    console.error('usage: node scripts/skipped-tests.mjs <file.tap>')
+    console.error('usage: node scripts/skipped-tests.mjs [--strict] <file.tap>')
     process.exit(2)
   }
   const tap = readFileSync(file, 'utf8')
   const skips = skipsOf(tap)
   const todos = todosOf(tap)
   const failedTodos = todos.filter((t) => t.failed)
-  const unexpected = skips.filter((s) => !ALLOWED.some((re) => re.test(s.name) || re.test(s.reason)))
+  const unexpected = skips.filter((s) => !allowed(s, strict ? [] : ALLOWED))
   const lines = [`Skipped tests on ${process.platform}: ${skips.length} (${unexpected.length} not expected)`, '']
   for (const s of skips) lines.push(`- ${unexpected.includes(s) ? 'NOT EXPECTED' : 'expected'}: ${s.name}${s.reason ? ` (${s.reason})` : ''}`)
   if (todos.length) lines.push('', `Tests marked TODO: ${todos.length} (${failedTodos.length} failing)`)
