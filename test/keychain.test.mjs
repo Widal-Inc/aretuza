@@ -33,9 +33,16 @@ test('on macOS the hub token and an API key go to the keychain, never to a file,
     Object.assign(process.env, { ARETUZA_HOME: join(dir, 'aretuza'), HOME: join(dir, 'home') })
     for (const k of ['ARETUZA_KEY_FILE_STORE', 'ARETUZA_HUB_FILE_STORE', 'WIDAL_KEY_FILE_STORE', 'WIDAL_HUB_FILE_STORE']) delete process.env[k]
     // What `security -i` does with a made-up secret, for the log when the save below fails.
-    const t0 = Date.now()
-    const probe = spawnSync('security', ['-i'], { input: 'add-generic-password -U -s aretuza-probe -a probe -w probe12345\n', encoding: 'utf8', timeout: 20000 })
-    console.log('security -i probe:', JSON.stringify({ ms: Date.now() - t0, status: probe.status, signal: probe.signal, stdout: probe.stdout?.slice(0, 300), stderr: probe.stderr?.slice(0, 300) }))
+    const probe = (name, args, input) => {
+      const t0 = Date.now()
+      const r = spawnSync('security', args, { input, encoding: 'utf8', timeout: 8000 })
+      console.log(`security probe ${name}:`, JSON.stringify({ ms: Date.now() - t0, status: r.status, signal: r.signal, stdout: r.stdout?.slice(0, 200), stderr: r.stderr?.slice(0, 200) }))
+    }
+    probe('-i list', ['-i'], 'list-keychains\n')
+    probe('-i list quit', ['-i'], 'list-keychains\nquit\n')
+    probe('direct add', ['add-generic-password', '-s', 'aretuza-probe', '-a', 'p1', '-w', 'probe12345', keychain], '')
+    probe('-i add quit', ['-i'], `add-generic-password -s aretuza-probe -a p2 -w probe12345 ${keychain}\nquit\n`)
+    probe('-i add -U default', ['-i'], 'add-generic-password -U -s aretuza-probe -a p3 -w probe12345\nquit\n')
     const hub = await import('../src/hub.mjs')
     const keys = await import('../src/keys.mjs')
     const { useKeychain } = await import('../src/keychain.mjs')
