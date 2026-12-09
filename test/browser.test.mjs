@@ -15,6 +15,13 @@ import { dirname, join } from 'node:path'
 import { after, before, test } from 'node:test'
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), 'aretuza-code-browser-test-')))
+// Every process, server and browser the file starts is stopped at the end, and its folder removed, also when a later
+// step of the setup throws.
+const cleanups = []
+after(async () => {
+  for (const stop of cleanups.reverse()) { try { await stop() } catch {} }
+  rmSync(dir, { recursive: true, force: true })
+})
 const bin = join(dir, 'bin')
 mkdirSync(bin, { recursive: true })
 writeFileSync(join(dir, 'gitconfig'), '[user]\n\temail = t@example.com\n\tname = T\n')
@@ -40,6 +47,8 @@ Object.assign(process.env, {
   ARETUZA_UI_SUMMARIES_PER_HOUR: '30',
   ARETUZA_BOARD_ADDRESS: 'http://127.0.0.1:9',
   ARETUZA_TMUX_PATH: join(dir, 'no-tmux'),
+  // No tab of Terminal or iTerm2 is read: the person's own tabs stay out of the test.
+  ARETUZA_UI_TERMINALS: '0',
 })
 for (const name of ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'GIT_DIR', 'GIT_WORK_TREE', 'TMUX', 'ARETUZA_HUB_TOKEN', 'WIDAL_HUB_TOKEN']) delete process.env[name]
 mkdirSync(process.env.HOME, { recursive: true })
@@ -54,7 +63,7 @@ if (args[0] === 'auth' && args[1] === 'status') { console.log(JSON.stringify({ l
 if (args[0] === '--version') { console.log('2.1.400 (Claude Code)'); process.exit(0) }
 if (!args.includes('-p')) process.exit(1)
 let prompt = args.at(-1) || ''
-if (!prompt || prompt.startsWith('-') || args.at(-2) === '--no-session-persistence' && false) prompt = ''
+if (!prompt || prompt.startsWith('-')) prompt = ''
 try { if (!process.stdin.isTTY) prompt += fs.readFileSync(0, 'utf8') } catch {}
 fs.appendFileSync(${JSON.stringify(prompts)}, prompt.slice(0, 200).replace(/\\n/g, ' ') + '\\n')
 const out = (result) => { console.log(JSON.stringify({ type: 'result', result: typeof result === 'string' ? result : JSON.stringify(result), total_cost_usd: 0.001 })); process.exit(0) }
@@ -64,7 +73,14 @@ if (prompt.includes('You write the status of one AI coding agent session')) out(
 out('')
 `, { mode: 0o755 })
 
-// ---- A made-up Claude Code session whose process is this test's own, so it counts as running.
+/** A process of the test's own, with no terminal (a new session of its own), that a made-up session runs as. */
+function holder() {
+  const p = spawn('sleep', ['600'], { stdio: 'ignore', detached: true })
+  cleanups.push(() => p.kill())
+  return p.pid
+}
+
+// ---- A made-up Claude Code session whose process is a sleep of the test's own, so it counts as running.
 const { projectDir } = await import('../src/ui.mjs')
 const SESSION = '77777777-2222-4333-8444-555555555555'
 const shop = join(dir, 'code', 'shop')
@@ -75,7 +91,8 @@ git(shop, 'remote', 'add', 'origin', 'https://github.com/example/shop.git')
 git(shop, 'commit', '-q', '--allow-empty', '-m', 'start')
 mkdirSync(projectDir(shop), { recursive: true })
 mkdirSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions'), { recursive: true })
-writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions', `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: SESSION, cwd: shop, name: 'invoice-export', status: 'idle', statusUpdatedAt: Date.now() - 60e3, kind: 'interactive' }))
+const shopPid = holder()
+writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions', `${shopPid}.json`), JSON.stringify({ pid: shopPid, sessionId: SESSION, cwd: shop, name: 'invoice-export', status: 'idle', statusUpdatedAt: Date.now() - 60e3, kind: 'interactive' }))
 const ts = (ago) => new Date(Date.now() - ago).toISOString()
 writeFileSync(join(projectDir(shop), `${SESSION}.jsonl`), [
   { type: 'user', timestamp: ts(300e3), cwd: shop, sessionId: SESSION, message: { role: 'user', content: 'Add a CSV export to the invoices page.' } },
@@ -102,7 +119,7 @@ writeFileSync(join(api, 'receipts.js'), 'export const receipt = () => "ok"\n')
 git(api, 'add', '.')
 git(api, 'commit', '-q', '-m', 'Add receipts')
 git(api, 'push', '-q', '-u', 'origin', 'receipts')
-const sleeper = spawn('sleep', ['600'], { stdio: 'ignore' })
+const sleeper = { pid: holder() }
 mkdirSync(projectDir(api), { recursive: true })
 writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions', `${sleeper.pid}.json`), JSON.stringify({ pid: sleeper.pid, sessionId: MOVE_SESSION, cwd: api, name: 'receipts', status: 'idle', statusUpdatedAt: Date.now() - 60e3, kind: 'interactive' }))
 writeFileSync(join(projectDir(api), `${MOVE_SESSION}.jsonl`), [
@@ -138,7 +155,9 @@ const linearServer = createServer((req, res) => {
   })
 })
 const HUB = await listen(hubServer)
+cleanups.push(() => hubServer.close())
 process.env.ARETUZA_LINEAR_API = `${await listen(linearServer)}/graphql`
+cleanups.push(() => linearServer.close())
 
 // ---- The board, and a headless Chrome.
 const { startUi } = await import('../src/ui.mjs')
@@ -150,23 +169,20 @@ let why = !chromium ? 'browser test: Playwright is not installed, run npm ci' : 
 if (!why) {
   try { browser = await chromium.launch(chrome ? { executablePath: chrome, headless: true } : { channel: 'chrome', headless: true }) } catch (e) { why = `browser test: no Chrome to start (${String(e.message).split('\n')[0]}); install Google Chrome or set ARETUZA_TEST_CHROME` }
 }
+cleanups.push(() => browser?.close())
 const skip = why || false
 const ui = await startUi({ port: 0, open: false, log: false })
+cleanups.push(() => ui.server.close())
 const errors = []
-after(async () => {
-  await browser?.close()
-  sleeper.kill()
-  ui.server.close()
-  hubServer.close()
-  linearServer.close()
-  rmSync(dir, { recursive: true, force: true })
-})
 
 /** A new page of the board, with every error of the page and every failed request of the board kept in `errors`. */
 async function open(path = '') {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
   page.on('pageerror', (e) => errors.push(`${path}: ${e.message}`))
   page.on('dialog', (d) => { errors.push(`${path}: a window of the browser asked: ${d.message()}`); d.dismiss() })
+  // A request of the page to the board that fails is an error too, also when the test does not wait for it.
+  page.on('response', (r) => { if (r.url().startsWith(ui.url) && r.status() >= 400) errors.push(`${path}: ${r.request().method()} ${new URL(r.url()).pathname} answered ${r.status()}`) })
+  page.on('requestfailed', (r) => { if (r.url().startsWith(ui.url) && !/ERR_ABORTED/.test(r.failure()?.errorText || '')) errors.push(`${path}: ${r.method()} ${new URL(r.url()).pathname} failed: ${r.failure()?.errorText}`) })
   await page.goto(ui.url + path)
   return page
 }

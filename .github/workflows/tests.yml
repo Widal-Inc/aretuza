@@ -71,6 +71,9 @@ jobs:
           git --version
 
       - name: Run every test
+        env:
+          # The keychain test runs on macOS, on a keychain made for the test (test/keychain.test.mjs).
+          ARETUZA_TEST_KEYCHAIN: '1'
         run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination=test-results.tap
 
       - name: List the skipped tests

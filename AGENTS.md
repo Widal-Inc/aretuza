@@ -153,5 +153,5 @@ Rules for anyone who changes this repo, people and coding agents alike.
 - To look at the board, run it from your checkout on made-up sessions, never against the person's own
   board, folders or terminal tabs: `node cli/aretuza.mjs ui --port <a free port> --no-open`, with
   `ARETUZA_HOME`, `HOME` and `CLAUDE_CONFIG_DIR` in a temp folder, and `ARETUZA_UI_CI=0`,
-  `ARETUZA_UI_SUMMARIES_PER_HOUR=0`, `ARETUZA_UI_COURSES=0` and `ARETUZA_KEY_FILE_STORE=1`. Stop the
+  `ARETUZA_UI_SUMMARIES_PER_HOUR=0`, `ARETUZA_UI_COURSES=0`, `ARETUZA_UI_TERMINALS=0` (reads no Terminal or iTerm2 tab) and `ARETUZA_KEY_FILE_STORE=1`. Stop the
   board and every made-up process when you are done.

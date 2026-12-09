@@ -357,7 +357,8 @@ async function terminals(procs) {
   }
   for (const [app, script] of Object.entries(scripts)) {
     try {
-      if (!runningApps.has(app === 'Terminal' ? 'Terminal' : 'iTerm')) continue
+      // ARETUZA_UI_TERMINALS=0 reads no tab of Terminal or iTerm2: the tests set it, so they never read a person's tabs.
+      if (envSetting('UI_TERMINALS') === '0' || !runningApps.has(app === 'Terminal' ? 'Terminal' : 'iTerm')) continue
       const { stdout } = await run('osascript', ['-e', script], { timeout: 4000 })
       for (const line of stdout.split('\n')) {
         const [tty, win, tabIndex, title, selected] = line.split('\t')

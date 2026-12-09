@@ -27,11 +27,14 @@ test('aretuza live prints the calls that come after it started, one line each, a
   const until = async (re, ms = 15000) => { const end = Date.now() + ms; while (!re.test(out) && Date.now() < end) await new Promise((r) => setTimeout(r, 100)); return re.test(out) }
   try {
     assert.ok(await until(/Waiting for model calls/), out)
-    // Let it read the session once, then two calls come; the second closes the first, and time settles both.
-    await new Promise((r) => setTimeout(r, 1500))
+    // Let it read the session once (it reads every second), then two calls come; the second closes the first, and
+    // time settles both.
+    await new Promise((r) => setTimeout(r, 2500))
     appendFileSync(log, call('after-1', 250000))
     appendFileSync(log, call('after-2', 400000))
     assert.ok(await until(/\b400k\b/), `the new calls are printed:\n${out}`)
+    // Long enough for a second print of the same call, which must not come.
+    await new Promise((r) => setTimeout(r, 2500))
     assert.match(out, /\b250k\b/)
     assert.equal(out.split('\n').filter((l) => /opus-5-5/.test(l)).length, 2, `one line per new call:\n${out}`)
     assert.doesNotMatch(out, /\b100k\b/, 'a call from before it started is not printed')
