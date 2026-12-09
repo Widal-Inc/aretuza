@@ -6,11 +6,11 @@
 import { tries } from '../scripts/contract/no-network.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const GUARD = join(ROOT, 'scripts/contract/no-network.mjs')
@@ -40,9 +40,10 @@ Object.assign(process.env, {
 })
 // The courses list and the board address stay as a person has them: with no network, the tool must fall back on
 // its own copy and say nothing went wrong, not reach out.
-delete process.env.ARETUZA_UI_COURSES
-delete process.env.ARETUZA_BOARD_ADDRESS
-for (const name of ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'GIT_DIR', 'GIT_WORK_TREE', 'ARETUZA_HUB_TOKEN']) delete process.env[name]
+for (const prefix of ['ARETUZA_', 'WIDAL_', 'KESTREL_']) for (const name of ['UI_COURSES', 'BOARD_ADDRESS', 'HUB_TOKEN']) delete process.env[prefix + name]
+for (const name of ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'GIT_DIR', 'GIT_WORK_TREE']) delete process.env[name]
+// Every Node process the tool starts from here (a sync in the background, say) refuses the network too.
+process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS || ''} --import=${pathToFileURL(GUARD).href}`.trim()
 mkdirSync(process.env.HOME, { recursive: true })
 // A made-up claude that is signed in, for the board's check before Summon.
 mkdirSync(process.env.ARETUZA_AGENT_PATH, { recursive: true })
@@ -55,7 +56,7 @@ const write = (file, lines) => {
 const usage = (input, output) => ({ input_tokens: input, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: output, cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 0 } })
 /** A call of Claude Code on Claude Opus 5.5 ($4 and $20 per million tokens in and out): 100,000 in and 1,000 out cost $0.42. */
 const call = (id, ts) => JSON.stringify({ type: 'assistant', timestamp: new Date(ts).toISOString(), cwd: '/work/app', sessionId: 's-offline', message: { id, model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: 'ok' }], usage: usage(100000, 1000) } })
-const cli = (args) => spawnSync(process.execPath, ['--import', GUARD, join(ROOT, 'cli/aretuza.mjs'), ...args], { encoding: 'utf8', env: process.env })
+const cli = (args) => spawnSync(process.execPath, [join(ROOT, 'cli/aretuza.mjs'), ...args], { encoding: 'utf8', env: process.env })
 const noNetwork = () => {
   const logged = existsSync(netLog) ? readFileSync(netLog, 'utf8').trim() : ''
   assert.deepEqual([...tries, ...(logged ? logged.split('\n') : [])], [], 'nothing tried to reach the network')
@@ -63,7 +64,7 @@ const noNetwork = () => {
 
 const { startUi } = await import('../src/ui.mjs')
 const ui = await startUi({ port: 0, open: false, log: false })
-after(() => ui.server.close())
+after(() => { ui.server.close(); rmSync(dir, { recursive: true, force: true }) })
 const get = async (path) => { const r = await fetch(ui.url + path); return { status: r.status, body: r.headers.get('content-type')?.includes('json') ? await r.json() : await r.text() } }
 const post = async (path, b) => { const r = await fetch(ui.url + path, { method: 'POST', headers: { 'content-type': 'application/json', origin: ui.url.slice(0, -1) }, body: JSON.stringify(b) }); return { status: r.status, body: await r.json() } }
 

@@ -3,7 +3,8 @@
 # .github/contract-pins.json. Once a week, and by hand with "main", against both repositories' main instead.
 # The two repositories are private. The job checks them out with two read-only deploy keys, kept as this repository's
 # secrets CONTRACT_FACTORY_KEY and CONTRACT_BOARD_KEY, used by the checkout steps only. A pull request from a fork gets
-# no secrets: there the job says so and runs nothing. The tests themselves are in test/contract-*.test.mjs.
+# no secrets: there the job says so and runs nothing. Anywhere else a missing key fails the job, so the check is never
+# green without the tests. The tests themselves are in test/contract-*.test.mjs.
 name: Contract
 
 on:
@@ -45,13 +46,20 @@ jobs:
           EVENT: ${{ github.event_name }}
           SERVERS: ${{ inputs.servers }}
           HAS_KEYS: ${{ secrets.CONTRACT_FACTORY_KEY != '' && secrets.CONTRACT_BOARD_KEY != '' }}
+          FROM_FORK: ${{ github.event.pull_request.head.repo.fork == true }}
         run: |
           if [ "$HAS_KEYS" != "true" ]; then
             echo "run=false" >> "$GITHUB_OUTPUT"
-            msg="The contract tests did not run: this run has no read keys for Widal-Inc/factory and Widal-Inc/kestrel-board (a pull request from a fork, or the secrets CONTRACT_FACTORY_KEY and CONTRACT_BOARD_KEY are not set)."
-            echo "::warning::$msg"
+            if [ "$FROM_FORK" = "true" ]; then
+              msg="The contract tests did not run: a pull request from a fork gets no read keys for Widal-Inc/factory and Widal-Inc/kestrel-board."
+              echo "::warning::$msg"
+              echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            msg="The contract tests cannot run: the secrets CONTRACT_FACTORY_KEY and CONTRACT_BOARD_KEY (read-only deploy keys of Widal-Inc/factory and Widal-Inc/kestrel-board) are not set. README, How CI runs the tests, says how to add them."
+            echo "::error::$msg"
             echo "$msg" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+            exit 1
           fi
           if [ "$EVENT" = "schedule" ] || [ "$SERVERS" = "main" ]; then
             factory=main; board=main

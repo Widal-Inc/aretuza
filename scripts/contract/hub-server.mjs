@@ -6,7 +6,7 @@
 // names the person, as the load balancer would) and a small stand-in for Gas City's API that lists the sessions and
 // transcripts in the state file, read again at each call. Nothing leaves this computer.
 // It prints one line of JSON, { url, token, person }, once the hub listens, and runs until it is stopped.
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -50,7 +50,8 @@ const gc = createServer((req, res) => {
 await new Promise((ok) => gc.listen(0, '127.0.0.1', ok))
 const gcUrl = `http://127.0.0.1:${gc.address().port}`
 
-const registry = new Registry(join(mkdtempSync(join(tmpdir(), 'aretuza-contract-hub-')), 'registry.sqlite'))
+const registryDir = mkdtempSync(join(tmpdir(), 'aretuza-contract-hub-'))
+const registry = new Registry(join(registryDir, 'registry.sqlite'))
 registry.setRole(PERSON, 'engineer')
 const person = registry.assignPersonId(PERSON)
 const sessions = new GcSessions({ url: gcUrl, city: CITY, listKeepMs: 0 })
@@ -66,6 +67,6 @@ if (!made.ok || typeof body?.value !== 'string') {
   process.exit(1)
 }
 console.log(JSON.stringify({ url: client.base, token: body.value, person }))
-const stop = () => { server.close(); gc.close(); process.exit(0) }
+const stop = () => { server.close(); gc.close(); rmSync(registryDir, { recursive: true, force: true }); process.exit(0) }
 process.on('SIGTERM', stop)
 process.on('SIGINT', stop)

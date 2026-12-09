@@ -7,7 +7,7 @@
 //   ARETUZA_CONTRACT_BOARD=<checkout> node --test test/contract-board.test.mjs
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -35,6 +35,9 @@ process.env.ARETUZA_KEY_FILE_STORE = '1'
 for (const name of ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'GIT_DIR', 'GIT_WORK_TREE']) delete process.env[name]
 mkdirSync(process.env.CLAUDE_CONFIG_DIR, { recursive: true })
 
+// The server's own output, when it fails to start. Not in CI: this repository's logs are public, and the server's
+// code is not.
+const shown = (err) => (process.env.CI ? ': its output is not shown in CI (the server is private code); run the test locally to see it' : `:\n${err}`)
 let boardProcess
 let URL_ // the board's address
 before(async () => {
@@ -44,16 +47,16 @@ before(async () => {
   boardProcess.stderr.on('data', (d) => { err += d })
   URL_ = await new Promise((ok, fail) => {
     let out = ''
-    const timer = setTimeout(() => fail(new Error(`the board did not start in 60 seconds:\n${err}`)), 60e3)
+    const timer = setTimeout(() => fail(new Error(`the board did not start in 60 seconds${shown(err)}`)), 60e3)
     boardProcess.stdout.on('data', (d) => {
       out += d
       const nl = out.indexOf('\n')
       if (nl >= 0) { clearTimeout(timer); ok(JSON.parse(out.slice(0, nl)).url) }
     })
-    boardProcess.on('exit', (code) => { clearTimeout(timer); fail(new Error(`the board stopped (${code}):\n${err}`)) })
+    boardProcess.on('exit', (code) => { clearTimeout(timer); fail(new Error(`the board stopped (${code})${shown(err)}`)) })
   })
 })
-after(() => { boardProcess?.kill() })
+after(() => { boardProcess?.kill(); rmSync(dir, { recursive: true, force: true }) })
 
 /** A browser that keeps the board's cookies: the person who approves the link. */
 function browser(base) {

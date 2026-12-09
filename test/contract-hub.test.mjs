@@ -6,11 +6,11 @@
 //   ARETUZA_CONTRACT_FACTORY=<checkout> node --test test/contract-hub.test.mjs
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const FACTORY = process.env.ARETUZA_CONTRACT_FACTORY
 const NODE_MAJOR = Number(process.versions.node.split('.')[0])
@@ -33,7 +33,7 @@ process.env.ARETUZA_UI_COURSES = '0'
 process.env.ARETUZA_UI_DRY_LAUNCH = '1'
 process.env.ARETUZA_BOARD_ADDRESS = 'http://127.0.0.1:9'
 process.env.ARETUZA_TMUX_PATH = join(dir, 'no-tmux')
-delete process.env.ARETUZA_HUB_TOKEN
+for (const name of ['ARETUZA_HUB_TOKEN', 'WIDAL_HUB_TOKEN', 'KESTREL_HUB_TOKEN']) delete process.env[name]
 mkdirSync(process.env.HOME, { recursive: true })
 
 // What the stand-in Gas City behind the hub holds: the sessions of the city and their conversations.
@@ -42,6 +42,9 @@ const iso = (ms) => new Date(ms).toISOString()
 const row = (id, template, at, more = {}) => ({ id, template, session_name: `${template}-${id.slice(-4)}`, state: 'active', created_at: iso(at), last_active: iso(at), ...more })
 const setCity = (sessions, transcripts = {}) => writeFileSync(stateFile, JSON.stringify({ sessions, transcripts }))
 
+// The server's own output, when it fails to start. Not in CI: this repository's logs are public, and the server's
+// code is not.
+const shown = (err) => (process.env.CI ? ': its output is not shown in CI (the server is private code); run the test locally to see it' : `:\n${err}`)
 let hubProcess
 let HUB // { url, token, person }
 before(async () => {
@@ -52,16 +55,16 @@ before(async () => {
   hubProcess.stderr.on('data', (d) => { err += d })
   HUB = await new Promise((ok, fail) => {
     let out = ''
-    const timer = setTimeout(() => fail(new Error(`the hub did not start in 60 seconds:\n${err}`)), 60e3)
+    const timer = setTimeout(() => fail(new Error(`the hub did not start in 60 seconds${shown(err)}`)), 60e3)
     hubProcess.stdout.on('data', (d) => {
       out += d
       const nl = out.indexOf('\n')
       if (nl >= 0) { clearTimeout(timer); ok(JSON.parse(out.slice(0, nl))) }
     })
-    hubProcess.on('exit', (code) => { clearTimeout(timer); fail(new Error(`the hub stopped (${code}):\n${err}`)) })
+    hubProcess.on('exit', (code) => { clearTimeout(timer); fail(new Error(`the hub stopped (${code})${shown(err)}`)) })
   })
 })
-after(() => { hubProcess?.kill() })
+after(() => { hubProcess?.kill(); rmSync(dir, { recursive: true, force: true }) })
 
 const cli = (args, env = {}) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env: { ...process.env, ...env } })
 
@@ -129,9 +132,11 @@ test('after Summon on the hub or Move to hub: the coder the real hub started is 
   setCity([
     row('wc-wisp-d0a1', `${HUB.person}_coder`, now - 10e3, { active_bead: 'wf-77' }),
     row('wc-wisp-d0a2', `${HUB.person}_coder`, now - 5e3),
+    row('wc-wisp-d0a3', 'someoneelse_coder', now - 5e3),
   ], {
     'wc-wisp-d0a1': [{ type: 'user', uuid: 'u-1', timestamp: iso(now - 9e3), message: { role: 'user', content: 'Work on the ticket HER-4242: show receipts.' } }],
     'wc-wisp-d0a2': [{ type: 'user', uuid: 'u-2', timestamp: iso(now - 4e3), message: { role: 'user', content: 'Work on HER-1.' } }],
+    'wc-wisp-d0a3': [{ type: 'user', uuid: 'u-3', timestamp: iso(now - 4e3), message: { role: 'user', content: 'Someone else works on HER-4242.' } }],
   })
   const link = { url: HUB.url, token: HUB.token }
   const sessions = await fetchHubSessions(link)
@@ -150,8 +155,11 @@ test('after Summon on the hub or Move to hub: the coder the real hub started is 
   forgetLooks()
   const found = await findPickups({ 'local-1': moved }, sessions, { transcript: (h) => fetchHubTranscript(link, h.hostSession), now })
   assert.deepEqual(found, [{ id: 'local-1', hubId: 'wc-wisp-d0a1', how: 'conversation' }])
-  // Someone else's session is not the person's: the hub gives no transcript of it.
-  assert.equal(await fetchHubTranscript(link, 'someoneelse_coder_0123456789abcdef'), '')
+  // Someone else's session is in the city, with a conversation, but not the person's: the hub gives no transcript of it.
+  const { sessionIdForName } = await import(pathToFileURL(join(FACTORY, 'src/host-service/session-id.ts')).href)
+  const theirs = sessionIdForName('someoneelse_coder-d0a3')
+  assert.ok(theirs, 'their session has an id on the host')
+  assert.equal(await fetchHubTranscript(link, theirs), '')
 })
 
 test('a revoked or made-up token gets the answer Aretuza.Code turns into "refused the token"', { skip }, async () => {
