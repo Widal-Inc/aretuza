@@ -1396,6 +1396,19 @@ Claude Code's settings are in `~/.claude/settings.json`. The tool changes that f
 
 **Checked against Claude Code.** The price table gives exactly the cost that Claude Code itself saved for the same token counts ($82.5528 for one model in a real session). That is a test.
 
+## How CI runs the tests
+
+GitHub Actions runs the tests on GitHub's own machines. No secret is needed, and no test calls a real model, hub, Linear or code.widal.com.
+
+- **Tests** (`.github/workflows/tests.yml`), for each pull request and each push to main:
+  - `node --test (ubuntu-latest)` and `node --test (macos-latest)` run every test (`npm test`, which is `node --test`) on Linux and on macOS.
+  - tmux and Python 3.12 are installed first, so the tests that need them run. The job prints the versions it found.
+  - The last step lists every skipped test in the job's summary. It fails when a test was skipped that CI should run, such as a tmux test because tmux was missing. Only the tests that need Harbor's own Python (`HARBOR_PYTHON`) are skipped on purpose.
+  - `swift test (macOS app)` runs the menu bar app's Swift tests (`swift test` in `macos/`) on macOS.
+- **Windows** (`.github/workflows/windows.yml`) checks that the sessions board starts on Windows and that the command runs there.
+
+A pull request shows these checks. A red check means a test failed: open the check and read the failing test's name and message.
+
 ## What is not tested or not built
 
 Not tested:
@@ -1409,7 +1422,7 @@ Not tested:
 - **Move to hub was tested with made-up repositories and stand-ins only,** on 4 Dec 2026: git repositories in a temp folder whose GitHub address git rewrites to a bare repository on the same computer, made-up sessions, a stand-in hub that lists sessions and gives a conversation, and a stand-in for Linear's API. The checks, the refusals, the ticket, one move per session, and Picked up on the hub were tested so. The dialog, the confirms, Ask it to commit and push (typed into a pane of a tmux server of the check's own) and the moved card were checked in headless Chrome, in light and dark and at the width of a phone. Not tried yet: a real hub and its real conversations, a real Linear team, a ticket picked up by a real hub, and `git ls-remote` against a real GitHub repository.
 - **The two looks of the board were checked with made-up sessions in headless Chrome only,** on 3 Dec 2026: the tower, the Library, the pull requests, the Settings page and the dialogs (Summon, Needs you, all decisions, the decision log) in the Quiet pixel tower and the Drawn tower, in light and dark, on a desktop and at the width of a phone: no error in the page, no sideways scroll, text at 4.5:1 or more, the working windows and the dot moving with Motion at its default and still otherwise, and the cards reached with Tab. Not tried yet: Safari and Firefox, a screen reader on the icons' labels and the cards, and a real session at work in a working window.
 - **Since you looked and the answer keys were checked with made-up sessions in headless Chrome only,** on 3 Dec 2026, in both looks, light and dark, and at the width of a phone: the line after a look kept 45 minutes before (with the page closed, and with it hidden), no line after 25 minutes or on a page that stayed in front, Hide, the line gone after the first answer, each key, Shift Enter through the confirm with a stand-in for the terminal, and a held Enter that does not confirm. Not tried yet: a real night away with the Mac asleep, and two windows of the board open side by side.
-- **The tool has run on one machine only,** a Mac. One machine is not evidence.
+- **The tool has run on one machine only,** a Mac. One machine is not evidence. Its tests run in CI on GitHub's Linux, macOS and Windows machines (see "How CI runs the tests"), but with made-up sessions and stand-ins, not real use.
 - **The menu bar app was built and started on one Mac on 3 Dec 2026** (macOS 26.2, Swift 6.2.1): its `--check` read the running board and listed the same sessions, in the same order and with the same counts, as the board's own code on the same data, and the app started, ran for 8 seconds with board-starting and notifications off for that run, and quit. Its logic has its own tests (`swift test` in `macos/`), with made-up sessions. Not seen yet: a real notification and a click on it, the board's tab brought to the front in Safari or Chrome, the app starting the board, and Start at login.
 - **The move from the old name `widal` to `aretuza` was tested with made-up installs only,** in temporary home folders: the folder `~/.widal` (and `~/.kestrel` through it) moved to `~/.aretuza`, the links, the settings, and an install from the plugin. It has not run on a real install yet. A plugin installed as `widal@widal` has to be installed again as `aretuza@aretuza` by hand.
 - **The limit was tested live on 2026-11-12,** in small sessions without a person (print mode), next to another hook that approves every tool call, and in the mode that skips permission prompts:
@@ -1567,9 +1580,9 @@ Not built:
 | `src/config.mjs` | This tool's own settings |
 | `src/format.mjs` | How numbers, tables and colours are printed |
 | `src/git.mjs` | Local git checks for the branch reports, and the top folder of a repository |
-| `test/` | `node --test` |
+| `test/` | `node --test`. CI runs every test for each pull request and each push to main (see "How CI runs the tests") |
 | `docs/` | The guide to the desktop extension (`desktop.md`) and the pictures of this README (`images/`), all made from made-up data |
-| `scripts/` | `build-desktop.mjs` builds the desktop extension, and `logo-png.mjs` writes the logo files from `src/ui/logo.js` |
+| `scripts/` | `build-desktop.mjs` builds the desktop extension, `logo-png.mjs` writes the logo files from `src/ui/logo.js`, and `skipped-tests.mjs` lists the tests CI skipped |
 | `AGENTS.md`, `CLAUDE.md` | The rules for anyone who changes this repo, people and coding agents alike. `CLAUDE.md` only points Claude Code to `AGENTS.md`. |
 | `bench/` | The outcome benchmark: real Claude Code sessions on 13 tasks with hidden checks, with and without Aretuza.Code. It costs money to run, so the tests only check its tasks. See [bench/README.md](bench/README.md) |
 
