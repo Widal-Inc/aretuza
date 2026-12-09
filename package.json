@@ -25,5 +25,8 @@
   "scripts": {
     "test": "node --test",
     "build:desktop": "node scripts/build-desktop.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.2"
   }
 }

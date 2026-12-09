@@ -50,7 +50,7 @@ function machine(name, more = {}) {
 /** The exit code of a run, and what it printed. */
 const result = (r) => [r.status, r.stdout, r.stderr]
 
-test('package.json names the package, its version and its command, and the tool has no dependencies', () => {
+test('package.json names the package, its version and its command, and the tool has no dependencies (Playwright for the browser tests only)', () => {
   const pkg = json('package.json')
   assert.equal(pkg.name, '@widal/aretuza-code')
   assert.equal(pkg.version, '0.7.10')
@@ -62,7 +62,10 @@ test('package.json names the package, its version and its command, and the tool 
   assert.deepEqual(pkg.scripts, { test: 'node --test', 'build:desktop': 'node scripts/build-desktop.mjs' })
   assert.equal(typeof pkg.description, 'string')
   assert.ok(pkg.description.length > 0)
-  for (const key of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) assert.equal(pkg[key], undefined, key)
+  for (const key of ['dependencies', 'optionalDependencies', 'peerDependencies']) assert.equal(pkg[key], undefined, key)
+  // One package for development only: Playwright, which the browser tests drive Chrome with. Pinned to one version.
+  assert.deepEqual(Object.keys(pkg.devDependencies), ['playwright-core'])
+  assert.match(pkg.devDependencies['playwright-core'], /^\d+\.\d+\.\d+$/)
   // The files that "bin" names can be run as programs.
   for (const file of Object.values(pkg.bin)) {
     assert.ok(existsSync(join(ROOT, file)), file)

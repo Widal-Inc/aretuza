@@ -1,8 +1,9 @@
 # Runs the whole test suite (`npm test`, which is `node --test`) on GitHub's Linux and macOS machines for every pull
 # request and every push to main, and the menu bar app's Swift tests (`swift test` in macos/) on macOS.
 # The tests keep to their own temp folders (HOME, ARETUZA_HOME, CLAUDE_CONFIG_DIR) and stand-ins: no real model,
-# hub, Linear or code.widal.com is called, and no secret is needed. tmux and Python are installed, so the tests
-# that need them run; the last step lists every skipped test and fails when one was skipped that should run.
+# hub, Linear or code.widal.com is called, and no secret is needed. tmux and Python are installed, and Playwright
+# (npm ci) drives the machine's Google Chrome for the browser tests, so the tests that need them run; the last step
+# lists every skipped test and fails when one was skipped that should run.
 name: Tests
 
 on:
@@ -55,15 +56,24 @@ jobs:
           HOMEBREW_NO_INSTALL_CLEANUP: '1'
         run: command -v tmux || brew install tmux
 
+      - name: Install Playwright for the browser tests
+        # playwright-core only, the one development package: it drives the Chrome that GitHub's machines have, and
+        # downloads no browser. --ignore-scripts runs no install script of any package.
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
       - name: Say which programs the tests find
         run: |
           node --version
+          if [ "$RUNNER_OS" = macOS ]; then "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --version; else google-chrome --version; fi
           python3 --version
           python3 -I -c 'import tomllib; print("tomllib: yes")'
           tmux -V
           git --version
 
       - name: Run every test
+        env:
+          # The keychain test runs on macOS, on a keychain made for the test (test/keychain.test.mjs).
+          ARETUZA_TEST_KEYCHAIN: '1'
         run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination=test-results.tap
 
       - name: List the skipped tests

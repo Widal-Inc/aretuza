@@ -68,9 +68,22 @@ test('the token is checked, kept readable by the person only, never printed, and
     const bad = await run(process.execPath, ['cli/aretuza.mjs', 'hub', 'connect', url], { env: { ...env, ARETUZA_HOME: join(dir, 'cli-bad'), ARETUZA_HUB_TOKEN: 'whub_' + 'b'.repeat(43) } }).catch((e) => e)
     assert.match(bad.stderr, /refused the token/)
     assert.ok(!existsSync(join(dir, 'cli-bad', 'hub.json')))
+    // aretuza hub (and aretuza hub status): where it is connected, and how many sessions the hub lists now.
+    for (const args of [['hub'], ['hub', 'status']]) {
+      const said = await run(process.execPath, ['cli/aretuza.mjs', ...args], { env: { ...env, ARETUZA_HUB_TOKEN: '' } })
+      assert.match(said.stdout, /^Connected to http:\/\/127\.0\.0\.1:\d+ since .+: 1 session of yours there now\.\n$/, args.join(' '))
+      assert.ok(!said.stdout.includes(TOKEN))
+    }
+    // A token the hub refuses now (revoked on the hub): the status says so, in words the person can act on.
+    const keep = process.env.ARETUZA_HOME
+    process.env.ARETUZA_HOME = join(dir, 'cli-refused')
+    try { hub.saveHub(url, 'whub_' + 'r'.repeat(43)) } finally { process.env.ARETUZA_HOME = keep }
+    const refused = await run(process.execPath, ['cli/aretuza.mjs', 'hub'], { env: { ...env, ARETUZA_HOME: join(dir, 'cli-refused'), ARETUZA_HUB_TOKEN: '' } })
+    assert.match(refused.stdout, /^Connected to http:\/\/127\.0\.0\.1:\d+, but: The hub refused the token/)
     const gone = await run(process.execPath, ['cli/aretuza.mjs', 'hub', 'disconnect'], { env })
     assert.match(gone.stdout, /Forgot the token/)
     assert.ok(!existsSync(file))
+    assert.match((await run(process.execPath, ['cli/aretuza.mjs', 'hub'], { env })).stdout, /not connected to a Widal\.Factory hub/, 'after disconnect')
   } finally { server.close() }
 })
 

@@ -1018,17 +1018,22 @@ async function live() {
         o = { parser: new ClaudeParser(file), offset: 0, rest: '', printed: -1 }
         open.set(file, o)
       }
-      if (st.size <= o.offset) continue
-      const { openSync, readSync, closeSync } = await import('node:fs')
-      const fd = openSync(file, 'r')
-      const buf = Buffer.alloc(st.size - o.offset)
-      readSync(fd, buf, 0, buf.length, o.offset)
-      closeSync(fd)
-      o.offset = st.size
-      const lines = (o.rest + buf.toString('utf8')).split('\n')
-      o.rest = lines.pop()
-      for (const line of lines) o.parser.feed(line)
-      const calls = analyze(o.parser.records).calls
+      // Nothing new and nothing left to print: the next file. A call held back as the newest is printed once the
+      // file stays still for 1.5 seconds, also when no later line comes.
+      if (st.size <= o.offset && !(o.calls && o.printed < o.calls.length)) continue
+      if (st.size > o.offset) {
+        const { openSync, readSync, closeSync } = await import('node:fs')
+        const fd = openSync(file, 'r')
+        const buf = Buffer.alloc(st.size - o.offset)
+        readSync(fd, buf, 0, buf.length, o.offset)
+        closeSync(fd)
+        o.offset = st.size
+        const lines = (o.rest + buf.toString('utf8')).split('\n')
+        o.rest = lines.pop()
+        for (const line of lines) o.parser.feed(line)
+        o.calls = analyze(o.parser.records).calls
+      }
+      const calls = o.calls
       if (o.printed < 0) o.printed = calls.length
       // The newest call can still be growing: it is printed once a later line has closed it.
       const settled = Date.now() - st.mtimeMs > 1500 ? calls.length : calls.length - 1

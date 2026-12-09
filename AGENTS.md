@@ -137,7 +137,10 @@ Rules for anyone who changes this repo, people and coding agents alike.
 
 ## Tests
 
-- The tool has no dependencies: Node 22 or newer and its standard library.
+- The tool has no dependencies: Node 22 or newer and its standard library. The one development package is
+  `playwright-core`, for the browser tests only (`npm ci` once). Never add a runtime dependency.
+- A change to a flow of the board's pages (a button, a dialog, what a result shows) updates or adds its test in
+  `test/browser.test.mjs`, which clicks through the board in a real Chrome against stand-ins.
 - `npm test` runs every test (`node --test`). CI runs it on Linux and macOS for each pull request and each push to
   main, and `swift test` in `macos/` on macOS (`.github/workflows/tests.yml`; README, "How CI runs the tests").
   A pull request is merged only with those checks green. A test that skips itself when a program is missing
@@ -150,5 +153,5 @@ Rules for anyone who changes this repo, people and coding agents alike.
 - To look at the board, run it from your checkout on made-up sessions, never against the person's own
   board, folders or terminal tabs: `node cli/aretuza.mjs ui --port <a free port> --no-open`, with
   `ARETUZA_HOME`, `HOME` and `CLAUDE_CONFIG_DIR` in a temp folder, and `ARETUZA_UI_CI=0`,
-  `ARETUZA_UI_SUMMARIES_PER_HOUR=0`, `ARETUZA_UI_COURSES=0` and `ARETUZA_KEY_FILE_STORE=1`. Stop the
+  `ARETUZA_UI_SUMMARIES_PER_HOUR=0`, `ARETUZA_UI_COURSES=0`, `ARETUZA_UI_TERMINALS=0` (reads no Terminal or iTerm2 tab) and `ARETUZA_KEY_FILE_STORE=1`. Stop the
   board and every made-up process when you are done.
